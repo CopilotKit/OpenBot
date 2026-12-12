@@ -92,8 +92,11 @@ git show origin/main:api/asyncapi.yaml > /tmp/base-asyncapi.yaml
 bun run api:live:diff /tmp/base-asyncapi.yaml api/asyncapi.yaml
 ```
 
-A change to the spec also has to be served before it merges: CI's `server serves this commit` check
-holds it in the merge queue until the server serves it ([CONTRIBUTING.md, "Changes the server must
+**Server first.** A new or changed operation lands in three pull requests, in this order: (a) the
+API description alone (the area files, the bundle and the generated clients, no app code that calls
+it); (b) the server change that serves it; (c) the app code that calls it. The required `server
+compatibility` check passes (a), and holds (c), or any app change, until the server serves what its
+code calls ([CONTRIBUTING.md, "Changes the server must
 serve"](../CONTRIBUTING.md#changes-the-server-must-serve)).
 
 CI's `API spec` job runs all of these, and also holds the spec to every release of the last 12
@@ -144,7 +147,12 @@ Each release's `release-policy.json` says which releases and databases it upgrad
   when it takes this one, release candidates people installed included.
 
 Publishing checks `to` and `from` against the migrations themselves, and a refusal names the value
-to write. When a candidate is installed, its version joins `fromVersions` and its last migration
+to write.
+
+A pull request that changes `compatibility.database` must be up to date with `main` before it merges:
+run `bun scripts/database-guard.ts write` and commit `.github/database-guard` with it. Two such pull
+requests change that one line, so the second conflicts until it is brought up to date with `main`, and
+CI's `changes` job fails when the line doesn't match the block. When a candidate is installed, its version joins `fromVersions` and its last migration
 joins `database.from` (1.2.0 added `v1.2.0-rc.1` and `0161_ai_connection_shared_sign_in`).
 
 ### What a managed upgrade refuses
@@ -180,5 +188,9 @@ or a migration runs twice. Fix the change, never the list of releases.
 - [ ] Every database change is an expand, or a contract of what a release already out stopped
       using. No merged migration is edited, renumbered or deleted.
 - [ ] `release-policy.json` names the right `database.to`, `database.from` and `fromVersions`.
+- [ ] A change to `compatibility.database` is up to date with `main` and carries its
+      `.github/database-guard` line.
 - [ ] CI's `API spec` job is green on the exact head.
-- [ ] CI's `server serves this commit` job is green, with the server change paired if it needs one.
+- [ ] Server first: a spec change is its own pull request with no app code that calls it, and app
+      code that calls it waits until the server serves it.
+- [ ] `server compatibility` is green on the exact head.

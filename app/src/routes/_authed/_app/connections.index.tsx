@@ -6,10 +6,7 @@ import {
   AppsToolbar,
   browseAppsLink,
 } from "@/components/connections/apps-toolbar";
-import {
-  ConnectRefusedNotice,
-  connectRefusalOf,
-} from "@/components/connections/connect-refused-notice";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconBrandGoogleDrive,
   IconBrandNotion,
@@ -56,6 +53,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { mayAddApps } from "@/lib/auth/roles";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { connectFailureNotice } from "@/lib/connections/connect-failure";
 import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import {
   type ConnectionRow,
@@ -75,6 +73,7 @@ import {
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
+import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
 import {
   addedByUrlListedOn,
@@ -145,8 +144,10 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
     search: Record<string, unknown>,
   ): {
     connected?: string;
-    app?: string;
     reason?: string;
+    code?: string;
+    app?: string;
+    ref?: string;
     authorized?: string;
     linked?: string;
     view?: "catalogue";
@@ -154,12 +155,14 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
     ...(search.view === "catalogue" ? { view: "catalogue" as const } : {}),
     ...searchTextEntry("connected", search.connected),
     /*
-     * Beside `?connected=failed` only, from a callback that knows the app's own sign-in page said
-     * no: `app` is the app's key from the state the server sealed, `reason` a code from a closed set
-     * (`ConnectRefusedNotice`). Never trusted to say anything worked.
+     * BESIDE `?connected=failed`: which step of the sign-in failed, the app's own standard code, the
+     * app and the reference of the server's log line (lib/connections/connect-failure.ts). Codes
+     * only; the words are this build's.
      */
-    ...searchTextEntry("app", search.app),
     ...searchTextEntry("reason", search.reason),
+    ...searchTextEntry("code", search.code),
+    ...searchTextEntry("app", search.app),
+    ...searchTextEntry("ref", search.ref),
     /*
      * A CHANNEL OF ITS OWN, BESIDE `?connected=` AND NEVER FOLDED INTO IT. That one is the Composio
      * OAuth callback's and carries a server key or `failed`; this one is the brokered per-action
@@ -305,8 +308,10 @@ const markFor = (key: string) => keyedLookup(MARKS, key);
 function RouteComponent() {
   const {
     connected: outcome,
-    app: refusedApp,
     reason,
+    code,
+    app: failedApp,
+    ref,
     authorized,
     linked,
     view,
@@ -334,10 +339,7 @@ function RouteComponent() {
    */
   const [arrival] = React.useState(() => ({
     outcome,
-    refused:
-      outcome === "failed" && refusedApp
-        ? { app: refusedApp, reason: connectRefusalOf(reason) }
-        : null,
+    failure: { reason, code, ref, app: failedApp },
     authorized,
     linked: linkedNotice(linked),
   }));
@@ -354,8 +356,10 @@ function RouteComponent() {
   React.useEffect(() => {
     if (
       outcome === undefined &&
-      refusedApp === undefined &&
+      failedApp === undefined &&
       reason === undefined &&
+      code === undefined &&
+      ref === undefined &&
       authorized === undefined &&
       linked === undefined
     ) {
@@ -364,15 +368,17 @@ function RouteComponent() {
     navigate({
       search: ({
         connected: _c,
-        app: _p,
         reason: _r,
+        code: _code,
+        app: _app,
+        ref: _ref,
         authorized: _a,
         linked: _l,
         ...rest
       }) => rest,
       replace: true,
     });
-  }, [outcome, refusedApp, reason, authorized, linked, navigate]);
+  }, [outcome, failedApp, reason, code, ref, authorized, linked, navigate]);
   /*
    * A browser's sign-in can come back here (`?connected=<key>`): an app opened from the reconnect
    * list goes back to the list once it is connected. `?connected=failed` connects nothing, so the
@@ -473,11 +479,6 @@ function RouteComponent() {
   const mayAdd = mayAddApps(personal, role) || openTeam;
 
   const connectApp = useConnectApp();
-  /* The refused app's name as this page shows it, or null for a key no app here has. */
-  const refusedTitle = arrival.refused
-    ? ((apps.data ?? []).find((s) => s.id === arrival.refused?.app)?.title ??
-      null)
-    : null;
   const paths = useManagePaths();
   // Only installations with a directory get the Browse apps tab.
   const provider = directoryProvider(setup.data);
@@ -486,6 +487,39 @@ function RouteComponent() {
     arrival.authorized,
     paths.edition,
   );
+  /*
+   * WHAT FAILED, WHEN THE SIGN-IN CAME BACK WITHOUT A CONNECTION. The app is named the way this
+   * person's own list names it; an id their list doesn't hold is never drawn, so the address can't
+   * put a name of its choosing into the sentence.
+   */
+  const connectFailure =
+    arrival.outcome === "failed"
+      ? connectFailureNotice(
+          arrival.failure,
+          arrival.failure.app
+            ? (apps.data?.find((server) => server.id === arrival.failure.app)
+                ?.title ??
+                catalogue.data?.find(
+                  (entry) => entry.key === arrival.failure.app,
+                )?.title ??
+                appNameFromKey(arrival.failure.app))
+            : null,
+          paths.edition,
+        )
+      : null;
+  /*
+   * WHERE CONNECTING AGAIN CAN HELP, ONE PRESS STARTS IT FROM HERE, rather than leaving the person
+   * to find the app and start over. Only for an app this person's list holds (a key off the address
+   * that names nothing here offers nothing to press), and only while it still isn't connected.
+   */
+  const retryApp =
+    connectFailure?.retry &&
+    arrival.failure.app &&
+    apps.data?.some((server) => server.id === arrival.failure.app)
+      ? arrival.failure.app
+      : null;
+  const failureResolved =
+    arrival.failure.app !== undefined && connected.has(arrival.failure.app);
   const query = search.trim().toLocaleLowerCase();
   const rows = personal
     ? personalConnectionRows({
@@ -508,7 +542,7 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  // A server added by its address is never here: it is under Your apps whatever its state (`isYours`).
+  // Only apps nobody has added: an added one is under Your apps whatever its state (`isYours`).
   const available = rows.filter((row) => !isYours(row));
   if (openTeam)
     available.push(
@@ -584,30 +618,19 @@ function RouteComponent() {
        * came back to now reads "Connected", which is the same news told by the thing it is news
        * about. `?linked=` is different and says both outcomes, through `linkedNotice` below.
        */}
-      {/*
-       * WHERE THE APP'S OWN SIGN-IN PAGE SAID NO and the callback could name the app, the notice
-       * names it, says what to do, and starts its sign-in again in one press. The app is looked up
-       * among the apps here, so a key nobody added draws the plain sentence below, as an older
-       * callback's bare `?connected=failed` does. Gone once the app is connected.
-       */}
-      {refusedTitle && arrival.refused ? (
-        connected.has(arrival.refused.app) ? null : (
-          <ConnectRefusedNotice
-            app={refusedTitle}
-            appKey={arrival.refused.app}
-            className="mt-4"
-            onConnect={() => {
-              if (arrival.refused)
-                void connectApp.run(arrival.refused.app, "connect");
-            }}
-            pending={connectApp.pending === arrival.refused.app}
-            reason={arrival.refused.reason}
-          />
-        )
-      ) : arrival.outcome === "failed" ? (
-        <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't connect that account. Nothing was saved. Try again.
-        </p>
+      {connectFailure && !failureResolved ? (
+        <ConnectRefusedNotice
+          appKey={arrival.failure.app}
+          className="mt-4"
+          onConnect={
+            retryApp
+              ? () => void connectApp.run(retryApp, "connect")
+              : undefined
+          }
+          pending={retryApp !== null && connectApp.pending === retryApp}
+          reference={connectFailure.reference}
+          text={connectFailure.text}
+        />
       ) : null}
       {notice ? (
         notice.tone === "error" ? (
@@ -802,11 +825,14 @@ function ConnectionGrid({
     <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
-        // A server added by its address that you haven't signed in to yet is the same one press:
-        // its page opens with the sign-in started.
+        // An app added here that you haven't connected yet, of any kind, is the same one press:
+        // its page opens with the sign-in started (or the key form, for an app that takes a key).
+        // A personal tile names its own press (`action`), which connects in place.
         const reconnects =
           (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
-          (row.added === true && row.notConnected === true);
+          (row.added === true &&
+            row.notConnected === true &&
+            row.action === undefined);
         return (
           <ConnectionItem
             key={row.key}

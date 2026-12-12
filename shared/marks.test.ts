@@ -1,3 +1,4 @@
+// ci-reads: shared/marks/*.svg
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { PROVIDER_BRANDS, type ProviderBrand } from "./ai-provider-brands";

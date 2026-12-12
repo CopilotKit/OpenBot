@@ -8,6 +8,7 @@ import {
 } from "@/components/settings/update-routing";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { queryClient } from "@/query-client";
 import {
   NOTIFICATION_SETTINGS_PATH,
   notificationsResponse,
@@ -200,6 +201,83 @@ test("in OpenBot Desktop, where these channels can't reach anyone, it says so an
   } finally {
     delete shell.__TAURI_INTERNALS__;
   }
+});
+
+/** Every way a kind of update can go, as the server knows them. */
+const EVERY_TRANSPORT = ["push", "slack", "teams", "sms"];
+
+/**
+ * The server as it stores a person's routing: `routing` sets a kind's whole route, `routingChanges`
+ * turns single ways on or off in the route as stored now, an `all` route counting every way, and a
+ * route with every way on is `all` again.
+ */
+function servingAsTheServer(stored: Record<string, string[] | "all">) {
+  writes.length = 0;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method !== "GET") {
+      const body = JSON.parse(String(init?.body));
+      writes.push({ request: `${method} ${String(input)}`, body });
+      Object.assign(stored, body.routing ?? {});
+      for (const [kind, change] of Object.entries(
+        (body.routingChanges ?? {}) as Record<
+          string,
+          { add?: string[]; remove?: string[] }
+        >,
+      )) {
+        const route = stored[kind] ?? "all";
+        const now = (route === "all" ? EVERY_TRANSPORT : route)
+          .filter((way) => !change.remove?.includes(way))
+          .concat((change.add ?? []).filter((way) => !route.includes(way)));
+        stored[kind] = EVERY_TRANSPORT.every((way) => now.includes(way))
+          ? "all"
+          : now;
+      }
+      return Response.json({ routing: stored, appAccessRequestChannels: [] });
+    }
+    if (String(input).startsWith(TRANSPORTS_PATH))
+      return notificationsResponse("GET", String(input), {
+        available,
+      }) as Response;
+    return Response.json({ routing: stored, appAccessRequestChannels: [] });
+  }) as unknown as typeof fetch;
+}
+
+/*
+ * THE LOST UPDATE. A switch sent its kind's whole route as this screen last read it, so a way turned
+ * on from another device in the meantime was turned off again by a switch that never touched it.
+ * Now only the way switched goes, and the server turns it on in the route it holds.
+ */
+test("a way turned on from another device stays on when a switch here turns on another", async () => {
+  const stored: Record<string, string[] | "all"> = { ...everyKind } as never;
+  servingAsTheServer(stored);
+  // The app's own client, which the switches' writes ask what the server takes.
+  const client = queryClient;
+  client.clear();
+  client.setQueryData(authKeys.currentUser(), { role: "admin" });
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    listEntryChanges: true,
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <UpdateRoutingSection />
+    </QueryClientProvider>,
+  );
+  const sms = await view.findByRole("switch", { name: "Progress by SMS" });
+  // On another device, Slack is turned on for progress; this screen hasn't read it again yet.
+  stored.progress = ["push", "slack"];
+
+  fireEvent.click(sms);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({
+    routingChanges: { progress: { add: ["sms"] } },
+  });
+  expect(stored.progress).toEqual(["push", "slack", "sms"]);
+  client.clear();
 });
 
 test("someone running OpenBot on their own computer gets the way to set channels up too", async () => {

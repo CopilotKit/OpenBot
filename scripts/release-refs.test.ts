@@ -12,12 +12,12 @@
  *   with its reason;
  * - every ref the publish makes is made by `release refs`, the first job after `classify`, and
  *   every other job comes after it;
- * - the merge queue waits for a release's tag before a workflow change merges past it.
+ * - a pull request's `verify` waits for a release's tag before a workflow change merges past it.
  *
  * The second half runs scripts/release-refs.ts against a stand-in for `gh api` that answers as
  * GitHub does, the 403 included.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -29,6 +29,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (2,321 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 
@@ -78,7 +81,7 @@ function releasePath() {
         );
         if (local) actions.add(local[1] as string);
         for (const dispatched of (step.run ?? "").matchAll(
-          /gh workflow run ([\w.-]+\.ya?ml)/g,
+          /\bgh(?:\.sh"?)? workflow run ([\w.-]+\.ya?ml)/g,
         ))
           queue.push(dispatched[1] as string);
       }
@@ -118,9 +121,9 @@ const BRANCH_READS: Record<
   // Starts the server repository's check of a candidate on that repository's own main, never in
   // the release's call of CI, which is a push.
   "ci.yml server": {
-    reason: "runs on a merge group or a pull request only",
+    reason: "runs on a pull request only",
     holds: (job) =>
-      /merge_group/.test(job.if ?? "") && !/'push'/.test(job.if ?? ""),
+      /pull_request/.test(job.if ?? "") && !/'push'/.test(job.if ?? ""),
   },
   // Cutting a release checks that the commit it starts from is on main. That is before the cut.
   "release.yml create": {
@@ -191,7 +194,7 @@ describe("the release reads nothing from a branch", () => {
           }
           const run = step.run ?? "";
           for (const dispatch of run.matchAll(
-            /gh workflow run [^\n]*--ref ("?)([^\s"]+)\1/g,
+            /\bgh(?:\.sh"?)? workflow run [^\n]*--ref ("?)([^\s"]+)\1/g,
           ))
             if (dispatch[2] !== "$VERSION")
               found.push(`dispatch on ${dispatch[2]}`);
@@ -230,7 +233,7 @@ describe("the release's refs are made the moment its PR merges", () => {
       `bun scripts/release-refs.ts create "$GITHUB_SHA" "$\{refs[@]}"`,
     );
     expect(run).toContain('refs+=("refs/heads/main-images/$VERSION")');
-    // The tag goes last: the merge queue waits for it, so the other refs exist by then.
+    // The tag goes last: a pull request's `verify` waits for it, so the other refs exist by then.
     expect(run.lastIndexOf("refs+=(")).toBe(
       run.indexOf('refs+=("refs/tags/$VERSION")'),
     );
@@ -264,24 +267,28 @@ describe("the release's refs are made the moment its PR merges", () => {
   test("the signing runs are dispatched on the tag, after it exists", () => {
     for (const [name, job] of Object.entries(jobs))
       for (const step of job.steps ?? [])
-        if (/gh workflow run/.test(step.run ?? "")) {
+        if (/\bgh(?:\.sh"?)? workflow run/.test(step.run ?? "")) {
           expect(step.run).toContain('--ref "$VERSION"');
           expect(after(name).has("refs")).toBe(true);
         }
   });
 });
 
-test("the merge queue holds a workflow change behind an untagged release", () => {
+test("a pull request's verify holds a workflow change behind an untagged release", () => {
   const verify = workflow("ci.yml").jobs.verify as Job;
   const step = (verify.steps ?? []).find((candidate) =>
     candidate.run?.includes("scripts/release-refs.ts freeze"),
   );
-  expect(step?.if).toBe("github.event_name == 'merge_group'");
+  expect(step?.if).toContain("github.event_name == 'pull_request'");
+  expect(step?.if ?? "").not.toContain("merge_group");
   expect(step?.run).toBe(
     'bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"',
   );
-  expect(step?.env?.BASE_SHA).toBe(`$\{{ github.event.merge_group.base_sha }}`);
-  expect(step?.env?.HEAD_SHA).toBe(`$\{{ github.event.merge_group.head_sha }}`);
+  // main's tip when the check runs, not the pull request's base, which is main when it was pushed:
+  // a release that merged since then is what a workflow change must wait behind.
+  expect(step?.env?.BASE_SHA).toBeTruthy();
+  expect(String(step?.env?.BASE_SHA)).not.toContain("pull_request.base");
+  expect(step?.env?.HEAD_SHA).toBe(`$\{{ github.sha }}`);
   // Room for the script's 10-minute wait.
   expect(verify["timeout-minutes"]).toBeGreaterThan(10);
 });
@@ -376,27 +383,38 @@ function github(state: Partial<State>) {
       ...state,
     }),
   );
-  const run = (...args: string[]) => {
+  const runWith = (
+    more: { cwd?: string; env?: Record<string, string> },
+    ...args: string[]
+  ) => {
     const result = spawnSync(
       "bun",
       [join(root, "scripts/release-refs.ts"), ...args],
       {
         encoding: "utf8",
+        cwd: more.cwd,
         env: {
           ...process.env,
           PATH: `${dir}:${process.env.PATH}`,
           GITHUB_REPOSITORY: REPO,
           FAKE_STATE: statePath,
           FAKE_LOG: log,
-          RELEASE_REFS_WAIT_SECONDS: "2",
+          // Longer than any test here: a tag that appears does so after a count of lookups, and
+          // the wait never runs out first however slow the runner (the one test of a wait that
+          // runs out sets its own).
+          RELEASE_REFS_WAIT_SECONDS: "600",
+          // Timed on purpose: the pace of the lookups, not a race; what appears does so after a count of them.
           RELEASE_REFS_POLL_SECONDS: "0.2",
+          ...more.env,
         },
       },
     );
     return { status: result.status, out: result.stdout + result.stderr };
   };
+  const run = (...args: string[]) => runWith({}, ...args);
   return {
     run,
+    runWith,
     refs: () => (JSON.parse(readFileSync(statePath, "utf8")) as State).refs,
     calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
     done: () => rmSync(dir, { recursive: true, force: true }),
@@ -466,6 +484,64 @@ describe("release-refs.ts freeze", () => {
     gh.done();
   });
 
+  // CI's verify runs this on every pull request's run, so its common path reads the base commit's
+  // title over git (RELEASE_REFS_GIT, set in ci.yml), not the API: .github/api-budgets.json.
+  test("in CI, a merge not behind a release reads its base over git and makes no API call", () => {
+    const repo = mkdtempSync(join(tmpdir(), "release-refs-git-"));
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    git("init", "-q");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Fix the sidebar (#3500)",
+    );
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    const gh = github({});
+    const result = gh.runWith(
+      { cwd: repo, env: { RELEASE_REFS_GIT: "1" } },
+      "freeze",
+      base,
+      CHANGE,
+    );
+    expect(result.status).toBe(0);
+    expect(result.out).toContain("not behind a release");
+    const budgets = JSON.parse(
+      readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    expect(gh.calls().length).toBeLessThanOrEqual(
+      budgets["release-refs freeze, not behind a release"]?.rest ?? -1,
+    );
+    // And behind a release, read over git, it still checks the release PR through the API.
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Release v1.2.15 (#3413)",
+    );
+    const release = git("rev-parse", "HEAD").stdout.trim();
+    const behind = gh.runWith(
+      { cwd: repo, env: { RELEASE_REFS_GIT: "1" } },
+      "freeze",
+      release,
+      CHANGE,
+    );
+    expect(behind.out).toContain("#3413");
+    gh.done();
+    rmSync(repo, { recursive: true, force: true });
+  });
+
   test("behind a release, a merge that changes no workflow passes at once", () => {
     const gh = behindRelease({
       workflows: { [RELEASE]: "tree-a", [CHANGE]: "tree-a" },
@@ -488,13 +564,20 @@ describe("release-refs.ts freeze", () => {
 
   test("behind a release that is never tagged, a workflow change fails once the wait is up", () => {
     const gh = behindRelease();
-    const result = gh.run("freeze", RELEASE, CHANGE);
+    const result = gh.runWith(
+      // Timed on purpose: the wait running out is what this tests, and the tag never appears.
+      { env: { RELEASE_REFS_WAIT_SECONDS: "2" } },
+      "freeze",
+      RELEASE,
+      CHANGE,
+    );
     expect(result.status).toBe(1);
     expect(result.out).toContain("release refs");
+    expect(result.out).not.toContain("queue");
     gh.done();
   });
 
-  test("a title that only looks like a release does not hold the queue", () => {
+  test("a title that only looks like a release does not hold a pull request", () => {
     const gh = behindRelease({
       pulls: {
         "3413": {

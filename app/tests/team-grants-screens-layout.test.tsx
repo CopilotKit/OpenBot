@@ -20,6 +20,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botPath } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
@@ -682,7 +683,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * One thing a person does on the way to a screen, ending on what shows it has happened. The page
@@ -973,7 +974,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -982,7 +983,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

@@ -12,6 +12,7 @@ import {
 import { KIND_ICON, KIND_LABEL } from "@/components/responsibilities/triggers";
 import { watchedSubject } from "@/lib/proactive";
 import { checkStopped, stoppedLabel } from "@/lib/run-stop";
+import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { cn } from "@/lib/utils";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -139,7 +140,7 @@ export function RunRoutineCard({
  * The ask before Run now: the sentence, then what the run does, as the done card draws the routine.
  * A run changes nothing about the routine, so its rows are values, never a before and an after: the
  * shared rows drew "Not set" over each one, as if running the routine made it. The server sends each
- * as a row with nothing before it (`prepareRoutineOperationCall` in openbot-backend).
+ * as a row with nothing before it (`prepareRoutineOperationCall` on the server).
  */
 export const RunRoutineApproval: SettingsApprovalBody = ({ change }) => {
   const rows = (change.changes ?? []).filter(
@@ -347,6 +348,8 @@ type CheckInShown = {
     why: string | null;
     /** Why OpenBot stopped it, when it did: its outcome is failed then, and it is not a failure. */
     stopReason: string | null;
+    /** Set while it is paused at its limit, waiting on the person (LastCheckIn.pausedRunId). */
+    pausedRunId: string | null;
   } | null;
 };
 
@@ -369,6 +372,7 @@ function checkInOf(value: unknown): CheckInShown | null {
           outcome: text(last.outcome) ?? "",
           why: text(last.why),
           stopReason: text(last.stopReason),
+          pausedRunId: text(last.pausedRunId),
         }
       : null,
   };
@@ -388,6 +392,8 @@ function lastLine(checkIn: CheckInShown): string | null {
     return last.why
       ? `${stoppedLabel(last.stopReason)}. ${last.why}`
       : `${stoppedLabel(last.stopReason)}.`;
+  // Paused at its limit, it waits on the person's answer in Tasks.
+  if (lookWaitsOnYou(last)) return "Waiting for you in Tasks.";
   if (last.why) return last.why;
   if (last.outcome === "succeeded") return "Last check finished.";
   if (last.outcome === "running") return "Checking now.";

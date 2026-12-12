@@ -19,7 +19,7 @@ import { isPlanRequired, showCardNeeded } from "@/lib/plan/card-needed";
  * A run can end three ways. It finishes, which needs no explanation. It fails in the browser, which
  * arrives as an error. Or the Bot's own stream stops producing anything and this deployment ends the
  * turn for it, which arrives as a RUN_ERROR carrying the sentence the server wrote (see
- * server/src/channels/stall-guard.ts). The last two both leave the same hole on screen: the composer
+ * the server). The last two both leave the same hole on screen: the composer
  * unlocks, the spinner disappears, and nothing says what happened.
  *
  * The reason is kept as a sentence rather than a flag because the reasons are not interchangeable. A

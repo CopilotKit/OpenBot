@@ -5,6 +5,7 @@ import {
 } from "@openbot/shared/chief-of-staff-schedule";
 import { deviceTimeZone, zoneName } from "@openbot/shared/person-time-zone";
 import { sayDay } from "@openbot/shared/scheduled-time";
+import { formatTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
@@ -46,7 +47,7 @@ const TIMES = [
 export function clockOf(time: string): string {
   const [hours, minutes] = time.split(":").map(Number);
   if (hours === undefined || minutes === undefined) return time;
-  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(undefined, {
+  return formatTime(new Date(2000, 0, 1, hours, minutes), {
     hour: "numeric",
     minute: "2-digit",
   });

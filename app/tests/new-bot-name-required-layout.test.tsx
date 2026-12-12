@@ -5,6 +5,7 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press in the New Bot sheet is never answered only by an error the person can't see.
@@ -276,16 +277,18 @@ describe.skipIf(!asked)(
             expect(
               await name.evaluate((el) => el === document.activeElement),
             ).toBe(true);
-            expect(await name.getAttribute("aria-invalid")).toBe("true");
+            await expectSettled(() => name.getAttribute("aria-invalid")).toBe(
+              "true",
+            );
             // Still on the first step: nothing was skipped past.
-            expect(
-              await page.getByRole("button", { name: /^LangChain/ }).count(),
+            await expectSettled(() =>
+              page.getByRole("button", { name: /^LangChain/ }).count(),
             ).toBe(0);
 
             // Create Bot is never a dead button: pressed with no name, it says why, where it shows.
             await scrollToEnd(page);
             const create = page.getByRole("button", { name: "Create Bot" });
-            expect(await create.isEnabled()).toBe(true);
+            await expectSettled(() => create.isEnabled()).toBe(true);
             // Pressed as Safari presses it, with the name still focused.
             await create.dispatchEvent("click");
             await still(page);
@@ -301,7 +304,7 @@ describe.skipIf(!asked)(
 
             // Named, the card goes on to the frameworks.
             await name.fill("Expense Review");
-            expect(await error.count()).toBe(0);
+            await expectSettled(() => error.count()).toBe(0);
             await card.scrollIntoViewIfNeeded();
             await card.click();
             const langChain = page.getByRole("button", { name: /^LangChain/ });
@@ -317,7 +320,7 @@ describe.skipIf(!asked)(
               const createHere = page.getByRole("button", {
                 name: "Create Bot",
               });
-              expect(await createHere.isEnabled()).toBe(true);
+              await expectSettled(() => createHere.isEnabled()).toBe(true);
               await createHere.click();
               const said = page.getByText("Enter your agent's address.", {
                 exact: true,

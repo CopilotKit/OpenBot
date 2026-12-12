@@ -6,7 +6,7 @@
  * The phone verifies with @noble/curves (Hermes has no WebCrypto Ed25519), so the noble verifier is
  * checked against every fixture and against WebCrypto, and once more with no random source at all.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import cases from "../../shared/fixtures/security-floor/cases.json";
@@ -22,6 +22,9 @@ import {
   nobleVerify,
   refreshedFloorDecision,
 } from "../src/security-floor-check";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (36 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPO = join(import.meta.dir, "..", "..");
 const keys = [cases.publicKey];

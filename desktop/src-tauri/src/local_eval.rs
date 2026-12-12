@@ -827,6 +827,29 @@ pub fn login_arguments(stack: &StackId) -> [&str; 5] {
 }
 
 /**
+`local renew`: a new evaluation licence for the stack, from CopilotKit, for the account signed in.
+
+The licence lasts 30 days (Intelligence `apps/ops-api/src/services/license.service.ts`) and Ops
+renews one it issued even after it has expired. The CLI saves the new one first, then applies it to
+a running stack, or leaves it for the next `local start` to apply; the stack's data stays
+(`apps/cli/src/services/local-renew.ts`).
+
+Renewal asks for the evaluation agreement again each time it is required: without
+`--accept-eula-version` the CLI renews only when Ops requires no acceptance, and otherwise answers
+`eula_acceptance_required` with nothing requested. So this is called without one to renew on
+OpenBot's own, and with the version the person accepted in OpenBot when it asked them, as setup is
+(`setup_arguments`). Their click is their acceptance; OpenBot never passes one on by itself.
+*/
+pub fn renew_arguments<'a>(stack: &'a StackId, accepted: Option<&'a EulaVersion>) -> Vec<&'a str> {
+    let mut arguments = vec!["local", "renew", "--stack", stack.as_str()];
+    if let Some(version) = accepted {
+        arguments.extend(["--accept-eula-version", version.as_str()]);
+    }
+    arguments.push("--json");
+    arguments
+}
+
+/**
 Turn what the CLI printed, and how it exited, into the facts this app keeps.
 
 `local` exits 0 with `completed`, 2 with `blocked` and 1 with `failed`. Any other code means it
@@ -840,6 +863,12 @@ pub fn normalize(action: Action, exit_code: i32, stdout: &[u8]) -> Result<Report
 /// `local setup`, held to the same rules as `status`, `start` and `stop`.
 pub fn normalize_setup(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
     report("local setup", exit_code, stdout)
+}
+
+/// `local renew`, held to the same rules. A completed renewal names its stack and says nothing of
+/// readiness or the licence: the `status` after it does.
+pub fn normalize_renew(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
+    report("local renew", exit_code, stdout)
 }
 
 fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
@@ -1213,7 +1242,9 @@ fn preflight_terms(preflight: Option<&Value>) -> Result<Terms, Failure> {
 
 /**
 What the Account step's sign-in check is waiting on, kept from one check to the next so the desktop
-log says each change once. The window asks every 2 seconds while no engine answers.
+log says each change once. The window asks every few seconds while no engine answers, and less
+often the longer it waits; the CLI is started only once the engine answers
+(`terms_once_engine_answers`).
 
 On a new Mac the step said "Checking your CopilotKit account…" for minutes while Install put Podman
 in, and only the CLI's own log, a failed preflight every few seconds, said why.
@@ -1255,9 +1286,16 @@ impl AccountWait {
                     checks: 1,
                     step: step.map(str::to_owned),
                 });
+                // Only the CLI's own causes are its preflight's; OpenBot's own wait asks no CLI.
+                let why = match *cause {
+                    "engine_not_answering" | "own_machine" => {
+                        format!("no engine answers yet ({cause}), so the CLI is not asked")
+                    }
+                    cause => format!("the CLI's preflight says {cause}"),
+                };
                 return Some(format!(
-                    "[account] waiting for the engine before the sign-in check: the CLI's \
-                     preflight says {cause}; install step: {step_said}"
+                    "[account] waiting for the engine before the sign-in check: {why}; install \
+                     step: {step_said}"
                 ));
             };
             wait.checks += 1;
@@ -2672,6 +2710,15 @@ impl Limits {
         Self::for_action(Action::Start)
     }
 
+    /// `local renew`: one request to Ops, then, on a running stack, the backend's API restarted
+    /// with the new licence and waited on for up to five and a half minutes by the CLI itself.
+    pub fn for_renew() -> Self {
+        Self {
+            timeout: Duration::from_secs(10 * 60),
+            ..Self::for_action(Action::Status)
+        }
+    }
+
     /// The CopilotKit account sign-in waits on a person approving it in their browser.
     pub fn for_account_sign_in() -> Self {
         Self {
@@ -2997,6 +3044,21 @@ pub fn engine_known() -> bool {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_some()
+}
+
+/// How long the engine has to answer `engine_answers_now` before it counts as not answering.
+const ENGINE_PROBE_LIMIT: Duration = Duration::from_secs(5);
+
+/**
+Whether the engine OpenBot runs on answers right now: the engine's own `version`, a local call that
+sends nothing anywhere and starts no CLI. False when no engine is known yet (`use_engine`).
+*/
+pub fn engine_answers_now() -> bool {
+    let address = ENGINE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    address.is_some_and(|address| address.responds_within(ENGINE_PROBE_LIMIT) == Some(true))
 }
 
 /// What the CLI is told about its engine. Addresses and a name; nothing here is a secret.
@@ -3636,7 +3698,7 @@ fn logs_its_ending(arguments: &[&str]) -> bool {
         arguments,
         [
             "local",
-            "setup" | "start" | "update" | "stop" | "delete" | "connect",
+            "setup" | "start" | "update" | "stop" | "delete" | "connect" | "renew",
             ..
         ]
     )
@@ -6137,12 +6199,66 @@ pub fn shown_sign_in_page(attempt: &str) -> Option<SignInPage> {
         .map(|(_, page)| page.clone())
 }
 
-/// The evaluation agreement against the installed CLI.
+/// The evaluation agreement against the installed CLI, asked only while its engine answers
+/// (`terms_once_engine_answers`).
 pub fn terms_installed(attempt: &str) -> Result<Terms, Failure> {
-    let attempt = Attempt::register(attempt);
-    one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+    terms_once_engine_answers(engine_answers_now, || {
+        let attempt = Attempt::register(attempt);
+        one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+            let cli = installed()?;
+            terms(&cli, limits, &attempt.0)
+        })
+    })
+}
+
+/**
+The agreement from the CLI, asked only once the engine answers (`engine_answers`); until then, that
+the engine is not ready, with no CLI started.
+
+`onboard local-terms` runs the CLI's Docker preflight first and records it in the CLI's usage data
+each time. The Account step asks every few seconds while it waits for an engine, and with none
+answering every ask was a failed preflight in the CLI's usage data, up to 1,800 an hour from one Mac.
+Podman Desktop and Rancher
+Desktop wait the same way: a cheap check of the engine on a timer, and the heavier work only once
+it answers.
+*/
+pub fn terms_once_engine_answers(
+    engine_answers: impl FnOnce() -> bool,
+    ask_the_cli: impl FnOnce() -> Result<Terms, Failure>,
+) -> Result<Terms, Failure> {
+    if !engine_answers() {
+        return Ok(Terms::EngineNotReady {
+            cause: "engine_not_answering",
+        });
+    }
+    ask_the_cli()
+}
+
+/// `local renew` for `stack`, with the agreement version the person accepted when they accepted one
+/// (`renew_arguments`).
+pub fn renew(
+    cli: &PinnedCli,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+    limits: Limits,
+    cancel: &Cancel,
+) -> Result<Report, Failure> {
+    let (code, bytes) = execute(cli, &renew_arguments(stack, accepted), None, limits, cancel)?;
+    normalize_renew(code, &bytes)
+}
+
+/// `local renew` against the installed CLI, after any call already running has finished.
+pub fn renew_installed(
+    attempt: &str,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+) -> Result<Report, Failure> {
+    let id = attempt;
+    let attempt = Attempt::register(id);
+    one_at_a_time(&attempt.0, Limits::for_renew(), |limits| {
+        let _trail = Trail::begin(id, TrailKind::Other);
         let cli = installed()?;
-        terms(&cli, limits, &attempt.0)
+        renew(&cli, stack, accepted, limits, &attempt.0)
     })
 }
 
@@ -7249,6 +7365,90 @@ mod tests {
             )
         );
         assert_eq!(fixture.cwd(), installation.canonicalize().unwrap());
+    }
+
+    /// `local renew`, as the CLI pinned in `desktop/intelligence-cli.json` prints it
+    /// (Intelligence `apps/cli/src/commands/local.ts`, the `renew` action).
+    fn renewed(applied: bool) -> String {
+        json!({
+            "version": 1,
+            "command": "local renew",
+            "status": "completed",
+            "stack": envelope()["stack"],
+            "renewal": { "applied": applied },
+            "nextAction": if applied { Value::Null } else { json!({ "reason": "stack_stopped" }) },
+            "error": null,
+            "diagnostics": []
+        })
+        .to_string()
+    }
+
+    /// An expired licence was a dead end: nothing in OpenBot asked CopilotKit for a new one, so
+    /// Retry read the same expired licence forever (a dogfooding Mac, 1.2.7 to 1.2.18). `local
+    /// renew` asks first with no acceptance, which renews only where none is required, and passes
+    /// an agreement version only when the person accepted it.
+    #[test]
+    fn renew_asks_for_the_stack_and_passes_only_an_accepted_agreement() {
+        let stack = StackId::parse("local-abc123").unwrap();
+        let blocked =
+            setup_blocked("eula_acceptance_required").replace("local setup", "local renew");
+        let fixture = Fixture::new("local-eval-renew-blocked", &format!("2\n{blocked}"));
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            None,
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Blocked);
+        assert_eq!(report.reason, Some(Reason::EulaAcceptanceRequired));
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--json"
+        );
+
+        let fixture = Fixture::new(
+            "local-eval-renew-accepted",
+            &format!("0\n{}", renewed(false)),
+        );
+        let version = EulaVersion::parse("developer-edition-2026-10-01-web").unwrap();
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            Some(&version),
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Completed);
+        assert_eq!(report.stack.unwrap().id.as_str(), "local-abc123");
+        // A renewal says nothing about the licence itself: the status after it does.
+        assert_eq!(report.licence, Licence::Unknown);
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--accept-eula-version\ndeveloper-edition-2026-10-01-web\n--json"
+        );
+        // How it ended is in the log, as for every call that changes the stack.
+        assert!(last_ending().is_some_and(|entry| entry.starts_with("[local renew] finished")));
+
+        // Another command's report is not a renewal.
+        assert_eq!(
+            normalize_renew(
+                0,
+                renewed(true)
+                    .replace("local renew", "local start")
+                    .as_bytes()
+            ),
+            Err(Failure::UnexpectedCommand)
+        );
+        // Signed out: the CLI's own reason, so the window offers the sign-in.
+        let signed_out =
+            setup_blocked("authentication_required").replace("local setup", "local renew");
+        assert_eq!(
+            normalize_renew(2, signed_out.as_bytes()).unwrap().reason,
+            Some(Reason::AuthenticationRequired)
+        );
     }
 
     /// The ending `execute_watching` logged on this thread, taken.
@@ -11605,6 +11805,67 @@ overlay 164506208 20481024 135620148 14% /
                 "[account] sign-in check failed after 1.0s: Timeout",
             ]
         );
+        // OpenBot's own wait, where no CLI was asked, is not put down to the CLI's preflight.
+        let mut wait = AccountWait::default();
+        assert_eq!(
+            wait.heard(
+                start,
+                took,
+                &Ok(Terms::EngineNotReady {
+                    cause: "engine_not_answering"
+                }),
+                None
+            )
+            .as_deref(),
+            Some(
+                "[account] waiting for the engine before the sign-in check: no engine answers yet \
+                 (engine_not_answering), so the CLI is not asked; install step: none running"
+            )
+        );
+    }
+
+    /**
+    Macs ran `onboard local-terms` up to 1,800 times an hour, each a Docker preflight the CLI records
+    in its usage data, mostly failed: the Account step asked every 2 seconds while no engine
+    answered, and with Install stopped and the window closed (it only hides) it never stopped. The
+    CLI is now started only once the engine answers. An idle half hour of the window's asks with no
+    engine, through the real CLI process path, starts the CLI not once; the first ask after the
+    engine answers starts it once.
+    */
+    #[test]
+    fn an_idle_account_step_with_no_engine_never_starts_the_cli() {
+        let no_engine =
+            include_str!("../test-fixtures/local-eval/onboard-local-terms-no-engine.json").trim();
+        let required = r#"{"command":"onboard local-terms","status":"required","accepted":false,"version":"v1","url":"https://copilotkit.ai/legal/developer-edition","organizationName":"CopilotKit"}"#;
+        // The CLI's own answer with no engine: its preflight failed, and it said so in usage data.
+        let fixture = Fixture::new(
+            "local-eval-terms-idle",
+            &format!("sequence\n0\n{no_engine}"),
+        );
+        let cli = fixture.cli();
+        let cancel = Cancel::default();
+        let engine_answers = std::cell::Cell::new(false);
+        let ask = || {
+            terms_once_engine_answers(
+                || engine_answers.get(),
+                || terms(&cli, short(Duration::from_secs(30)), &cancel),
+            )
+        };
+        // Half an hour of the window asking every 2 seconds, the most often it ever has.
+        for _ in 0..(30 * 60 / 2) {
+            assert!(matches!(ask(), Ok(Terms::EngineNotReady { .. })));
+        }
+        assert_eq!(fixture.calls(), 0, "the CLI ran while no engine answered");
+
+        // The engine answers, and the CLI's preflight passes.
+        std::fs::write(
+            fixture.root.join("scenario"),
+            format!("sequence\n0\n{required}"),
+        )
+        .unwrap();
+        engine_answers.set(true);
+        assert!(matches!(ask(), Ok(Terms::Required { .. })));
+        assert_eq!(fixture.calls(), 1);
     }
 
     /**

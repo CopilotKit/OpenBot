@@ -92,7 +92,10 @@ import {
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useBrokerCameBackFailed } from "@/lib/connections/broker-return";
+import {
+  BROKER_SIGN_IN_FAILED,
+  useBrokerCameBackFailed,
+} from "@/lib/connections/broker-return";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
@@ -1011,12 +1014,11 @@ export function PluginPage({
       !brokeredAccount.connected &&
       brokeredAccount.kind !== "fields" ? (
         <ConnectRefusedNotice
-          app={title}
           appKey={key}
           className="mb-6"
           onConnect={brokeredAccount.connect}
           pending={brokeredAccount.connecting}
-          reason="unfinished"
+          text={BROKER_SIGN_IN_FAILED}
         />
       ) : null}
 

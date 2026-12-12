@@ -1,5 +1,10 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
@@ -53,6 +58,8 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import {
+  BROKER_SIGN_IN_FAILED,
+  brokerReportedFailure,
   useBrokerCameBackFailed,
   useDropBrokerReturn,
 } from "@/lib/connections/broker-return";
@@ -242,7 +249,7 @@ function AppConnectionPage({
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
-   * Its only sender is the per-action verifier's redirect (`server/src/plugins/routes.ts`), so it is
+   * Its only sender is the per-action verifier's redirect (the server), so it is
    * a report of a consent that has just completed — news exactly once. Left in the address bar it is
    * read again on every reload and back-navigation, and "You just authorized X" is redrawn about a
    * consent that may be hours old. That is the omission the Connections list closed for its own
@@ -278,7 +285,13 @@ function AppConnectionPage({
   const setup = useQuery(appSetupQueryOptions());
   const connections = useQuery(connectionsQueryOptions());
   // A refusal is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
-  const [notice, setNotice] = useState<Failure | null>(null);
+  // An app's broker that sent the person back saying the sign-in failed is said here too.
+  const { searchStr } = useLocation();
+  const [notice, setNotice] = useState<Failure | null>(() =>
+    brokerReportedFailure(searchStr)
+      ? { message: BROKER_SIGN_IN_FAILED }
+      : null,
+  );
 
   // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
   const consent = useConsentTab();
@@ -575,6 +588,15 @@ function AppConnectionPage({
      */
     checkable: connection?.checkable ?? false,
   });
+  /*
+   * The broker's failed return said with Connect again, only while the directory says the account
+   * isn't live, so the address can never make the page claim something the directory doesn't. A
+   * key-entry app has no sign-in to start again; it keeps the plain sentence.
+   */
+  const brokerSaysAgain =
+    brokerFailed &&
+    !brokeredAccount.connected &&
+    brokeredAccount.kind !== "fields";
 
   /*
    * BOTH READS ARE WAITED FOR, BECAUSE EVERY FACT THE BROKERED ROW BELOW DRAWS COMES FROM THE SECOND
@@ -780,21 +802,22 @@ function AppConnectionPage({
         description="Bots use this as you, and see only what you can see."
         title={server.title}
       >
-        {shownNotice ? (
+        {shownNotice &&
+        !(
+          shownNotice.message === BROKER_SIGN_IN_FAILED &&
+          (brokerSaysAgain || brokeredAccount.connected)
+        ) ? (
           <p className="break-words text-destructive text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
         ) : null}
 
-        {brokerFailed &&
-        !brokeredAccount.connected &&
-        brokeredAccount.kind !== "fields" ? (
+        {brokerSaysAgain ? (
           <ConnectRefusedNotice
-            app={server.title}
             appKey={key}
             onConnect={brokeredAccount.connect}
             pending={brokeredAccount.connecting}
-            reason="unfinished"
+            text={BROKER_SIGN_IN_FAILED}
           />
         ) : null}
 
@@ -1094,7 +1117,7 @@ function AppConnectionPage({
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(connection.connectedAt).toLocaleString()}
+                  {formatDateTime(connection.connectedAt)}
                 </span>
               </ItemActions>
             </Item>

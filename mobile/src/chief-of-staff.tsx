@@ -9,6 +9,7 @@ import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  coveredBotLooking,
   coversLine,
   offLine,
   ROUTES,
@@ -16,7 +17,6 @@ import {
   SCHEDULE_REACHES,
   SCHEDULES,
   scheduleLabel,
-  showsProactivityOn,
   usedLine,
   WHAT_IT_IS,
 } from "./proactivity";
@@ -184,8 +184,15 @@ export function TimeZoneNotice({
   );
 }
 
+/** Each answer's badge tone, as the web app colours it: on is success, paused needs the person, off is muted. */
+const LOOKING_TONE = {
+  on: "positive",
+  paused: "caution",
+  off: "neutral",
+} as const;
+
 /**
- * One Bot the Chief of Staff can cover: its orb and name, whether it already has proactivity on of its own, whose it
+ * One Bot the Chief of Staff can cover: its orb and name, whether it looks of its own (on, paused or off), whose it
  * is and when the person last used it, and a switch. Stacked for the phone: where what it raises goes is a row of its
  * own under it, asked only while it is covered, since a Bot switched off reports nowhere.
  */
@@ -204,6 +211,7 @@ function CoverageRow({
   off: string | null;
   onEnabled: (enabled: boolean) => void;
 }) {
+  const looking = coveredBotLooking(bot, off);
   return (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
       <View className="size-8 items-center justify-center">
@@ -214,8 +222,8 @@ function CoverageRow({
           <Text variant="label" numberOfLines={1} className="shrink">
             {bot.name}
           </Text>
-          {showsProactivityOn(bot, off) ? (
-            <Badge tone="positive">Proactivity on</Badge>
+          {looking ? (
+            <Badge tone={LOOKING_TONE[looking.tone]}>{looking.label}</Badge>
           ) : null}
         </View>
         <Text variant="caption" tone="muted" numberOfLines={1}>

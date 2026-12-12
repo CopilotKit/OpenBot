@@ -1,7 +1,15 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -129,7 +137,24 @@ const cardsOf = (container: HTMLElement) => [
 /** Anything that reads as a secret: a key's start, a token, a password. */
 const SECRET = /(ob_|sk-|api[_-]?key=|password|token)/i;
 
+/*
+ * The calls' dates are fixed (settings-tool-cards-mine.calls.ts), and the card says a browser's last
+ * use as a relative time. On the wall clock that read "2 days ago" when this was written and "last
+ * week" on 2026-12-10, which no "... ago" line matches. The clock is pinned near the calls' dates,
+ * as the voice-call test pins its own (#3427).
+ */
+const CALLS_NOW = new Date("2026-12-06T12:00:00.000Z");
+
 test("what you've connected is listed as your screens list it, by labels only", async () => {
+  setSystemTime(CALLS_NOW);
+  try {
+    await connectionsListed();
+  } finally {
+    setSystemTime();
+  }
+});
+
+async function connectionsListed() {
   const view = draw("connections");
   await view.findByText("Your connections");
   const [list] = cardsOf(view.container);
@@ -150,6 +175,17 @@ test("what you've connected is listed as your screens list it, by labels only", 
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
   expect(card.getByText("Needs attention. Reconnect it on Apps.")).toBeTruthy();
+  // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
+  for (const [id, name] of [
+    ["google-drive", "Google Drive"],
+    ["composio-linear", "Linear"],
+  ] as const) {
+    const row = list.querySelector<HTMLElement>(`[data-own="${id}"]`);
+    if (!row) throw new Error(`no row for ${name}`);
+    expect(
+      within(row).getByRole("button", { name: `Connect ${name}` }),
+    ).toBeTruthy();
+  }
   expect(card.getByText("Anthropic")).toBeTruthy();
   expect(card.getByText("Nightly report")).toBeTruthy();
   expect(card.getByText(/Never used/)).toBeTruthy();
@@ -165,7 +201,7 @@ test("what you've connected is listed as your screens list it, by labels only", 
   expect(card.getByText("Open Apps")).toBeTruthy();
   // Labels only: nothing on the card reads as a key, a token or a password.
   expect(list.textContent ?? "").not.toMatch(SECRET);
-});
+}
 
 test("revoking an API key waits on you with what stops, then says it was revoked", async () => {
   const view = draw("connections");
@@ -178,7 +214,7 @@ test("revoking an API key waits on you with what stops, then says it was revoked
   expect(waiting.getByText("Anything that uses this key.")).toBeTruthy();
   // Asked every time: no standing answer.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   const [, revoked, disconnected, refused] = cardsOf(view.container).map(
@@ -239,7 +275,7 @@ test("a Bot's signed-in sites read as its Computer page's Signed in list, and si
   expect(waiting.getByText("Scout's browser: github.com")).toBeTruthy();
   expect(waiting.getByText("Signed in")).toBeTruthy();
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   // Done: titled as the page's own button, with the Bot's Computer page one press away.

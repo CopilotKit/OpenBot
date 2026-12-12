@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   conversationPage,
@@ -403,7 +404,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const PAGES = [
   { name: "every-bot-board", path: "/every-bot" },
@@ -443,13 +444,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = route.request().url();
     const path = new URL(url).pathname;
     if (path === "/board.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

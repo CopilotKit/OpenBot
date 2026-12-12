@@ -12,10 +12,13 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { BotPage } from "@/components/bot-profile/bot-tabs";
+import { ChiefOfStaffActivityScreen } from "@/components/chief-of-staff/activity-screen";
 import { ChiefOfStaffScheduleScreen } from "@/components/chief-of-staff/schedule-screen";
 import { ChiefOfStaffSettingsPage } from "@/components/chief-of-staff/settings-page";
+import { ChiefOfStaffTasksTab } from "@/components/chief-of-staff/tasks-tab";
 import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { TaskListEntry } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -35,6 +38,9 @@ import {
  *   the two that once said two clocks on one screen; its Schedule screen; and its status card in a
  *   conversation, as `manage_chief_of_staff` draws it.
  * - `bot`: a Bot's Proactivity tab, a Bot that reports to that Chief of Staff and looks on its schedule.
+ * - `tasks`: the Chief of Staff's page on its Tasks tab, its status line ("Last looked 10:02 AM") over
+ *   what needs the person, each raised a while ago, and what was done.
+ * - `activity`: the Chief of Staff's Activity screen, its looks and what each held back.
  *
  * The person's kept zone is the morning brief's (getMorningBriefSettings), as the server answers it.
  */
@@ -67,6 +73,38 @@ const chief = {
 };
 
 const bot = { id: BOT, name: "Inbox Bot", avatarSeed: "inbox" };
+
+/** One row of the Tasks list, as api/openapi/tasks.yaml answers it. */
+function task(
+  id: string,
+  title: string,
+  state: TaskListEntry["state"],
+  given: Partial<TaskListEntry>,
+): TaskListEntry {
+  return {
+    kind: id.startsWith("task:") ? "task" : "item",
+    sourceId: id,
+    id,
+    state,
+    speed: "today",
+    rank: 1,
+    title,
+    detail: null,
+    ask: state === "needs_you" ? "Decision" : null,
+    bots: [{ ...bot, role: "holder" }],
+    taskId: null,
+    conversationId: null,
+    link: null,
+    sourceApp: null,
+    waitingOn: null,
+    looksDone: null,
+    returnedAt: null,
+    raisedAt: at(-1),
+    updatedAt: at(-1),
+    doneAt: null,
+    ...given,
+  } as TaskListEntry;
+}
 
 const answers: Record<string, unknown> = {
   [`${ORG}/people/me/morning-brief`]: {
@@ -139,6 +177,25 @@ const answers: Record<string, unknown> = {
   [`${ORG}/bots/${BOT}/check-in-note`]: { checkInNote: null },
   [`${ORG}/bots/${BOT}/check-in-pause`]: { pause: null },
   [`${ORG}/people/me/preferences`]: { proactive: "on", skin: "openbot" },
+  [`${ORG}/people/me/task-list`]: {
+    entries: [
+      task("item:1", "Reply to the Acme renewal before Friday", "needs_you", {
+        raisedAt: at(-1.5),
+      }),
+      task("item:2", "Pick a venue for the offsite", "needs_you", {
+        raisedAt: at(-26),
+      }),
+      task("task:3", "Draft the Q4 board summary", "being_handled", {
+        raisedAt: at(-4),
+      }),
+      task("item:4", "Confirm the dentist on Tuesday", "done", {
+        raisedAt: at(-5),
+        doneAt: at(-0.5),
+      }),
+    ],
+    counts: { needsYou: 2, beingHandled: 1, done: 1, now: 0 },
+    nextCursor: null,
+  },
   [`${ORG}/routines`]: { routines: [], nextCursor: null },
   [`${ORG}/goals`]: { goals: [], nextCursor: null },
 };
@@ -208,6 +265,16 @@ const router = createRouter({
         ) : null}
       </Page>
     )),
+    page("/chief-of-staff/tasks", () => (
+      <Page>
+        <ChiefOfStaffTasksTab />
+      </Page>
+    )),
+    page("/chief-of-staff/activity", () => (
+      <Page>
+        <ChiefOfStaffActivityScreen />
+      </Page>
+    )),
     page("/bots/$agentId/proactivity", () => (
       <Page>
         <BotPage agentId={BOT} tab="proactivity">
@@ -218,7 +285,11 @@ const router = createRouter({
   ]),
   history: createMemoryHistory({
     initialEntries: [
-      view === "bot" ? `/bots/${BOT}/proactivity` : "/chief-of-staff/settings",
+      view === "bot"
+        ? `/bots/${BOT}/proactivity`
+        : view === "tasks" || view === "activity"
+          ? `/chief-of-staff/${view}`
+          : "/chief-of-staff/settings",
     ],
   }),
 });

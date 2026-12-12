@@ -341,7 +341,7 @@ test("A Claude proxy that refuses a system message mid-thread: the job carries o
 test("Every model is reminded, in the form its provider takes: a system message to GPT, a note in the person's turn to Gemini and to a Claude without mid-thread system messages", async () => {
   const cases: [Provider, string, "system" | "turn"][] = [
     ["openai", "gpt-4.1", "system"],
-    ["google", "gemini-2.5-pro", "turn"],
+    ["google", "gemini-3.1-pro-preview", "turn"],
     ["anthropic", "claude-sonnet-5", "turn"],
   ];
   for (const [provider, model, form] of cases) {

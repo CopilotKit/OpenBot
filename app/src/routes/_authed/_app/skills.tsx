@@ -4,6 +4,7 @@ import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
+import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { skillListQueryOptions } from "@/lib/skills/queries";
 
@@ -44,6 +45,8 @@ export const Route = createFileRoute("/_authed/_app/skills")({
       agentListQueryOptions(),
       agentListQueryOptions(true),
       browserStateQueryOptions(),
+      // Whether the organization has Learning, so its sections never come and go.
+      learningOfferedQueryOptions(),
     ]),
   component: SkillsRoute,
 });

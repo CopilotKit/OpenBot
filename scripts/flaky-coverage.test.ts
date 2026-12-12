@@ -5,16 +5,16 @@ import { join } from "node:path";
 import { testSteps } from "./flaky-coverage";
 
 /**
- * Every step that runs tests in a workflow the merge queue waits on runs them under the flaky-test
+ * Every step that runs tests in a workflow a pull request waits on runs them under the flaky-test
  * quarantine (scripts/flaky-coverage.ts): a failed test runs once more, a fail-then-pass is noted
  * and gets its issue, and a test set aside does not fail the job. Regression: the API spec's
  * AsyncAPI check, the startup check and the compose config ran `bun test` bare, so a flake there
- * failed `verify` and ejected the merge group, and scripts/ci-watch.ts could only open a "Flaky job"
+ * failed `verify` and held the pull request, and scripts/ci-watch.ts could only open a "Flaky job"
  * issue for it, which sets nothing aside (#2554, "Flaky job: CI / API spec").
  */
 
 /**
- * The workflows that run tests on every change: CI, whose `verify` is the merge queue's one
+ * The workflows that run tests on every change: CI, whose `verify` is a pull request's one
  * required check (ci-changes.ts), and Desktop with the build it calls, whose Rust tests run under
  * cargo-nextest and whose failures redden main.
  */

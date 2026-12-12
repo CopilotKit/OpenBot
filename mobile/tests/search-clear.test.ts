@@ -7,9 +7,12 @@
  * source and fails on any search field drawn outside those two files. The screens need a phone, so their
  * source is read.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const mobile = join(import.meta.dir, "..");
 

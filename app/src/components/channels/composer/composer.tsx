@@ -82,6 +82,7 @@ import {
   toDraft,
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
+import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
   isPastedText,
@@ -252,6 +253,12 @@ export type ComposerProps = {
    * structured data instead of something it would have to re-parse out of the text.
    */
   onSubmit?: (draft: ComposerDraft) => void | Promise<void>;
+  /**
+   * Told which Bot the message in the box goes to whenever that changes: the locked Bot, the one
+   * named with `@`, or null for nobody yet. For a screen that shows something about that Bot
+   * before sending, such as the model its first message runs on.
+   */
+  onAddressedChange?: (agentId: string | null) => void;
   /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
@@ -524,6 +531,7 @@ export function Composer({
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
+  onAddressedChange,
   onQueue,
   onStop,
   disabled = false,
@@ -1563,6 +1571,28 @@ export function Composer({
     return () => document.removeEventListener("paste", handlePaste, true);
   }, [canAttach, stageFiles, takeFiles, queuedAttachmentCount]);
 
+  /*
+   * A LINE THE BROWSER MADE KEEPS ITS LINE BREAK (see `line-breaks.ts`). Text set in the box in one
+   * go with a line break in it arrives as a block, which PromptArea reads as no break at all, so the
+   * lines ran together in the box, in what was sent and in the transcript. Turned into line breaks
+   * in the CAPTURE phase on the document, before PromptArea's own `onInput` reads the box.
+   */
+  useEffect(() => {
+    const handleInput = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.isContentEditable ||
+        !containerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      keepLinesAsTyped(target);
+    };
+    document.addEventListener("input", handleInput, true);
+    return () => document.removeEventListener("input", handleInput, true);
+  }, []);
+
   /** A paste was just put back in the box, and the caret is owed after it (the effect below). */
   const pasteCaretOwed = useRef(false);
 
@@ -1942,6 +1972,12 @@ export function Composer({
       lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
     [lockedAgent, staged, value],
   );
+  const addressed = draft.agentId;
+  const onAddressedChangeRef = useRef(onAddressedChange);
+  onAddressedChangeRef.current = onAddressedChange;
+  useEffect(() => {
+    onAddressedChangeRef.current?.(addressed);
+  }, [addressed]);
   /** What the editor shows: the words, started by the locked Bot's chip wherever it went. */
   const shownValue = useMemo(
     () => withLocked(value, lockedAgent),

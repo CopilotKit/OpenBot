@@ -12,7 +12,7 @@
  * answers an authorization request straight away for whoever it is signed in as unless asked `prompt=login`, asks the
  * person otherwise, and is signed out by the end-session address. iOS's (`preferEphemeralSession`): private, starting
  * with nobody and keeping nobody. The back end's own test of those two addresses, against the real server, is
- * server/tests/hosted-sign-out.integration.test.ts.
+ * the server's tests.
  */
 
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";

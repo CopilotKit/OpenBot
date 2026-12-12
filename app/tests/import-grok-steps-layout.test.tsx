@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { GROK_BOT_EXPORT_PROMPT } from "@/components/imports/sources/grok-bot";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Grok and Grok Bot steps in a real browser, as the import screen shows them above its upload:
@@ -105,7 +107,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -123,12 +125,12 @@ async function open(
       : {}),
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/steps.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -181,24 +183,28 @@ describe.skipIf(!asked)("the Grok and Grok Bot steps", () => {
 
             // Grok: three steps, and the data page opens in a tab of its own.
             const grok = page.locator('[data-source-steps="grok"]');
-            expect(await grok.locator("ol > li").count()).toBe(3);
+            await expectSettled(() => grok.locator("ol > li").count()).toBe(3);
             const link = grok.getByRole("link", {
               name: "Open accounts.x.ai/data",
             });
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toBe(
               "https://accounts.x.ai/data",
             );
-            expect(await link.getAttribute("target")).toBe("_blank");
+            await expectSettled(() => link.getAttribute("target")).toBe(
+              "_blank",
+            );
 
             // Grok Bot: the prompt, whole, scrolling in its own box inside the column.
             const bot = page.locator('[data-source-steps="grok-bot"]');
-            expect(await bot.locator("ol > li").count()).toBe(3);
+            await expectSettled(() => bot.locator("ol > li").count()).toBe(3);
             // Named by its caption, as a figure is.
             const figure = bot.getByRole("figure", {
               name: "Prompt for each Bot",
             });
             const prompt = figure.locator("pre[data-prompt-text]");
-            expect(await prompt.textContent()).toBe(GROK_BOT_EXPORT_PROMPT);
+            await expectSettled(() => prompt.textContent()).toBe(
+              GROK_BOT_EXPORT_PROMPT,
+            );
             const box = await prompt.evaluate((element) => {
               const rect = element.getBoundingClientRect();
               return {
@@ -216,12 +222,10 @@ describe.skipIf(!asked)("the Grok and Grok Bot steps", () => {
             // Copy puts the whole prompt on the clipboard, and says so. Only Chromium lets a test
             // grant the clipboard; WebKit's answer is the browser's, not the button's.
             const copy = bot.getByRole("button", { name: "Copy the prompt" });
-            expect(await copy.isVisible()).toBe(true);
+            await expectSettled(() => copy.isVisible()).toBe(true);
             if (engine === "chromium") {
               await copy.click();
-              await copy
-                .filter({ hasText: "Copied" })
-                .waitFor({ timeout: 5_000 });
+              await copy.filter({ hasText: "Copied" }).waitFor();
               expect(
                 await page.evaluate(() => navigator.clipboard.readText()),
               ).toBe(GROK_BOT_EXPORT_PROMPT);

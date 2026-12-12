@@ -113,8 +113,8 @@
         align-items: center;
         justify-content: center;
         padding: 1rem;
-        background: var(--background, oklch(0.985 0 0));
-        color: var(--foreground, oklch(0.179 0.02 252.2));
+        background: var(--background, oklch(0.986 0 0));
+        color: var(--foreground, oklch(0.179 0.0108 272));
         font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
         font-size: 1rem;
         line-height: 1.5rem;
@@ -122,24 +122,24 @@
         -webkit-font-smoothing: antialiased;
       }
       .dark #openbot-boot {
-        background: var(--background, oklch(0.179 0.02 252.2));
-        color: var(--foreground, oklch(0.962 0.011 252.1));
+        background: var(--background, oklch(0.172 0.0032 286));
+        color: var(--foreground, oklch(0.962 0.002 286));
       }
       /* Opened by OpenBot Desktop's setup, which faded out to the sidebar's ground (styles.css). */
       html[data-from-setup] #openbot-boot {
-        background: var(--sidebar, oklch(0.936 0.009 264.5));
+        background: var(--sidebar, oklch(0.911 0.006 272));
       }
       html[data-from-setup].dark #openbot-boot {
-        background: var(--sidebar, oklch(0.113 0.011 251.8));
+        background: var(--sidebar, oklch(0.14 0.002 286));
       }
       #openbot-boot [data-boot-loading] {
         margin: 0;
         font-size: 0.875rem;
         line-height: 1.25rem;
-        color: var(--muted-foreground, oklch(0.46 0.014 248.1));
+        color: var(--muted-foreground, oklch(0.46 0.0078 272));
       }
       .dark #openbot-boot [data-boot-loading] {
-        color: var(--muted-foreground, oklch(0.719 0.012 252.1));
+        color: var(--muted-foreground, oklch(0.719 0.0022 286));
       }
       #openbot-boot [data-boot-failed] {
         display: flex;
@@ -170,11 +170,11 @@
         margin: 0.75rem 0 0;
         font-size: 0.875rem;
         line-height: 1.25rem;
-        color: var(--muted-foreground, oklch(0.46 0.014 248.1));
+        color: var(--muted-foreground, oklch(0.46 0.0078 272));
         text-wrap: balance;
       }
       .dark #openbot-boot [data-boot-failed] p {
-        color: var(--muted-foreground, oklch(0.719 0.012 252.1));
+        color: var(--muted-foreground, oklch(0.719 0.0022 286));
       }
       #openbot-boot button {
         box-sizing: border-box;
@@ -184,7 +184,7 @@
         padding: 0 0.625rem;
         border: 1px solid transparent;
         border-radius: var(--radius-md, 0.5rem);
-        background: var(--primary, oklch(0.179 0.02 252.2));
+        background: var(--primary, oklch(0.179 0.0108 272));
         color: var(--primary-foreground, oklch(1 0 0));
         font: inherit;
         font-size: 0.875rem;
@@ -196,22 +196,22 @@
         transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
       }
       .dark #openbot-boot button {
-        background: var(--primary, oklch(0.962 0.011 252.1));
-        color: var(--primary-foreground, oklch(0.179 0.02 252.2));
+        background: var(--primary, oklch(0.962 0.002 286));
+        color: var(--primary-foreground, oklch(0.172 0.0032 286));
       }
       #openbot-boot button:hover {
-        background: color-mix(in oklch, var(--primary, oklch(0.179 0.02 252.2)) 80%, transparent);
+        background: color-mix(in oklch, var(--primary, oklch(0.179 0.0108 272)) 80%, transparent);
       }
       .dark #openbot-boot button:hover {
-        background: color-mix(in oklch, var(--primary, oklch(0.962 0.011 252.1)) 80%, transparent);
+        background: color-mix(in oklch, var(--primary, oklch(0.962 0.002 286)) 80%, transparent);
       }
       #openbot-boot button:focus-visible {
-        border-color: var(--ring, oklch(0.607 0.09 271.7));
-        box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.607 0.09 271.7)) 50%, transparent);
+        border-color: var(--ring, oklch(0.567 0.1585 275.2));
+        box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.567 0.1585 275.2)) 50%, transparent);
       }
       .dark #openbot-boot button:focus-visible {
-        border-color: var(--ring, oklch(0.607 0.09 271.7));
-        box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.607 0.09 271.7)) 50%, transparent);
+        border-color: var(--ring, oklch(0.61 0.1585 275.2));
+        box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring, oklch(0.61 0.1585 275.2)) 50%, transparent);
       }
     </style>
     <script>

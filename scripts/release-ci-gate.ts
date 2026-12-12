@@ -25,8 +25,7 @@
  * carries main's tree at a commit is that commit's tree.
  *
  * A commit's CI passed when one run that tested it finished with every job succeeded or skipped:
- * ci.yml for a push to this repository's main or main's merge queue at exactly that commit, or a
- * Publish release run at that commit whose own `checks` ran and passed. A pull request's run tests a
+ * ci.yml for a push to this repository's main at exactly that commit, or a Publish release run at that commit whose own `checks` ran and passed. A pull request's run tests a
  * merge of the PR rather than the commit, so it never counts, and neither does the current run. A run
  * still in progress on an older commit is waited for, up to MAX_WAIT_SECONDS; the release commit's
  * own push run is not, since waiting for it only starts the same suite later.
@@ -46,12 +45,14 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { browserJobOf, discoveryLine } from "./browser-files";
 import {
   byEngine,
   isBunTest,
   type TestsByEngine,
   unusualPath,
 } from "./ci-changes";
+import { GH } from "./gh";
 import { VERSION_ONLY_RULES } from "./release-candidate-check";
 
 /** The workflow whose runs stand in for the release commit's own checks. */
@@ -211,16 +212,13 @@ export type CiState =
   | { state: "running"; run: CiRun }
   | { state: "none"; reason: string };
 
-/** The branch main's merge queue builds each group on, one per group. */
-export const MAIN_QUEUE_BRANCH = "gh-readonly-queue/main/";
-
 const sameRepository = (run: CiRun, repository: string) =>
   run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase();
 
 /**
  * Whether a run of ci.yml in this repository tested exactly `sha` as main has it: main's own run for
- * the push, or the merge queue's run of the group that became that commit. The queue merges the very
- * commit it tested (the run's head_sha is the commit main moves to), so its run is main's tree.
+ * the push, which runs every check (scripts/ci-changes.ts). A pull request's run tests a merge of the
+ * PR onto an older main, never main's tree, so it never counts.
  */
 export function testedMainAt(
   run: CiRun,
@@ -231,9 +229,8 @@ export function testedMainAt(
     run.path === CI_WORKFLOW &&
     run.head_sha === sha &&
     sameRepository(run, repository) &&
-    ((run.event === "push" && run.head_branch === "main") ||
-      (run.event === "merge_group" &&
-        (run.head_branch ?? "").startsWith(MAIN_QUEUE_BRANCH)))
+    run.event === "push" &&
+    run.head_branch === "main"
   );
 }
 
@@ -373,27 +370,39 @@ const importName = (path: string) =>
 export const WEBKIT_JOB = "app-browser-webkit";
 
 /**
- * The app's tests CI's WebKit job runs, as its steps name them in ci.yml. A file runs in WebKit
- * there by being on this list, not by anything in the file, so the list is read rather than
- * guessed. A workflow this cannot find the list in throws, and the full suite runs.
+ * The app's tests CI's WebKit job runs, as its steps say in ci.yml: the files a step names, and
+ * the files its discovery line finds (scripts/browser-files.ts), worked out with the same function
+ * on this tree. A workflow this cannot find the list in throws, and the full suite runs.
  */
-export function webkitList(ciWorkflow: string | undefined): Set<string> {
+export function webkitList(
+  ciWorkflow: string | undefined,
+  read: (path: string) => string | undefined,
+): { has: (file: string) => boolean } {
   if (ciWorkflow === undefined) throw new Error(`${CI_WORKFLOW} is missing`);
   const workflow = Bun.YAML.parse(ciWorkflow) as {
     jobs?: Record<string, { steps?: { run?: string }[] }>;
   };
   const files = new Set<string>();
+  let discovers = false;
   for (const step of workflow.jobs?.[WEBKIT_JOB]?.steps ?? []) {
-    for (const match of (step.run ?? "").matchAll(
+    const run = step.run ?? "";
+    if (
+      run.split("\n").some((line) => line.trim() === discoveryLine(WEBKIT_JOB))
+    )
+      discovers = true;
+    for (const match of run.matchAll(
       /(?:^|\s)(app\/tests\/[^\s"'$]+\.test\.tsx?)(?=\s|$)/gm,
     )) {
       if (match[1]) files.add(match[1]);
     }
   }
-  if (files.size === 0) {
+  if (files.size === 0 && !discovers) {
     throw new Error(`${CI_WORKFLOW}'s ${WEBKIT_JOB} job names no test`);
   }
-  return files;
+  return {
+    has: (file) =>
+      files.has(file) || (discovers && browserJobOf(file, read) === WEBKIT_JOB),
+  };
 }
 
 /**
@@ -413,7 +422,7 @@ export function testsFor(
     (path) => isBunTest(path) && deps.read(path) !== undefined,
   );
   const sorted = byEngine(files, deps.read);
-  const webkit = webkitList(deps.read(CI_WORKFLOW));
+  const webkit = webkitList(deps.read(CI_WORKFLOW), deps.read);
   for (const file of files.filter((path) => webkit.has(path))) {
     if (!sorted.browserTests.includes(file)) sorted.browserTests.push(file);
     if (!sorted.webkitTests.includes(file)) sorted.webkitTests.push(file);
@@ -534,10 +543,10 @@ export function decide(
         };
       }
       // The release commit's own push run is the full suite on this tree, just started: waiting for
-      // it would only start the same suite later. Its merge-queue run is finishing, so that one is.
+      // it would only start the same suite later.
       if (ci.state === "none") {
         settled.set(candidate.sha, ci.reason);
-      } else if (candidate.sha !== sha || ci.run.event === "merge_group") {
+      } else if (candidate.sha !== sha) {
         running ??= ci.run;
       } else {
         settled.set(
@@ -692,7 +701,7 @@ function pages<T>(path: string, key: string): T[] {
   const all: T[] = [];
   for (let page = 1; ; page++) {
     const body = JSON.parse(
-      run(["gh", "api", `${path}&per_page=100&page=${page}`]),
+      run([...GH, "api", `${path}&per_page=100&page=${page}`]),
     ) as Record<string, unknown> & { total_count: number };
     const items = body[key];
     if (!Array.isArray(items) || typeof body.total_count !== "number") {

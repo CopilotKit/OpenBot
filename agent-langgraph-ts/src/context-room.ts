@@ -12,10 +12,11 @@
  *  2. On every other provider the rule runs here, before each model call: past the trigger, the
  *     oldest tool results become a short note naming their call until what is sent is down to
  *     60% of it, never the last 10, and only if that frees at least 20,000 tokens. The trigger is
- *     late, close to the window of the model the server chose for the run where it says it
- *     (`openbotContextWindow`, about 367,000 on a 1M window, as Claude Code compacts), and 100,000
- *     where nobody says (shared/context-window.ts). Anthropic is told the same trigger. Then the
- *     boundary holds until what is sent passes 100,000 again, so the provider's prompt cache is
+ *     150,000 input tokens, Anthropic's default compaction trigger, where the server says the
+ *     window of the model it chose for the run (`openbotContextWindow`), earlier on a window too
+ *     small for that, and 100,000 where nobody says (shared/context-window.ts). Anthropic is told
+ *     the same trigger. Then the boundary holds until what is sent passes the trigger again, so the
+ *     provider's prompt cache is
  *     broken once per clearing rather than on every step (`heldClearing`). `search_tools` results
  *     are never cleared, because they say which tools the Bot may call. Each call keeps a result, so
  *     no provider sees an orphan.
@@ -67,7 +68,7 @@ import { links, providerWords, statusOf } from "./errors.ts";
 /**
  * Past this many input tokens, old tool results are cleared, on a model whose window nobody said.
  * Where the server says the window of the model it chose (`openbotContextWindow`), the run clears
- * late, close to it, as Claude Code does (`clearTriggerFor`, shared/context-window.ts).
+ * at 150,000, or earlier on a small window (`clearTriggerFor`, shared/context-window.ts).
  */
 export const CLEAR_TRIGGER_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS;
 /**

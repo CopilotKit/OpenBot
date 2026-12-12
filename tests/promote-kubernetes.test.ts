@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, spyOn, test, setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +13,9 @@ import { type CommandRunner, runCommand } from "../scripts/update-local";
 import targetFixture from "../shared/fixtures/releases/candidate.json";
 import currentFixture from "../shared/fixtures/releases/installed.json";
 import { parseReleaseManifest } from "../shared/release-manifest";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (6 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const roots: string[] = [];
 afterEach(() => {
@@ -117,6 +120,8 @@ test("Helm plan pins the chart and images while leaving customer values separate
   const plan = await planKubernetesPromotion(f.options);
   expect(plan.allowed).toBe(true);
   expect(plan.values.image.digest).toBe(`sha256:${"b".repeat(64)}`);
+  // The image carries no commit, so the chart is told the release's, for the server to report.
+  expect(plan.values.image.commit).toBe(f.options.candidate.source.commit);
   expect(readFileSync(f.options.customerValues[0] ?? "", "utf8")).toContain(
     "customer-secrets",
   );

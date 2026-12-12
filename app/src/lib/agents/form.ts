@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentProfile } from "./queries";
+import type { UpdateBotRequest } from "@/lib/api/generated/model";
 
 /**
  * Browser-side coworker form contract. Limits match the server parser so validation errors can be
@@ -81,28 +81,32 @@ export function agentInputFrom(values: AgentFormValues) {
 }
 
 /**
- * The full update body for changing one or two fields of a Bot.
+ * A change to a Bot: exactly the fields in `patch`, which holds only what the person changed, and
+ * nothing filled in from the Bot as the screen read it. A field left out keeps its value on the
+ * server (`changeBody` in mutations.ts), so a save from a page opened before somebody else changed
+ * the Bot never writes their change back to what this page read.
  *
- * The update endpoint takes the whole profile, so unchanged text fields ride along as stored. Not
- * the endpoint, which is sent only when the patch changes it. The route checks any endpoint it is
- * sent as one somebody typed, against the deployment's rules as they are today: a built-in Bot's
- * address is the managed Bot's own, on localhost on some deployments, and a Bot saved at an address
- * the rules have since closed would both have refused every rename. Empty leaves the stored one
- * where it is, and the empty key keeps the current one.
+ * The endpoint goes only when it is a new one: the route checks any endpoint it is sent as one
+ * somebody typed, against the deployment's rules as they are today, and empty leaves the stored one
+ * where it is. A key goes only when one was typed, since an empty one keeps the current key.
  */
-export function profileUpdateInput(
-  profile: AgentProfile,
-  patch: Partial<AgentFormValues>,
-) {
-  return agentInputFrom({
-    name: profile.name,
-    title: profile.title,
-    roleDescription: profile.roleDescription,
-    visibility: profile.visibility,
-    endpoint: "",
-    authValue: "",
-    ...patch,
-  });
+export function botChange(patch: Partial<AgentFormValues>): UpdateBotRequest {
+  return {
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.title === undefined ? {} : { title: patch.title }),
+    ...(patch.roleDescription === undefined
+      ? {}
+      : { roleDescription: patch.roleDescription }),
+    ...(patch.visibility === undefined ? {} : { visibility: patch.visibility }),
+    ...(patch.endpoint ? { endpoint: patch.endpoint } : {}),
+    ...(patch.authValue?.trim()
+      ? { auth: { header: "Authorization", value: patch.authValue.trim() } }
+      : {}),
+    ...(patch.isolated === undefined ? {} : { isolated: patch.isolated }),
+    ...(patch.instructions === undefined
+      ? {}
+      : { instructions: patch.instructions }),
+  };
 }
 
 /**

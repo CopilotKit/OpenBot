@@ -23,4 +23,6 @@ export interface ChiefOfStaffCoveredBot {
   route: ChiefOfStaffRouteAnswer;
   /** Whether the Bot already has Proactivity on for the person. */
   proactive: boolean;
+  /** Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused. */
+  paused?: boolean;
 }

@@ -38,12 +38,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Depot's runners, which this repository's own runs use, and GitHub's standard runners,
+        # which pull requests from forks use.
         runner:
-          - openbot-windows-16core
-          - openbot-windows-16core-priority
+          - depot-windows-2025-16
+          - depot-windows-2025-4
+          - depot-ubuntu-24.04-16
+          - depot-ubuntu-24.04-4
+          - depot-macos-26
+          - depot-macos-15
           - windows-2025
-          - openbot-ubuntu-16core
-          - openbot-ubuntu-16core-priority
           - ubuntu-latest
           - macos-latest
           - macos-15
@@ -77,7 +81,7 @@ jobs:
       # folder of its own. The Mac bundler downloads nothing.
       - name: Fetch Tauri's bundling tools
         id: prefetch
-        if: always() && runner.os != 'macOS'
+        if: always() && runner.os != 'macOS' && hashFiles('desktop/scripts/prefetch-tauri-tools.sh') != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,7 +133,7 @@ jobs:
     name: report
     needs: smoke
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -162,7 +166,7 @@ jobs:
           merge-multiple: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - name: File or update the runner-image issue
         env:
           GH_TOKEN: ${{ github.token }}

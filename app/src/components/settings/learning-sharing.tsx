@@ -35,6 +35,7 @@ import {
 import {
   type PersonalLearningSharing,
   personalLearningQueryOptions,
+  useLearningOffered,
 } from "@/lib/learning/queries";
 import { failureSaid, isHeld } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -94,6 +95,14 @@ function emptySentence(data: PersonalLearningSharing): string {
     : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
 
+/** What Your skills says over the skills a person wrote alone, in the team edition: only they see them. */
+const WRITTEN_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Only you see yours.";
+
+/** What Your skills says over its skills in the personal edition, where each opens to be read or changed. */
+const PERSONAL_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read or change it.";
+
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
 const SKILLS_DESCRIPTION: Record<LearningSharingMode, string> = {
   closed: "Only the Bots you use draw on these skills.",
@@ -145,7 +154,12 @@ export function LearningSharing({
    */
   afterSkills?: React.ReactNode;
 } = {}) {
-  const sharing = useQuery(personalLearningQueryOptions());
+  // Where the organization has no Learning, nothing of it is asked for or drawn: no learned skills, no sharing.
+  const learning = useLearningOffered();
+  const sharing = useQuery({
+    ...personalLearningQueryOptions(),
+    enabled: learning,
+  });
   const setMode = useMutation(
     setLearningSharingModeMutationOptions(queryClient),
   );
@@ -175,9 +189,38 @@ export function LearningSharing({
   ));
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
   if (capabilities.isPending) return afterSkills;
+  const personal = capabilities.data?.edition === "personal";
+  /*
+   * No Learning in this organization: Your skills is the skills the person wrote, as if Learning had
+   * never been, and nothing follows about who else's Bots use them.
+   */
+  if (!learning) {
+    if (!writtenKnown) return afterSkills;
+    return (
+      <>
+        <PageSection
+          action={action}
+          title="Your skills"
+          description={
+            written.length === 0
+              ? undefined
+              : personal
+                ? PERSONAL_DESCRIPTION
+                : WRITTEN_DESCRIPTION
+          }
+        >
+          {written.length === 0 ? (
+            <PageEmpty>No skills yet.</PageEmpty>
+          ) : (
+            <PageRows>{writtenRows}</PageRows>
+          )}
+        </PageSection>
+        {afterSkills}
+      </>
+    );
+  }
   // Nothing to list yet from either read.
   if (sharing.isPending && !writtenKnown) return afterSkills;
-  const personal = capabilities.data?.edition === "personal";
   /*
    * The skills a person wrote don't come from Learning, so they and New skill are drawn whether or
    * not it answered. Its failure is said inside the section, above what is still known.
@@ -217,11 +260,7 @@ export function LearningSharing({
           action={action}
           title="Your skills"
           // Said only over skills to open: above the empty state it would point at nothing.
-          description={
-            none
-              ? undefined
-              : "Type / and a skill's name to give a Bot that instruction. Open one to read or change it."
-          }
+          description={none ? undefined : PERSONAL_DESCRIPTION}
         >
           {none ? (
             writtenKnown ? (
@@ -326,7 +365,7 @@ export function LearningSharing({
           learned.length > 0
             ? SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
             : written.length > 0
-              ? "Type / and a skill's name to give a Bot that instruction. Only you see yours."
+              ? WRITTEN_DESCRIPTION
               : undefined
         }
       >

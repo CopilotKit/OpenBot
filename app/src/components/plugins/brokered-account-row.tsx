@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconArrowUpRight } from "@/components/icons";
@@ -886,16 +887,6 @@ export function useBrokeredAccount(input: {
 }
 
 /**
- * The day a check was made, in the reader's own locale.
- *
- * A day rather than "2 hours ago": the point of the sentence is that the check is a past tense that
- * keeps receding, and a relative phrase recomputed on every render reads as a fact about now.
- */
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString();
-}
-
-/**
  * Whether a key app's connection stands on a key that didn't pass its check: a check was spent and
  * came back with a failure. This is the state a Bot's Apps row and a card read as Reconnect, and
  * the one this row offers Reconnect for.
@@ -975,6 +966,8 @@ function accountSentence(input: {
   if (account.kind === "fields") {
     if (account.connected) {
       if (account.verified && account.verifiedAt) {
+        // A day rather than "2 hours ago": the check is a past tense that keeps receding, and a
+        // relative phrase recomputed on every render reads as a fact about now.
         return `Connected with your key. Last checked ${formatDate(account.verifiedAt)}.`;
       }
       /*

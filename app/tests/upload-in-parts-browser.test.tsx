@@ -6,11 +6,11 @@ import { deflateSync } from "node:zlib";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import {
+  CancelAttachmentUploadHeader,
+  CancelAttachmentUploadParams,
   CompleteAttachmentUploadHeader,
   CompleteAttachmentUploadParams,
   CompleteAttachmentUploadResponse,
-  CancelAttachmentUploadHeader,
-  CancelAttachmentUploadParams,
   CreateAttachmentUploadBody,
   CreateAttachmentUploadHeader,
   CreateAttachmentUploadParams,
@@ -24,8 +24,10 @@ import {
 } from "@/lib/api/generated/conversations/conversations.zod";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A large file attaches over a connection too slow to send it in one request, in a real browser.
@@ -619,7 +621,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (url.pathname.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       url.pathname.split("/").pop() ?? "",
     );
@@ -659,7 +661,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   http?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The message box, once it has read how this OpenBot takes files. */
 async function open(
@@ -859,7 +861,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         release();
         await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
         expect(storedBytes(DOCUMENT.name)?.equals(DOCUMENT.buffer)).toBe(true);
         expect(server.refused).toEqual([]);
       } finally {

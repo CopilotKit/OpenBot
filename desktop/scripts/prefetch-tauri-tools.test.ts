@@ -7,7 +7,14 @@
  *
  * Needs bash, curl, zip and unzip, so it runs wherever the desktop scripts' tests do.
  */
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -22,6 +29,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (8,132 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(45_000);
 
 const script = join(import.meta.dir, "prefetch-tauri-tools.sh");
 const temps: string[] = [];

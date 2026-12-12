@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconWorld } from "@/components/icons";
 import {
@@ -39,7 +40,7 @@ function hostOf(site: string): string {
 function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

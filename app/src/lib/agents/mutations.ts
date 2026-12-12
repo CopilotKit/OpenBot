@@ -23,19 +23,21 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
 import {
   type AgentProfile,
   agentKeys,
+  agentQueryOptions,
   type BotPage,
   type HandoffGrants,
 } from "./queries";
 
 /**
- * What a Bot is created or changed with: api/openapi.yaml's `CreateBotRequest`, generated from the
- * spec. A change sends the same fields; `harness` is read on create only.
+ * What a Bot is created with: api/openapi.yaml's `CreateBotRequest`, generated from the spec. A
+ * change is `UpdateBotRequest`: only the fields that change (`changeBody`).
  */
 export type AgentInput = CreateBotRequest;
 
@@ -177,17 +179,55 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * What a change to a Bot is sent as. `change` names only what the person changed (`botChange` in
+ * form.ts), never a field filled in from what the screen read, which another tab or a teammate may
+ * have changed since: sent back, the old copy would overwrite theirs (a lost update).
+ *
+ * A server that says `partialBotChanges` keeps every field a change leaves out, so it gets the change
+ * as it is, the way every major API's partial update takes one (Google AIP-134, Microsoft Graph,
+ * GitHub, Notion, Stripe). Read from the answer the app already holds (every screen's frame reads
+ * it), so a save waits on nothing more. Only an older server, which needs the name, title, what it
+ * does and visibility on every change, or an answer not yet read, gets those four as the Bot was last
+ * read, as every change was sent before; a server that takes changes takes that body too.
+ */
+async function changeBody(
+  queryClient: QueryClient,
+  agentId: string,
+  change: UpdateBotRequest,
+): Promise<UpdateBotRequest> {
+  const capabilities = queryClient.getQueryData(
+    deploymentCapabilitiesQueryOptions().queryKey,
+  );
+  if (capabilities?.partialBotChanges === true) return change;
+  const whole =
+    change.name !== undefined &&
+    change.title !== undefined &&
+    change.roleDescription !== undefined &&
+    change.visibility !== undefined;
+  if (whole) return change;
+  const bot = await queryClient.ensureQueryData(agentQueryOptions(agentId));
+  return {
+    name: bot.name,
+    title: bot.title,
+    roleDescription: bot.roleDescription,
+    visibility: bot.visibility,
+    ...change,
+  };
+}
+
 export function updateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
       agentId: string;
+      /** Only what changes: see `changeBody`. */
       input: UpdateBotRequest;
     }): Promise<AgentProfile> =>
       (
         await updateBot(
           organizationId(),
           variables.agentId,
-          variables.input,
+          await changeBody(queryClient, variables.agentId, variables.input),
           once(),
           { fallback: FALLBACK },
         )

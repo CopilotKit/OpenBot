@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The account menu lists Settings once, for an admin too, and Admin is reached through Settings.
@@ -150,7 +152,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(engine: string, role: Role, theme: Theme): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -164,14 +166,14 @@ async function open(engine: string, role: Role, theme: Theme): Promise<Page> {
   await page.addInitScript((who) => {
     (window as unknown as { openbotTestRole: string }).openbotTestRole = who;
   }, role);
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (where === "/app.css")
       return route.fulfill({ contentType: "text/css", body: css });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.includes(".")) return route.fulfill({ status: 404, body: "" });
@@ -222,13 +224,15 @@ describe.skipIf(!asked)("one Settings in the account menu", () => {
         const page = await open(engine, "admin", theme);
         try {
           const menu = await openAccountMenu(page, "admin", engine, theme);
-          expect(
-            await menu.getByRole("menuitem", { name: "Settings" }).count(),
+          await expectSettled(() =>
+            menu.getByRole("menuitem", { name: "Settings" }).count(),
           ).toBe(1);
-          expect(
-            await menu.getByRole("menuitem", { name: "Admin" }).count(),
+          await expectSettled(() =>
+            menu.getByRole("menuitem", { name: "Admin" }).count(),
           ).toBe(0);
-          expect(await menu.locator('a[href="/admin"]').count()).toBe(0);
+          await expectSettled(() =>
+            menu.locator('a[href="/admin"]').count(),
+          ).toBe(0);
 
           await menu.getByRole("menuitem", { name: "Settings" }).click();
           await page.waitForURL(`${ORIGIN}/settings`);
@@ -238,7 +242,9 @@ describe.skipIf(!asked)("one Settings in the account menu", () => {
           const personal = switcher.getByRole("tab", { name: "Personal" });
           const admin = switcher.getByRole("tab", { name: "Admin" });
           await admin.waitFor();
-          expect(await personal.getAttribute("aria-selected")).toBe("true");
+          await expectSettled(() =>
+            personal.getAttribute("aria-selected"),
+          ).toBe("true");
 
           await admin.click();
           await page.waitForURL(`${ORIGIN}/admin`);
@@ -254,25 +260,23 @@ describe.skipIf(!asked)("one Settings in the account menu", () => {
         const page = await open(engine, "member", theme);
         try {
           const menu = await openAccountMenu(page, "member", engine, theme);
-          expect(
-            await menu.getByRole("menuitem", { name: "Settings" }).count(),
+          await expectSettled(() =>
+            menu.getByRole("menuitem", { name: "Settings" }).count(),
           ).toBe(1);
-          expect(
-            await menu.getByRole("menuitem", { name: "Admin" }).count(),
+          await expectSettled(() =>
+            menu.getByRole("menuitem", { name: "Admin" }).count(),
           ).toBe(0);
 
           await menu.getByRole("menuitem", { name: "Settings" }).click();
           await page.waitForURL(`${ORIGIN}/settings`);
           await page.getByRole("link", { name: "Back to app" }).waitFor();
           await settled(page);
-          expect(
-            await page
-              .getByRole("navigation", { name: "Settings or Admin" })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("navigation", { name: "Settings or Admin" }).count(),
           ).toBe(0);
-          expect(await page.getByRole("tab", { name: "Admin" }).count()).toBe(
-            0,
-          );
+          await expectSettled(() =>
+            page.getByRole("tab", { name: "Admin" }).count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }

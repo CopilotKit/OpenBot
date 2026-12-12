@@ -2,8 +2,10 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
+import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -18,6 +20,7 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
+import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
 export const Route = createFileRoute("/_authed/_app")({
@@ -68,7 +71,9 @@ function AppFrame() {
       }}
     >
       <AppSidebar />
-      <SidebarInset className="min-h-0 overflow-hidden">
+      <SidebarInset
+        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
+      >
         <ConnectionBanner />
         <LeftOrganizationBanner />
         <PlanBanner />
@@ -76,6 +81,7 @@ function AppFrame() {
         <MovedAppsBanner />
         <MovedBotKeysBanner />
         <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <PageArrival>

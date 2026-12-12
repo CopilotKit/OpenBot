@@ -235,7 +235,10 @@ paths:
         one kept for apps from the directory. credentialId names a vault
         credential (createCredential) the server is reached with. An absent
         entraScope or hostToken keeps the one the server has, and null takes
-        it away. Recorded on the audit trail.
+        it away. On a server already at the id, an absent title or url keeps
+        the one it has too, so a change sends only what changes (where the
+        deployment says partialAppChanges); adding one needs both. Recorded on
+        the audit trail.
         Answers the server, whether it was added or replaced. Only an
         administrator may.
       security:
@@ -271,6 +274,14 @@ paths:
                   title: Acme Wiki
                   url: https://mcp.acme.com/mcp
                   credentialId: 3b9a5f8e-6c1d-4e2a-9f47-1d2c3b4a5e6f
+              hostAppChange:
+                summary: >-
+                  Change only how a server already here is reached as the
+                  person; its name and address stay as they are.
+                value:
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                    scope: orders:write
       responses:
         '200':
           description: The server, as saved.
@@ -1338,14 +1349,21 @@ components:
     ReplaceAppRequest:
       type: object
       additionalProperties: false
-      required: [title, url]
+      description: >-
+        Every field is optional on a server that is already at the id: an
+        absent one keeps what the server has, so a change sends only what
+        changes. Adding a server at a new id needs title and url. Where the
+        deployment doesn't say partialAppChanges, the server needs title and
+        url every time.
       properties:
         title:
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: What people will call the server. Trimmed.
+          description: >-
+            What people will call the server. Trimmed. Needed to add one;
+            absent keeps the name a server at the id has.
         url:
           type: string
           minLength: 1
@@ -1353,7 +1371,8 @@ components:
           pattern: \S
           description: >-
             The server's HTTPS address, with no key in it. Trimmed. An address
-            on a private network, or over plain HTTP, is refused.
+            on a private network, or over plain HTTP, is refused. Needed to
+            add one; absent keeps the address a server at the id has.
         credentialId:
           type: string
           minLength: 1

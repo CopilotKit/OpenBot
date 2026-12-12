@@ -530,7 +530,7 @@ paths:
                   login: endpoint
                   apiKey: example-gemini-key
                   baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
-                  model: gemini-3-pro
+                  model: gemini-3.1-pro-preview
               signIn:
                 value:
                   provider: xai
@@ -3134,7 +3134,7 @@ components:
                 type: https://open.bot/errors/ai-connection-refused
                 title: OpenBot couldn't use that connection.
                 status: 422
-                detail: That key can't use gemini-3-pro. Pick another model.
+                detail: That key can't use gemini-3.1-pro-preview. Pick another model.
                 code: AI_CONNECTION_MODEL_UNAVAILABLE
                 category: validation
                 retryable: false
@@ -3311,7 +3311,7 @@ components:
       value:
         provider: google
         login: endpoint
-        model: gemini-3-pro
+        model: gemini-3.1-pro-preview
         endpointHost: generativelanguage.googleapis.com
         keySet: true
         ready: true

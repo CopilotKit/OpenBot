@@ -924,6 +924,67 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Bot grants]
+      operationId: updateAppTeamGrants
+      summary: Grant an app to some teams, or take it from some
+      description: >-
+        Grant the app to the teams named in addTeams and take it from the
+        ones named in removeTeams, and leave every other team as it is, so a
+        team another admin granted or took it from since the caller read the
+        list stays as they left it. A team already granted it, or one taken
+        from that wasn't, changes nothing. A team added that is not one of
+        this organization is not found. Only an admin of the organization may
+        do this. Recorded on the audit trail. getDeployment says
+        listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamGrantsChange'
+            examples:
+              addOne:
+                summary: One team granted it; every other team stays as it is.
+                value:
+                  addTeams: [Tm4Qx8LpV2nWc7RbY1sKd0Ze]
+      responses:
+        '200':
+          description: The teams the app is now granted to.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/AppTeamGrantsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/AppOrTeamNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/giveable-apps:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1737,6 +1798,35 @@ components:
           type: array
           maxItems: 100
           description: The id of each team of this organization to grant it to.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+    TeamGrantsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        The teams to grant an app or a skill to, and the teams to take it
+        from. Every team not named stays as it is, so a change never writes
+        back a list read before another admin's save.
+      properties:
+        addTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team of this organization to grant it to.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        removeTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team to take it from.
           items:
             type: string
             minLength: 1

@@ -53,7 +53,7 @@ const none = {
   providers: { github: false, slack: false },
 };
 
-test("apps, team apps and account links are one list, in use first", () => {
+test("apps, team apps and account links are one list, every app added here first", () => {
   const rows = connectionRows({
     ...none,
     catalogue: [drive],
@@ -62,11 +62,52 @@ test("apps, team apps and account links are one list, in use first", () => {
     connected: new Set(["composio-gmail"]),
     providers: { github: true, slack: false },
   });
-  expect(rows.map((row) => [row.key, row.state])).toEqual([
-    ["composio-gmail", "connected"],
-    ["composio-linear", "team"],
-    ["google-drive", "available"],
-    ["github", "available"],
+  expect(rows.map((row) => [row.key, row.state, isYours(row)])).toEqual([
+    ["google-drive", "available", true],
+    ["composio-gmail", "connected", true],
+    ["composio-linear", "team", true],
+    ["github", "available", false],
+  ]);
+});
+
+/*
+ * FOUND IN DOGFOODING (Sam, Deerfield on 1.2.9): an app an admin turned on for everybody was on a
+ * member's own list only once they connected it, and until then it sat in Browse apps among the apps
+ * nobody had added. #3243 fixed it for servers added by their address only. Every kind an admin adds
+ * is the member's: from the catalogue, from either directory, by its address, and a shared account.
+ */
+test("every app an admin added is under the member's Your apps before they connect it, Not connected", () => {
+  const rows = connectionRows({
+    ...none,
+    catalogue: [drive],
+    brokered: [
+      app("composio-gmail", "Gmail"),
+      app("arcade-github", "GitHub", "arcade"),
+      app("composio-posthog", "PostHog", "composio", {
+        authScheme: "API_KEY",
+      }),
+    ],
+    shared: [app("composio-linear", "Linear")],
+    byUrl: [
+      app("crm", "crm", "custom", {
+        url: "https://crm.example.com/mcp",
+        signIn: true,
+      }),
+    ],
+  });
+  expect(
+    rows.map((row) => [
+      row.key,
+      isYours(row),
+      row.state === "team" || row.notConnected === true,
+    ]),
+  ).toEqual([
+    ["google-drive", true, true],
+    ["composio-gmail", true, true],
+    ["arcade-github", true, true],
+    ["composio-posthog", true, true],
+    ["composio-linear", true, true],
+    ["crm", true, true],
   ]);
 });
 
@@ -256,9 +297,9 @@ test("a key app nobody has connected says it needs a key; a sign-in app does not
     connected: new Set(["composio-posthog"]),
   });
   expect(rows.map((row) => [row.key, row.summary])).toEqual([
-    ["composio-posthog", ""],
     ["composio-_1password", "Needs a key from 1Password"],
     ["composio-mixpanel", "Needs a key from Mixpanel"],
     ["composio-gmail", ""],
+    ["composio-posthog", ""],
   ]);
 });

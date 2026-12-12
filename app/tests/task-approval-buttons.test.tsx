@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -135,12 +136,12 @@ test("in the conversation, a check-in task's approval offers Allow once and Deny
   expect(names(view.getByRole("region", { name: "own" }))).toEqual([
     "Allow once",
     "Allow for this conversation",
-    "Always allow here",
+    APPROVAL_CHOICES.allow_always.label,
     "Deny",
   ]);
 });
 
-test("on the Bot's page, the same: the task's row has no Always allow here, the other row keeps it", async () => {
+test("on the Bot's page, the same: the task's row has no Always allow for this Bot, the other row keeps it", async () => {
   serving();
   const view = draw(<WaitingForYou agentId="assistant" />);
   const row = async (path: string) =>
@@ -154,7 +155,7 @@ test("on the Bot's page, the same: the task's row has no Always allow here, the 
   expect(buttons(await row("notes.md"))).toEqual([
     "Allow once",
     "Allow for this conversation",
-    "Always allow here",
+    APPROVAL_CHOICES.allow_always.label,
     "Deny",
   ]);
 });

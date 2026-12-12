@@ -544,8 +544,9 @@ test("a Connect refused for the licence shows the not-in-your-licence state at o
 });
 
 /*
- * On by default: where OpenBot's chart installs the management agent, OpenBot connects by itself by
- * its licence, and an admin's Disconnect turns managed updates off until Connect.
+ * On by default: where OpenBot's chart installs the management agent, OpenBot asks to connect by
+ * itself with its licence, an admin approves its code, and an admin's Disconnect turns managed
+ * updates off until Connect.
  */
 const CHART_CONNECTED = {
   state: "connected",
@@ -557,22 +558,71 @@ const CHART_CONNECTED = {
   upgrades: "not-set-up",
 };
 
-test("connecting by itself says so, with what CopilotKit gets, and Stop asks first", async () => {
+test("asked by itself, OpenBot shows the code to approve as the only step, with no Helm command, and Stop asks first", async () => {
+  answer = {
+    status: 200,
+    body: {
+      ...WAITING_FOR_APPROVAL,
+      agentInstalledByChart: true,
+      installName: "Acme production",
+    },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("WDJB-MJHT")).toBeTruthy();
+  expect(view.getByText("Approve the code")).toBeTruthy();
+  expect(view.queryByText(/Step 1 of 2/)).toBeNull();
+  expect(view.getByText(/with nothing to install/)).toBeTruthy();
+  expect(
+    view
+      .getByRole("button", { name: "Open the approval page" })
+      .getAttribute("href"),
+  ).toBe("https://enroll.bot.copilotkit.ai/connect?code=WDJB-MJHT");
+  expect(view.getByText("Acme production")).toBeTruthy();
+  expect(view.queryByText(/helm install/)).toBeNull();
+  // Stopping it turns managed updates off, so it asks first.
+  fireEvent.click(view.getByRole("button", { name: "Stop" }));
+  expect(await view.findByText("Stop connecting?")).toBeTruthy();
+  expect(writes).toHaveLength(0);
+  answer = {
+    status: 200,
+    body: { state: "opted-out", agentInstalledByChart: true },
+  };
+  fireEvent.click(view.getByRole("button", { name: "Stop connecting" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({ method: "DELETE", path: ENROLLMENT });
+  expect(await view.findByText("Turned off")).toBeTruthy();
+});
+
+/** The line under Connecting that says what is happening, and what it says about a code. */
+function connectingLine(view: ReturnType<typeof render>) {
+  const line = view.container.querySelector<HTMLElement>(
+    "[data-management-connecting]",
+  );
+  if (!line) throw new Error("no connecting line");
+  return line;
+}
+
+/*
+ * A server that connects by its licence alone (before every connection needed an admin's approval,
+ * as OpenBot 1.2.16's does) goes straight to connecting with no code. The line mustn't claim one.
+ */
+test("connecting by itself with no code shown says only that it is connecting, with what CopilotKit gets, and Stop asks first", async () => {
   answer = {
     status: 200,
     body: { state: "connecting", agentInstalledByChart: true },
   };
   const view = await draw(ManagementPage);
   expect(await view.findByText("Connecting")).toBeTruthy();
-  const connecting = view.getByText(
-    /CopilotKit sees this install's version/,
-  ).textContent;
-  // The consent and window sentences, then one short line on what is happening.
-  expect(connecting).toBe(
-    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC. OpenBot is connecting with its licence. This page updates itself.",
+  // The consent and window sentences come first.
+  expect(
+    view.getByText(/CopilotKit sees this install's version/).textContent,
+  ).toContain(
+    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
   );
-  // Nothing to approve and nothing to install.
-  expect(view.queryByText(/approve/i)).toBeNull();
+  // No code was shown, so nothing on the page speaks of a code or an approval.
+  expect(connectingLine(view).dataset.managementConnecting).toBe("");
+  expect(view.queryByText(/code|approv/i)).toBeNull();
+  // Nothing left to install.
   expect(view.queryByText(/helm install/)).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Stop" }));
   expect(await view.findByText("Stop connecting?")).toBeTruthy();
@@ -588,6 +638,39 @@ test("connecting by itself says so, with what CopilotKit gets, and Stop asks fir
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({ method: "DELETE", path: ENROLLMENT });
   expect(await view.findByText("Turned off")).toBeTruthy();
+});
+
+test("connecting after the page showed a code to approve says the code is approved, and forgets it once turned off", async () => {
+  answer = {
+    status: 200,
+    body: { ...WAITING_FOR_APPROVAL, agentInstalledByChart: true },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("WDJB-MJHT")).toBeTruthy();
+  // The admin approves it at CopilotKit's page, and the chart's agent starts collecting its token.
+  answer = {
+    status: 200,
+    body: { state: "connecting", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Connecting")).toBeTruthy();
+  expect(connectingLine(view).dataset.managementConnecting).toBe(
+    "code-approved",
+  );
+  // Turned off, then a Connect that goes straight to connecting with no code: no claim of one.
+  answer = {
+    status: 200,
+    body: { state: "opted-out", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Turned off")).toBeTruthy();
+  answer = {
+    status: 200,
+    body: { state: "connecting", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Connecting")).toBeTruthy();
+  expect(connectingLine(view).dataset.managementConnecting).toBe("");
 });
 
 test("connected with the chart's agent says whether upgrades are set up, and links to how", async () => {
@@ -707,7 +790,7 @@ test("turned off offers Connect, which turns managed updates back on", async () 
   expect(writes[0]).toMatchObject({ method: "POST", path: ENROLLMENT });
 });
 
-test("not connected with the chart's agent says OpenBot connects by itself, with no code to approve", async () => {
+test("not connected with the chart's agent says OpenBot tries again every hour, and offers Connect", async () => {
   answer = {
     status: 200,
     body: {

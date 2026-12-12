@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -9,6 +15,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (127 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // The runner image smoke run's report, run as the workflow runs it, against a stand-in for gh that
 // answers `issue list` the way gh does and records every call. One open `runner-image` issue at
@@ -80,8 +89,8 @@ const bodyOf = (call: string[]) =>
   readFileSync(call[call.indexOf("--body-file") + 1], "utf8");
 
 test("a missing tool with no open issue opens one, naming the runner, image version and tool", () => {
-  leg("openbot-windows-16core", ["unzip"], ["Check the runner image's tools"]);
-  leg("openbot-ubuntu-16core");
+  leg("depot-windows-2025-16", ["unzip"], ["Check the runner image's tools"]);
+  leg("depot-ubuntu-24.04-16");
   const { code, out, calls } = run("[]");
   expect(code).toBe(0);
   expect(out).toBe("created");
@@ -94,23 +103,23 @@ test("a missing tool with no open issue opens one, naming the runner, image vers
   const create = calls[2];
   expect(create[create.indexOf("--label") + 1]).toBe("runner-image");
   expect(create[create.indexOf("--title") + 1]).toBe(
-    "Runner image win25-vs2026 20261207.335.1 on openbot-windows-16core lacks unzip",
+    "Runner image win25-vs2026 20261207.335.1 on depot-windows-2025-16 lacks unzip",
   );
   const body = bodyOf(create);
-  expect(body).toContain("`openbot-windows-16core`");
+  expect(body).toContain("`depot-windows-2025-16`");
   expect(body).toContain("20261207.335.1");
   expect(body).toContain("`unzip`");
   expect(body).toContain(
     "https://github.com/CopilotKit/OpenBot/actions/runs/1",
   );
-  expect(body).not.toContain("openbot-ubuntu-16core");
+  expect(body).not.toContain("depot-ubuntu-24.04-16");
   // Nobody is assigned or mentioned: the issue is for the agents.
   expect(create).not.toContain("--assignee");
   expect(body).not.toContain("@");
 });
 
 test("a failure with an issue open comments on it, never a second issue", () => {
-  leg("openbot-windows-16core-priority", [], ["Fetch Tauri's bundling tools"]);
+  leg("depot-windows-2025-4", [], ["Fetch Tauri's bundling tools"]);
   const { out, calls } = run('[{"number":42}]');
   expect(out).toBe("commented");
   expect(calls.map((c) => c.slice(0, 3).join(" "))).toEqual([
@@ -121,7 +130,7 @@ test("a failure with an issue open comments on it, never a second issue", () => 
 });
 
 test("a green run closes the open issue, and does nothing when none is open", () => {
-  leg("openbot-windows-16core");
+  leg("depot-windows-2025-16");
   leg("macos-latest");
   const closed = run('[{"number":42}]');
   expect(closed.out).toBe("closed");

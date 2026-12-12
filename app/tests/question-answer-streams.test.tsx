@@ -42,7 +42,7 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
  * for as long as the whole turn took, with no steps and no Stop, and then drew every step at once.
  *
  * The runtime and the approvals routes are played at the HTTP boundary, the way they behave
- * (`server/tests/question-answer-in-conversation.integration.test.ts` holds the server to its half).
+ * (the server's own test holds the server to its half).
  * Everything above it is the real provider, the real ChannelChat and the real transcript.
  */
 

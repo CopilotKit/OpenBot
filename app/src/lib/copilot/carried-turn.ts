@@ -1,5 +1,6 @@
 import { EventType, type Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { type ChannelWork, conversationWorkNow } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import {
   currentOrganizationId,
@@ -165,6 +166,125 @@ export async function carriedRun(
   const going = await ask(conversationId);
   if (going.liveness !== "live" || !going.runId) return null;
   return going.runId === heard ? null : going.runId;
+}
+
+/**
+ * The conversation's work with the person's turn the page knows the server holds (`awaitHeldTurn`)
+ * in it, when the work the page was told of does not list one.
+ */
+export function withHeldTurn<Work extends { kind: string }>(
+  work: Work[] | undefined,
+  held: Work | null,
+): Work[] | undefined {
+  if (held === null || serverCarriesTurn(work)) return work;
+  return [...(work ?? []), held];
+}
+
+/** How soon a page waiting on a turn the server holds first asks again, and the longest it waits. */
+export const HELD_FIRST_LOOK_MS = 400;
+export const HELD_LOOK_CAP_MS = 5_000;
+/** Reads of the conversation in a row that may go unanswered before the page stops waiting. */
+export const HELD_UNANSWERED_READS = 12;
+
+/**
+ * What came of waiting on a turn the server holds: a run is `going` in the conversation, to follow;
+ * the server `carried` the turn on in a run that started and ended between two looks (`runId`, to
+ * ask how it ended and read back); or `none`, when the server no longer holds the turn, never did,
+ * or `stopped` says the turn is no longer this page's to wait for.
+ */
+export type HeldTurn =
+  | { state: "going" }
+  | { state: "carried"; runId: string }
+  | { state: "none" };
+
+/**
+ * Wait, for as long as the server holds the person's turn, for the run that carries it on.
+ *
+ * A RUN CUT OFF WITH ITS SERVER IS NOT A TURN OVER. The server holds a person's turn on its queue
+ * from the turn's first model call, and when the server running it dies, another takes the turn up
+ * once it sees the first is gone: within half a minute, or up to a few minutes when only the lease
+ * says so. Meanwhile no run is going, and the server that died says nothing more, so the page that
+ * asked once whether a run was going heard none and said the turn was interrupted, with Carry on,
+ * over a turn the server went on to answer. The conversation's own read says the server holds the
+ * turn (`turn` work), so while it does the page waits, asking again soon and less often the longer
+ * none comes, as the leaders' clients re-attach to a run by its id and stream what they missed.
+ *
+ * AND A RUN THAT CAME AND WENT BETWEEN TWO LOOKS STILL CARRIED THE TURN. Found in the two-server kill
+ * test: the server killed mid-step, the step's answer was read from the step ledger, and the run that
+ * carried the turn to its answer took 0.6 s, between two of the page's asks five seconds apart. The
+ * page heard the turn let go with no run going and said it was interrupted, under the answer. So when
+ * the server lets the turn go, the last run it names is asked about: one newer than the run the page
+ * was waiting after is the run that carried the turn on. In the same test the carrying run had come
+ * and gone before the page looked at all, while it was still asking how the run cut off here ended;
+ * so the run the turn was cut off in (`cut`), not whatever ran last when the page started waiting,
+ * is what a newer run is told from.
+ */
+export async function awaitHeldTurn({
+  conversationId,
+  stopped,
+  onHeld,
+  ask = askRunGoing,
+  work = conversationWorkNow,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  cut = null,
+}: {
+  conversationId: string;
+  stopped: () => boolean;
+  /** Told the turn the server holds, once, when the page starts waiting on it. */
+  onHeld?: (turn: ChannelWork) => void;
+  ask?: typeof askRunGoing;
+  work?: (conversationId: string) => Promise<readonly ChannelWork[] | null>;
+  wait?: (ms: number) => Promise<void>;
+  /**
+   * The run this page's turn was cut off in, when the page heard it start. Any other run the server
+   * names as the thread's last since is one that carried the turn on, however soon it ended.
+   */
+  cut?: string | null;
+}): Promise<HeldTurn> {
+  const NONE = { state: "none" } as const;
+  let held = false;
+  let unanswered = 0;
+  /*
+   * The run a newer one is told from: the one the turn was cut off in, or, when the page never heard
+   * it start, the last run the server named when the page started waiting.
+   */
+  let before: string | null | undefined = cut ?? undefined;
+  for (let waitMs = HELD_FIRST_LOOK_MS; ; ) {
+    if (stopped()) return NONE;
+    const going = await ask(conversationId);
+    if (going.liveness === "live") return { state: "going" };
+    if (before === undefined && going.lastRun !== undefined)
+      before = going.lastRun?.id ?? null;
+    const now = await work(conversationId);
+    if (now === null) {
+      // A server that can't say: asked again while the turn was held, for a while.
+      if (!held || ++unanswered >= HELD_UNANSWERED_READS) return NONE;
+    } else {
+      unanswered = 0;
+      const turn = now.find(isTurnWork);
+      if (!turn) {
+        /*
+         * Not held (any more): asked once more, as the run that carried it may have ended since the
+         * last look, or before the page looked at all, while it was still asking about the run cut
+         * off here. Only against the run it was cut off in when the page never saw it held: a run
+         * named when the page started waiting may itself be the one that carried it.
+         */
+        if (stopped() || (!held && !cut)) return NONE;
+        const after = await ask(conversationId);
+        if (after.liveness === "live") return { state: "going" };
+        const last = after.lastRun?.id;
+        return last && before !== undefined && last !== before
+          ? { state: "carried", runId: last }
+          : NONE;
+      }
+      if (!held) {
+        held = true;
+        onHeld?.(turn);
+      }
+    }
+    await wait(waitMs);
+    waitMs = Math.min(waitMs * 2, HELD_LOOK_CAP_MS);
+  }
 }
 
 /**

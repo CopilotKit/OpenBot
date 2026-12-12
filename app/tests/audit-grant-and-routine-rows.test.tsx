@@ -42,13 +42,12 @@ afterAll(async () => {
 });
 
 // `import.meta.glob` is Vite's; under `bun test` the gallery lookup is answered from its modules.
-const compiled = spyOn(gallery, "galleryComponent");
+// Each test's own spy, restored after it (tests/support/each-test-starts-clean.ts).
 beforeEach(() => {
-  compiled.mockImplementation((name) =>
+  spyOn(gallery, "galleryComponent").mockImplementation((name) =>
     ACTIVITY.find((spec) => spec.name === name),
   );
 });
-afterAll(() => compiled.mockRestore());
 
 const BOT = "personal-assistant";
 

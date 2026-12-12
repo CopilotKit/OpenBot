@@ -203,7 +203,7 @@ test("the row leads with how often, that it tells you, and when, whatever the fo
   const lines = [...row.querySelectorAll("[data-slot=item-description]")];
   // When it looks next in the words a routine's page uses, never a raw date and time.
   expect(lines[0]?.textContent).toBe(
-    "Every hour · Tells you · Next check in 45 minutes",
+    "Every hour · Tells you · Next check in\u00A045\u00A0minutes",
   );
   const focus = lines.find((line) => line.textContent?.includes(FOCUS));
   expect(focus?.textContent).toBe(`Looks for: ${FOCUS}`);
@@ -475,7 +475,7 @@ test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: 
   const list = draw();
   const row = await list.findByRole("link", { name: /Expenses/ });
   expect(row.querySelector("[data-slot=item-description]")?.textContent).toBe(
-    "On your Chief of Staff's schedule · Tells you · Next check in 45 minutes",
+    "On your Chief of Staff's schedule · Tells you · Next check in\u00A045\u00A0minutes",
   );
   cleanup();
 

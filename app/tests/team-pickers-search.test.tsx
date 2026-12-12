@@ -39,6 +39,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
 import {
@@ -158,7 +159,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function open(screen: () => ReactNode) {
   const router = createRouter({

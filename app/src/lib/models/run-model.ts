@@ -320,8 +320,21 @@ function sayModelNotUsed(bot: AgentProfile) {
 export function usePickedBotModel(
   catalogue: ModelCatalogue | undefined,
   roster: readonly AgentProfile[] | undefined,
+  /**
+   * The Bot the message already goes to, when the box knows it before sending: the Bot the box is
+   * locked to (`/?bot=`), or one named with `@`. Undefined while OpenBot is still to pick.
+   */
+  addressed?: AgentProfile,
 ) {
-  const draft = useDraftModel(catalogue);
+  /*
+   * THE ADDRESSED BOT'S OWN DEFAULT, BEFORE THE FIRST MESSAGE. With a Bot already in the box, the
+   * picker shows that Bot's default, as ChatGPT starts a GPT's conversation on the GPT's recommended
+   * model, because that is what the first message runs on. It used to show the catalogue's default
+   * whatever Bot was in the box (Atai, 1.2.14: Sales Assistant set to GPT-6.2 Astra at High, the
+   * box read GPT-6.2 Sol at Low), and a hand pick of the catalogue default was then saved as
+   * "the default" and ran on the Bot's.
+   */
+  const draft = useDraftModel(catalogue, addressed?.defaultModel);
   const pickFor = async (
     agentId: string,
   ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {

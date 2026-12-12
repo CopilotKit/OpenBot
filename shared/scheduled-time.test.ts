@@ -28,37 +28,40 @@ describe("a schedule kept in Pacific Time, read on a device set to UTC", () => {
     expect(scheduleZoneNamed(LA)).toBe("Pacific Time");
     // 22:23 UTC is 2:23 PM in California, never 10:23 PM.
     expect(sayNext("2026-12-10T22:23:00Z", LA)).toBe(
-      "Today at 2:23 PM Pacific Time",
+      "Today at 2:23\u00A0PM Pacific Time",
     );
-    expect(sayClock("2026-12-10T22:23:00Z", LA)).toBe("2:23 PM Pacific Time");
+    expect(sayClock("2026-12-10T22:23:00Z", LA)).toBe(
+      "2:23\u00A0PM Pacific Time",
+    );
     expect(sayTimeOfDay("2026-12-10T22:23:00Z", LA)).toBe(
-      "2:23 PM Pacific Time",
+      "2:23\u00A0PM Pacific Time",
     );
     expect(sayMoment("2026-12-10T22:23:00Z", LA)).toBe(
-      "Today, 2:23 PM Pacific Time",
+      "Today, 2:23\u00A0PM Pacific Time",
     );
   });
 
   test("counts today and tomorrow on the person's clock, not the device's", () => {
     // 07:00 UTC on Friday is still Thursday 11:00 PM in California: today there.
     expect(sayNext("2026-12-11T07:00:00Z", LA)).toBe(
-      "Today at 11:00 PM Pacific Time",
+      "Today at 11:00\u00A0PM Pacific Time",
     );
     // The morning brief at 8:00 AM Friday in California is 16:00 UTC Friday: tomorrow.
     expect(sayDay("2026-12-11T16:00:00Z", LA)).toBe("tomorrow");
     expect(sayNext("2026-12-11T16:00:00Z", LA)).toBe(
-      "Tomorrow at 8:00 AM Pacific Time",
+      "Tomorrow at 8:00\u00A0AM Pacific Time",
     );
     // Monday's brief, four days out, by its weekday.
     expect(sayNext("2026-12-14T16:00:00Z", LA)).toBe(
-      "Monday at 8:00 AM Pacific Time",
+      "Monday at 8:00\u00A0AM Pacific Time",
     );
     expect(sayClock("2026-12-14T16:00:00Z", LA)).toBe(
-      "Mon 8:00 AM Pacific Time",
+      // The short day and its time are one piece: a no-break space between them too.
+      "Mon\u00A08:00\u00A0AM Pacific Time",
     );
     // A look last night in California, already today in UTC: yesterday there.
     expect(sayMoment("2026-12-10T05:00:00Z", LA)).toBe(
-      "Yesterday, 9:00 PM Pacific Time",
+      "Yesterday, 9:00\u00A0PM Pacific Time",
     );
   });
 
@@ -89,6 +92,8 @@ describe("a device on the same clock as the schedule", () => {
   test("no kept zone yet: the device's clock, unnamed", () => {
     const clock = { zone: null, device: "UTC", now: NOW, locale: "en-US" };
     expect(scheduleZoneNamed(clock)).toBeNull();
-    expect(sayNext("2026-12-10T22:23:00Z", clock)).toBe("Today at 10:23 PM");
+    expect(sayNext("2026-12-10T22:23:00Z", clock)).toBe(
+      "Today at 10:23\u00A0PM",
+    );
   });
 });

@@ -45,6 +45,32 @@ export type DetailsEnvironment = {
   at: Date;
 };
 
+/**
+ * Which OpenBot Mobile this is, as Account says it at its foot: "OpenBot Mobile v1.2.17 · build 1.0.1 (42)". The
+ * release is the one the web app and OpenBot Desktop show beside the person's name, written the same way (`v`
+ * and the number); the build is the store's version and build number, which say which install it is. A build
+ * from outside the stores (a development build) has no build number, and says the release alone.
+ *
+ * Reported in dogfooding (Mark, 11 Dec 2026): the web app and OpenBot Desktop show their version, OpenBot
+ * Mobile showed none, and a bug report needs it. ChatGPT's and Slack's phone apps say theirs at the foot of
+ * their settings, which is where Account says it.
+ */
+export function versionLine(
+  environment: Pick<DetailsEnvironment, "release" | "appVersion" | "build">,
+): string {
+  const release = environment.release?.trim().replace(/^v/, "");
+  const store = environment.appVersion?.trim();
+  const number = environment.build?.trim();
+  const build = store
+    ? `build ${store}${number ? ` (${number})` : ""}`
+    : number
+      ? `build ${number}`
+      : undefined;
+  return [`OpenBot Mobile${release ? ` v${release}` : ""}`, build]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** The report, as plain text: the error's own line first, then one fact a line. */
 export function detailsText(
   error: string | undefined,

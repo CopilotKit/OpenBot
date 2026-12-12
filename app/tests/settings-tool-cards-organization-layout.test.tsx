@@ -3,11 +3,15 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The organization tools' cards hold their layout in a conversation, and read as the screens they
@@ -119,7 +123,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -222,13 +226,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The page plays the server itself; anything it lets through is not served.
@@ -252,7 +256,7 @@ async function open(
     sheet = await stylesheet([...new Set(classes)]);
     css.set(key, sheet);
   }
-  await page.addStyleTag({ content: sheet });
+  await addStyle(page, sheet);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -363,9 +367,10 @@ async function codeBoxes(page: Page) {
   );
 }
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the organization tools' cards and the screens they change",
   () => {
+    endWaitsAfterAll();
     for (const screen of SCREENS)
       for (const engine of engines)
         for (const theme of THEMES)
@@ -412,8 +417,8 @@ describe.skipIf(!asked)(
                   const name = screen.path.split("/").pop();
                   const calls = ORG_CALLS.filter((call) => call.scene === name);
                   // Each call that isn't waiting is drawn as its own card, in the transcript.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .locator(
                         "[data-slot=admin-change-card], [data-settings-card]",
                       )
@@ -428,10 +433,10 @@ describe.skipIf(!asked)(
                   const waits = calls.filter(
                     (call) => call.state === "waiting",
                   );
-                  expect(await waiting.count()).toBe(waits.length);
+                  await expectSettled(() => waiting.count()).toBe(waits.length);
                   if (waits.length > 0)
-                    expect(
-                      await waiting.getByTestId("before-after").count(),
+                    await expectSettled(() =>
+                      waiting.getByTestId("before-after").count(),
                     ).toBeGreaterThan(0);
                   // Each card opens its screens with the link every settings card uses.
                   const links = [

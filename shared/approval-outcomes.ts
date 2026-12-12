@@ -10,7 +10,7 @@
  * sentences the server sends, and a change to one cannot leave the other behind.
  *
  * EVERY SENTENCE THE SERVER ANSWERS A STEP WITH IS EXPORTED FROM HERE, the fixed ones as constants
- * and the ones that carry a reason as functions. `server/tests/approval-outcomes-for-person.test.ts`
+ * and the ones that carry a reason as functions. The server's own test
  * walks these exports and the approval service's, and fails on any that a person would still read in
  * the words written for the Bot, so a sentence added later cannot leak by being forgotten here.
  */

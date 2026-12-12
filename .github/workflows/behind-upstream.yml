@@ -1,0 +1,59 @@
+name: Behind upstream
+
+# A pin left behind a stable CopilotKit, AG-UI or CopilotKit Intelligence release for more than 7
+# days goes red, once a day, in one `behind-upstream` issue. In December 2026 the back end shipped on
+# Intelligence 0.17.22 while 0.18.0 and 0.18.1 were out, and Renovate's CopilotKit pull request here
+# sat red for 9 days, and nothing said so: Renovate proposes, nothing makes it land. The check is
+# OpenBot's shared Behind upstream action (scripts/behind-upstream.ts); the back end runs the same one
+# on its own pins.
+#
+# Pins are read as scripts/check-stable-pins.ts reads them. Left out: the example Bots under
+# examples/ (check-stable-pins already leaves them out: they stand in for other people's agents and
+# pin old versions on purpose), and extension/, which is out of scope. The Intelligence CLI OpenBot
+# Desktop bundles is held by its dated exception in prerelease-pins.json and said as held. A stable
+# pin held back on purpose is written in held-pins.json, with why and until.
+#
+# Runs on a schedule and by hand only, never on a pull request: an upstream release must not turn
+# an unrelated pull request red.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check, and say what would change on the issue without changing it.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: behind-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Every pin is current with its upstream
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To open, update, reopen and close the behind-upstream issue.
+      issues: write
+      # To name Renovate's open pull request for a pin that is behind.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: The pins OpenBot ships on
+        run: bun scripts/check-stable-pins.ts --list > "$RUNNER_TEMP/pins.json"
+      - uses: $/.github/actions/behind-upstream
+        with:
+          pins: ${{ runner.temp }}/pins.json
+          ignore: extension/
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

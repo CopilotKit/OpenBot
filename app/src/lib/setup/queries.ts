@@ -5,7 +5,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 
 /**
  * The setup checklist, as the server decided it for the person asking. See
- * server/src/setup/checklist.ts.
+ * the server.
  *
  * Every sentence and every fix comes from the server, already shaped for its reader: an admin is
  * told which page to open or which variable to set, and a member is told only that it works or that

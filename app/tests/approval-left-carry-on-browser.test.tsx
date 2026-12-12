@@ -10,8 +10,10 @@ import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step
@@ -307,7 +309,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -318,7 +320,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -345,7 +347,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -394,14 +396,16 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             );
             const stopped = page.getByTestId("transcript-stopped");
             await stopped.waitFor({ timeout: 15_000 });
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              TURN_INTERRUPTED,
-            );
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(TURN_INTERRUPTED);
             await page.getByTestId("approval-left").waitFor();
             // Nothing says the Bot is still working: no turning step, no Stop.
-            expect(await page.locator(".tool-line-running").count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Stop the Bot" }).count(),
+            await expectSettled(() =>
+              page.locator(".tool-line-running").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Stop the Bot" }).count(),
             ).toBe(0);
             // Nothing drawn wider than the window.
             expect(

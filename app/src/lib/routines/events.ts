@@ -50,18 +50,33 @@ export function eventIdentifier(subscription: {
  * FOUND 9 DECEMBER 2026: New routine offered "Connected app" and "Slack", and a goal saved that way
  * listed "When a Connected app event arrives" as if it would wake, while nothing ever sent one. Its
  * row now leaves such a subscription out of what starts it, and its page says so.
+ *
+ * FOUND 10 DECEMBER 2026: the server now listens for a connected app's own event, named by the
+ * app's trigger (`GMAIL_NEW_GMAIL_MESSAGE`), while `connector` stays out of `goalEventSources`
+ * because New routine doesn't offer it. Every connected-app event was then marked as never starting
+ * its goal, the valid ones too. A `connector` subscription is decided by its name alone: a trigger
+ * name starts the goal, anything else ("gmail.new_message", a sentence) never does.
  */
 export function subscriptionStarts(
-  subscription: { source: Source },
+  subscription: { source: Source; eventType: string },
   matched: readonly string[],
   triggerKinds: readonly string[] = [],
 ): boolean {
+  if (subscription.source === "connector")
+    return CONNECTOR_EVENT_TYPE.test(subscription.eventType);
   return (
     subscription.source === "manual" ||
     matched.includes(subscription.source) ||
     triggerKinds.includes(subscription.source)
   );
 }
+
+/**
+ * The name of a connected app's event the server listens for: the app's trigger name, as the Bot's
+ * goal tools take it (`GMAIL_NEW_GMAIL_MESSAGE`). The server holds a `connector` subscription to the
+ * same rule; any other name can never wake its goal.
+ */
+export const CONNECTOR_EVENT_TYPE = /^[A-Z0-9_]{1,128}$/;
 
 /** "a GitHub", "an Email": the article the label takes. */
 function withArticle(label: string): string {
@@ -74,7 +89,10 @@ function withArticle(label: string): string {
  */
 export function neverStartsWords(subscription: { source: Source }): string {
   const label = EVENT_SOURCE_LABEL[subscription.source] ?? subscription.source;
-  if (subscription.source === "connector" || subscription.source === "schedule")
+  // A connected app's event that starts nothing is one named wrong: the fix is the app's own name.
+  if (subscription.source === "connector")
+    return "No connected app sends an event by this name, so this never starts the goal. In the goal's conversation, ask the Bot to choose the event from the app's own list.";
+  if (subscription.source === "schedule")
     return `OpenBot isn't sent ${label} events, so this never starts the goal. Add a webhook trigger below if the app can send one, or run the goal from a routine on a schedule.`;
   return `${label} events start a goal through a trigger, so this never starts it. Add ${withArticle(label)} trigger below.`;
 }

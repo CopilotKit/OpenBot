@@ -795,7 +795,7 @@ export async function releaseManifestDigest(manifest: string) {
  *   POST /enroll/v1/approvals                        EnrollmentApproval        -> 200 EnrollmentPreview   (Clerk session JWT)
  *   POST /enroll/v1/approvals/{userCode}/confirm     (no body)                 -> 204                    (Clerk session JWT)
  *   POST /enroll/v1/certificates                     CertificateRequest        -> 201 CertificateIssued
- *   GET  /enroll/v1/installs/{installId}/status      (Bearer enrollment or status token) -> InstallStatus
+ *   GET  /enroll/v1/installs/{installId}/status      (Bearer status token, or an unused enrollment token) -> InstallStatus
  *
  * And on OpenBot's internal status port, for the agent alone:
  *
@@ -857,9 +857,12 @@ const certificates = z
   );
 
 /**
- * How an enrollment is approved. `approval`: an admin approves the code on the enrollment page (the
- * admin screen's Connect). `licence`: the licence approves it at once, when it is a valid team licence
- * and its organization isn't blocked, so a team install connects by default with no step.
+ * How an enrollment was started. `approval`: an admin pressed Connect on the admin screen.
+ * `licence`: the server asked by itself, where its chart installs the agent, on start and every hour.
+ * Either way an admin of the licence's organization approves it on the enrollment page, by its code
+ * or from the page's list of the organization's waiting installs: a licence alone approves nothing.
+ * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
+ * replaces its own older one that nobody approved.
  */
 export const ENROLLMENT_MODES = ["approval", "licence"] as const;
 export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
@@ -868,8 +871,8 @@ export type EnrollmentMode = (typeof ENROLLMENT_MODES)[number];
  * The `code` an enrollment refusal (EnrollmentProblem) carries, for the server to report:
  * invalid-licence (401), not-team (403: not a team licence, or a demo licence), blocked (403: CopilotKit
  * turned managed updates off for the organization), not-entitled (403: the same, on the approval page),
- * already-enrolled (409, with `installId`: a live install already exists for this licence's organization
- * and server address).
+ * already-enrolled (409: a live install already exists for this licence's organization and server;
+ * the answer doesn't name it).
  */
 export const ENROLLMENT_REFUSAL_CODES = [
   "invalid-licence",
@@ -971,6 +974,24 @@ export const CertificateIssued = z.strictObject({
 });
 export type CertificateIssued = z.infer<typeof CertificateIssued>;
 
+/**
+ * The header on a token poll and a status read from an OpenBot server that keeps whatever status
+ * token the service hands it. The service then gives that server's status token a shorter life and
+ * replaces it before it expires: a status read answers with the new token and its expiry
+ * (`InstallStatus.statusToken`, `statusTokenExpiresAt`), and the token it replaced keeps working
+ * until the new one is first used or a short overlap ends, so an answer lost on the way never locks
+ * the server out. A server from before it sends no header, keeps its token as it is, and never gets
+ * the two fields, which it would refuse: it reads InstallStatus strictly.
+ */
+export const STATUS_TOKEN_ROTATION_HEADER = "openbot-status-token-rotation";
+/** The one value `STATUS_TOKEN_ROTATION_HEADER` carries. */
+export const STATUS_TOKEN_ROTATION_VERSION = "1";
+
+/** Whether a request's `STATUS_TOKEN_ROTATION_HEADER` says its server keeps a replaced status token. */
+export function rotatesStatusToken(header: string | null | undefined) {
+  return header?.trim() === STATUS_TOKEN_ROTATION_VERSION;
+}
+
 /** 5. What OpenBot's screen shows once the admin has run the helm command. */
 export const InstallStatus = z.strictObject({
   enrolled: z.boolean(),
@@ -984,6 +1005,14 @@ export const InstallStatus = z.strictObject({
   window: MaintenanceWindow.optional(),
   /** The last heartbeat's `upgrades`, when the agent sends it. */
   upgrades: z.enum(UPGRADES).optional(),
+  /**
+   * The status token that replaces the one this read was made with: the server keeps it in place of
+   * the old one and sends it from then on. Only to a server that sent `STATUS_TOKEN_ROTATION_HEADER`,
+   * and only when the service replaced the token on this read.
+   */
+  statusToken: bearerSecret.optional(),
+  /** When `statusToken` expires. Sent with it, and only with it. */
+  statusTokenExpiresAt: isoTime.optional(),
 });
 export type InstallStatus = z.infer<typeof InstallStatus>;
 

@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { type AgentFormValues, profileUpdateInput } from "@/lib/agents/form";
+import { type AgentFormValues, botChange } from "@/lib/agents/form";
 import {
   ISOLATED_MAKING_PUBLIC,
   ISOLATED_PUBLIC_SHARES_LOGINS,
@@ -66,11 +66,9 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  // Only what was picked or switched: every other field stays as the server has it.
   const save = (patch: Partial<AgentFormValues>) =>
-    update.mutateAsync({
-      agentId: agent.id,
-      input: profileUpdateInput(agent, patch),
-    });
+    update.mutateAsync({ agentId: agent.id, input: botChange(patch) });
 
   return (
     <>
@@ -133,10 +131,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
         <DefaultModelSection
           agent={agent}
           onSave={(defaultModel) =>
-            update.mutateAsync({
-              agentId: agent.id,
-              input: { ...profileUpdateInput(agent, {}), defaultModel },
-            })
+            update.mutateAsync({ agentId: agent.id, input: { defaultModel } })
           }
           saving={update.isPending}
         />

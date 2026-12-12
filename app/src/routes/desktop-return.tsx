@@ -10,16 +10,33 @@ import { searchTextEntry } from "@/lib/search-text";
 export const Route = createFileRoute("/desktop-return")({
   /*
    * `status` is the broker's own report, added to the address on the way back (`success` or
-   * `failed`). It decides only what the page says; the window confirms the account itself.
+   * `failed`), or the server's callback saying it failed. It decides only what the page says; the
+   * window confirms the account itself. `reason`, `code` and `ref` say which step failed, as codes
+   * (lib/connections/connect-failure.ts).
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { app?: string; status?: string } => ({
+  ): {
+    app?: string;
+    status?: string;
+    reason?: string;
+    code?: string;
+    ref?: string;
+  } => ({
     ...searchTextEntry("app", search.app),
     ...searchTextEntry("status", search.status),
+    ...searchTextEntry("reason", search.reason),
+    ...searchTextEntry("code", search.code),
+    ...searchTextEntry("ref", search.ref),
   }),
   component: function DesktopReturnRoute() {
-    const { app, status } = Route.useSearch();
-    return <DesktopReturn app={app} status={status} />;
+    const { app, status, reason, code, ref } = Route.useSearch();
+    return (
+      <DesktopReturn
+        app={app}
+        status={status}
+        failure={reason ? { reason, code, ref } : undefined}
+      />
+    );
   },
 });

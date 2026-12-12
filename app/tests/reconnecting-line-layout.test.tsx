@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The retry countdown on a turn's live line, in a real browser.
@@ -130,7 +132,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -156,12 +158,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // Nothing on the side reaches a server here.
@@ -389,8 +391,8 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
           await say(page, "dropped");
           await page.getByText(RETRYING).waitFor();
           await style(page);
-          expect(await status.count()).toBe(1);
-          expect(await status.textContent()).toMatch(RETRYING);
+          await expectSettled(() => status.count()).toBe(1);
+          await expectSettled(() => status.textContent()).toMatch(RETRYING);
           expect(await box()).toEqual({
             ...thinking,
             oneLine: true,
@@ -401,7 +403,7 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
 
           await say(page, "back");
           await page.getByText(RETRYING).waitFor({ state: "detached" });
-          expect(await status.textContent()).toBe("Thinking");
+          await expectSettled(() => status.textContent()).toBe("Thinking");
           await say(page, "finished");
         } finally {
           await page.close();

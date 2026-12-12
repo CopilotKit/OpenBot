@@ -7,18 +7,29 @@
     "ci-budget",
     "flaky-tests-quarantine",
     "flaky-tests-list",
-    "stop-on-failure"
+    "stop-on-failure",
+    "date-bomb",
+    "date-bomb-file",
+    "behind-upstream"
   ],
   "scripts": [
+    "scripts/date-bomb.ts",
+    "scripts/behind-upstream.ts",
     "scripts/flaky-tests-watch.ts",
     "scripts/ci-watch.ts",
-    "scripts/ci-budget.ts"
+    "scripts/ci-tick.ts",
+    "scripts/ci-budget.ts",
+    "scripts/gh.ts",
+    "scripts/gh.sh"
   ],
   "modules": [
     "scripts/flaky-tests.ts",
     "scripts/real-clock-bounds.ts",
     "scripts/ci-affected.ts",
-    "scripts/fake-gh-runs.ts"
+    "scripts/fake-gh-runs.ts",
+    "scripts/required-checks.ts",
+    "scripts/fetch-retry.ts",
+    "scripts/gh.ts"
   ],
   "pending": {
     "scripts/real-clock-bounds.ts": 3401,

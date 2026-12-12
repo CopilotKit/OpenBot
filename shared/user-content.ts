@@ -14,7 +14,7 @@
  * drift.
  *
  * A part neither shape can carry is NAMED, not dropped, which is the rule `resultText` in
- * `server/src/plugins/mcp.ts` follows for a tool result: a model told "[audio]" can say something was
+ * the server follows for a tool result: a model told "[audio]" can say something was
  * attached that it cannot hear, and a model handed nothing answers as though nothing was attached.
  */
 export type UserContentPart =

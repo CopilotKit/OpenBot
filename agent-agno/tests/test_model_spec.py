@@ -34,6 +34,6 @@ def test_blank_environment_falls_through_to_the_file(monkeypatch):
 
 def test_litellm_calls_google_gemini():
     """litellm has no `google` provider; Google AI Studio is `gemini` there."""
-    assert litellm_model_id("google", "gemini-2.5-flash") == "gemini/gemini-2.5-flash"
+    assert litellm_model_id("google", "gemini-3.8-flash") == "gemini/gemini-3.8-flash"
     assert litellm_model_id("openai", "qwen/qwen3-8b") == "openai/qwen/qwen3-8b"
     assert litellm_model_id("anthropic", "claude-haiku") == "anthropic/claude-haiku"

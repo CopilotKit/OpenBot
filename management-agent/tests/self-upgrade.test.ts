@@ -19,12 +19,15 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
   spyOn,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { rmSync } from "node:fs";
 import { z } from "zod";
@@ -34,6 +37,7 @@ import {
   forAgent,
   releaseManifestDigest,
 } from "../../shared/management-contract";
+import { waitUntil } from "../../tests/support/wait-until";
 import { ManagementAgent } from "../src/agent";
 import { ManagementClient } from "../src/client";
 import { AgentConfig, type ReadyAgent, SelfUpgradeConfig } from "../src/config";
@@ -46,6 +50,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (5,115 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(30_000);
 
 const TEST_TIMEOUT_MS = 60_000;
 const installId = "4e2a9c1b-7d3f-4b8e-a6c5-2f1e0d9b8a76";
@@ -97,6 +104,9 @@ beforeAll(async () => {
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   const realFetch = globalThis.fetch;
   const statusUrl = internalReleaseUrl(agent(OLD).config);
   internalStatus = spyOn(globalThis, "fetch").mockImplementation(((
@@ -109,8 +119,8 @@ beforeAll(async () => {
     return realFetch(input, init);
   }) as typeof fetch);
 });
+afterEach(() => internalStatus.mockRestore());
 afterAll(() => {
-  internalStatus.mockRestore();
   for (const api of apis) api.stop();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
@@ -270,12 +280,6 @@ async function desire() {
   };
 }
 
-async function until(done: () => boolean, seconds = 20) {
-  const deadline = Date.now() + seconds * 1000;
-  while (Date.now() < deadline && !done()) await Bun.sleep(100);
-  if (!done()) throw new Error("timed out");
-}
-
 const managementAgent = (ready: ReadyAgent, kube: Kube) =>
   new ManagementAgent(
     ready,
@@ -293,7 +297,9 @@ describe("the agent's own upgrade, before the product's", () => {
       const management = managementAgent(ready, c.kube);
       await desire();
       await management.tick();
-      await until(() => c.jobs().length === 1);
+      await waitUntil(() => c.jobs().length === 1, "the agent's upgrade Job", {
+        every: 100,
+      });
 
       // The heartbeat named the agent's chart, so the agent chart was signed to it.
       expect(fleet.agentCharts.at(-1)).toBe(OLD);
@@ -359,7 +365,11 @@ describe("the agent's own upgrade, before the product's", () => {
           { type: "Failed", status: "True", message: "BackoffLimitExceeded" },
         ],
       };
-      await until(() => c.journal()?.phase === "recovery-required", 15);
+      await waitUntil(
+        () => c.journal()?.phase === "recovery-required",
+        "the failed Job journaled as recovery-required",
+        { every: 100 },
+      );
       await management.settle();
 
       const stopped = c.journal();
@@ -418,7 +428,11 @@ describe("the agent's own upgrade, before the product's", () => {
       const management = managementAgent(ready, c.kube);
       await desire();
       await management.tick();
-      await until(() => c.journal()?.phase === "accepted");
+      await waitUntil(
+        () => c.journal()?.phase === "accepted",
+        "the agent's own upgrade accepted",
+        { every: 100 },
+      );
       await management.settle();
       expect(fleet.agentCharts.at(-1)).toBe(NEW);
       expect(fleet.heartbeats.at(-1)?.upgrade.state).not.toBe(
@@ -427,8 +441,10 @@ describe("the agent's own upgrade, before the product's", () => {
 
       // On its chart now, the agent moves on to the product: its chart is the one checked next.
       await management.tick();
-      await until(
+      await waitUntil(
         () => c.source("openbot-signature-check")?.spec.ref?.digest === PRODUCT,
+        "the product's chart checked next",
+        { every: 100 },
       );
       await management.settle();
       // No second upgrade of the agent: only the Job that finished.
@@ -445,8 +461,10 @@ describe("the agent's own upgrade, before the product's", () => {
       const management = managementAgent(agent(null), c.kube);
       await desire();
       await management.tick();
-      await until(
+      await waitUntil(
         () => c.source("openbot-signature-check")?.spec.ref?.digest === PRODUCT,
+        "the product's chart checked",
+        { every: 100 },
       );
       await management.settle();
       expect(fleet.agentCharts.at(-1)).toBeNull();

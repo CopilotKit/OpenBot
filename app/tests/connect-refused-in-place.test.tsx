@@ -256,23 +256,28 @@ const refusedNotice = (view: ReturnType<typeof render>) =>
   view.container.querySelector<HTMLElement>("[data-connect-refused]");
 
 test.each([
-  ["declined", "declined"],
-  ["needs_admin", "needs_admin"],
-  ["failed", "failed"],
+  // The person said no, or the app only lets in apps it approved.
+  "reason=refused&code=access_denied",
+  // The person has to allow it (Microsoft Entra's answer when they may not consent alone).
+  "reason=refused&code=consent_required",
+  // The app had a problem on its side.
+  "reason=refused&code=server_error",
+  "reason=expired",
+  "reason=not-redeemed",
   // A code this build does not know reads as the plain failure, never as words off the address.
-  ["%3Cb%3Eyou%20were%20hacked%3C%2Fb%3E", "failed"],
+  "reason=%3Cb%3Eyou%20were%20hacked%3C%2Fb%3E",
+  // An older server's bare failure, for an app it named.
+  "",
 ])(
-  "Apps: a sign-in the app refused (%s) names the app, says what to do, and Connect again starts it in place",
-  async (reason, drawn) => {
+  "Apps: a sign-in that came back without an account (%s) says so, and Connect again starts it in place",
+  async (failure) => {
     const { view, router } = drawConnections(
-      `/connections?connected=failed&app=notion&reason=${reason}`,
+      `/connections?connected=failed&app=notion${failure ? `&${failure}` : ""}`,
     );
     const button = await view.findByRole("button", { name: "Connect again" });
     const notice = refusedNotice(view);
     expect(notice?.getAttribute("role")).toBe("alert");
     expect(notice?.dataset.connectRefused).toBe("notion");
-    expect(notice?.dataset.reason).toBe(drawn);
-    expect(notice?.textContent).toContain("Notion");
     expect(notice?.textContent).not.toContain("hacked");
     // The report is news once: it leaves the address, and the notice stays.
     await waitFor(() =>
@@ -289,24 +294,58 @@ test.each([
   },
 );
 
-test("Apps: an older callback's bare connected=failed still says it failed, as it always did", async () => {
+test("Apps: an older callback's bare connected=failed still says it failed, as it always did, with nothing to press", async () => {
   const { view } = drawConnections("/connections?connected=failed");
   expect(await view.findByText(/Couldn't connect that account/)).toBeTruthy();
-  expect(refusedNotice(view)).toBeNull();
+  expect(refusedNotice(view)?.getAttribute("role")).toBe("alert");
+  await view.findByText("Manage the accounts your Bots can use.");
+  expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
 });
 
-test("Apps: a key no app here has names nothing and offers nothing to press", async () => {
+test("Apps: a key no app here has offers nothing to press", async () => {
   const { view } = drawConnections(
-    "/connections?connected=failed&app=toString&reason=declined",
+    "/connections?connected=failed&app=toString&reason=refused&code=access_denied",
   );
-  expect(await view.findByText(/Couldn't connect that account/)).toBeTruthy();
-  expect(refusedNotice(view)).toBeNull();
+  expect(await view.findByRole("alert")).toBeTruthy();
+  await view.findByText("Manage the accounts your Bots can use.");
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
+});
+
+test.each([
+  // Only an admin can set the app up for signing in.
+  "reason=not-set-up",
+  // The sign-in came back from a different sign-in service; an admin checks the app.
+  "reason=wrong-issuer",
+  // The app won't give the access OpenBot asked for; its owner decides that.
+  "reason=refused&code=invalid_scope",
+])(
+  "Apps: a failure another press can't fix (%s) says what to do and offers no Connect again",
+  async (failure) => {
+    const { view } = drawConnections(
+      `/connections?connected=failed&app=notion&${failure}`,
+    );
+    expect((await view.findByRole("alert")).textContent).toContain("Notion");
+    await settleReactWork();
+    expect(refusedNotice(view)?.dataset.connectRefused).toBe("notion");
+    expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
+  },
+);
+
+test("Apps: once the app is connected, the failure that came back is no longer said", async () => {
+  rows = [{ serverId: "notion", scope: "" }];
+  const { view } = drawConnections(
+    "/connections?connected=failed&app=notion&reason=refused&code=access_denied",
+  );
+  await view.findByText("Manage the accounts your Bots can use.");
+  await settleReactWork();
+  await waitFor(() => expect(refusedNotice(view)).toBeNull());
   expect(view.queryByRole("button", { name: "Connect again" })).toBeNull();
 });
 
 test("Apps: an app and a reason without connected=failed say nothing", async () => {
   const { view, router } = drawConnections(
-    "/connections?app=notion&reason=declined",
+    "/connections?app=notion&reason=refused&code=access_denied",
   );
   await view.findByText("Manage the accounts your Bots can use.");
   await waitFor(() => expect(router.state.location.href).toBe("/connections"));
@@ -320,7 +359,9 @@ test("an app's page: a directory sign-in that came back failed says so, and Conn
   const button = await view.findByRole("button", { name: "Connect again" });
   const notice = refusedNotice(view);
   expect(notice?.dataset.connectRefused).toBe("composio-gmail");
-  expect(notice?.textContent).toContain("Gmail");
+  expect(notice?.getAttribute("role")).toBe("alert");
+  // Said once: the page's plain sentence for the same report isn't drawn beside it.
+  expect(view.getAllByRole("alert")).toHaveLength(1);
 
   fireEvent.click(button);
 

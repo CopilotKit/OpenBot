@@ -2,6 +2,7 @@
  * How a report reads to a person: its status in plain words, its number, its date and its first
  * line. A report is saved for the OpenBot team to look at; nothing here promises an email or a reply.
  */
+import { formatDate } from "@openbot/shared/time-text";
 
 const STATUS_WORDS: Record<string, string> = {
   received: "Received",
@@ -27,7 +28,7 @@ export function reportName(number: number): string {
 export function reportDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, {
+  return formatDate(date, {
     day: "numeric",
     month: "short",
     year: "numeric",

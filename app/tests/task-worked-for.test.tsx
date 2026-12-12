@@ -23,6 +23,7 @@ import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import type { TranscriptItem } from "@/components/channels/tool-activity";
 import { foldTurnWork } from "@/components/tasks/turn-work";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -89,7 +90,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const NARRATION = "Let me read the venue's listing first.";
 const ANSWER = "Doors open at 7:00 p.m. tonight, and the show starts at 8.";

@@ -1,3 +1,4 @@
+import { dateTimeFormat, formatDate } from "@openbot/shared/time-text";
 import {
   type Icon,
   IconBrain,
@@ -14,6 +15,8 @@ import {
   appVendorLogo,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
+import { Button } from "@/components/ui/button";
+import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
@@ -90,6 +93,11 @@ export type ConnectionsOutput = {
   action?: string;
   summary?: string;
   apps?: App[];
+  /**
+   * The apps added for the person that they haven't connected yet, as their Apps page lists them
+   * under Your apps: Not connected, with Connect. Absent from an older server.
+   */
+  toConnect?: { id: string; name: string }[];
   accounts?: { app: { id: string; name: string }; accounts: Account[] };
   ai?: Ai[];
   apiKeys?: ApiKey[];
@@ -192,7 +200,7 @@ function afterApp(label: string): string {
   return at >= 0 ? label.slice(at + 2) : label;
 }
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const day = dateTimeFormat({ dateStyle: "medium" });
 
 /** A date the server sent, as the screens write one, or nothing when it isn't one. */
 function onDay(iso: string | null | undefined): string | null {
@@ -233,6 +241,32 @@ function keyLine(key: ApiKey, now = Date.now()): string {
   return parts.join(" · ");
 }
 
+/**
+ * Connect, on an app added for the person that they haven't connected: the press its Apps tile makes,
+ * which opens the app's page with the sign-in started (or the key form, for an app that takes a key).
+ * It says it is working until that page can draw.
+ */
+function ConnectOne({
+  app,
+  appPage,
+}: {
+  app: { id: string; name: string };
+  appPage: ReturnType<typeof useOpenAppPage>;
+}) {
+  const opening = appPage.opening === app.id;
+  return (
+    <Button
+      aria-label={opening ? undefined : `Connect ${app.name}`}
+      disabled={appPage.opening !== null}
+      onClick={() => void appPage.open(app.id, true)}
+      size="sm"
+      variant="outline"
+    >
+      {opening ? "Connecting…" : "Connect"}
+    </Button>
+  );
+}
+
 function ConnectionsList({
   output,
   state,
@@ -243,6 +277,7 @@ function ConnectionsList({
   reason?: string;
 }) {
   const accounts = output.accounts;
+  const appPage = useOpenAppPage();
   const link: SettingsScreenLink | undefined = output.screen
     ? { to: output.screen.path, label: openScreen(output.screen.label) }
     : undefined;
@@ -276,25 +311,41 @@ function ConnectionsList({
       ) : null}
       {output.apps && !accounts ? (
         <OwnSection empty="You haven't connected any apps yet." title="Apps">
-          {output.apps.map((app) => (
-            <OwnRow
-              description={
-                app.needsReconnect ? (
-                  <span className="text-warning">
-                    Needs attention. Reconnect it on Apps.
-                  </span>
-                ) : onDay(app.connectedAt) ? (
-                  `Connected ${onDay(app.connectedAt)}`
-                ) : (
-                  "Connected"
-                )
-              }
-              id={app.id}
-              key={app.id}
-              media={<AppMark id={app.id} name={app.name} />}
-              title={app.name}
-            />
-          ))}
+          {[
+            ...output.apps.map((app) => (
+              <OwnRow
+                description={
+                  app.needsReconnect ? (
+                    <span className="text-warning">
+                      Needs attention. Reconnect it on Apps.
+                    </span>
+                  ) : onDay(app.connectedAt) ? (
+                    `Connected ${onDay(app.connectedAt)}`
+                  ) : (
+                    "Connected"
+                  )
+                }
+                id={app.id}
+                key={app.id}
+                media={<AppMark id={app.id} name={app.name} />}
+                title={app.name}
+              />
+            )),
+            /*
+             * The apps added for the person that they haven't connected, as Apps lists them under
+             * Your apps: Not connected, and Connect, the tile's one press (its page, signing in).
+             */
+            ...(output.toConnect ?? []).map((app) => (
+              <OwnRow
+                description="Not connected"
+                id={app.id}
+                key={app.id}
+                media={<AppMark id={app.id} name={app.name} />}
+                tag={<ConnectOne app={app} appPage={appPage} />}
+                title={app.name}
+              />
+            )),
+          ]}
         </OwnSection>
       ) : null}
       {output.ai ? (
@@ -426,7 +477,7 @@ function signedInDay(iso: string | undefined, now = new Date()): string | null {
   if (!iso) return null;
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -495,7 +546,7 @@ const capitalised = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
 /** When a browser connected, to the minute, as Connected browsers says it. */
-const connectedOn = new Intl.DateTimeFormat(undefined, {
+const connectedOn = dateTimeFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });

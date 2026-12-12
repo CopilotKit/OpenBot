@@ -165,12 +165,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/connect-refused.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -218,13 +218,14 @@ describe.skipIf(!asked)("a refused sign-in, said in place", () => {
       for (const width of ["desktop", "phone"] as const) {
         const name = `${engine}-${theme}-${width}`;
 
-        for (const reason of ["declined", "needs_admin"] as const)
+        // The longest sentence (access_denied, with its reference line) and a short one.
+        for (const reason of ["access_denied", "server_error"] as const)
           test(`Apps: Notion's page said no (${reason}), in ${name}`, async () => {
             const page = await open(
               engine,
               theme,
               width,
-              `/connections?connected=failed&app=notion&reason=${reason}`,
+              `/connections?connected=failed&app=notion&reason=refused&code=${reason}&ref=cf_0123456789ab`,
             );
             try {
               await page.getByRole("heading").first().waitFor({

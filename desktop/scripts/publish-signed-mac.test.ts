@@ -2,7 +2,7 @@
  * The Mac signing run's publish job, run as the workflow runs it, against a pretend `gh` and
  * `curl` (scripts/release-fakes.ts).
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +18,9 @@ import {
   feedFor,
   runScript,
 } from "../../scripts/release-fakes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (904 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const script = join(root, "desktop/scripts/publish-signed-mac.sh");
@@ -184,8 +187,10 @@ test("a stable release becomes Latest only after its signed installers are attac
   );
   expect(promote).toBeGreaterThan(calls.lastIndexOf(uploads[2] as string));
   expect(fake.latest()).toBe("v0.3.0");
+  // The feed is read back last, through curl, whatever retry flags it carries.
+  expect(calls.at(-1)).toStartWith("curl ");
   expect(calls.at(-1)).toContain(
-    "curl -fsSL --retry 3 https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json",
+    " https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json",
   );
 });
 

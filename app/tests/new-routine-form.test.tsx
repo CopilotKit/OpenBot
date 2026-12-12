@@ -681,7 +681,7 @@ test("switching back to Act for you brings Starts back", async () => {
 
 /**
  * A Bot's default check-in, as `GET /api/v2/organizations/default/check-ins` sends it: no Name, no link. OpenBot
- * seeds one for a Bot (`server/src/memory/defaults.ts`).
+ * seeds one for a Bot (the server).
  */
 const unnamedCheckIn = {
   id: "s1",

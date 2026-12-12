@@ -43,7 +43,7 @@ const FIRECRAWL: ResearchTools = Object.freeze({
 /**
  * The research tools on each catalogue entry, by the entry's key.
  *
- * Here rather than on the entries in `server/src/plugins/catalogue.ts` because the app labels these
+ * Here rather than on the entries in the server because the app labels these
  * tools too, and it cannot import the server. A key here that is not a catalogue entry is a test
  * failure, so the two lists cannot drift.
  */

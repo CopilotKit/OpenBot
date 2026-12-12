@@ -15,7 +15,7 @@
  * LangChain's Python `_ChatOpenAICodex`, which agent-langgraph-agui already runs, token store and
  * refresh included. So this engine runs the graph and every model call goes to that harness, the
  * same way the server's built-in Bots on a ChatGPT plan reach it (`PlanModel` in
- * server/src/agents/plan-model.ts): one AG-UI run per model call, at the harness's root.
+ * the server): one AG-UI run per model call, at the harness's root.
  *
  * THE REQUEST, AS plan-model.ts SENDS IT. The conversation without its system turns; the system
  * turns as `context` ("Built-in Bot instructions"), which the harness puts back in front of the

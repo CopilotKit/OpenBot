@@ -473,12 +473,12 @@ test("a LiteLLM proxy asks for its address, starting at the usual one, and a mod
     model: "claude-sonnet",
   });
   expect(
-    connectionInput(litellm, { ...form, model: "gpt-5", apiKey: "sk-1234" }),
+    connectionInput(litellm, { ...form, model: "gpt-5.5", apiKey: "sk-1234" }),
   ).toEqual({
     provider: "litellm",
     login: "endpoint",
     baseUrl: "http://localhost:4000/v1",
-    model: "gpt-5",
+    model: "gpt-5.5",
     apiKey: "sk-1234",
   });
 });
