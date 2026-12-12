@@ -687,8 +687,17 @@ function detailsOf(
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
   const part = answer === undefined ? undefined : withoutPartNote(answer);
   const body = refused ? outcomeForPerson(reason) : part?.text;
+  /*
+   * MORE OF A LONG ANSWER, BY ITS HANDLE. A result too long to show at once is kept whole, and the
+   * Bot reads on in it through `recall_earlier_results` with the handle its note gives. That is the
+   * app's own answer read on, the same step as `read_result_part`: "Read the next part of an
+   * answer", under the app's logo. Never "Reread an earlier result", which it had not read before.
+   */
+  const readsOn =
+    name === READ_RESULT_PART ||
+    (name === RECALL_EARLIER_RESULTS && typeof args.handle === "string");
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
-  const own = answersTheModel(name);
+  const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
   // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
@@ -710,14 +719,14 @@ function detailsOf(
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
-  if (name === READ_RESULT_PART) {
+  if (readsOn) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
     // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
     const detail = partRead(args, part, appName, false);
     return {
       ...outcome,
-      label: readToolName(name, outcome.pending).label,
+      label: readToolName(READ_RESULT_PART, outcome.pending).label,
       ...(detail ? { detail } : {}),
       // What it was given is for the model: the read's tool name and arguments, and a number.
       inputs: [],
