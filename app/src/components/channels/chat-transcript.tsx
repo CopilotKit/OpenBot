@@ -177,6 +177,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import {
   RESEARCH_RESULTS_LABELS,
@@ -877,8 +878,14 @@ function RunGuardNotice({ text }: { text: string }) {
  *
  * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
  * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
+ *
+ * A model its provider retired is said as retired: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra
+ * answered instead." Both models are named as the model picker names them, from the same catalogue
+ * (already read for the picker, so no new request), and by the catalogue's own rule for a model it
+ * no longer offers.
  */
 function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
+  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
   return (
     <Item
       aria-label="Note from OpenBot"
@@ -894,7 +901,7 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {modelFallbackLine(fallback)}
+          {modelFallbackLine(fallback, catalogue)}
         </ItemDescription>
       </ItemContent>
     </Item>

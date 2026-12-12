@@ -121,6 +121,15 @@ this the same way for every Bot, built in or connected.
 A Bot that ends its turn with nothing at all to say is asked once to carry on. If it says nothing
 again, the turn ends with a notice that says so.
 
+## When a provider retires a model
+
+Providers shut old models down: OpenAI retired GPT-5, GPT-5 Mini, GPT-5 Nano, GPT-5 Pro, o3 and
+o3-pro on 11 December 2026. On a Bot whose model OpenBot runs, a conversation on a retired model
+moves to the model its provider names as the successor on your next message, and a note above the answer says so, naming both models as
+the model picker does: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra answered instead. This
+conversation stays on GPT-6.1 Terra until you pick another model." Pick any model in the picker to
+change it.
+
 ## When your AI can't answer
 
 Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI
