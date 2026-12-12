@@ -638,7 +638,7 @@ page and a card in a conversation say the same thing a call would find:
 | `not_connected`        | Enabled and granted; used under each person's account, and theirs is not connected | **Connect**, the Connections flow |
 | `reconnect`            | Connected once; the credential was withdrawn, or the vendor refused the key at the last check | **Reconnect** |
 | `shared_not_connected` | A Shared app whose team account is not connected, or whose key was refused | **Request access**                |
-| `shared_not_approved`  | A Shared app whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | None: only an administrator can approve it, and a refused call files that request itself |
+| `shared_not_approved`  | A Shared app whose team account is connected, on a Bot that reaches more people than an administrator approved for that account | For the Bot's owner, **Request approval**, which asks an administrator when pressed (`createSharedUseRequest`); a refused call files that request itself, and the card then says it waits for an admin. Nobody else can ask |
 | `disabled`             | Switched off: no row, no `COMPOSIO_API_KEY`, or something only an administrator can supply is missing | **Request access** |
 | `not_granted`          | Enabled, and this Bot holds none of its actions                            | **Request access**                |
 | `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the app lets owners give it | **Give** the app to the Bot, connecting first where needed |

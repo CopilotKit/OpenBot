@@ -73,7 +73,11 @@ in PagerDuty, an email to an address OpenBot gives you, or any program that can 
 
 Ask the Bot in a conversation: "wake up when a customer emails me", or "check when someone mentions
 me in Slack, but only about the launch". It lists what you can pick from, and shows you the change
-to approve before it makes it. You can stop one the same way.
+to approve before it makes it. You can stop one the same way, and change one already there: "only
+wake Scout for emails from my boss" sets its condition, and "stop the Slack one for now" switches it
+off and keeps it. The card shows the event as **Wakes when** lists it, before and after. A Bot can
+change the condition and the switch, never a signing secret. A routine, a goal or another Bot can
+make the same change, and it leaves the same card in its conversation.
 
 - **Only when.** Give a condition in your own words ("only customer complaints"). Each event is
   checked against your words first, by a small, quick model call that sees only that event and your
