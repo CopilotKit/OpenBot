@@ -186,6 +186,7 @@ const responseFile = (endpoint: string) =>
  */
 const FAKE_GH = `#!/bin/bash
 F="$CI_FIXTURE"
+# Timed on purpose: a loaded runner's slow API, to show no decision depends on how slow it is.
 if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
 if [ "$1" = run ] && [ "$2" = download ]; then
   printf 'run download %s\\nrun download %s\\n' "$3" "$3" >> "$F/requests"

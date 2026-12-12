@@ -28,6 +28,7 @@ import {
   readAiSignIn,
   startAiSignIn,
 } from "./setup-api";
+import { OUTSIDE_STEPS } from "./shared-copy/outside-steps";
 
 const wait = (seconds: number) =>
   new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -145,8 +146,9 @@ export function AiSignInPanel({
           {begun.userCode ? (
             <>
               <Text tone="muted" className="text-center">
-                Enter this code on {provider === "openai" ? "OpenAI" : "Grok"}'s
-                page
+                {provider === "openai"
+                  ? OUTSIDE_STEPS.chatgptDeviceCodePage.says
+                  : "Enter this code on Grok's page"}
               </Text>
               <Text
                 selectable
