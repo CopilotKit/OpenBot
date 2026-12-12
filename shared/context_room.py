@@ -238,7 +238,12 @@ def is_room_note(text: str) -> bool:
 
 
 def _entry_chars(entry: dict[str, Any], note: str | None) -> float:
-    pictures = (entry.get("images") or 0) * IMAGE_TOKENS
+    # A picture, in the characters its tokens come to, so it counts as a picture does.
+    pictures = (
+        (entry.get("images") or 0)
+        * IMAGE_TOKENS
+        * CONTEXT_ROOM["chars_per_token_fallback"]
+    )
     if entry["kind"] == "other":
         return entry["chars"] + pictures
     return _units(note) if note is not None else _units(entry["text"]) + pictures

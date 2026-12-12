@@ -322,7 +322,9 @@ export function isRoomNote(text: string): boolean {
 }
 
 function entryChars(entry: RoomEntry, note: string | undefined): number {
-  const pictures = (entry.images ?? 0) * IMAGE_TOKENS;
+  // A picture, in the characters its tokens come to, so it counts as a picture does.
+  const pictures =
+    (entry.images ?? 0) * IMAGE_TOKENS * CONTEXT_ROOM.chars_per_token_fallback;
   if (entry.kind === "other") return entry.chars + pictures;
   return note !== undefined ? note.length : entry.text.length + pictures;
 }
@@ -808,7 +810,7 @@ export function anthropicClearing(
     }
   | undefined {
   const native = route?.context.native_clearing;
-  if (!native || native.kind !== "anthropic_context_editing") return undefined;
+  if (native?.kind !== "anthropic_context_editing") return undefined;
   return {
     beta: native.beta,
     contextManagement: {
