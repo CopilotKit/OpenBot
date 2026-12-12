@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
+import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
   MODEL_CALL_ROUTES,
@@ -17,8 +18,39 @@ import {
   minCacheableTokens,
   modelFamily,
   priceCliff,
+  refusalInAnswer,
+  refusalInError,
   routeFor,
 } from "../model-call-policy";
+
+/*
+ * A MODEL THAT DECLINED, IN EVERY PROVIDER'S WORDS (fixtures/model-refusals.json, which the Python
+ * reader is held to as well). FOUND ON STAGING, 12 DEC 2026 (PX-51): a ChatGPT plan's 400 "your prompt
+ * was flagged as potentially violating our usage policy" was read as a malformed request, never
+ * tried again, and the person was told the run was interrupted.
+ */
+describe("a provider's refusal, read from the table", () => {
+  test.each(refusals.errors.map((one) => [one.name, one] as const))(
+    "error: %s",
+    (_name, one) => {
+      const found = refusalInError(one.status ?? undefined, one.body);
+      expect(found?.category ?? null).toBe(one.expect);
+      expect(found !== undefined).toBe(one.expect !== null);
+    },
+  );
+  test.each(refusals.answers.map((one) => [one.name, one] as const))(
+    "answer: %s",
+    (_name, one) => {
+      const found = refusalInAnswer(one.answer);
+      const refused =
+        "refused" in one ? (one.refused as boolean) : one.expect !== null;
+      expect(found !== undefined).toBe(refused);
+      expect(found?.category ?? null).toBe(one.expect);
+      if ("explanation" in one)
+        expect(found?.explanation).toBe(one.explanation as string);
+    },
+  );
+});
 
 // Each wrong-file case starts a fresh process.
 setDefaultTimeout(15_000);
