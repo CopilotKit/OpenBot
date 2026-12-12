@@ -126,7 +126,22 @@ const fieldOf = (index: number) => `part-${index}`;
  * The whole answer to a question of several decisions, each on a line of its own under its label:
  * the option picked, what was typed in its own words, or both.
  */
-export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
+export function partsAnswer(
+  parts: readonly QuestionPart[],
+  submitted: FormData | HTMLFormElement,
+) {
+  const form =
+    submitted instanceof FormData ? submitted : new FormData(submitted);
+  if (!(submitted instanceof FormData)) {
+    // Firefox does not re-associate a typed questionnaire input with this form
+    // after the primitive removes its empty `form` attribute, so FormData omits
+    // it. Read those inputs directly; associated inputs are already included.
+    for (const input of submitted.querySelectorAll<HTMLInputElement>(
+      'input[data-slot="questionnaire-input"][name]',
+    )) {
+      if (input.form !== submitted) form.append(input.name, input.value);
+    }
+  }
   return parts
     .map((part, index) => {
       const given = form
@@ -171,7 +186,7 @@ function QuestionParts({
         if (disabled) return;
         setSending(true);
         setError(null);
-        onAnswered(partsAnswer(parts, new FormData(event.currentTarget)))
+        onAnswered(partsAnswer(parts, event.currentTarget))
           .catch((failure: Error) => setError(failure))
           .finally(() => setSending(false));
       }}
