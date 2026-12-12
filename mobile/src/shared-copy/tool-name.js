@@ -6872,9 +6872,10 @@ function readToolName(given, running = false) {
   if (own)
     return { label: own };
   const parts = name.split("__");
+  const bare = name.startsWith(OWN_NAMESPACE) ? name.slice(OWN_NAMESPACE.length) : name;
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
-      label: wordsOf2(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
+      label: wordsOf2(bare).length > 0 ? humanise(bare) : running ? "Using a tool" : "Used a tool"
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
@@ -7439,6 +7440,7 @@ var OWN_TOOLS = {
   }
 };
 var OWN_TOOL_NAMES = Object.keys(OWN_TOOLS);
+var OWN_NAMESPACE = "openbot_";
 function ownToolLabel(name, running = false) {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own)
