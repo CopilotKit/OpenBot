@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checks, ciOfCi } from "./ci-of-ci";
+import { checks, ciOfCi, pullRequestTextCheck, runSet } from "./ci-of-ci";
 import { staleTools } from "./installed-tools";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,345 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -443,5 +443,89 @@ describe("the tools a checkout runs are the ones it pins", () => {
     expect(staleTools(ROOT, ["@biomejs/biome", "@typescript/native"])).toEqual(
       [],
     );
+  });
+});
+
+/**
+ * `run` also runs every test that scans the repository: a public-text check reads every tracked file,
+ * not .github/, so the CI-of-CI set alone missed it, and a CI-only change merged text it refuses.
+ */
+describe("`run` runs the repository-wide scanners too", () => {
+  test("a new scanner in tests/ or scripts/ is in what `run` runs, found by what it does", () => {
+    const root = tree({
+      "tests/walks-tracked.test.ts":
+        'Bun.spawnSync(["git", "ls-files", "-z"]);\ntest("x", () => {});\n',
+      "scripts/walks-dirs.test.ts": 'readdirSync(".");\ntest("x", () => {});\n',
+      "scripts/globs.test.ts":
+        'new Bun.Glob("**/*.ts");\ntest("x", () => {});\n',
+      "tests/plain.test.ts": 'test("nothing of the tree", () => 1);\n',
+      "tests/mentions.test.ts":
+        '// Not a scanner: it only says readdirSync( in a comment.\ntest("x", () => 1);\n',
+      "app/tests/fixtures.test.ts":
+        'readdirSync("fixtures");\ntest("x", () => {});\n',
+    });
+    expect(runSet(root)).toEqual([
+      "scripts/globs.test.ts",
+      "scripts/walks-dirs.test.ts",
+      "tests/walks-tracked.test.ts",
+    ]);
+  });
+
+  test("this repository's run set holds its tree-wide guards", () => {
+    const set = runSet(ROOT);
+    for (const file of [
+      "scripts/public-text.test.ts",
+      "scripts/runner-class.test.ts",
+      "scripts/ci-of-ci.test.ts",
+      ...ciOfCi(ROOT),
+    ])
+      expect(set).toContain(file);
+  });
+});
+
+describe("`run` checks the pull request's own text where the repository does", () => {
+  const withCheck = () =>
+    tree({
+      // CI's contract: the event names the pull request, and the check exits 1 on a mention.
+      "scripts/public-text.ts": [
+        'import { readFileSync } from "node:fs";',
+        'const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));',
+        'if (process.argv[2] !== "text" || !process.env.GITHUB_REPOSITORY) process.exit(2);',
+        'if (event.pull_request.number === 7) { console.log("names something that is not public"); process.exit(1); }',
+        "",
+      ].join("\n"),
+    });
+
+  test("a pull request whose title or description the check refuses fails it", () => {
+    const check = pullRequestTextCheck(withCheck(), {
+      number: 7,
+      repository: "o/r",
+    });
+    expect([check?.ok, check?.output]).toEqual([
+      false,
+      "names something that is not public",
+    ]);
+  });
+
+  test("one the check accepts passes; without a pull request it says so and passes", () => {
+    const root = withCheck();
+    expect(
+      pullRequestTextCheck(root, { number: 8, repository: "o/r" })?.ok,
+    ).toBe(true);
+    expect(pullRequestTextCheck(root, undefined)).toEqual({
+      name: "pull request text",
+      ok: true,
+      output: "",
+      notes: ["not checked here: no pull request for this branch yet"],
+    });
+  });
+
+  test("a repository without the check has nothing to run", () => {
+    expect(
+      pullRequestTextCheck(tree({ "README.md": "x\n" }), {
+        number: 7,
+        repository: "o/r",
+      }),
+    ).toBeUndefined();
   });
 });
