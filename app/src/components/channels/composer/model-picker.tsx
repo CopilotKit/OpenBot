@@ -1079,8 +1079,11 @@ function Picker({
                         key={choice.fast ? "fast" : "standard"}
                         value={choice}
                       >
+                        {/*
+                         * No Default tag: "Standard" says it, and beside the tag it was cut to
+                         * "Standa…" in the column's width.
+                         */}
                         <span className="min-w-0 truncate">{choice.label}</span>
-                        {choice.fast ? null : <DefaultTag />}
                         {choice.fast === fastOn ? (
                           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
                             <IconCheck />
