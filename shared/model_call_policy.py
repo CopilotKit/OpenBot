@@ -238,6 +238,7 @@ def _load() -> tuple[
         raise _fail("context_room must be an object.")
     for key in (
         "keep_recent_results",
+        "keep_recent_tokens",
         "preview_chars",
         "clear_at_least_tokens",
         "chars_per_token_fallback",
@@ -259,10 +260,35 @@ def _load() -> tuple[
     if not isinstance(room.get("hold_boundary"), bool):
         raise _fail("context_room.hold_boundary must be true or false.")
 
-    return routes, families, room
+    raw_windows = policy.get("windows")
+    if not isinstance(raw_windows, dict) or not isinstance(raw_windows.get("models"), list):
+        raise _fail("windows.models must be a list.")
+    windows: list[dict[str, Any]] = []
+    for index, entry in enumerate(raw_windows["models"]):
+        where = f"windows.models[{index}]"
+        if not isinstance(entry, dict):
+            raise _fail(f"{where} must be an object.")
+        _require_pattern(entry.get("model"), f"{where}.model")
+        tokens = entry.get("tokens")
+        low, high = _WINDOW_TOKENS_RANGE
+        if isinstance(tokens, bool) or not isinstance(tokens, int) or not low <= tokens <= high:
+            raise _fail(
+                f"{where}.tokens must be a whole number of tokens from {low} to {high}."
+            )
+        for key in ("family", "source"):
+            if not isinstance(entry.get(key), str) or not entry[key]:
+                raise _fail(f"{where}.{key} must be said.")
+        if "verified" in entry and not isinstance(entry["verified"], bool):
+            raise _fail(f"{where}.verified must be true or false.")
+        windows.append(entry)
+
+    return routes, families, room, windows
 
 
-MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM = _load()
+# The fewest and the most tokens a window in the table may name (`WINDOW_TOKENS_RANGE`).
+_WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
+
+MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 
 
 def route_policy(route_id: str) -> dict[str, Any]:
@@ -276,6 +302,36 @@ def family_of(model: str | None) -> str | None:
     if not model_id:
         return None
     return next((name for name, pattern in _FAMILIES if pattern.search(model_id)), None)
+
+
+# The provider whose own API serves a family's models, for a call whose address names none.
+_FAMILY_PROVIDERS = {"claude": "anthropic", "gemini": "google", "grok": "xai", "gpt": "openai"}
+
+# A gateway's or SDK's `provider:` prefix on a model id (`anthropic:claude-opus-5-5`).
+_PROVIDER_PREFIX = re.compile(r"^(openai|anthropic|google|vertex|xai|bedrock|azure|openrouter):")
+
+
+def maker_of(model: str | None) -> str | None:
+    """Who made a model (`makerOf` in model-call-policy.ts, which says why): `anthropic`, `openai`,
+    `google`, `xai` by the model's family wherever it is served, else `model:<id>`, its router path,
+    `provider:` prefix and dotted spelling aside. None where no model is named."""
+    model_id = (model or "").strip().lower()
+    if not model_id:
+        return None
+    family = family_of(model_id)
+    if family:
+        return _FAMILY_PROVIDERS.get(family, family)
+    bare = _PROVIDER_PREFIX.sub("", model_id.split("/")[-1])
+    return "model:" + re.sub(r"(\d)\.(\d)", r"\1-\2", bare)
+
+
+def same_maker(writer: str | None, reader: str | None) -> bool:
+    """The one rule for reasoning across a model switch (`sameMaker` in model-call-policy.ts, which
+    cites the providers): reasoning `writer` wrote goes to a run on `reader` only when one maker made
+    both. Across makers never; within one, always, since its API drops what the new model can't read.
+    """
+    made = maker_of(writer)
+    return made is not None and made == maker_of(reader)
 
 
 def _host_of(base_url: str | None) -> str | None:
@@ -343,6 +399,46 @@ def route_for(
     return MODEL_CALL_ROUTES[DEFAULT_ROUTE]
 
 
+# OpenBot's own model gateway (`<server>/api/model-provider`): its address names no provider.
+_MODEL_GATEWAY_PATH = re.compile(r"/api/model-provider(/|$)")
+
+
+def on_model_gateway(base_url: str | None) -> bool:
+    """Whether an address is OpenBot's model gateway, by its path (`onModelGateway`)."""
+    text = (base_url or "").strip()
+    if not text:
+        return False
+    try:
+        path = urlsplit(text).path
+    except ValueError:
+        return False
+    return bool(_MODEL_GATEWAY_PATH.search(path))
+
+
+def provider_behind(
+    *,
+    sign_in: str | None = None,
+    base_url: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    gateway: bool | None = None,
+) -> dict[str, str]:
+    """The question as the provider behind the call answers it (`providerBehind` in
+    model-call-policy.ts, which says why): on OpenBot's model gateway, the provider of the model's
+    family with no address; any other question as it is. Keyword arguments for `route_for`."""
+    on_gateway = on_model_gateway(base_url) if gateway is None else gateway
+    asked = {
+        "sign_in": sign_in,
+        "base_url": None if on_gateway else base_url,
+        "provider": provider,
+        "model": model,
+    }
+    if on_gateway:
+        family = family_of(model)
+        asked["provider"] = (family and _FAMILY_PROVIDERS.get(family)) or provider
+    return {key: value for key, value in asked.items() if value}
+
+
 def _first_for(rules: list[dict[str, Any]], model: str | None) -> dict[str, Any] | None:
     model_id = (model or "").strip().lower()
     return next((rule for rule in rules if re.search(rule["model"], model_id)), None)
@@ -357,6 +453,18 @@ def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
 def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
     """The input size past which this model on this route is billed higher for the whole request."""
     return _first_for(route["price_cliffs"], model)
+
+
+def window_entry(model: str | None) -> dict[str, Any] | None:
+    """The table's entry for this model (`windows`), verified or not: the first that matches."""
+    return _first_for(MODEL_WINDOWS, model) if (model or "").strip() else None
+
+
+def table_window(model: str | None) -> int | None:
+    """How many input tokens this model takes, as the table says (`tableWindow`): None where no
+    entry matches, or the one that matches was not verified on the provider's own page."""
+    entry = window_entry(model)
+    return entry["tokens"] if entry and entry.get("verified") is not False else None
 
 
 def model_family(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:

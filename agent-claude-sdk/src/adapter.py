@@ -61,6 +61,8 @@ from .replay import (
     as_sent_to_model,
     cut_note,
     finish_regardless,
+    price_cliff_tokens,
+    run_model_id,
     run_replayed_query,
     system_instructions,
 )
@@ -251,6 +253,16 @@ def sends_once(forwarded_props) -> bool:
 # compaction could not help, because a replay is one first prompt and there is no earlier exchange
 # to summarise (fixed upstream in 2.1.269). With this set, the provider's window decides.
 UNKNOWN_MODEL_WINDOW = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
+
+# How full Claude Code lets a query's context get before it compacts (code.claude.com/docs/en/
+# model-config, "Set the auto-compact window"; it compacts about 33,000 short of it, 367,000 on a
+# 400K window). Set to the run's model's price cliff where it has one: Claude Code's own guide for
+# Haiku 5.5, which bills every token of a prompt over 100,000 higher and which it otherwise compacts
+# near 400K, is "set a smaller auto-compact window" ("Haiku 5.5 context window and pricing", read
+# 2026-12-12). The Claude Code this harness ships (2.1.259) holds a query to it on Haiku 5.5 too: a
+# turn whose steps bring 20,000 tokens each compacts by itself every two or three steps, and no
+# request passes 66,000 tokens (tests/test_price_cliff_in_query.py).
+AUTO_COMPACT_WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 # The largest message the SDK reads from Claude Code, in bytes (`ClaudeAgentOptions.max_buffer_size`).
 #
@@ -891,6 +903,14 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         }
         if once:
             options.env[MAX_RETRIES] = "0"
+        # A query keeps a turn's results inside Claude Code, so only its own compaction bounds the
+        # steps after the replay: on a model with a price cliff, it compacts a step below it.
+        cliff = price_cliff_tokens(
+            provider="anthropic",
+            model=chosen[0] if chosen else run_model_id({}),
+        )
+        if cliff:
+            options.env[AUTO_COMPACT_WINDOW] = str(cliff)
         options.max_buffer_size = MESSAGE_BUFFER_BYTES
         if not self._model_only and input_data:
             # The model endpoint gets its instructions in context. A full Bot gets its standing
