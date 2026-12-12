@@ -8,8 +8,8 @@ conversation, and a stateless Responses request that sends a reasoning item back
 encrypted content it was given (https://aimock.copilotkit.dev).
 
 The TypeScript tests import the package the repository pins (package.json); these run its command
-line, from the same install: `node_modules/@copilotkit/aimock` at the repository's root, or wherever
-`OPENBOT_AIMOCK_CLI` names (CI installs it there for the Python harness jobs).
+line at the same version, from `scripts/aimock-install` (its own lock, aimock alone, which CI
+installs for the Python harness jobs), the repository root's install, or `OPENBOT_AIMOCK_CLI`.
 """
 
 import json
@@ -30,13 +30,19 @@ ROOT = Path(__file__).resolve().parents[1]
 def cli() -> Path:
     """aimock's command line, from the pinned install."""
     named = os.environ.get("OPENBOT_AIMOCK_CLI")
-    path = Path(named) if named else ROOT / "node_modules" / "@copilotkit" / "aimock" / "dist" / "cli.js"
-    if not path.is_file():
-        raise RuntimeError(
-            f"aimock is not installed at {path}: run `bun install` at the repository root, or set "
-            "OPENBOT_AIMOCK_CLI to an installed @copilotkit/aimock's dist/cli.js"
-        )
-    return path
+    if named:
+        candidates = [Path(named)]
+    else:
+        tail = Path("node_modules") / "@copilotkit" / "aimock" / "dist" / "cli.js"
+        candidates = [ROOT / "scripts" / "aimock-install" / tail, ROOT / tail]
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise RuntimeError(
+        f"aimock is not installed at {candidates[0]}: run `bun install --frozen-lockfile` in "
+        "scripts/aimock-install (or at the repository root), or set OPENBOT_AIMOCK_CLI to an "
+        "installed @copilotkit/aimock's dist/cli.js"
+    )
 
 
 class Aimock:
