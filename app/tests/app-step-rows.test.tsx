@@ -214,7 +214,7 @@ test("a run of one app's steps is that app's line while it runs, and opens to on
   // What was done, finished or running, and not the app's name again: its logo says it, on every row.
   expect(listed.textContent).toBe("List events");
   expect(partRead.textContent).toBe(
-    "Read the next part of an answerList events, part 2 of 3",
+    "Read more of a long answerList events, part 2 of 3",
   );
   expect(running.textContent).toBe("List eventsIn progress");
   for (const row of lines) expect(markOf(row).name).toBe(APP.title);
