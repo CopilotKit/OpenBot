@@ -14,13 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NetworkSection } from "@/components/admin/controls/computer-sections";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -124,14 +118,11 @@ const IN_FORCE: NetworkPolicy = {
 const saved: Record<string, unknown>[] = [];
 const described: string[] = [];
 const replayed: NetworkCandidate[] = [];
-/** The organization's policy as the server stores it. */
-let stored: NetworkPolicy = IN_FORCE;
 
 function serving() {
   saved.length = 0;
   described.length = 0;
   replayed.length = 0;
-  stored = IN_FORCE;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
@@ -163,24 +154,6 @@ function serving() {
         updatedAt: "2026-11-14T00:00:00.000Z",
       });
     }
-    /*
-     * A change to the organization's policy, as the server makes it (settings-operations.ts,
-     * `changeNetworkPolicy`): only the parts sent change, the rest keep what is stored now.
-     */
-    if (
-      path === `${NETWORK_POLICIES_PATH}/organization` &&
-      method === "PATCH"
-    ) {
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      saved.push({ patch: body });
-      const { authoring: _authoring, ...change } = body;
-      stored = {
-        ...stored,
-        ...change,
-        updatedAt: "2026-11-14T00:00:00.000Z",
-      } as NetworkPolicy;
-      return Response.json({ id: "organization", ...stored });
-    }
     const bots = answerBotsList(input, init, {
       visible: [{ id: "ops-bot", name: "Ops Bot" }],
     });
@@ -198,7 +171,7 @@ function serving() {
         modelSelection: false,
       },
       groups: [],
-      network: [stored],
+      network: [IN_FORCE],
       defaultDestinations: [
         "github.com",
         "githubusercontent.com",
@@ -342,76 +315,17 @@ test("an edit after the list was written says the reading is for the written lis
   );
 });
 
-test("a domain's ports survive opening the policy and saving it, and an unchanged list isn't replayed", async () => {
+test("a domain's ports survive opening the policy and saving it unchanged, and an unchanged policy isn't replayed", async () => {
   const { view } = await openOrganization();
   const field = (await view.findByLabelText(
     "Allowlist",
   )) as HTMLTextAreaElement;
   expect(field.value).toBe("intranet.acme.example 8443\nhubspot.com");
 
-  // Saved with nothing changed, the dialog closes and sends nothing.
-  fireEvent.click(view.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
-  expect(saved).toEqual([]);
-
-  // A server that takes only the whole policy gets the list as read, ports and all.
-  fireEvent.click(await view.findByRole("button", { name: /Organization/ }));
-  fireEvent.click(
-    await view.findByRole("switch", {
-      name: "Lock so teams can't replace this policy",
-    }),
-  );
   fireEvent.click(view.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(saved).toHaveLength(1));
   // It used to save `intranet.acme.example` alone, which allows every port.
   expect(saved[0]?.rules).toEqual(IN_FORCE.rules);
-  expect(saved[0]?.locked).toBe(true);
   expect(saved[0]).not.toHaveProperty("authoring");
   expect(replayed).toEqual([]);
-});
-
-/*
- * The policy open in two tabs. The other saves a new list; this tab reads the policy again, as it
- * does when the admin comes back to it, and only locks the policy. The dialog used to copy the policy
- * once when it opened, so its Save sent the old list back over the new one. Untouched, the list
- * follows what is stored, and the save sends the lock alone.
- */
-test("locking in a second tab keeps the list another tab saved since", async () => {
-  queryClient.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: false,
-    edition: "team",
-    partialNetworkPolicyChanges: true,
-  });
-  const { view } = await openOrganization();
-  const field = (await view.findByLabelText(
-    "Allowlist",
-  )) as HTMLTextAreaElement;
-  expect(field.value).toBe("intranet.acme.example 8443\nhubspot.com");
-
-  // The other tab saves a new list, through the same server.
-  const newer = [{ type: "domain", value: "salesforce.com" }];
-  await fetch(`${NETWORK_POLICIES_PATH}/organization`, {
-    method: "PATCH",
-    body: JSON.stringify({ rules: newer }),
-  });
-  // This tab reads the policy again.
-  await act(() => queryClient.invalidateQueries({ queryKey: ["enterprise"] }));
-  await waitFor(() => expect(field.value).toBe("salesforce.com"));
-
-  fireEvent.click(
-    view.getByRole("switch", {
-      name: "Lock so teams can't replace this policy",
-    }),
-  );
-  fireEvent.click(view.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
-
-  // This tab sent the lock alone, so the list stays the one the other tab saved.
-  expect(saved).toEqual([
-    { patch: { rules: newer } },
-    { patch: { locked: true } },
-  ]);
-  expect(stored).toMatchObject({ rules: newer, locked: true });
 });

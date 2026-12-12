@@ -23,7 +23,6 @@ import type { Team } from "@/lib/api/generated/model";
 import {
   getGetSkillTeamGrantsMockHandler,
   getReplaceSkillTeamGrantsMockHandler,
-  getUpdateSkillTeamGrantsMockHandler,
 } from "@/lib/api/generated/skills/skills.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
@@ -66,18 +65,6 @@ const server = setupServer(
     const body = await request.json();
     granted[params.skillId] = body.teams;
     return { teams: body.teams };
-  }),
-  // A change an entry at a time, as the server applies it: to the teams it holds now.
-  getUpdateSkillTeamGrantsMockHandler(async ({ params, request }) => {
-    const { addTeams = [], removeTeams = [] } = await request.json();
-    const kept = (granted[params.skillId] ?? []).filter(
-      (id) => !removeTeams.includes(id),
-    );
-    granted[params.skillId] = [
-      ...kept,
-      ...addTeams.filter((id) => !kept.includes(id)),
-    ];
-    return { teams: granted[params.skillId] ?? [] };
   }),
   // Everything else the page reads: the skills, the Bots that may offer one, the apps' tools.
   http.all("*", ({ request }) => {
@@ -141,8 +128,6 @@ function open(edition: "team" | "personal" = "team") {
     selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
-    // This release's server, which takes a list an entry at a time.
-    listEntryChanges: true,
   });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -186,13 +171,12 @@ test("a skill's Teams row names the teams it is granted to, and Save grants it t
   await person.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 
-  // Only the team ticked: the rest stay as the server holds them.
   expect(writes).toEqual([
     {
-      method: "PATCH",
+      method: "PUT",
       path: skillTeamGrantsPath("triage"),
       key: KEY,
-      body: { addTeams: ["team_finance"] },
+      body: { teams: ["team_support", "team_finance"] },
     },
   ]);
   // The row reads what the server now holds.
@@ -220,10 +204,10 @@ test("a granted team that no longer exists is named as one, and unticking it rem
 
   expect(writes).toEqual([
     {
-      method: "PATCH",
+      method: "PUT",
       path: skillTeamGrantsPath("triage"),
       key: KEY,
-      body: { removeTeams: ["team_deleted"] },
+      body: { teams: [] },
     },
   ]);
   // Granted to no team now, and the row says that.

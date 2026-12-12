@@ -27,7 +27,6 @@ import type {
   ListBotAppsParams,
   ListBotGrantsParams,
   ListGiveableAppsParams,
-  TeamGrantsChange,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -692,58 +691,6 @@ export const replaceAppTeamGrants = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(appTeamGrantsInput),
-    },
-  );
-};
-
-export const getUpdateAppTeamGrantsUrl = (
-  organizationId: string,
-  appId: string,
-) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/team-grants`;
-};
-
-/**
- * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
- * @summary Grant an app to some teams, or take it from some
- */
-export const updateAppTeamGrants = async (
-  organizationId: string,
-  appId: string,
-  teamGrantsChange: TeamGrantsChange,
-  options?: Parameters<typeof apiRequest>[1],
-): Promise<AppTeamGrants> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiRequest<AppTeamGrants>(
-    getUpdateAppTeamGrantsUrl(organizationId, appId),
-    {
-      ...options,
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...getHeaders(options?.headers),
-      },
-      body: JSON.stringify(teamGrantsChange),
     },
   );
 };
