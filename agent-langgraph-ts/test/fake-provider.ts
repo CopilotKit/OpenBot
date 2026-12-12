@@ -871,11 +871,18 @@ function anthropicRefusal(
   return undefined;
 }
 
-export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
+export async function fakeProvider(
+  respond: Responder,
+  /**
+   * Thinking signatures this account issued before this provider started (an earlier model's, on a
+   * switch): Anthropic takes them on any of its models, dropping what the new one can't read.
+   */
+  earlier: { signatures?: readonly string[] } = {},
+): Promise<FakeProvider> {
   const requests: Recorded[] = [];
   const issued: Issued = { byId: new Map(), all: new Set() };
   /** Every thinking signature this provider gave out. */
-  const signed = new Set<string>();
+  const signed = new Set<string>(earlier.signatures ?? []);
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
