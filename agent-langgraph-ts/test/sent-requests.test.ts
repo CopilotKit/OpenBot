@@ -159,9 +159,12 @@ function turnFor(provider: Provider, index: number): Turn {
     ...(step.text ? { text: step.text } : {}),
     ...(step.calls
       ? {
-          calls: step.calls.map((call) => ({
+          // Gemini signs the first call of a step, and only that one.
+          calls: step.calls.map((call, at) => ({
             ...call,
-            ...(provider.signs ? { signature: `sig-${call.id}` } : {}),
+            ...(provider.signs && at === 0
+              ? { signature: `sig-${call.id}` }
+              : {}),
           })),
         }
       : {}),
@@ -244,6 +247,21 @@ async function converse(provider: Provider): Promise<Recorded[]> {
 
 const FIXTURES = new URL("./fixtures/sent-requests/", import.meta.url);
 
+/** An id aimock makes up for an item it serves (`fc-` and 16 characters), new on every run. */
+const AIMOCK_ID = /^(fc|msg|rs|resp|ctc|ws)-[A-Za-z0-9_-]{16}$/;
+
+/**
+ * A body with every id aimock made up for its own answer, which the engine sends back as given,
+ * written as `<aimock fc id>`: the same request on every run. Nothing the engine made is touched.
+ */
+function stable(body: unknown): unknown {
+  return JSON.parse(JSON.stringify(body), (key, value) =>
+    key === "id" && typeof value === "string" && AIMOCK_ID.test(value)
+      ? `<aimock ${value.split("-")[0]} id>`
+      : value,
+  );
+}
+
 for (const provider of PROVIDERS) {
   test(`${provider.name}: every request of a two-turn conversation with a tool search and a recall is sent as recorded`, async () => {
     const requests = await converse(provider);
@@ -260,7 +278,7 @@ for (const provider of PROVIDERS) {
       );
     const sent = requests.map((request) => ({
       path: request.path,
-      body: request.body,
+      body: stable(request.body),
     }));
     const file = new URL(`${provider.name}.json`, FIXTURES);
     if (process.env.UPDATE_SENT_REQUESTS === "1")

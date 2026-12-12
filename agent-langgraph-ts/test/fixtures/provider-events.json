@@ -1,0 +1,41 @@
+{
+  "_about": "How each provider's stream opens, as its API documents it, for the aimock raw answers a test needs where aimock's own answer cannot say it: an error part way through a stream (test/fake-provider.ts) and a refusal after words (test/refusal.test.ts). Data, not a server: aimock frames and serves them.",
+  "anthropic": {
+    "message_start": {
+      "type": "message_start",
+      "message": {
+        "id": "msg_01XFUDYJgAACzvnptvVoYEL",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude",
+        "content": [],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "usage": { "input_tokens": 412, "output_tokens": 1 }
+      }
+    }
+  },
+  "openai-chat": {
+    "chunk": {
+      "id": "chatcmpl-stream",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "model",
+      "choices": []
+    }
+  },
+  "openai-responses": {
+    "created": {
+      "type": "response.created",
+      "sequence_number": 0,
+      "response": {
+        "id": "resp_stream",
+        "object": "response",
+        "created_at": 0,
+        "model": "model",
+        "status": "in_progress",
+        "output": []
+      }
+    }
+  }
+}

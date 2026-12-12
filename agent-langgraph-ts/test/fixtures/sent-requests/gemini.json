@@ -385,8 +385,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -570,8 +569,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -604,11 +602,11 @@
             {
               "thoughtSignature": "sig-call-recall",
               "functionCall": {
-                "id": "call-recall",
                 "name": "recall_earlier_results",
                 "args": {
                   "call_id": "call-paris"
-                }
+                },
+                "id": "call-recall"
               }
             }
           ]
@@ -784,8 +782,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -1025,8 +1022,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -1302,8 +1298,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -1607,8 +1602,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },
@@ -1928,8 +1922,7 @@
                   "to": "a@example.com",
                   "body": "Hi"
                 }
-              },
-              "thoughtSignature": "sig-call-email"
+              }
             }
           ]
         },

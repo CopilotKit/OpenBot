@@ -1,4 +1,10 @@
 import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  type FixtureResponse,
+  LLMock,
+  type SentRequest,
+} from "@copilotkit/aimock";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,36 +183,29 @@ async function providerStartup(botProvider: string) {
 
 test("the bundled Mastra Bot declares and applies run guidance through its native server", async () => {
   const prompts: string[][] = [];
-  const provider = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const body = await request.json();
+  const paths: string[] = [];
+  // aimock answers on Chat Completions; the answer records the instructions each call was sent.
+  const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+  provider.addFixture({
+    match: { predicate: () => true },
+    response: (_request, sent) => {
+      paths.push(sent?.path ?? "");
+      const body = sent?.body as {
+        messages: { role: string; content: string }[];
+      };
       prompts.push(
         body.messages
           // A reasoning model (the default, gpt-6-luna) is sent its instructions as `developer`.
           .filter(
-            (message: { role: string }) =>
+            (message) =>
               message.role === "system" || message.role === "developer",
           )
-          .map((message: { content: string }) => message.content),
+          .map((message) => message.content),
       );
-      return Response.json({
-        id: "chat",
-        object: "chat.completion",
-        created: 0,
-        model: body.model,
-        choices: [
-          {
-            index: 0,
-            finish_reason: "stop",
-            message: { role: "assistant", content: "hello" },
-          },
-        ],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      });
+      return { content: "hello" };
     },
   });
+  await provider.start();
   const role = (value: string) => ({
     description: "OpenBot standing role",
     value,
@@ -285,6 +284,8 @@ test("the bundled Mastra Bot declares and applies run guidance through its nativ
         `native Mastra probe exited ${exitCode}\n${stdout}\n${stderr}`,
       );
     }
+    // One model call per run, each on Chat Completions.
+    expect(paths).toEqual(contexts.map(() => "/v1/chat/completions"));
     const prompt = (...guidance: string[]) => [
       [
         openbotBaseInstructions,
@@ -301,7 +302,7 @@ test("the bundled Mastra Bot declares and applies run guidance through its nativ
       prompt(),
     ]);
   } finally {
-    await provider.stop(true);
+    await provider.stop();
   }
 }, 15_000);
 
@@ -651,80 +652,24 @@ describe("OpenBot Mastra provider requests", () => {
     test(`uses ${choice.base || "the default endpoint"} with ${choice.apiKey === undefined ? "no" : choice.apiKey || "an empty"} API key`, async () => {
       const seen: { url: string | null; key: string | null; model: string }[] =
         [];
-      const provider = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(request) {
-          const body = await request.json();
+      // aimock answers on each provider's own wire (Messages, also behind a proxy's prefix, Chat
+      // Completions, Responses) and refuses any other route; the answer records what was sent.
+      const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+      provider.addFixture({
+        match: { predicate: () => true },
+        response: (_request, sent) => {
+          const header = (name: string) => sent?.headers[name] ?? null;
           seen.push({
-            url: request.headers.get("x-test-original-url"),
-            key: request.headers.get(
+            url: header("x-test-original-url"),
+            key: header(
               choice.provider === "anthropic" ? "x-api-key" : "authorization",
             ),
-            model: body.model,
+            model: String(((sent?.body ?? {}) as { model?: unknown }).model),
           });
-          const path = new URL(request.url).pathname;
-          if (path.endsWith("/v1/messages")) {
-            return Response.json({
-              id: "msg",
-              type: "message",
-              role: "assistant",
-              model: body.model,
-              content: [{ type: "text", text: "hello" }],
-              stop_reason: "end_turn",
-              stop_sequence: null,
-              usage: { input_tokens: 1, output_tokens: 1 },
-            });
-          }
-          if (path === "/v1/chat/completions") {
-            return Response.json({
-              id: "chat",
-              object: "chat.completion",
-              created: 0,
-              model: body.model,
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: "stop",
-                  message: { role: "assistant", content: "hello" },
-                },
-              ],
-              usage: {
-                prompt_tokens: 1,
-                completion_tokens: 1,
-                total_tokens: 2,
-              },
-            });
-          }
-          if (path === "/v1/responses") {
-            return Response.json({
-              id: "resp",
-              object: "response",
-              created_at: 0,
-              model: body.model,
-              status: "completed",
-              output: [
-                {
-                  id: "msg",
-                  type: "message",
-                  role: "assistant",
-                  status: "completed",
-                  content: [
-                    { type: "output_text", text: "hello", annotations: [] },
-                  ],
-                },
-              ],
-              usage: {
-                input_tokens: 1,
-                output_tokens: 1,
-                input_tokens_details: { cached_tokens: 0 },
-                output_tokens_details: { reasoning_tokens: 0 },
-              },
-            });
-          }
-          return new Response("unexpected provider route", { status: 404 });
+          return { content: "hello" };
         },
       });
+      await provider.start();
       try {
         const { stdout, stderr, exitCode } = await runProbe(
           [
@@ -738,7 +683,7 @@ describe("OpenBot Mastra provider requests", () => {
               "  const request = new Request(input, init);",
               "  const url = new URL(request.url);",
               '  request.headers.set("x-test-original-url", request.url);',
-              `  return networkFetch(new Request(${JSON.stringify(provider.url.toString())} + url.pathname.slice(1) + url.search, request));`,
+              `  return networkFetch(new Request(new URL(url.pathname + url.search, ${JSON.stringify(provider.url)}), request));`,
               "};",
               'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
               'const result = await mastra.getAgent("openbot").generate("Say hello");',
@@ -784,7 +729,7 @@ describe("OpenBot Mastra provider requests", () => {
           },
         ]);
       } finally {
-        await provider.stop(true);
+        await provider.stop();
       }
     }, 15_000);
   }
@@ -799,45 +744,25 @@ describe("OpenBot Mastra provider requests", () => {
 describe("OpenBot Mastra on OpenBot's model gateway", () => {
   for (const wire of ["openai", "anthropic"] as const) {
     test(`a run's own token is the key it calls the ${wire} wire with`, async () => {
-      const seen: (string | null)[] = [];
-      const gateway = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(request) {
-          const body = await request.json();
-          seen.push(
-            wire === "anthropic"
-              ? request.headers.get("x-api-key")
-              : request.headers.get("authorization"),
-          );
-          if (wire === "anthropic")
-            return Response.json({
-              id: "msg",
-              type: "message",
-              role: "assistant",
-              model: body.model,
-              content: [{ type: "text", text: "hello" }],
-              stop_reason: "end_turn",
-              stop_sequence: null,
-              usage: { input_tokens: 1, output_tokens: 1 },
-            });
-          return Response.json({
-            id: "chat",
-            object: "chat.completion",
-            created: 0,
-            model: body.model,
-            choices: [
-              {
-                index: 0,
-                finish_reason: "stop",
-                message: { role: "assistant", content: "hello" },
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      const seen: { path: string; key: string | null }[] = [];
+      // aimock answers behind the gateway's prefix, on Messages or Chat Completions, and the
+      // answer records the key each call carried and the route it took.
+      const gateway = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+      gateway.addFixture({
+        match: { predicate: () => true },
+        response: (_request, sent) => {
+          seen.push({
+            path: sent?.path ?? "",
+            key:
+              sent?.headers[
+                wire === "anthropic" ? "x-api-key" : "authorization"
+              ] ?? null,
           });
+          return { content: "hello" };
         },
       });
-      const base = `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
+      await gateway.start();
+      const base = `${gateway.url.replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
       try {
         const { stdout, stderr, exitCode } = await runProbe(
           [
@@ -881,12 +806,16 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
         expect(stdout).toContain('"texts":["hello","hello"]');
         const expected = (key: string) =>
           wire === "anthropic" ? key : `Bearer ${key}`;
+        const path =
+          wire === "anthropic"
+            ? "/api/model-provider/anthropic/v1/messages"
+            : "/api/model-provider/v1/chat/completions";
         expect(seen).toEqual([
-          expected("obgw_run-token-org-b"),
-          expected("deployment-gateway-token"),
+          { path, key: expected("obgw_run-token-org-b") },
+          { path, key: expected("deployment-gateway-token") },
         ]);
       } finally {
-        await gateway.stop(true);
+        await gateway.stop();
       }
     }, 15_000);
   }
@@ -894,9 +823,8 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
 
 /**
  * Gemini 3 refuses the run that brings a tool's result unless the call comes back with the thought
- * signature it gave it, and the call comes back from the thread without one. The gateway below
- * keeps Google's rule for the call handed back: missing, refused with Google's 400. See
- * gemini-signatures.ts.
+ * signature it gave it, and the call comes back from the thread without one. aimock keeps Google's
+ * rule for the call handed back: missing, refused with Google's 400. See gemini-signatures.ts.
  */
 describe("OpenBot Mastra hands a tool call back to Gemini", () => {
   for (const [model, placeholder] of [
@@ -905,51 +833,24 @@ describe("OpenBot Mastra hands a tool call back to Gemini", () => {
   ] as const) {
     test(`${model}: the call goes back ${placeholder ? "with Google's placeholder" : "as it was"}`, async () => {
       const sent: unknown[] = [];
-      const gateway = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(request) {
-          const body = await request.json();
+      // aimock keeps Google's rule itself: on a Gemini 3 model, a call handed back without its
+      // signature (or one of Google's placeholders) is refused with Google's 400 before any
+      // fixture answers. The answer records the call each request handed back.
+      const gateway = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+      gateway.addFixture({
+        match: { predicate: () => true },
+        response: (_request, request) => {
+          const body = (request?.body ?? {}) as {
+            messages?: { tool_calls?: unknown[] }[];
+          };
           const [call] = (body.messages ?? []).flatMap(
-            (message: { tool_calls?: unknown[] }) => message.tool_calls ?? [],
-          ) as {
-            extra_content?: { google?: { thought_signature?: string } };
-          }[];
+            (message) => message.tool_calls ?? [],
+          );
           sent.push(call);
-          const signature = call?.extra_content?.google?.thought_signature;
-          if (model.startsWith("gemini-") && !signature)
-            return Response.json(
-              [
-                {
-                  error: {
-                    code: 400,
-                    message:
-                      "Function call is missing a thought_signature in functionCall parts.",
-                    status: "INVALID_ARGUMENT",
-                  },
-                },
-              ],
-              { status: 400 },
-            );
-          return Response.json({
-            id: "chat",
-            object: "chat.completion",
-            created: 0,
-            model: body.model,
-            choices: [
-              {
-                index: 0,
-                finish_reason: "stop",
-                message: {
-                  role: "assistant",
-                  content: "Order 42 has shipped.",
-                },
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          });
+          return { content: "Order 42 has shipped." };
         },
       });
+      await gateway.start();
       const handedBack = [
         { role: "user", content: "What is the status of order 42?" },
         {
@@ -995,7 +896,7 @@ describe("OpenBot Mastra hands a tool call back to Gemini", () => {
             BOT_PROVIDER: "openai",
             BOT_MODEL: model,
             OPENAI_API_KEY: "deployment-gateway-token",
-            OPENAI_BASE_URL: `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider/v1`,
+            OPENAI_BASE_URL: `${gateway.url.replace(/\/+$/, "")}/api/model-provider/v1`,
             ANTHROPIC_API_KEY: "",
             ANTHROPIC_BASE_URL: "",
           },
@@ -1013,7 +914,7 @@ describe("OpenBot Mastra hands a tool call back to Gemini", () => {
           ).extra_content?.google?.thought_signature,
         ).toBe(placeholder);
       } finally {
-        await gateway.stop(true);
+        await gateway.stop();
       }
     }, 15_000);
   }
@@ -1036,22 +937,32 @@ describe("OpenBot Mastra on a model that writes its thinking into its answer", (
   );
   test("gemma-4-31b-it: the reply is the answer, and the call asks for minimal thinking", async () => {
     const asked: Record<string, unknown>[] = [];
-    const google = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      async fetch(request) {
-        const body = await request.json();
-        asked.push(body);
-        return body.stream
-          ? new Response(
-              readFileSync(join(fixtures, "gemma-4-31b-it.stream.sse")),
-              { headers: { "content-type": "text/event-stream" } },
-            )
-          : new Response(readFileSync(join(fixtures, "gemma-4-31b-it.json")), {
-              headers: { "content-type": "application/json" },
-            });
+    const paths: string[] = [];
+    // What Google really sent, replayed verbatim (aimock's raw answer adds only the SSE framing):
+    // aimock's own answer would not start with Gemma's `<thought>…</thought>`, which is what is
+    // under test.
+    const streamed = readFileSync(
+      join(fixtures, "gemma-4-31b-it.stream.sse"),
+      "utf8",
+    )
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice("data: ".length)));
+    const whole = JSON.parse(
+      readFileSync(join(fixtures, "gemma-4-31b-it.json"), "utf8"),
+    );
+    const google = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+    google.addFixture({
+      match: { predicate: () => true },
+      response: (_request, sent) => {
+        asked.push(sent?.body as Record<string, unknown>);
+        paths.push(sent?.path ?? "");
+        return {
+          raw: { wire: "openai-chat", events: streamed, json: whole },
+        };
       },
     });
+    await google.start();
     try {
       const { stdout, stderr, exitCode } = await runProbe(
         [
@@ -1076,7 +987,7 @@ describe("OpenBot Mastra on a model that writes its thinking into its answer", (
           BOT_PROVIDER: "openai",
           BOT_MODEL: "gemma-4-31b-it",
           OPENAI_API_KEY: "a-gemini-key",
-          OPENAI_BASE_URL: `${google.url.toString().replace(/\/+$/, "")}/v1beta/openai`,
+          OPENAI_BASE_URL: `${google.url.replace(/\/+$/, "")}/v1beta/openai`,
           ANTHROPIC_API_KEY: "",
           ANTHROPIC_BASE_URL: "",
         },
@@ -1086,10 +997,18 @@ describe("OpenBot Mastra on a model that writes its thinking into its answer", (
         throw new Error(`probe exited ${exitCode}\n${stdout}\n${stderr}`);
       const reply = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
       expect(reply).toEqual({ whole: "OK", streamed: "OK" });
-      expect(asked.length).toBeGreaterThan(0);
+      // One call answered whole and one streamed, both on Google's OpenAI-compatible route.
+      expect(asked.map((body) => body.stream === true).sort()).toEqual([
+        false,
+        true,
+      ]);
+      expect(paths).toEqual([
+        "/v1beta/openai/chat/completions",
+        "/v1beta/openai/chat/completions",
+      ]);
       for (const body of asked) expect(body.reasoning_effort).toBe("minimal");
     } finally {
-      await google.stop(true);
+      await google.stop();
     }
   }, 15_000);
 });
@@ -1168,71 +1087,26 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
   test("streams a tool call whose delta omits the tool-call index", async () => {
     // Gemini's OpenAI-compatible endpoint streams tool-call deltas without `index`, and the
     // AI SDK's chat-chunk schema requires it, so the run failed with "Type validation failed"
-    // (#1716). The chunks below are that shape: no index on the tool call, plus the
-    // extra_content Gemini adds beside it.
-    const chunks = [
-      {
-        id: "chatcmpl-gemini",
-        object: "chat.completion.chunk",
-        created: 0,
-        model: "gemini-3.8-flash",
-        choices: [
-          {
-            index: 0,
-            delta: {
-              role: "assistant",
-              tool_calls: [
-                {
-                  id: "call_host_list_folders",
-                  type: "function",
-                  function: { name: "host_list_folders", arguments: "{}" },
-                },
-              ],
-              extra_content: { google: { thought_signature: "thought" } },
+    // (#1716). aimock streams a Gemini 3 model's answer on Google's OpenAI-compatible endpoint in
+    // that shape: the whole call in one chunk, no index on it, and its thought signature beside it.
+    const paths: string[] = [];
+    const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+    provider.addFixture({
+      match: { predicate: () => true },
+      response: (_request, sent) => {
+        paths.push(sent?.path ?? "");
+        return {
+          toolCalls: [
+            {
+              id: "call_host_list_folders",
+              name: "host_list_folders",
+              arguments: "{}",
             },
-            finish_reason: null,
-          },
-        ],
-      },
-      {
-        id: "chatcmpl-gemini",
-        object: "chat.completion.chunk",
-        created: 0,
-        model: "gemini-3.8-flash",
-        choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      },
-    ];
-    const sse = `${chunks
-      .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
-      .join("")}data: [DONE]\n\n`;
-    const provider = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      async fetch(request) {
-        const path = new URL(request.url).pathname;
-        if (path !== "/v1/chat/completions") {
-          return new Response("unexpected provider route", { status: 404 });
-        }
-        // Dribble the stream out a few bytes at a time, the way a live endpoint does: a
-        // normaliser that only copes with whole lines would miss a chunk split mid-line.
-        const bytes = new TextEncoder().encode(sse);
-        let offset = 0;
-        const body = new ReadableStream({
-          pull(controller) {
-            if (offset >= bytes.length) {
-              controller.close();
-              return;
-            }
-            const end = Math.min(offset + 11, bytes.length);
-            controller.enqueue(bytes.slice(offset, end));
-            offset = end;
-          },
-        });
-        return new Response(body, {
-          headers: { "content-type": "text/event-stream" },
-        });
+          ],
+        };
       },
     });
+    await provider.start();
     try {
       const { stdout, stderr, exitCode } = await runProbe(
         [
@@ -1240,6 +1114,25 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           "--no-env-file",
           "-e",
           [
+            // Hand the stream on a few bytes at a time, the way a live endpoint dribbles it out: a
+            // normaliser that only copes with whole lines would miss a chunk split mid-line.
+            "const networkFetch = globalThis.fetch;",
+            "globalThis.fetch = async (input, init) => {",
+            "  const response = await networkFetch(input, init);",
+            "  if (!response.body) return response;",
+            "  const reader = response.body.getReader();",
+            "  let pending = new Uint8Array(0);",
+            "  const body = new ReadableStream({ async pull(controller) {",
+            "    while (pending.length === 0) {",
+            "      const { done, value } = await reader.read();",
+            "      if (done) { controller.close(); return; }",
+            "      pending = value;",
+            "    }",
+            "    controller.enqueue(pending.slice(0, 11));",
+            "    pending = pending.slice(11);",
+            "  } });",
+            "  return new Response(body, { status: response.status, headers: response.headers });",
+            "};",
             // The real Mastra Agent streams the run, with the tool a caller hands it, as OpenBot's
             // run reaches it through `@ag-ui/mastra`.
             'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
@@ -1260,7 +1153,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           NODE_ENV: "test",
           BOT_PROVIDER: "openai",
           BOT_MODEL: "gemini-3.8-flash",
-          OPENAI_BASE_URL: `${provider.url.toString().replace(/\/+$/, "")}/v1`,
+          OPENAI_BASE_URL: `${provider.url.replace(/\/+$/, "")}/v1`,
           OPENAI_API_KEY: "test-key",
           ANTHROPIC_API_KEY: "",
           ANTHROPIC_BASE_URL: "",
@@ -1284,8 +1177,9 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           args: {},
         },
       ]);
+      expect(paths).toEqual(["/v1/chat/completions"]);
     } finally {
-      await provider.stop(true);
+      await provider.stop();
     }
   }, 15_000);
 });
@@ -1314,121 +1208,33 @@ describe("OpenBot Mastra progress reminder", () => {
     body: Record<string, unknown>;
   };
 
-  function sse(events: [string, unknown][]) {
-    return events
-      .map(
-        ([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`,
-      )
-      .join("");
-  }
-
-  /** One Claude step, streamed: its words, if any, then a call; or the answer once the job is done. */
+  /**
+   * One Claude step, as aimock streams it on Messages: its words, if any, then a call; or the
+   * answer once the job is done.
+   */
   function claudeStep(
-    model: string,
     step: number | undefined,
     line?: string,
     plan?: unknown,
-  ) {
-    const blocks: Record<string, unknown>[] = [];
-    if (line) blocks.push({ type: "text", text: line });
-    if (step !== undefined && plan !== undefined)
-      blocks.push({
-        type: "tool_use",
-        id: `plan_${step}`,
-        name: "update_plan",
-        input: plan,
-      });
-    if (step !== undefined)
-      blocks.push({
-        type: "tool_use",
+  ): FixtureResponse {
+    if (step === undefined) return { content: "All read." };
+    const toolCalls = [
+      ...(plan !== undefined
+        ? [
+            {
+              id: `plan_${step}`,
+              name: "update_plan",
+              arguments: JSON.stringify(plan),
+            },
+          ]
+        : []),
+      {
         id: `call_${step}`,
         name: "read_record",
-        input: { id: `R${step}` },
-      });
-    if (step === undefined) blocks.push({ type: "text", text: "All read." });
-    const events: [string, unknown][] = [
-      [
-        "message_start",
-        {
-          type: "message_start",
-          message: {
-            id: "msg",
-            type: "message",
-            role: "assistant",
-            model,
-            content: [],
-            stop_reason: null,
-            stop_sequence: null,
-            usage: { input_tokens: 1, output_tokens: 0 },
-          },
-        },
-      ],
+        arguments: JSON.stringify({ id: `R${step}` }),
+      },
     ];
-    for (const [index, block] of blocks.entries()) {
-      if (block.type === "text") {
-        events.push(
-          [
-            "content_block_start",
-            {
-              type: "content_block_start",
-              index,
-              content_block: { type: "text", text: "" },
-            },
-          ],
-          [
-            "content_block_delta",
-            {
-              type: "content_block_delta",
-              index,
-              delta: { type: "text_delta", text: block.text },
-            },
-          ],
-        );
-      } else {
-        events.push(
-          [
-            "content_block_start",
-            {
-              type: "content_block_start",
-              index,
-              content_block: { ...block, input: {} },
-            },
-          ],
-          [
-            "content_block_delta",
-            {
-              type: "content_block_delta",
-              index,
-              delta: {
-                type: "input_json_delta",
-                partial_json: JSON.stringify(block.input),
-              },
-            },
-          ],
-        );
-      }
-      events.push([
-        "content_block_stop",
-        { type: "content_block_stop", index },
-      ]);
-    }
-    events.push(
-      [
-        "message_delta",
-        {
-          type: "message_delta",
-          delta: {
-            stop_reason: step === undefined ? "end_turn" : "tool_use",
-            stop_sequence: null,
-          },
-          usage: { output_tokens: 1 },
-        },
-      ],
-      ["message_stop", { type: "message_stop" }],
-    );
-    return new Response(sse(events), {
-      headers: { "content-type": "text/event-stream" },
-    });
+    return line ? { content: line, toolCalls } : { toolCalls };
   }
 
   /** The job, in a Bun of its own (index.ts reads its provider at import): each step a run. */
@@ -1500,89 +1306,101 @@ describe("OpenBot Mastra progress reminder", () => {
   }) {
     const sent: Sent[] = [];
     let step = 0;
-    const provider = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      idleTimeout: 120,
-      async fetch(request) {
-        const body = await request.json();
-        sent.push({
-          messages: body.messages,
-          beta: request.headers.get("anthropic-beta"),
-          body,
-        });
-        if (recordedAt) {
-          const upstream = await fetch(
-            `${recordedAt.url}${new URL(request.url).pathname}`,
-            {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                "anthropic-version":
-                  request.headers.get("anthropic-version") ?? "2023-06-01",
-                ...(request.headers.get("anthropic-beta")
-                  ? { "anthropic-beta": request.headers.get("anthropic-beta")! }
-                  : {}),
-                "x-api-key": "sk-aimock-replay",
-              },
-              body: JSON.stringify(body),
-            },
-          );
-          const text = await upstream.text();
-          for (const line of text.split("\n")) {
-            if (!line.startsWith("data:")) continue;
-            const event = JSON.parse(line.slice(5));
-            if (event.type === "message_start")
-              recordedAt.usage.push(event.message.usage);
-          }
-          return new Response(text, {
-            status: upstream.status,
+    /** Each request's answer, worked out once: aimock may ask for it more than once. */
+    const answers = new WeakMap<object, Promise<FixtureResponse>>();
+    const answer = async (request: SentRequest): Promise<FixtureResponse> => {
+      const body = request.body as Record<string, unknown> & {
+        model: string;
+        messages: Record<string, unknown>[];
+      };
+      sent.push({
+        messages: body.messages,
+        beta: request.headers["anthropic-beta"] ?? null,
+        body,
+      });
+      if (recordedAt) {
+        // Anthropic's own answers, recorded once and replayed by the aimock at `recordedAt.url`:
+        // the request goes on as sent, and the recorded stream comes back verbatim.
+        const upstream = await fetch(
+          `${recordedAt.url}${request.path.split("?")[0]}`,
+          {
+            method: "POST",
             headers: {
-              "content-type":
-                upstream.headers.get("content-type") ?? "application/json",
+              "content-type": "application/json",
+              "anthropic-version":
+                request.headers["anthropic-version"] ?? "2023-06-01",
+              ...(request.headers["anthropic-beta"]
+                ? { "anthropic-beta": request.headers["anthropic-beta"] }
+                : {}),
+              "x-api-key": "sk-aimock-replay",
             },
-          });
-        }
-        // A proxy in front of Claude that does not take a prompt cache mark.
-        if (refuseCache && JSON.stringify(body).includes("cache_control"))
-          return Response.json(
-            {
-              type: "error",
-              error: {
-                type: "invalid_request_error",
-                message: "cache_control: Extra inputs are not permitted",
-              },
-            },
-            { status: 400 },
-          );
-        // A proxy in front of Claude that does not take a system message mid-thread.
-        if (
-          refuseSystem &&
-          body.messages.some(
-            (message: { role: string }) => message.role === "system",
-          )
-        )
-          return Response.json(
-            {
-              type: "error",
-              error: {
-                type: "invalid_request_error",
-                message:
-                  "messages.12.role: Input should be 'user' or 'assistant', not 'system'",
-              },
-            },
-            { status: 400 },
-          );
-        step += 1;
-        return claudeStep(
-          body.model,
-          step <= steps ? step : undefined,
-          // Each line its own words: Mastra keeps one of two identical text parts in a thread.
-          lines.includes(step) ? `${LINE} (step ${step})` : undefined,
-          step === 1 ? plan : undefined,
+            body: request.raw,
+          },
         );
+        const text = await upstream.text();
+        if (!upstream.ok)
+          return {
+            raw: {
+              wire: "anthropic",
+              status: upstream.status,
+              json: JSON.parse(text),
+            },
+          };
+        const events = text
+          .split("\n")
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => JSON.parse(line.slice(5)));
+        for (const event of events)
+          if (event.type === "message_start")
+            recordedAt.usage.push(event.message.usage);
+        return { raw: { wire: "anthropic", events } };
+      }
+      // A proxy in front of Claude that does not take a prompt cache mark.
+      if (refuseCache && request.raw.includes("cache_control"))
+        return {
+          error: {
+            type: "invalid_request_error",
+            message: "cache_control: Extra inputs are not permitted",
+          },
+          status: 400,
+        };
+      // A proxy in front of Claude that does not take a system message mid-thread.
+      if (
+        refuseSystem &&
+        body.messages.some((message) => message.role === "system")
+      )
+        return {
+          error: {
+            type: "invalid_request_error",
+            message:
+              "messages.12.role: Input should be 'user' or 'assistant', not 'system'",
+          },
+          status: 400,
+        };
+      step += 1;
+      return claudeStep(
+        step <= steps ? step : undefined,
+        // Each line its own words: Mastra keeps one of two identical text parts in a thread.
+        lines.includes(step) ? `${LINE} (step ${step})` : undefined,
+        step === 1 ? plan : undefined,
+      );
+    };
+    // aimock answers each step on Anthropic's Messages wire, streamed as Claude streams it.
+    const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+    provider.addFixture({
+      match: { predicate: () => true },
+      response: (_request, request) => {
+        if (!request) throw new Error("aimock gave no request as sent");
+        const body = request.body as object;
+        let answered = answers.get(body);
+        if (!answered) {
+          answered = answer(request);
+          answers.set(body, answered);
+        }
+        return answered;
       },
     });
+    await provider.start();
     try {
       const { stdout, stderr, exitCode } = await runProbe(
         [Bun.argv[0], "--no-env-file", "-e", JOB],
@@ -1594,7 +1412,7 @@ describe("OpenBot Mastra progress reminder", () => {
           BOT_PROVIDER: "anthropic",
           BOT_MODEL: model,
           ANTHROPIC_API_KEY: "test-anthropic",
-          ANTHROPIC_BASE_URL: provider.url.toString(),
+          ANTHROPIC_BASE_URL: provider.url,
           OPENAI_API_KEY: "",
           OPENAI_BASE_URL: "",
           JOB_STEPS: String(steps),
@@ -1614,7 +1432,7 @@ describe("OpenBot Mastra progress reminder", () => {
       const { said, streamed } = JSON.parse(line);
       return { sent, said: said as string[], streamed: streamed as string };
     } finally {
-      await provider.stop(true);
+      await provider.stop();
     }
   }
 
@@ -1926,61 +1744,71 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
     const engines: (string | null)[] = [];
     const leaked: string[] = [];
     const sent: string[] = [];
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      async fetch(request) {
-        const path = new URL(request.url).pathname;
-        const offered =
-          request.headers.get("x-api-key") ??
-          (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-        const secret = request.headers.get("x-openbot-agent-token");
-        if (path === "/api/model-provider/pass") {
-          passes.push(offered);
-          engines.push(secret);
-          if (gate.delayMs) await Bun.sleep(gate.delayMs);
-          if (gate.refuse || offered !== REFRESH || secret !== ENGINE)
-            return Response.json(EXPIRED.openai, { status: 401 });
-          return Response.json({ token: FRESH });
+    // aimock answers the model calls behind the gateway's prefix. The gateway's own refusal of a
+    // pass that ran out (its body and `x-openbot-pass` header, not a provider's answer) is sent
+    // through aimock as written; the renewal route is the gateway's, mounted beside the provider.
+    const server = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+    server.mount("/api/model-provider/pass", {
+      async handleRequest(
+        request: IncomingMessage,
+        response: ServerResponse,
+        path: string,
+      ) {
+        if (path !== "/") return false;
+        const header = (name: string) => {
+          const value = request.headers[name];
+          return typeof value === "string" ? value : null;
+        };
+        passes.push(
+          header("x-api-key") ??
+            (header("authorization") ?? "").replace(/^Bearer /, ""),
+        );
+        const secret = header("x-openbot-agent-token");
+        engines.push(secret);
+        for await (const _ of request) {
+          // The renewal's body carries nothing the gateway reads.
         }
-        if (secret !== null) leaked.push(path);
-        const body = await request.json();
-        sent.push(JSON.stringify(body));
-        keys.push(offered);
-        if (gate.expired.includes(offered))
-          return Response.json(EXPIRED[wire], {
-            status: 401,
-            headers:
-              gate.flagged === false ? {} : { "x-openbot-pass": "expired" },
-          });
-        if (wire === "anthropic")
-          return Response.json({
-            id: "msg",
-            type: "message",
-            role: "assistant",
-            model: body.model,
-            content: [{ type: "text", text: "hello" }],
-            stop_reason: "end_turn",
-            stop_sequence: null,
-            usage: { input_tokens: 1, output_tokens: 1 },
-          });
-        return Response.json({
-          id: "chat",
-          object: "chat.completion",
-          created: 0,
-          model: body.model,
-          choices: [
-            {
-              index: 0,
-              finish_reason: "stop",
-              message: { role: "assistant", content: "hello" },
-            },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        if (gate.delayMs) await Bun.sleep(gate.delayMs);
+        const renewed = !(
+          gate.refuse ||
+          passes.at(-1) !== REFRESH ||
+          secret !== ENGINE
+        );
+        response.writeHead(renewed ? 200 : 401, {
+          "content-type": "application/json",
         });
+        response.end(
+          JSON.stringify(renewed ? { token: FRESH } : EXPIRED.openai),
+        );
+        return true;
       },
     });
-    const base = `${server.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
+    server.addFixture({
+      match: { predicate: () => true },
+      response: (_request, request) => {
+        if (!request) throw new Error("aimock gave no request as sent");
+        const header = (name: string) => request.headers[name] ?? null;
+        const offered =
+          header("x-api-key") ??
+          (header("authorization") ?? "").replace(/^Bearer /, "");
+        if (header("x-openbot-agent-token") !== null) leaked.push(request.path);
+        sent.push(request.raw);
+        keys.push(offered);
+        if (gate.expired.includes(offered))
+          return {
+            raw: {
+              wire: wire === "anthropic" ? "anthropic" : "openai-chat",
+              status: 401,
+              json: EXPIRED[wire],
+              headers:
+                gate.flagged === false ? {} : { "x-openbot-pass": "expired" },
+            },
+          };
+        return { content: "hello" };
+      },
+    });
+    await server.start();
+    const base = `${server.url.replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
     const route = JSON.stringify({
       via: wire,
       token: RUN,
@@ -2046,7 +1874,7 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
       expect(sent.join("\n")).not.toContain("OpenBot model route");
       return { outcomes, keys, passes, engines, leaked };
     } finally {
-      await server.stop(true);
+      await server.stop();
     }
   }
 

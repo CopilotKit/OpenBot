@@ -39,7 +39,7 @@
   "devDependencies": {
     "@actions/expressions": "0.3.62",
     "@biomejs/biome": "2.6.10",
-    "@copilotkit/aimock": "1.54.0",
+    "@copilotkit/aimock": "1.55.0",
     "@copilotkit/runtime": "1.92.0",
     "@noble/curves": "2.4.0",
     "@octokit/plugin-rest-endpoint-methods": "18.0.0",
