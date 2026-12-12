@@ -72,7 +72,16 @@ def reasoning_environment(family: str, base: str) -> dict[str, str]:
 
 def opaque(label: str) -> str:
     """An opaque value as a provider gives one: base64, as Claude's signatures and OpenAI's
-    encrypted content are."""
+    encrypted content are.
+
+    `sig-N` is the signature step N's fixture carries, exactly as aimock serves it. OpenAI's
+    encrypted content is aimock's own (it names the reasoning item it was issued for), so `enc-N`
+    stands for any of it: the base64 every value aimock issues starts with (the mark is 27 bytes,
+    so its base64 is a prefix of each value's). `opaque("enc-1") not in sent` then holds only if no
+    encrypted reasoning reached the request at all.
+    """
+    if label.startswith("enc-"):
+        return base64.b64encode(ENCRYPTED_MARK.encode()).decode("ascii")
     return base64.b64encode(label.encode()).decode("ascii")
 
 
@@ -115,7 +124,10 @@ def number_reasoning(requests: list[dict[str, Any]]) -> None:
             if item.get("type") == "reasoning" and isinstance(item.get("encrypted_content"), str):
                 value = item["encrypted_content"]
                 decoded = base64.b64decode(value).decode("utf-8", "replace")
-                assert decoded == f"{ENCRYPTED_MARK}{item.get('id')}", (decoded, item.get("id"))
+                # Issued by aimock, for the item it comes back on when the client sends the item's
+                # id (stateless, the encrypted content alone is enough: LiteLLM sends no id).
+                assert decoded.startswith(ENCRYPTED_MARK), decoded
+                assert item.get("id") in (None, decoded[len(ENCRYPTED_MARK) :]), (decoded, item.get("id"))
                 number(value, "enc", "enc-{}")
             if item.get("type") == "function_call":
                 # By the `call_id` aimock gave it, or by its item id, which LiteLLM's bridge sends
@@ -456,6 +468,26 @@ def sent_back(request: dict[str, Any]) -> list[str]:
     return []
 
 
+TEXT_PARTS = ("text", "input_text", "output_text")
+
+
+def unmarked(value: Any) -> Any:
+    """`value` as the provider reads it: without cache marks (`cache_control`), which say where to
+    cache and are not content the prefix check or the prompt cache compares, and with a message's
+    string content as the one text part it is shorthand for (both APIs document the string as that
+    shorthand)."""
+    if isinstance(value, list):
+        return [unmarked(item) for item in value]
+    if isinstance(value, dict):
+        if value.get("type") in TEXT_PARTS and set(value) <= {"type", "text", "cache_control"}:
+            return {"text": value.get("text")}
+        read = {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+        if "role" in read and isinstance(read.get("content"), str):
+            read["content"] = [{"text": read["content"]}]
+        return read
+    return value
+
+
 def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any]:
     """Every step's reasoning goes back, unchanged and in order, on later steps and the next turn,
     and the thread holds it the AG-UI way, on each step's message.
@@ -479,6 +511,17 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
         [f"{mark}-1", f"{mark}-2"],
         [f"{mark}-1", f"{mark}-2", f"{mark}-3"],
     ], [sent_back(r) for r in requests]
+    # Every later request repeats the one before it as it was sent, and adds to its end: the
+    # thinking carried is bound to what came before it (Anthropic's prefix check), and the prompt
+    # cache keys on the same prefix on every provider. Cache marks say where to cache, not content.
+    history = "messages" if family == "anthropic" else "input"
+    for earlier, later in zip(requests, requests[1:]):
+        before = unmarked(earlier["body"].get(history) or [])
+        assert unmarked(later["body"].get(history) or [])[: len(before)] == before, (
+            f"{later['path']} changed the {history} it repeats",
+            before,
+            later["body"].get(history),
+        )
     if family == "anthropic":
         # Sent back on the conversation it was made in: none of it dropped as a changed one's.
         assert [r.get("dropped") for r in requests if r.get("dropped")] == [], [r.get("dropped") for r in requests]
