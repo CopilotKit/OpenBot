@@ -48702,6 +48702,14 @@ components:
         error:
           type: string
           description: Why the action was not done. Absent when it was.
+    ApprovalLeftKind:
+      type: string
+      description: 'Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn''t say; read message then. An app reads a value it doesn''t know as failed.'
+      x-extensible-enum:
+        - declined
+        - stopped
+        - moved_on
+        - failed
     ApprovalLeft:
       type: object
       description: 'Set when the conversation could not be carried on after the approval was decided: whether the action was done, the sentence that says so, and the answer the Bot never received.'
@@ -48716,6 +48724,8 @@ components:
           type: string
         answer:
           type: string
+        kind:
+          $ref: '#/components/schemas/ApprovalLeftKind'
     ApprovalActionKind:
       type: string
       description: A kind of action OpenBot recognises by name and asks about whatever a person's own switch says.

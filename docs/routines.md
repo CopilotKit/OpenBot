@@ -280,7 +280,13 @@ stopped; **Stop here** has the Bot write its answer from what it has, with no mo
 A run you stop is shown in the routine's **Runs** list as stopped, not as succeeded, with the reason
 under it, and so do a goal's runs, a task, and a Bot asked how its routine went. Nothing is lost: to
 finish the rest later, reply in that conversation and the Bot carries on from where it stopped, or
-press **Run now** on the routine to start a fresh run. A conversation you are in has no ceiling.
+press **Run now** on the routine to start a fresh run.
+
+A request you make yourself has no ceiling while you can follow it. One you make in Slack or Teams
+never has one: you follow it in that chat. One you make in an OpenBot app has none while OpenBot is
+open somewhere. Close every OpenBot app while a Bot is still working on it (the phone put away, the
+last tab closed) and nobody can stop it, so at the same 100 steps, counted from your message, it
+pauses and asks you, as a routine does. A minute away, or coming back before then, changes nothing.
 
 The 100 steps are the same for every run, and are not a setting. A routine whose work needs more
 than one run every time is better split into smaller routines, each of which fits in one.
