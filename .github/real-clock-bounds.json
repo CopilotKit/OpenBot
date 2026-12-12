@@ -87,6 +87,54 @@
       "reason": "The Recorder (extension/, @openbot/recorder-extension) and its screens are out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
     },
     {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 2 MB run without whitespace is scrubbed in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text)))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a JSON body holding a 2 MiB data URI is masked in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=maskBody(body,\"application/json\")))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 200,000-digit run is scrubbed in linear time when digests are present\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text,{digests})))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a 2 MB run of one-digit groups is scrubbed in linear time when digests are present\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=scrubText(text,{digests})))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"a long dotless run full of eyJ is scrubbed in linear time, and a JWT after other letters is still found\""
+      ],
+      "expression": "expect(elapsedMs(()=>scrubText(\"eyJ\".repeat(700_000)))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
+      "file": "shared/recorder-masking.test.ts",
+      "context": [
+        "\"JSON of 2 MiB cut inside a string is masked in linear time\""
+      ],
+      "expression": "expect(elapsedMs(()=>(out=maskBody(cut,\"application/json\")))).toBeLessThan(5000)",
+      "reason": "The Recorder's masking (only extension/ uses shared/recorder-masking.ts), which is out of scope for this team (standing decision, 8 Dec 2026), so its tests are not changed here."
+    },
+    {
       "file": "extension/tests/own-browser.browser.test.ts",
       "context": [],
       "expression": "while(queue.length===0&&Date.now()<deadline&&!request.signal.aborted)",

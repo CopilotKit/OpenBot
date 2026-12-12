@@ -4,7 +4,16 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { ANSWER_LEAD, CARD_LINK, CARD_TITLE } from "./card-after-steps.replay";
+import {
+  ANSWER_LEAD,
+  CARD_LINK,
+  CARD_TITLE,
+  LOOKED_UP_BOT,
+  LOOKED_UP_PASSAGE,
+  LOOKUPS_ANSWER_LEAD,
+  SHOWN_GUIDE,
+  SHOWN_GUIDE_LINK,
+} from "./card-after-steps.replay";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -125,6 +134,7 @@ async function open(
   engine: string,
   theme: Theme,
   window: { width: number; height: number },
+  turn = "",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -148,7 +158,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/card.js"></script></body></html>`,
     });
   });
-  await page.goto(ORIGIN);
+  await page.goto(turn ? `${ORIGIN}/?turn=${turn}` : ORIGIN);
   await page
     .locator('[data-slot="worked-for"] summary')
     .first()
@@ -305,3 +315,163 @@ describe.skipIf(!asked)("a card drawn among a finished turn's steps", () => {
         }, 60_000);
       }
 });
+
+/**
+ * A finished turn whose Bot looked things up for itself (its Bots, OpenBot's docs, twice) and drew one
+ * card for the person (a guide), from the reporter's own thread (`LOOKUPS_TURN`): the lookups fold
+ * into the turn's one closed line with its other steps, and open from it; the guide and the answer
+ * stand in view. Found in dogfooding: "Your Bots" and two docs cards stood outside the fold, under
+ * "Worked through 2 steps", as if they were the answer.
+ */
+describe.skipIf(!asked)(
+  "lookups a Bot did for itself in a finished turn",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS) {
+          const where = `in ${engine}, ${theme}, ${window.width}px`;
+
+          test(`its lookups fold with its steps and only the card it showed stays in view, ${where}`, async () => {
+            const page = await open(engine, theme, window, "lookups");
+            try {
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `lookups-folded-${engine}-${theme}-${window.width}.png`,
+                  ),
+                  fullPage: true,
+                });
+              }
+              const read = () =>
+                page.evaluate(
+                  ([guide, link, answer, looked, passage]) => {
+                    const column = document.querySelector(
+                      "[data-transcript-column]",
+                    );
+                    if (!column) throw new Error("no transcript column");
+                    const columnBox = column.getBoundingClientRect();
+                    /** Whether the element is drawn on screen, outside any closed fold. */
+                    const shown = (element: Element) => {
+                      const box = element.getBoundingClientRect();
+                      return (
+                        element.closest("details:not([open])") === null &&
+                        box.height > 0 &&
+                        box.left >= columnBox.left - 0.5 &&
+                        box.right <= columnBox.right + 0.5
+                      );
+                    };
+                    const all = (selector: string, text: string) =>
+                      [
+                        ...column.querySelectorAll<HTMLElement>(selector),
+                      ].filter((one) =>
+                        one.textContent?.trim().startsWith(text),
+                      );
+                    const lines = [
+                      ...column.querySelectorAll<HTMLDetailsElement>(
+                        '[data-slot="worked-for"] details',
+                      ),
+                    ].filter((line) => !line.parentElement?.closest("details"));
+                    const inLine = (element: Element) =>
+                      element.closest('[data-slot="worked-for"]') !== null;
+                    const top = (element: Element | undefined) =>
+                      element?.getBoundingClientRect().top ?? -1;
+                    const guideTitle = all("p, span, div, h3, h4", guide).at(
+                      -1,
+                    );
+                    return {
+                      lines: lines.map((line) => ({
+                        open: line.open,
+                        bottom:
+                          line.querySelector("summary")?.getBoundingClientRect()
+                            .bottom ?? -1,
+                      })),
+                      guide: guideTitle
+                        ? shown(guideTitle) && !inLine(guideTitle)
+                        : false,
+                      guideTop: top(guideTitle),
+                      link: all("a", link).some(
+                        (one) => shown(one) && !inLine(one),
+                      ),
+                      answer: all("p, li", answer).some(
+                        (one) => shown(one) && !inLine(one),
+                      ),
+                      // Anything of a lookup's card on screen, and where it is drawn.
+                      looked: all("p, span, div, h3, h4", looked).map(
+                        (one) => ({
+                          shown: shown(one),
+                          inLine: inLine(one),
+                        }),
+                      ),
+                      passage: all("p, span, div, h3, h4", passage).map(
+                        (one) => ({ shown: shown(one), inLine: inLine(one) }),
+                      ),
+                      sideways:
+                        (column.closest(
+                          '[data-slot="message-scroller-viewport"]',
+                        )?.scrollWidth ?? 0) -
+                        (column.closest(
+                          '[data-slot="message-scroller-viewport"]',
+                        )?.clientWidth ?? 0),
+                    };
+                  },
+                  [
+                    SHOWN_GUIDE,
+                    SHOWN_GUIDE_LINK,
+                    LOOKUPS_ANSWER_LEAD,
+                    LOOKED_UP_BOT,
+                    LOOKED_UP_PASSAGE,
+                  ] as const,
+                );
+              const placed = await read();
+              // The card it showed and its answer are in view, outside the line.
+              expect(placed.guide).toBe(true);
+              expect(placed.link).toBe(true);
+              expect(placed.answer).toBe(true);
+              // Its lookups are nowhere on screen: not a Bot of the list, not a docs passage.
+              for (const one of [...placed.looked, ...placed.passage])
+                expect(one.shown).toBe(false);
+              // One closed line of steps, above the card it showed.
+              expect(placed.lines).toHaveLength(1);
+              expect(placed.lines[0]?.open).toBe(false);
+              expect(placed.lines[0]?.bottom).toBeLessThanOrEqual(
+                placed.guideTop,
+              );
+              expect(placed.sideways).toBeLessThanOrEqual(0);
+
+              // Opened, the line holds the lookups' own cards.
+              await page
+                .locator('[data-slot="worked-for"] summary')
+                .first()
+                .click();
+              await page.waitForFunction(
+                (bot) =>
+                  [
+                    ...document.querySelectorAll('[data-slot="worked-for"] *'),
+                  ].some(
+                    (one) =>
+                      one.textContent?.trim().startsWith(bot) &&
+                      one.getBoundingClientRect().height > 0,
+                  ),
+                LOOKED_UP_BOT,
+              );
+              const opened = await read();
+              expect(opened.looked.some((one) => one.shown && one.inLine)).toBe(
+                true,
+              );
+              if (shots)
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `lookups-opened-${engine}-${theme}-${window.width}.png`,
+                  ),
+                  fullPage: true,
+                });
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+        }
+  },
+);
