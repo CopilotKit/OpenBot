@@ -50,6 +50,12 @@ export type DeploymentCapabilities = {
    */
   selfHostBanner: boolean;
   /**
+   * Whether this OpenBot looks for newer releases of itself and tells its admins when one is out
+   * (`lib/openbot-update/queries.ts`). Only an OpenBot a company runs itself does, where its check
+   * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  openbotUpdates?: boolean;
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -588,6 +594,7 @@ export function deploymentCapabilitiesQueryOptions() {
         dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
+        openbotUpdates: body.openbotUpdates === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
