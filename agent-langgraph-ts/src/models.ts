@@ -27,7 +27,19 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
 import { clearTriggerFor } from "../../shared/context-window.ts";
+import {
+  ROUTE_IDS,
+  type RouteId,
+  type RoutePolicy,
+  routePolicy,
+} from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
+import {
+  openAIApiOn,
+  openAIWireRoute,
+  responsesByRoute,
+  statelessFields,
+} from "../../shared/openai-api.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
@@ -102,6 +114,12 @@ export type ModelRoute = {
   token?: string;
   /** The credential that renews the token when it runs out, when the server sent one. */
   refresh?: string;
+  /**
+   * The provider row the gateway sends this run's calls on (shared/model-call-policy.json), when
+   * the server names it: the gateway's address says nothing of the provider behind it. A server
+   * from before it sends none, and the call goes as it always did.
+   */
+  policy?: RouteId;
 };
 
 /** `forwardedProps.openbotModelRoute`, as the server sends it. Anything else is no route. */
@@ -110,15 +128,20 @@ export function runRoute(
 ): ModelRoute | undefined {
   const route = props.openbotModelRoute;
   if (!route || typeof route !== "object") return undefined;
-  const { via, token, refresh } = route as {
+  const { via, token, refresh, policy } = route as {
     via?: unknown;
     token?: unknown;
     refresh?: unknown;
+    policy?: unknown;
   };
   if (typeof via !== "string" || !ROUTES.has(via as ModelRoute["via"]))
     return undefined;
   return {
     via: via as ModelRoute["via"],
+    ...(typeof policy === "string" &&
+    (ROUTE_IDS as readonly string[]).includes(policy)
+      ? { policy: policy as RouteId }
+      : {}),
     ...(typeof token === "string" && token.trim()
       ? { token: token.trim() }
       : {}),
@@ -265,6 +288,51 @@ const ownRetriesFetch: typeof fetch = (input, init) => {
   return fetch(input, { ...init, headers });
 };
 
+/**
+ * The provider row an OpenAI-wire call of this run takes (shared/model-call-policy.json): the one
+ * the server named for the gateway's calls, else the one the address names (xAI's own host for a
+ * key on it), else the OpenAI way.
+ */
+export function openAIRouteOf(
+  run: Pick<RunModel, "route">,
+  env: Env,
+  model: string,
+): RoutePolicy {
+  if (run.route?.policy) return routePolicy(run.route.policy);
+  return openAIWireRoute({
+    baseUrl: env.OPENAI_BASE_URL?.trim() || undefined,
+    model,
+  });
+}
+
+/**
+ * Each call with the route's session headers (`cache.session_headers`, xAI's `x-grok-conv-id`) set
+ * to the conversation's own key, the request's `prompt_cache_key`, which the provider routes to the
+ * machine holding the conversation's cache by. On OpenBot's gateway it adds them itself; on a
+ * provider's own address this is the one place they are sent. A call with no key is sent as it was.
+ */
+export function sessionHeadersFetch(
+  route: RoutePolicy,
+  inner: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  const names = route.cache.session_headers;
+  if (names.length === 0) return inner;
+  return (input, init) => {
+    if (typeof init?.body !== "string") return inner(input, init);
+    let key: unknown;
+    try {
+      key = (JSON.parse(init.body) as { prompt_cache_key?: unknown })
+        .prompt_cache_key;
+    } catch {
+      return inner(input, init);
+    }
+    if (typeof key !== "string" || !key.trim()) return inner(input, init);
+    const headers = new Headers(init.headers);
+    for (const name of names) headers.set(name, key.trim());
+    return inner(input, { ...init, headers });
+  };
+}
+
 function openAIModel(
   model: string,
   run: RunModel,
@@ -289,9 +357,32 @@ function openAIModel(
         }
       : {}),
   };
+  // The provider's row: the one the server named for the gateway's calls, else the address's.
+  const route = openAIRouteOf(run, env, model);
+  // A provider whose own row moved to the Responses API (xAI): stateless, as the row says, with its
+  // reasoning asked back on every request so the next step and turn can give it back
+  // (shared/openai-api.ts). An operator who set COPILOTKIT_OPENAI_API=chat has decided.
+  if (!chatOnly && !requiresResponsesApi(model) && responsesByRoute(route)) {
+    const stateless = statelessFields(route);
+    return new ChatOpenAI({
+      ...fields,
+      configuration: {
+        ...(baseURL ? { baseURL } : {}),
+        fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
+      },
+      useResponsesApi: true,
+      zdrEnabled: stateless.store === false,
+      // Sent as they are: LangChain keeps `reasoning` for the models it knows as OpenAI's alone, and
+      // the Bot's own effort is kept on every provider (never lowered here).
+      modelKwargs: {
+        ...(stateless.include ? { include: [...stateless.include] } : {}),
+        ...(run.effort ? { reasoning: { effort: run.effort } } : {}),
+      },
+    });
+  }
   // THE MODEL DECIDES, NOT THE ADDRESS: a gateway in front of OpenAI cannot say which API a model
   // takes. An operator who set COPILOTKIT_OPENAI_API=chat has decided.
-  if (requiresResponsesApi(model) && !chatOnly) {
+  if (openAIApiOn(model, route) === "responses" && !chatOnly) {
     return new ChatOpenAI({
       ...fields,
       useResponsesApi: true,
