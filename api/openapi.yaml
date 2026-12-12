@@ -39819,7 +39819,8 @@ components:
           description: The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.
     MarkConversationReadRequest:
       type: object
-      description: Where the caller read to, when their app knows.
+      description: Where the caller read to, when their app knows. Keys it doesn't name are ignored, as every body this operation took before it was.
+      additionalProperties: true
       properties:
         messageId:
           type: string

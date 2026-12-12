@@ -836,7 +836,7 @@ export const MarkConversationReadHeader = zod.object({
 export const markConversationReadBodyMessageIdMax = 500;
 
 export const MarkConversationReadBody = zod
-  .object({
+  .looseObject({
     messageId: zod
       .string()
       .min(1)
@@ -846,7 +846,9 @@ export const MarkConversationReadBody = zod
         "The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.",
       ),
   })
-  .describe("Where the caller read to, when their app knows.");
+  .describe(
+    "Where the caller read to, when their app knows. Keys it doesn't name are ignored, as every body this operation took before it was.",
+  );
 
 export const MarkConversationReadResponse = zod.void();
 

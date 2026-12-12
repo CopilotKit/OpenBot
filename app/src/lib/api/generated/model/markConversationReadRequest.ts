@@ -3,7 +3,7 @@
  */
 
 /**
- * Where the caller read to, when their app knows.
+ * Where the caller read to, when their app knows. Keys it doesn't name are ignored, as every body this operation took before it was.
  */
 export interface MarkConversationReadRequest {
   /**
@@ -12,4 +12,5 @@ export interface MarkConversationReadRequest {
    * @maxLength 500
    */
   messageId?: string;
+  [key: string]: unknown;
 }
