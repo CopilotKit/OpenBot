@@ -29,7 +29,12 @@ export type BoxWrite = {
   timezone: string;
 };
 
-const NOT_A_ROUTINE = "Couldn't read that as a routine.";
+/**
+ * The Bot's name leads the line, as it leads every other line about the sentence: with several
+ * Bots, a line that names nobody can't be told apart.
+ */
+const notARoutine = (botName: string) =>
+  `${botName} couldn't read that as a routine.`;
 
 /** What the line says, or the write to make, for what the server read from the sentence. */
 export function lineForReading(
@@ -44,7 +49,7 @@ export function lineForReading(
   const { botId, botName, allowed, checkIns } = ctx;
 
   if (reading.outcome === "notRoutine")
-    return { kind: "unread", botId, text: NOT_A_ROUTINE };
+    return { kind: "unread", botId, text: notARoutine(botName) };
 
   if (reading.outcome === "refused")
     return {
@@ -81,7 +86,7 @@ export function lineForReading(
           draft,
         };
       default:
-        return { kind: "unread", botId, text: NOT_A_ROUTINE };
+        return { kind: "unread", botId, text: notARoutine(botName) };
     }
   }
 

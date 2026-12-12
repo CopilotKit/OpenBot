@@ -8,6 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { afterCutResults } from "@/lib/copilot/live-window";
 import {
   HISTORY_READ_CEILING_MS,
+  readEveryPage,
   readThreadMessages,
 } from "@/lib/copilot/thread-messages";
 import {
@@ -60,10 +61,15 @@ const RUN_ONLY = /\/agent\/([^/]+)\/run$/;
 /**
  * The run with every message of its conversation: the stored messages before the first one it
  * carries, then the ones it carries. Undefined when the history can't be read.
+ *
+ * `paged`: the server reads a conversation a page at a time (`runHistoryByReference`), so the
+ * history is read that way too ({@link readEveryPage}), and the server never reads and parses the
+ * whole thread for one answer. A server that doesn't page is asked for it whole, as before.
  */
 async function withWholeHistory(
   url: string,
   run: Record<string, unknown>,
+  paged: boolean,
 ): Promise<Record<string, unknown> | undefined> {
   const agentId = RUN_ONLY.exec(
     new URL(url, "http://openbot.invalid").pathname,
@@ -75,11 +81,14 @@ async function withWholeHistory(
     !Array.isArray(messages)
   )
     return undefined;
-  const stored = await readThreadMessages(
-    run.threadId,
-    decodeURIComponent(agentId),
-    { deadlineMs: HISTORY_READ_CEILING_MS },
-  );
+  const stored = paged
+    ? await readEveryPage(run.threadId, decodeURIComponent(agentId))
+    : await readThreadMessages(
+        run.threadId,
+        decodeURIComponent(agentId),
+        // whole conversation: a server that doesn't page answers all of it to any read, and a run it can't put the history back for must carry every message.
+        { deadlineMs: HISTORY_READ_CEILING_MS },
+      );
   if (stored.availability !== "ready") return undefined;
   const carried = new Set(
     messages.map((message) => (message as { id?: unknown })?.id),
@@ -244,6 +253,7 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
       deploymentKeys.capabilities(),
     );
     const offered = capabilities?.runPartsByReference === true;
+    const historyTaken = capabilities?.runHistoryByReference === true;
     // Part of its conversation, and the first message to put the rest back in front of.
     const historyBefore = fromCut?.historyBefore ?? partialHistoryOf(url, run);
     /*
@@ -252,7 +262,7 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
      */
     const sendWhole = async (): Promise<Response> => {
       if (!run || historyBefore === undefined) return send(url, request);
-      const whole = await withWholeHistory(url, run);
+      const whole = await withWholeHistory(url, run, historyTaken);
       if (!whole)
         throw new Error(
           "This conversation's history couldn't be read. Try again in a moment.",
@@ -263,7 +273,6 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
     // The state this page holds is the state a run ended on, which the server kept as it ended.
     const stateHeld =
       capabilities?.runStateByReference === true ? () => true : undefined;
-    const historyTaken = capabilities?.runHistoryByReference === true;
     if (historyBefore !== undefined && !historyTaken) return sendWhole();
     const post = async (whole: boolean, input = run) => {
       const { body, carried } = await byReference(
@@ -290,11 +299,21 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
     if (refusal === "needed") {
       held.clear();
       /*
-       * Sent again with every part, and every message where it carried part of its history: the
-       * server said it doesn't hold something the run named, and which it was isn't said.
+       * Sent again with every part: the server said it doesn't hold something the run named, and
+       * which it was isn't said.
+       *
+       * THE HISTORY STAYS BY REFERENCE ON THAT FIRST TRY. The server reads a run's older history only
+       * once it holds every other part (`fillRunParts`), so a run refused for a part it no longer
+       * held (one gone after 30 days, say) goes through once that part is carried. It used to read
+       * the conversation's whole history here too, every time: a long conversation read whole,
+       * by a server that pages, for a tool list it had let go. Only a run refused again, with every
+       * part carried, is refused for its history (the store doesn't hold its first message), and
+       * goes with every message.
        */
-      if (historyBefore === undefined) return post(true);
-      const whole = await withWholeHistory(url, run);
+      const again = await post(true);
+      if (historyBefore === undefined || again.ok) return again;
+      if ((await refusalOf(again)) !== "needed") return again;
+      const whole = await withWholeHistory(url, run, historyTaken);
       if (!whole)
         throw new Error(
           "This conversation's history couldn't be read. Try again in a moment.",

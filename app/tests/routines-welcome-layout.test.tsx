@@ -11,13 +11,15 @@ import { expectSettled } from "../../tests/support/settled-read";
 /**
  * The Routines page with no routines, for a person whose Bot watches for them, in a real browser,
  * in light and dark, wide and on a phone: the welcome and its examples first, the Proactivity
- * section pointing to the Bot's tab under them, inside the column, nothing pushed sideways. Drawn
- * from routines-welcome-layout.fixture.tsx, styled by the app's stylesheet.
+ * section pointing to the Bot's tab under them, inside the column, nothing pushed sideways. The
+ * box's example names one of the person's two Bots, and a sentence that can't be read says which Bot
+ * couldn't. Drawn from routines-welcome-layout.fixture.tsx, styled by the app's stylesheet.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/routines-welcome-layout.test.tsx
  *
  * Chromium by default, as CI has it. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit. With
- * OPENBOT_APP_SHOTS=<dir> each is saved as routines-welcome-<engine>-<theme>-<width>.png.
+ * OPENBOT_APP_SHOTS=<dir> each is saved as routines-welcome-<engine>-<theme>-<width>.png, and the
+ * line as routines-welcome-unread-<engine>-<theme>-<width>.png.
  * OPENBOT_APP_BEFORE=1 takes the pictures alone, for a checkout from before the fix.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -117,6 +119,16 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
+/** Every class on the page now, once each. */
+async function classes(page: Page): Promise<string[]> {
+  const found = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  return [...new Set(found)];
+}
+
 let script: string;
 if (asked) script = await bundle();
 const browsers: Browser[] = [];
@@ -156,12 +168,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
   await page.getByText("Atlas's proactivity").waitFor();
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await page.addStyleTag({ content: await stylesheet(await classes(page)) });
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -201,6 +208,11 @@ describe.skipIf(!asked)(
             const example = page.getByRole("button", {
               name: "Every weekday at 9, send me yesterday's new leads",
             });
+            // The empty box's example names one of the person's own Bots with @.
+            const sentence = await page
+              .locator('[data-slot="composer-input"] [aria-hidden="true"]')
+              .allTextContents();
+            expect(sentence.join("").trim()).toMatch(/^@(Atlas|Scout) /);
             const pointer = page.getByRole("link", {
               name: /Atlas's proactivity/,
             });
@@ -213,6 +225,46 @@ describe.skipIf(!asked)(
             expect(
               exampleBox && pointerBox && exampleBox.y < pointerBox.y,
             ).toBe(true);
+            await page.close();
+          }, 60_000);
+
+          test(`says which Bot couldn't read a sentence, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window);
+            await page.getByRole("textbox", { name: "Message" }).click();
+            await page.keyboard.type("hello there");
+            await page.getByRole("button", { name: "Send message" }).click();
+            // OpenBot sends the sentence to Scout, so the line is Scout's and has to say so.
+            const line = page.getByRole("status").filter({
+              hasText: before ? /couldn't read/i : "Scout",
+            });
+            await line.waitFor();
+            // The stylesheet was built for the classes on the page as it opened; the line brings
+            // its own (the orb's size among them).
+            await page.addStyleTag({
+              content: await stylesheet(await classes(page)),
+            });
+            await still(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `routines-welcome-unread-${engine}-${theme}-${window.width}.png`,
+                ),
+                fullPage: true,
+              });
+            }
+            const sideways = await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth > innerWidth ||
+                document.body.scrollWidth > innerWidth,
+            );
+            expect(sideways).toBe(false);
+            if (before) return page.close();
+            await line.getByText("Scout", { exact: true }).waitFor();
+            await expectSettled(() =>
+              line.getByText("Atlas", { exact: true }).count(),
+            ).toBe(0);
             await page.close();
           }, 60_000);
         }

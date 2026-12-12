@@ -38,6 +38,9 @@ on:
       - "scripts/model-lifecycle.ts"
       - "scripts/fixtures/model-lifecycle/**"
       - ".github/workflows/model-lifecycle.yml"
+      # The steps OpenBot gives in another product's screens, and the check of their docs.
+      - "shared/outside-steps.ts"
+      - "scripts/outside-steps.ts"
 
 permissions: {}
 
@@ -53,7 +56,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      line: ${{ steps.check.outputs.line }}
+      line: ${{ steps.check.outputs.line || steps.outside.outputs.line }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +77,20 @@ jobs:
           fi
           if [ "$code" -ne 0 ]; then
             echo "::error::A model ID OpenBot ships is retired, closed to new users, missing, or a default with a shutdown date. See the summary."
+          fi
+          exit "$code"
+      # A step OpenBot gives in another product's screens (shared/outside-steps.ts), read against that
+      # product's own docs, live: a renamed section or a moved setting fails here the same day. In this
+      # job rather than one of its own, so a push starts no extra job.
+      - name: Read each step in another product's screens against that product's docs
+        id: outside
+        if: ${{ !cancelled() && hashFiles('scripts/outside-steps.ts') != '' }}
+        run: |
+          set +e
+          bun scripts/outside-steps.ts --alert "$RUNNER_TEMP/outside.txt"
+          code=$?
+          if [ -s "$RUNNER_TEMP/outside.txt" ]; then
+            echo "line=$(head -c 1500 "$RUNNER_TEMP/outside.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
           fi
           exit "$code"
 

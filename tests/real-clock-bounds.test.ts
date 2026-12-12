@@ -115,6 +115,114 @@ test("the check is due within the hour", () => {
 `,
   );
   fixture(
+    "carried/through-helpers.test.ts",
+    `async function otherRequest(): Promise<number> {
+  const started = performance.now();
+  await ask();
+  return performance.now() - started;
+}
+
+async function timed(path: string): Promise<{ response: Response; ms: number }> {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+async function msUntil(port: number, since: number) {
+  const seen = await waitUntil(async () =>
+    (await ready(port)) ? { ms: performance.now() - since } : undefined,
+  );
+  return seen.ms;
+}
+
+const minutesOut = (row: { nextRunAt: Date }) =>
+  (row.nextRunAt.getTime() - Date.now()) / 60_000;
+
+const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[0] ?? 0;
+
+test("another organization's request answers in about its usual time", async () => {
+  const during: { at: number; took: number }[] = [];
+  const at = performance.now();
+  during.push({ at, took: await otherRequest() });
+  const slowest = Math.max(...during.map(({ took }) => took));
+  expect(slowest).toBeLessThan(150);
+});
+
+test("refused at once", async () => {
+  const refused = await Promise.all([1, 2].map(() => timed("/heavy")));
+  expect(Math.max(...refused.map((each) => each.ms))).toBeLessThan(250);
+  const { ms: took } = await timed("/light");
+  expect(took).toBeLessThan(100);
+  expect((await timed("/light")).ms).toBeLessThan(100);
+  const quiet: number[] = [];
+  quiet.push((await timed("/light")).ms);
+  expect(p95(quiet)).toBeLessThan(100);
+});
+
+test("every server sees the flip", async () => {
+  const paused = performance.now();
+  const after = await Promise.all([1, 2].map((port) => msUntil(port, paused)));
+  for (const ms of [...after]) expect(ms).toBeLessThan(1_000);
+});
+
+test("the next check-in is one interval out", async () => {
+  expect(minutesOut(await store.get())).toBeLessThanOrEqual(240);
+});
+
+test("a method hands it back", async () => {
+  const server = {
+    async measure() {
+      const t = performance.now();
+      await ask();
+      return performance.now() - t;
+    },
+  };
+  expect(await server.measure()).toBeLessThan(500);
+});
+`,
+  );
+  fixture(
+    "clean/carried.test.ts",
+    `async function timed(path: string) {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+function report(): number {
+  const took = performance.now() - begun;
+  log(took);
+  return lines.length;
+}
+
+test("what comes back beside a time, a count of times, a lower bound, a helper that only logs one", async () => {
+  const { response } = await timed("/light");
+  expect(response.status).toBeLessThan(500);
+  const samples: number[] = [];
+  samples.push((await timed("/light")).ms);
+  expect(samples.length).toBeLessThan(10);
+  expect((await timed("/light")).ms).toBeGreaterThanOrEqual(WINDOW_MS);
+  expect(report()).toBeLessThan(5);
+});
+
+test("a time an hour back, and an exact bracket on a time the code set", async () => {
+  const sent = { sentAt: Date.now() - 3_600_000 };
+  const before = Date.now();
+  const created = await store.create();
+  const after = Date.now();
+  expect(sent.sentAt).toBeLessThan(before);
+  expect(created.nextRunAt.getTime()).toBeLessThanOrEqual(after + 240 * MINUTE);
+  expect(created.nextRunAt.getTime()).toBeGreaterThanOrEqual(before + 240 * MINUTE);
+});
+
+test("an order of events", () => {
+  const waited = events.findIndex((event) => event.type === "waited");
+  const answered = events.findIndex((event) => event.type === "answered");
+  expect(waited).toBeLessThan(answered);
+});
+`,
+  );
+  fixture(
     "clean/steady.test.ts",
     `test("waited at least the window", async () => {
   const started = Date.now();
@@ -707,6 +815,28 @@ test("every flaky shape is seen, through a variable and two directories down", (
   ]);
 });
 
+test("a time carried through a helper, an object or a collection is seen: returned, as a key, pushed, mapped, spread into Math.max, and destructured", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("carried/"));
+  expect(hits.map((o) => [o.line, o.role, o.expression])).toEqual([
+    [30, "elapsed", "expect(slowest).toBeLessThan(150)"],
+    [
+      35,
+      "elapsed",
+      "expect(Math.max(...refused.map((each)=>each.ms))).toBeLessThan(250)",
+    ],
+    [37, "elapsed", "expect(took).toBeLessThan(100)"],
+    [38, "elapsed", 'expect((awaittimed("/light")).ms).toBeLessThan(100)'],
+    [41, "elapsed", "expect(p95(quiet)).toBeLessThan(100)"],
+    [47, "elapsed", "expect(ms).toBeLessThan(1_000)"],
+    [
+      51,
+      "remaining",
+      "expect(minutesOut(awaitstore.get())).toBeLessThanOrEqual(240)",
+    ],
+    [62, "elapsed", "expect(awaitserver.measure()).toBeLessThan(500)"],
+  ]);
+});
+
 test("every promise raced against a timer is seen, raced or settled by hand", () => {
   const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("racing/"));
   expect(hits.map((o) => [o.line, o.role, o.matcher])).toEqual([
@@ -830,12 +960,13 @@ test("a deadline wait is reported by the same check as every other shape, and it
   expect(unmatched(found, fixed)).toEqual(found);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
         (o) =>
           !o.file.startsWith("deep/") &&
+          !o.file.startsWith("carried/") &&
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
           !o.file.startsWith("dated/") &&
@@ -848,7 +979,9 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
+    "carried/through-helpers.test.ts",
     "clean/ca-warning-midday.test.ts",
+    "clean/carried.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/loops.test.ts",
