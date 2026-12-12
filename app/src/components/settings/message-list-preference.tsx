@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { useExampleBot } from "@/lib/agents/example-bot";
 import { failureSaid } from "@/lib/load-failure";
 import { useConversationView } from "@/lib/settings/conversation-view";
 import {
@@ -34,6 +35,7 @@ export function MessageListPreference() {
     (save.isPending ? save.variables?.messageListEmphasis : undefined) ??
     preferences.data?.messageListEmphasis;
   const [view, setView] = useConversationView();
+  const exampleBot = useExampleBot();
 
   return (
     <PageRows>
@@ -131,9 +133,10 @@ export function MessageListPreference() {
             aria-label="Message list preview"
             className="flex h-16 w-full max-w-xs items-center rounded-lg border border-border bg-sidebar px-3"
           >
+            {/* The row names one of the person's own Bots, with its own orb, never a fixed name. */}
             <ChannelItemContent
-              participantIds={["message-list-preview"]}
-              name="General Assistant"
+              participantIds={[exampleBot?.id ?? "message-list-preview"]}
+              name={exampleBot?.name ?? "Your Bot"}
               title="Plan next week"
               lastMessageAt="2h"
               emphasis={emphasis}

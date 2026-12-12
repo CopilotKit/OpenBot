@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
+import { isLookupCard } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
 import { foldTurnWork } from "@/components/tasks/turn-work";
 import {
@@ -88,7 +89,7 @@ const callName = (declared: string) =>
 describe("a card the app declares", () => {
   const isDrawn = (name: string) => DRAWN_TOOL_CARDS.includes(name);
   test.each(drawnCards().tools)(
-    "%s stays in view once its turn has answered",
+    "%s stays in view once its turn has answered, or folds if it is a lookup",
     (declared) => {
       const turn: Message[] = [
         { id: "ask", role: "user", content: "Do it." },
@@ -117,7 +118,14 @@ describe("a card the app declares", () => {
       // A card is a row of its own, never a line in a run of plain lines.
       expect(row?.kind).toBe("tool");
       const folds = foldTurnWork(items, false, new Set(), "conversation");
-      expect(row && folds.inside.has(row.id)).toBe(false);
+      /*
+       * But a lookup the Bot did for itself (`isLookupCard`: its Bots, OpenBot's docs) is a step, and
+       * folds with the work, its card opening from the line: its answer is information for the
+       * Bot's reply and never says a card is in front of the person (found in dogfooding, 12 Dec
+       * 2026: "Your Bots" and two docs cards stood in a reply as if they were the answer).
+       */
+      const lookup = isLookupCard(callName(declared), "{}");
+      expect(row && folds.inside.has(row.id)).toBe(lookup);
     },
   );
 });
