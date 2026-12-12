@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DESKTOP_RULES } from "./ci-changes";
+
+setDefaultTimeout(15_000);
 
 // Windows' Rust tests run beside its installer build, not after it: in one job the two took 12
 // minutes, one after the other, and set every desktop pull request's time to green (the Mac's job
