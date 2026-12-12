@@ -107,8 +107,6 @@ export function handMadeServers(): string[] {
  * (2026-12-12). Never add to it: a new test uses aimock.
  */
 const BACKLOG = new Set<string>([
-  "agent-adk/tests/test_conversation_contract.py",
-  "agent-adk/tests/test_main.py",
   "agent-adk/tests/test_progress_reminder.py",
   "agent-antigravity/tests/test_conversation_contract.py",
   "agent-agno/tests/test_main.py",
