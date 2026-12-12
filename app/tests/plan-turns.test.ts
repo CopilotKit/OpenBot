@@ -224,6 +224,76 @@ describe("a job that ended on the Bot's answer", () => {
     expect(statusesOf(items[4])).toEqual(["in_progress", "pending"]);
   });
 
+  /*
+   * A turn that ends asking the person waits for their reply: its job is not over, so its open steps
+   * stay open, whether the question was put on a card or in plain words.
+   */
+  test("a job waiting on the person's reply keeps the plan as the Bot left it, however it asked", () => {
+    const askedOnACard: VisibleChatItem = {
+      kind: "tool",
+      id: "ask1",
+      toolCall: {
+        id: "call-ask1",
+        type: "function",
+        function: {
+          name: "ask_person",
+          arguments: JSON.stringify({ question: "Formal or casual tone?" }),
+        },
+      },
+      result: '{"waiting":true}',
+    };
+    const onACard = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress", "pending"]),
+        gmail("g1"),
+        askedOnACard,
+      ],
+      false,
+    );
+    expect(statusesOf(onACard[1])).toEqual([
+      "completed",
+      "in_progress",
+      "pending",
+    ]);
+    for (const question of [
+      "I found 4 threads that need a reply. Should the drafts be formal or casual?",
+      "Which of the two **Acme** accounts did you mean (East or West)?",
+      'Do you want me to use the "Q4 pricing" sheet?”',
+      "Formal or casual？",
+    ]) {
+      const inWords = latestPlanPerTurn(
+        [
+          asked("u1"),
+          plan("p1", ["completed", "in_progress", "pending"]),
+          gmail("g1"),
+          said("q1", question),
+        ],
+        false,
+      );
+      expect(statusesOf(inWords[1])).toEqual([
+        "completed",
+        "in_progress",
+        "pending",
+      ]);
+    }
+    // And once the person replies and a new job starts, the old one still is not drawn done.
+    const replied = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress", "pending"]),
+        said("q1", "Should the drafts be formal or casual?"),
+        asked("u2"),
+      ],
+      false,
+    );
+    expect(statusesOf(replied[1])).toEqual([
+      "completed",
+      "in_progress",
+      "pending",
+    ]);
+  });
+
   test("a job still running, stopped, or ended on a step keeps the plan as the Bot left it", () => {
     const running = latestPlanPerTurn(
       [

@@ -94,6 +94,21 @@ function allTicked(args: string): string | null {
   });
 }
 
+/** What may close a sentence after its mark: Markdown emphasis and code, brackets and quotes. */
+const CLOSERS = /[\s*_`)\]"'”’»]+$/u;
+
+/**
+ * Whether the Bot's last words end on a question to the person, put in plain words rather than on a
+ * question card: their last sentence ends with a question mark, past any Markdown, bracket or quote
+ * that closes it. A turn that ends this way waits for the person's reply, so its job is not over.
+ * Read the safe way round: a final answer that happens to end on a question keeps its plan as the
+ * Bot left it, which is how every plan was drawn before the tick on the answer.
+ */
+export function asksInWords(text: string): boolean {
+  const end = text.replace(CLOSERS, "");
+  return end.endsWith("?") || end.endsWith("？");
+}
+
 /**
  * A JOB THAT ENDED ON THE BOT'S ANSWER SHOWS ITS PLAN DONE, WITHOUT THE BOT SPENDING A STEP ON IT.
  *
@@ -108,8 +123,9 @@ function allTicked(args: string): string | null {
  * its result reads as a turn not yet answered (`turnAnswered`, `endsOnStep` in
  * lib/copilot/carried-turn.ts), so a page would follow a run that is over or say the Bot stopped.
  * The plan is the calls' arguments and only this app draws it, so drawing it done is the tick, for
- * every Bot alike, on a reload and a replay too. A job stopped, failed, still running or waiting on a
- * card keeps the plan as the Bot left it.
+ * every Bot alike, on a reload and a replay too. A job stopped, failed or still running keeps the plan
+ * as the Bot left it, and so does one waiting on the person: asked on a question card (the job ends on
+ * that step) or in plain words (`asksInWords`).
  */
 function tickedOnAnswer(
   items: VisibleChatItem[],
@@ -123,6 +139,8 @@ function tickedOnAnswer(
     const ending = out[end - 1];
     if (end - 1 <= planAt || !ending) return;
     if (ending.kind !== "text" || ending.role !== "assistant") return;
+    // A job waiting on the person's reply is not over, however its question was put.
+    if (asksInWords(ending.text)) return;
     const plan = out[planAt] as ToolItem;
     const ticked = allTicked(plan.toolCall.function.arguments);
     if (!ticked) return;
