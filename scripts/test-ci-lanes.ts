@@ -356,13 +356,13 @@ export function bunfigIgnores(root: string): string[] {
  */
 /**
  * How the two lanes run. Side by side, the parallel lane one worker per core; but in a Date bomb
- * time-of-day leg (DATE_BOMB_AT, scripts/date-bomb-time-of-day.ts) each test puts the leg's one clock
- * back to the same moment, so two test processes at once move it under each other's running tests
- * (a one-second wait measured as a few milliseconds, run 48934694308). There, one test process at a
- * time: the lanes one after the other, the parallel lane in a single worker, where each file loads
- * in a fresh global and so starts at the leg's moment. The serial lane stays one plain `bun test`
- * (--isolate would kill a file's shared child at a test's timeout, as --parallel does): it starts at
- * the moment once, and its clock runs forward through its files.
+ * time-of-day leg (DATE_BOMB_AT, scripts/date-bomb-time-of-day.ts) each test file moves the leg's one
+ * clock on to its next moment, so two test processes at once move it under each other's running
+ * tests (a one-second wait measured as a few milliseconds, run 48934694308). There, one test process
+ * at a time: the lanes one after the other, the parallel lane in a single worker, where each file
+ * loads in a fresh global and so starts at the leg's moment, a day after the file before. The serial
+ * lane stays one plain `bun test` (--isolate would kill a file's shared child at a test's timeout, as
+ * --parallel does): it starts at the moment once, and its clock runs forward through its files.
  */
 export function laneSchedule(env: Record<string, string | undefined>): {
   together: boolean;

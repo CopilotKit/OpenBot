@@ -300,7 +300,14 @@ const SCREENS: Record<string, Screen> = {
   },
   activity: {
     ready: "Held back",
-    check: async () => {},
+    // A look paused at its limit reads as waiting on the person, in the app's waiting badge, never as looking.
+    check: async (page) => {
+      const paused = page.locator('[data-row="look-row"][data-waiting="true"]');
+      await expectSettled(() => paused.count()).toBe(1);
+      await expectSettled(() =>
+        paused.locator('[data-slot="badge"]').getAttribute("data-variant"),
+      ).toBe("warning");
+    },
   },
   instructions: {
     ready: "History",
