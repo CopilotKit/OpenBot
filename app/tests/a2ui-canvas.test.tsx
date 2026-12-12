@@ -7,6 +7,7 @@ import { CANVAS_DESCRIPTION } from "@/components/channels/canvas";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A Bot's rich answer opens in the canvas beside the conversation, in a real browser.
@@ -507,7 +508,7 @@ function sides(page: Page) {
 }
 
 async function middleOf(line: Locator) {
-  const box = await line.boundingBox();
+  const box = await steadyBox(line);
   if (!box) throw new Error("no line to drag");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
@@ -593,9 +594,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         );
         await settle(page);
         // Beside, not over: the conversation is still in view.
-        const pane = await page
-          .locator('[data-slot="detail-pane"]')
-          .boundingBox();
+        const pane = await steadyBox(page.locator('[data-slot="detail-pane"]'));
         expect(pane?.width).toBe(560);
 
         await go(page);
