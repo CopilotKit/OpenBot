@@ -10,13 +10,14 @@ import { QueryClient } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { generativeUiProviderOptions } from "@/lib/copilot/a2ui";
 import {
-  HTML_ONLY_PREFIX,
   NATIVE_UI_GUIDANCE,
   NATIVE_UI_GUIDANCE_DESCRIPTION,
   withNativeUiGuidance,
 } from "@/lib/copilot/a2ui-guidance";
 import { offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { GENERATIVE_UI_DESIGN_SKILL } from "@/lib/copilot/generative-ui";
+import { readGuide } from "@openbot/shared/bot-guides";
+import { HTML_GUIDE_POINTER } from "@openbot/shared/native-ui-guidance";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botPath } from "./bots-api";
@@ -199,12 +200,16 @@ test.each([
     );
     // Never under OpenBot's reserved prefix, which OpenBot's Mastra harness keeps from the model.
     expect(NATIVE_UI_GUIDANCE_DESCRIPTION.startsWith("OpenBot ")).toBe(false);
-    // The iframe's design guide is still there, and now says it is for HTML only.
-    const html = sent.context.find((entry) =>
-      entry.value.endsWith(GENERATIVE_UI_DESIGN_SKILL),
-    );
-    expect(html?.value).toBe(
-      `${HTML_ONLY_PREFIX}\n\n${GENERATIVE_UI_DESIGN_SKILL}`,
+    // The iframe's design guide is read on request now, and the line in its place says it is for
+    // HTML only; what it reads is the guide in full, so nothing the Bot needs is out of reach.
+    expect(
+      sent.context.some((entry) => entry.value === GENERATIVE_UI_DESIGN_SKILL),
+    ).toBe(false);
+    expect(
+      sent.context.filter((entry) => entry.value === HTML_GUIDE_POINTER),
+    ).toHaveLength(1);
+    expect(readGuide("html", { computer: false }).text).toContain(
+      GENERATIVE_UI_DESIGN_SKILL,
     );
   },
 );
@@ -223,7 +228,7 @@ test.each([
     ).toBeUndefined();
     expect(guidanceIn(sent)).toEqual([]);
     expect(
-      sent.context.some((entry) => entry.value.startsWith(HTML_ONLY_PREFIX)),
+      sent.context.some((entry) => entry.value === HTML_GUIDE_POINTER),
     ).toBe(false);
   },
 );
