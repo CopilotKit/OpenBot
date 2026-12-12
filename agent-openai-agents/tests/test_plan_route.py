@@ -3,9 +3,10 @@
 The plan route's rules are OpenAI's, from
 https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations: every request
 `store: false` and `stream: true`, no `role: "system"` input items, and none of the unsupported
-fields. A run goes in through the real AG-UI endpoint, the SDK builds the real request, and a stand-in
-for https://api.openai.com/v1 keeps what it was sent (and refuses it, which ends the run: what is
-checked is the request). The refresh is held to
+fields. A run goes in through the real AG-UI endpoint, the SDK builds the real request, and the model
+answers from aimock (shared/aimock.py), in the Responses API's own stream; what it was sent is read
+from aimock's journal. The account's sign-in and model catalog stay on a local stand-in for OpenAI's
+token endpoint and the plan's `GET /v1/models`. The refresh is held to
 https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions#refreshing-tokens.
 """
 
@@ -22,9 +23,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
 import pytest
 import uvicorn
+from aimock import aimock
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -43,16 +46,14 @@ def _jwt(exp: float) -> str:
 
 
 class Stand:
-    """The plan route and the token endpoint, on 127.0.0.1."""
+    """The account's sign-in (OpenAI's token endpoint) and its model catalog, on 127.0.0.1: neither
+    is a model answer."""
 
     def __init__(self) -> None:
-        self.requests: list[dict] = []
         self.refreshes: list[dict] = []
-        self.bearers: list[str] = []
         self.listing_bearers: list[str] = []
         app = FastAPI()
 
-        self.unauthorized = False
         # The account's model catalog, as `GET /v1/models` answers it; None answers 404.
         self.listing: dict | None = None
 
@@ -62,18 +63,6 @@ class Stand:
             if self.listing is None:
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             return self.listing
-
-        @app.post("/v1/responses")
-        async def responses(request: Request):
-            self.bearers.append(request.headers.get("authorization", ""))
-            self.requests.append(await request.json())
-            if self.unauthorized:
-                # As the plan route answers a token whose sign-in was disconnected.
-                return JSONResponse({"detail": "Unauthorized"}, status_code=401)
-            return JSONResponse(
-                {"error": {"message": "stand-in", "type": "invalid_request_error", "code": "stand_in"}},
-                status_code=400,
-            )
 
         @app.post("/api/accounts/oauth/token")
         async def token(request: Request):
@@ -117,6 +106,50 @@ def stand():
     running.stop()
 
 
+ANSWER = "Order 7 is on its way. Over."
+# Every request answered, in the Responses API's stream (the plan route's only form).
+ANSWERING = [{"match": {}, "response": {"content": ANSWER}}]
+# As the plan route answers a token whose sign-in was disconnected.
+UNAUTHORIZED = [
+    {"match": {}, "response": {"error": {"message": "Unauthorized", "type": "invalid_request_error"}, "status": 401}}
+]
+
+
+class PlanRoute:
+    """The plan route's model, on aimock: each request it was sent, as sent, and the bearer each
+    carried. aimock's journal keeps no credential, so the client notes the header it sends."""
+
+    def __init__(self, mock) -> None:
+        self.mock = mock
+        self.bearers: list[str] = []
+
+    @property
+    def requests(self) -> list[dict]:
+        return [entry.get("requestBody") or entry.get("body") or {} for entry in self.mock.journal()]
+
+    def client(self, main):
+        """The engine's OpenAI client, bound to this route, with the engine's own hook for a 401."""
+        from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+
+        async def note_bearer(request) -> None:
+            self.bearers.append(request.headers.get("authorization", ""))
+
+        return AsyncOpenAI(
+            api_key=main.plan_token,
+            base_url=f"{self.mock.url}/v1",
+            max_retries=0,
+            http_client=DefaultAsyncHttpxClient(
+                event_hooks={"request": [note_bearer], "response": [main._note_response]}
+            ),
+        )
+
+
+@pytest.fixture
+def plan():
+    with aimock(ANSWERING) as mock:
+        yield PlanRoute(mock)
+
+
 def _record(path: Path, access_exp: float) -> None:
     path.write_text(json.dumps({
         "client_id": "oaiapp_test",
@@ -130,7 +163,7 @@ def _record(path: Path, access_exp: float) -> None:
 
 
 @pytest.fixture
-def engine(tmp_path, monkeypatch, stand):
+def engine(tmp_path, monkeypatch, stand, plan):
     record = tmp_path / "chatgpt-auth.json"
     _record(record, time.time() + 3600)
     monkeypatch.setenv("CHATGPT_AUTH_FILE", str(record))
@@ -143,19 +176,22 @@ def engine(tmp_path, monkeypatch, stand):
     main = importlib.reload(main)
     main.CREDENTIALS.path = record
     main.CREDENTIALS.token_url = f"{stand.base}/api/accounts/oauth/token"
-    from openai import AsyncOpenAI
-
-    main.run_config.model_provider.client = AsyncOpenAI(
-        api_key=main.plan_token, base_url=f"{stand.base}/v1", max_retries=0
-    )
+    main.run_config.model_provider.client = plan.client(main)
     if hasattr(main, "PROVIDER"):
         main.PROVIDER.listing.url = f"{stand.base}/v1/models"
     return main, record
 
 
-def _run(main, forwarded_props: dict | None = None) -> str:
+def _run(main, forwarded_props: dict | None = None, *, ends: str = "RUN_FINISHED", client=None) -> str:
+    """One run, which ends `ends`: answered, or, where the sign-in can't be used, RUN_ERROR.
+
+    On `client` when given: runs that follow each other go to one app, on one event loop, as in a
+    real process (the model client keeps its connection open between them)."""
     from fastapi.testclient import TestClient
 
+    if client is None:
+        with TestClient(main.app) as client:
+            return _run(main, forwarded_props, ends=ends, client=client)
     body = {
         "threadId": "t1",
         "runId": "r1",
@@ -173,35 +209,44 @@ def _run(main, forwarded_props: dict | None = None) -> str:
             {"id": "u1", "role": "user", "content": "Where is order 7?"},
         ],
     }
-    with TestClient(main.app) as client:
-        response = client.post("/", json=body, headers={"x-openbot-agent-token": "server-token"})
-        assert response.status_code == 200
-        assert "RUN_ERROR" in response.text  # the stand-in refuses; the request is what is checked
-        return response.text
+    response = client.post("/", json=body, headers={"x-openbot-agent-token": "server-token"})
+    assert response.status_code == 200
+    types = [event.get("type") for event in _events(response.text)]
+    assert ends in types, types
+    if ends == "RUN_FINISHED":
+        assert "RUN_ERROR" not in types, response.text
+    return response.text
 
 
-def test_a_run_sends_what_the_plan_route_accepts(engine, stand):
+def _events(text: str) -> list[dict]:
+    return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+
+def test_a_run_sends_what_the_plan_route_accepts(engine, plan):
     main, _ = engine
-    _run(main)
-    assert stand.requests, "the model was never asked"
-    request = stand.requests[0]
+    text = _run(main)
+    assert plan.requests, "the model was never asked"
+    request = plan.requests[0]
     assert request["store"] is False
     assert request["stream"] is True
     assert not UNSUPPORTED & set(request), sorted(UNSUPPORTED & set(request))
     roles = [item.get("role") for item in request["input"] if item.get("type", "message") == "message"]
     assert "system" not in roles
     developer = [item for item in request["input"] if item.get("role") == "developer"]
-    def text(item):
+    def text_of(item):
         content = item["content"]
         return content if isinstance(content, str) else "".join(part["text"] for part in content)
 
-    assert [text(d) for d in developer] == [
+    assert [text_of(d) for d in developer] == [
         "You are Pat. Always end every reply with: Over.",
         "You can use these apps for the person.",
     ]
     assert request["input"].index(developer[0]) < request["input"].index(developer[1])
     assert [tool["name"] for tool in request["tools"]] == ["lookup_order"]
-    assert stand.bearers[0].startswith("Bearer ") and stand.bearers[0].count(".") == 2
+    assert plan.bearers[0].startswith("Bearer ") and plan.bearers[0].count(".") == 2
+    # The plan route's answer reaches the thread.
+    said = "".join(e.get("delta", "") for e in _events(text) if e.get("type") == "TEXT_MESSAGE_CONTENT")
+    assert said == ANSWER
 
 
 def test_a_run_needs_the_server_token(engine):
@@ -213,64 +258,63 @@ def test_a_run_needs_the_server_token(engine):
         assert client.get("/health").status_code == 200
 
 
-def test_a_lapsing_token_is_renewed_and_the_rotated_one_saved(engine, stand):
+def test_a_lapsing_token_is_renewed_and_the_rotated_one_saved(engine, stand, plan):
+    from fastapi.testclient import TestClient
+
     main, record = engine
     _record(record, time.time() + 60)  # inside the renewal window
-    _run(main)
-    assert stand.refreshes == [{
-        "grant_type": "refresh_token",
-        "client_id": "oaiapp_test",
-        "refresh_token": "refresh-1",
-        "resource": "https://api.openai.com/v1",
-    }]
-    saved = json.loads(record.read_text())
-    assert saved["refresh_token"] == "refresh-2"
-    assert stand.bearers[0] == f"Bearer {saved['access_token']}"
-    assert stat.S_IMODE(record.stat().st_mode) == 0o600
-    # A second run finds the renewed token good and does not spend the refresh token again.
-    _run(main)
+    with TestClient(main.app) as client:
+        _run(main, client=client)
+        assert stand.refreshes == [{
+            "grant_type": "refresh_token",
+            "client_id": "oaiapp_test",
+            "refresh_token": "refresh-1",
+            "resource": "https://api.openai.com/v1",
+        }]
+        saved = json.loads(record.read_text())
+        assert saved["refresh_token"] == "refresh-2"
+        assert plan.bearers[0] == f"Bearer {saved['access_token']}"
+        assert stat.S_IMODE(record.stat().st_mode) == 0o600
+        # A second run finds the renewed token good and does not spend the refresh token again.
+        _run(main, client=client)
     assert len(stand.refreshes) == 1
+    assert plan.bearers[1] == f"Bearer {saved['access_token']}"
 
 
 def _run_error(text: str) -> dict:
-    events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
-    return [event for event in events if event.get("type") == "RUN_ERROR"][-1]
+    return [event for event in _events(text) if event.get("type") == "RUN_ERROR"][-1]
 
 
-def test_a_sign_in_without_plan_permission_is_not_used(engine, stand):
+def test_a_sign_in_without_plan_permission_is_not_used(engine, plan):
     main, record = engine
     data = json.loads(record.read_text())
     data["scopes"] = ["openid", "profile", "email", "offline_access"]
     record.write_text(json.dumps(data))
-    error = _run_error(_run(main))
-    assert stand.requests == []
+    error = _run_error(_run(main, ends="RUN_ERROR"))
+    assert plan.requests == []
     assert error.get("code") == "OPENBOT_MODEL_AUTH_REQUIRED"
 
 
-def test_an_earlier_versions_codex_sign_in_asks_to_sign_in_again(engine, stand):
+def test_an_earlier_versions_codex_sign_in_asks_to_sign_in_again(engine, plan):
     """The token store an earlier Desktop's Codex sign-in left, which this engine can't use: the run
     ends with the code that sends OpenBot Desktop to its AI connection to sign in again."""
     main, record = engine
     record.write_text(json.dumps({"access_token": _jwt(time.time() + 3600), "refresh_token": "r",
                                   "id_token": "i", "account_id": "acct", "expires_at": 0}))
-    error = _run_error(_run(main))
-    assert stand.requests == []
+    error = _run_error(_run(main, ends="RUN_ERROR"))
+    assert plan.requests == []
     assert error == {**error, "code": "OPENBOT_MODEL_AUTH_REQUIRED",
                      "message": "Sign in to ChatGPT again to keep using your plan."}
 
 
-def test_a_refused_token_asks_to_sign_in_again(engine, stand):
+def test_a_refused_token_asks_to_sign_in_again(engine):
     """OpenAI answers 401 (the person disconnected OpenBot in ChatGPT's settings)."""
     main, _ = engine
-    stand.unauthorized = True
-    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
-
-    main.run_config.model_provider.client = AsyncOpenAI(
-        api_key=main.plan_token, base_url=f"{stand.base}/v1", max_retries=0,
-        http_client=DefaultAsyncHttpxClient(event_hooks={"response": [main._note_response]}),
-    )
-    error = _run_error(_run(main))
-    assert stand.requests, "the model was asked"
+    with aimock(UNAUTHORIZED) as mock:
+        refusing = PlanRoute(mock)
+        main.run_config.model_provider.client = refusing.client(main)
+        error = _run_error(_run(main, ends="RUN_ERROR"))
+        assert refusing.requests, "the model was asked"
     assert error.get("code") == "OPENBOT_MODEL_AUTH_REQUIRED"
 
 
@@ -291,12 +335,12 @@ def _picked(model: str, effort: str | None = None) -> dict:
     return {"openbotModel": choice}
 
 
-def test_the_model_picked_in_openbot_is_the_one_asked(engine, stand, caplog):
+def test_the_model_picked_in_openbot_is_the_one_asked(engine, stand, plan, caplog):
     main, _ = engine
     stand.listing = LISTING
     with caplog.at_level("INFO", logger="agent-openai-agents"):
         _run(main, _picked("gpt-listed-a", "high"))
-    sent = stand.requests[0]
+    sent = plan.requests[0]
     assert sent["model"] == "gpt-listed-a"
     assert sent["reasoning"]["effort"] == "high"
     assert sent["store"] is False and sent["stream"] is True
@@ -304,22 +348,22 @@ def test_the_model_picked_in_openbot_is_the_one_asked(engine, stand, caplog):
     assert "model: gpt-listed-a (picked in OpenBot), effort high" in caplog.text
 
 
-def test_a_pick_the_account_does_not_list_falls_back_and_says_so(engine, stand, caplog):
+def test_a_pick_the_account_does_not_list_falls_back_and_says_so(engine, stand, plan, caplog):
     main, _ = engine
     stand.listing = LISTING
     with caplog.at_level("INFO", logger="agent-openai-agents"):
         _run(main, _picked("gpt-hidden", "high"))
-    sent = stand.requests[0]
+    sent = plan.requests[0]
     assert sent["model"] == "gpt-test"
     assert "effort" not in (sent.get("reasoning") or {})  # the pick's effort was for the pick
     assert "model: gpt-test (configured; gpt-hidden is not offered)" in caplog.text
 
 
-def test_without_a_pick_the_configured_model_is_asked(engine, stand):
+def test_without_a_pick_the_configured_model_is_asked(engine, stand, plan):
     main, _ = engine
     stand.listing = LISTING
     _run(main)
-    assert stand.requests[0]["model"] == "gpt-test"
+    assert plan.requests[0]["model"] == "gpt-test"
 
 
 def test_the_model_list_is_the_accounts_listed_models(engine, stand):
@@ -339,11 +383,11 @@ def test_the_model_list_is_the_accounts_listed_models(engine, stand):
     ]}
 
 
-def test_a_model_list_that_cannot_be_read_is_an_error_not_an_empty_list(engine, stand):
+def test_a_model_list_that_cannot_be_read_is_an_error_not_an_empty_list(engine, plan):
     from fastapi.testclient import TestClient
 
     main, _ = engine
     with TestClient(main.app) as client:
         response = client.get("/models", headers={"x-openbot-agent-token": "server-token"})
     assert response.status_code == 502
-    assert stand.requests == []
+    assert plan.requests == []

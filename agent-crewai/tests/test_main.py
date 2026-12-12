@@ -14,12 +14,12 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from fastapi.responses import JSONResponse, StreamingResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
+from aimock import Aimock, aimock
 from src import main
 
 
@@ -854,179 +854,40 @@ def stop_loopback_server(server, thread):
     assert not thread.is_alive(), "loopback server did not stop"
 
 
-def as_stream(completion):
-    """A Chat Completions answer as the SSE stream a streamed request gets."""
-    message = completion["choices"][0]["message"]
-    delta = {key: value for key, value in message.items() if value is not None}
-    for index, call in enumerate(delta.get("tool_calls") or []):
-        call["index"] = index
-    base = {
-        "id": completion["id"],
-        "object": "chat.completion.chunk",
-        "created": completion["created"],
-        "model": completion["model"],
-    }
-    chunks = [
-        {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-        {
-            **base,
-            "choices": [
-                {"index": 0, "delta": {}, "finish_reason": completion["choices"][0]["finish_reason"]}
-            ],
-        },
-        {**base, "choices": [], "usage": completion["usage"]},
-    ]
-
-    async def stream():
-        for chunk in chunks:
-            yield f"data: {json.dumps(chunk)}\n\n"
-        yield "data: [DONE]\n\n"
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def loopback_openai_receiver(records, strict_messages=False):
-    app = FastAPI()
-
-    @app.post("/chat/completions")
-    async def chat_completions(request: Request):
-        body = await request.json()
-        completion = answer(body, request.headers)
-        if isinstance(completion, dict) and body.get("stream"):
-            return as_stream(completion)
-        return completion
-
-    def answer(body, headers):
-        records.append(
-            {
-                "model": body.get("model"),
-                "messages": body.get("messages"),
-                "tools": body.get("tools"),
-                "authorization": headers.get("authorization"),
-            }
-        )
-        if not body.get("model"):
-            return JSONResponse({"error": {"message": "empty model rejected"}}, status_code=400)
-        if strict_messages:
-            allowed = {
-                "system": {"role", "content", "name"},
-                "user": {"role", "content", "name"},
-                "assistant": {
-                    "role",
-                    "audio",
-                    "content",
-                    "function_call",
-                    "name",
-                    "refusal",
-                    "tool_calls",
-                },
-                "tool": {"role", "content", "tool_call_id"},
-            }
-            for index, message in enumerate(body.get("messages") or []):
-                role = message.get("role")
-                extra = sorted(set(message) - allowed.get(role, set()))
-                if extra:
-                    return JSONResponse(
-                        {
-                            "error": {
-                                "message": f"message {index} role {role} had unsupported fields: {extra}"
-                            }
-                        },
-                        status_code=400,
-                    )
-                for tool_call in message.get("tool_calls") or []:
-                    extra_tool_call = sorted(set(tool_call) - {"id", "type", "function"})
-                    if extra_tool_call:
-                        return JSONResponse(
-                            {
-                                "error": {
-                                    "message": (
-                                        f"message {index} tool call had unsupported fields: "
-                                        f"{extra_tool_call}"
-                                    )
-                                }
-                            },
-                            status_code=400,
-                        )
-        if provider_tool_shapes(body.get("tools")) == [show_note_shape()] and not any(
-            message.get("role") == "tool" for message in body.get("messages") or []
-        ):
-            return {
-                "id": "chatcmpl-openbot-loopback-tool-call",
-                "object": "chat.completion",
-                "created": 1,
-                "model": body["model"],
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": "call_show_note_1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "show_note",
-                                        "arguments": "{\"title\":\"Quarterly plan\"}",
-                                    },
-                                }
-                            ],
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 1,
-                    "completion_tokens": 1,
-                    "total_tokens": 2,
-                },
-            }
-        if any(message.get("role") == "tool" for message in body.get("messages") or []):
-            return {
-                "id": "chatcmpl-openbot-loopback-tool-result",
-                "object": "chat.completion",
-                "created": 1,
-                "model": body["model"],
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": "Saved note Quarterly plan.",
-                        },
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 1,
-                    "completion_tokens": 1,
-                    "total_tokens": 2,
-                },
-            }
-        return {
-            "id": "chatcmpl-openbot-loopback",
-            "object": "chat.completion",
-            "created": 1,
-            "model": body["model"],
-            "choices": [
+# The model's answers, on aimock (shared/aimock.py), in Chat Completions' own form, streamed or not:
+# a call to `show_note` when it is offered and nothing has answered a call yet; words after a tool
+# result; otherwise words.
+LOOPBACK_FIXTURES = [
+    {
+        "match": {"toolName": "show_note", "hasToolResult": False},
+        "response": {
+            "toolCalls": [
                 {
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": "loopback response",
-                    },
-                    "finish_reason": "stop",
+                    "id": "call_show_note_1",
+                    "name": "show_note",
+                    "arguments": "{\"title\":\"Quarterly plan\"}",
                 }
-            ],
-            "usage": {
-                "prompt_tokens": 1,
-                "completion_tokens": 1,
-                "total_tokens": 2,
-            },
-        }
+            ]
+        },
+    },
+    {"match": {"hasToolResult": True}, "response": {"content": "Saved note Quarterly plan."}},
+    {"match": {}, "response": {"content": "loopback response"}},
+]
 
-    return app
+
+def received_records(provider_url):
+    """What the model provider was sent, oldest first, read from aimock's journal: each request's
+    route and status, and its model, messages and tools as the client sent them."""
+    return [
+        {
+            "path": entry["path"].split("?")[0],
+            "status": (entry.get("response") or {}).get("status"),
+            "model": (entry.get("body") or {}).get("model"),
+            "messages": (entry.get("body") or {}).get("messages"),
+            "tools": (entry.get("body") or {}).get("tools"),
+        }
+        for entry in Aimock(provider_url).journal()
+    ]
 
 
 def show_note_agui_tool():
@@ -1062,7 +923,9 @@ def agui_events(response_text):
     return events
 
 
-def run_loopback_proof(proof_case, output):
+def run_loopback_proof(proof_case, output, provider_url):
+    """One case, in a process of its own that may reach only loopback: the Bot's real app on
+    uvicorn, and the model provider at `provider_url` (aimock, serving LOOPBACK_FIXTURES)."""
     sys.addaudithook(prohibit_external_connections)
     provider, model, expected_provider_model, expected_receiver_model = {
         "blank-provider": ("   ", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
@@ -1087,10 +950,7 @@ def run_loopback_proof(proof_case, output):
     os.environ["BOT_PROVIDER"] = provider
     os.environ["BOT_MODEL"] = model
 
-    records = []
-    receiver, receiver_thread, base_url = start_loopback_app(
-        loopback_openai_receiver(records, strict_messages=proof_case == "strict-projection")
-    )
+    base_url = f"{provider_url}/v1"
     os.environ["OPENAI_BASE_URL"] = base_url
     os.environ["OPENAI_API_BASE"] = base_url
     harness, harness_thread, harness_url = start_loopback_app(main.app)
@@ -1163,6 +1023,7 @@ def run_loopback_proof(proof_case, output):
                 second_response = None
         events = agui_events(response.text)
         second_events = agui_events(second_response.text) if second_response else []
+        records = received_records(provider_url)
         result = {
             "proofCase": proof_case,
             "statusCode": response.status_code,
@@ -1183,7 +1044,6 @@ def run_loopback_proof(proof_case, output):
         }
     finally:
         stop_loopback_server(harness, harness_thread)
-        stop_loopback_server(receiver, receiver_thread)
 
     result["teardown"] = "stopped"
     output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
@@ -1192,6 +1052,8 @@ def run_loopback_proof(proof_case, output):
     assert result["runFinished"], result
     assert not result["runError"], result
     assert len(records) == (2 if proof_case == "caller-tool" else 1), result
+    # Every request on Chat Completions, and answered.
+    assert [(r["path"], r["status"]) for r in records] == [("/v1/chat/completions", 200)] * len(records), result
     assert all(record["model"] == expected_receiver_model for record in records), result
     # CrewAI's own system prompt for the Agent, then the Bot's role as the server sent it.
     assert records[0]["messages"][0]["role"] == "system", result
@@ -1422,6 +1284,26 @@ def assert_provider_messages_are_projected(messages):
             assert tool_call["id"] == "call-1"
 
 
+def run_proof_case(tmp_path, proof_case):
+    """`proof_case` in a process of its own (`run_loopback_proof`), against a fresh aimock."""
+    output = tmp_path / f"{proof_case}.json"
+    with aimock(LOOPBACK_FIXTURES) as provider:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--proof-case", proof_case,
+                "--output", str(output),
+                "--provider-url", provider.url,
+            ],
+            cwd=tmp_path,
+            env=isolated_environment(tmp_path),
+            text=True,
+            capture_output=True,
+            timeout=90,
+        )
+
+
 @pytest.mark.parametrize(
     "proof_case",
     [
@@ -1437,20 +1319,7 @@ def assert_provider_messages_are_projected(messages):
 def test_crewai_endpoint_uses_normalized_model_with_real_provider_loopback(
     tmp_path, proof_case
 ):
-    output = tmp_path / f"{proof_case}.json"
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "--proof-case", proof_case,
-            "--output", str(output),
-        ],
-        cwd=tmp_path,
-        env=isolated_environment(tmp_path),
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
+    completed = run_proof_case(tmp_path, proof_case)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     # No console panel for every Flow and Agent a run starts: the Bot's log is its own again.
     assert "Flow Execution" not in completed.stdout + completed.stderr
@@ -1459,22 +1328,7 @@ def test_crewai_endpoint_uses_normalized_model_with_real_provider_loopback(
 def test_crewai_endpoint_forwards_caller_tools_and_accepts_tool_result_continuation(
     tmp_path,
 ):
-    output = tmp_path / "caller-tool.json"
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "--proof-case",
-            "caller-tool",
-            "--output",
-            str(output),
-        ],
-        cwd=tmp_path,
-        env=isolated_environment(tmp_path),
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
+    completed = run_proof_case(tmp_path, "caller-tool")
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
@@ -1495,5 +1349,6 @@ if __name__ == "__main__":
         required=True,
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--provider-url", required=True)
     arguments = parser.parse_args()
-    run_loopback_proof(arguments.proof_case, arguments.output)
+    run_loopback_proof(arguments.proof_case, arguments.output, arguments.provider_url)

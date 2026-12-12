@@ -1,20 +1,15 @@
 import importlib
-import json
-import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import httpx
 import httpx2
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock
 
 TOKEN = "test-token"
 RUN = {
@@ -27,124 +22,38 @@ RUN = {
     "forwardedProps": {},
 }
 
-
-def _sse(events):
-    async def stream():
-        for name, data in events:
-            yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _provider_app(seen):
-    app = FastAPI()
-
-    # Which OpenAI API a model takes is the model's to decide (`openai_api` in
-    # shared/model_providers.py): the Responses API for the models that need it, Chat Completions,
-    # which every OpenAI-compatible endpoint serves, for every other.
-    @app.post("/v1/chat/completions")
-    async def openai_chat(request: Request):
-        body = await request.json()
-        seen.append(("openai-chat", body["model"]))
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hello"}, "finish_reason": None}],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-
-        async def stream():
-            for data in (chunk, done):
-                yield f"data: {json.dumps(data)}\n\n"
-            yield "data: [DONE]\n\n"
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    @app.post("/v1/responses")
-    async def openai_responses(request: Request):
-        body = await request.json()
-        seen.append(("openai-responses", body["model"]))
-        response = {
-            "id": "resp",
-            "object": "response",
-            "created_at": 0,
-            "model": body["model"],
-            "status": "in_progress",
-            "output": [],
-            "parallel_tool_calls": True,
-            "tool_choice": "auto",
-            "tools": [],
-        }
-        item = {"id": "msg", "type": "message", "role": "assistant", "status": "completed"}
-        text = {"type": "output_text", "text": "hello", "annotations": []}
-        done = {
-            **response,
-            "status": "completed",
-            "output": [{**item, "content": [text]}],
-            "usage": {
-                "input_tokens": 1,
-                "input_tokens_details": {"cached_tokens": 0},
-                "output_tokens": 1,
-                "output_tokens_details": {"reasoning_tokens": 0},
-                "total_tokens": 2,
-            },
-        }
-        return _sse(
-            [
-                ("response.created", {"type": "response.created", "sequence_number": 0, "response": response}),
-                ("response.output_item.added", {"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": {**item, "status": "in_progress", "content": []}}),
-                ("response.output_text.delta", {"type": "response.output_text.delta", "sequence_number": 2, "item_id": "msg", "output_index": 0, "content_index": 0, "delta": "hello", "logprobs": []}),
-                ("response.output_item.done", {"type": "response.output_item.done", "sequence_number": 3, "output_index": 0, "item": {**item, "content": [text]}}),
-                ("response.completed", {"type": "response.completed", "sequence_number": 4, "response": done}),
-            ]
-        )
-
-    @app.post("/v1/messages")
-    async def anthropic_messages(request: Request):
-        body = await request.json()
-        seen.append(("anthropic", body["model"]))
-        message = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "model": body["model"],
-            "stop_sequence": None,
-        }
-        return _sse(
-            [
-                ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-                ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-                ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}}),
-                ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-                ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-                ("message_stop", {"type": "message_stop"}),
-            ]
-        )
-
-    return app
+# Every model answers "hello", in its provider's own wire (aimock, shared/aimock.py).
+HELLO = [{"match": {}, "response": {"content": "hello"}}]
 
 
 @pytest.fixture
 def provider():
+    with aimock(HELLO) as mock:
+        yield mock
+
+
+def _seen(mock):
+    """Each request the providers received, oldest first, as `(API, model)`.
+
+    Which OpenAI API a model takes is the model's to decide (`openai_api` in
+    shared/model_providers.py): the Responses API for the models that need it, Chat Completions,
+    which every OpenAI-compatible endpoint serves, for every other. A request on any other route is
+    named by its path.
+    """
     seen = []
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), log_level="error")
-    )
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", seen
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
+    for entry in mock.journal():
+        route = entry["path"].split("?")[0]
+        body = entry.get("requestBody") or entry.get("body") or {}
+        if route.endswith("/v1/messages"):
+            api = "anthropic"
+        elif route.endswith("/chat/completions"):
+            api = "openai-chat"
+        elif route.endswith("/responses"):
+            api = "openai-responses"
+        else:
+            api = route
+        seen.append((api, body.get("model")))
+    return seen
 
 
 def _endpoint(model):
@@ -219,12 +128,11 @@ CHOICES = {
 
 @pytest.mark.parametrize("choice", list(CHOICES))
 def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, choice):
-    base, seen = provider
     environment, expected = CHOICES[choice]
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
     monkeypatch.setenv("PYDANTIC_AI_NO_BANNER", "1")
-    for key, value in environment(base).items():
+    for key, value in environment(provider.url).items():
         monkeypatch.setenv(key, value)
 
     from src import main
@@ -238,7 +146,7 @@ def test_a_run_reaches_the_model_the_setup_screen_chose(monkeypatch, provider, c
     assert '"RUN_FINISHED"' in response.text
     assert '"RUN_ERROR"' not in response.text
     assert "hello" in response.text
-    assert seen == [expected]
+    assert _seen(provider) == [expected]
 
 
 # What Compose passes for the two plain keys: the key, and the endpoint it did not need as "".
@@ -260,36 +168,41 @@ BLANK_URLS = {
 def test_a_key_reaches_the_official_endpoint_when_compose_leaves_the_url_blank(monkeypatch, choice):
     environment, destination, expected = BLANK_URLS[choice]
     seen = []
-    provider_seen = []
-    provider_app = _provider_app(provider_seen)
 
-    def respond_with(module):
+    def forwarded_to(mock, module):
+        """`module`'s transport, sending each request on to aimock once it has noted where it was
+        bound."""
+        original = module.AsyncHTTPTransport.handle_async_request
+        target = module.URL(mock.url)
+
         async def respond(transport, request):
             seen.append((request.url.scheme, request.url.host, request.url.path))
-            async with module.ASGITransport(app=provider_app) as local_provider:
-                return await local_provider.handle_async_request(request)
+            request.url = request.url.copy_with(scheme=target.scheme, host=target.host, port=target.port)
+            return await original(transport, request)
 
         return respond
 
-    # Keep the real Pydantic AI and SDK clients; replace only the network transport, on both HTTP
-    # stacks, because the OpenAI SDK sends through httpx2 rather than httpx.
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond_with(httpx))
-    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond_with(httpx2))
-    monkeypatch.delenv("OPENAI_API_BASE", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-    monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    monkeypatch.setenv("PYDANTIC_AI_NO_BANNER", "1")
-    monkeypatch.setenv("OPENAI_BASE_URL", "")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
-    for key, value in environment.items():
-        monkeypatch.setenv(key, value)
+    with aimock(HELLO) as mock:
+        # Keep the real Pydantic AI and SDK clients; replace only the network transport, on both
+        # HTTP stacks, because the OpenAI SDK sends through httpx2 rather than httpx.
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forwarded_to(mock, httpx))
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", forwarded_to(mock, httpx2))
+        monkeypatch.delenv("OPENAI_API_BASE", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
+        monkeypatch.setenv("PYDANTIC_AI_NO_BANNER", "1")
+        monkeypatch.setenv("OPENAI_BASE_URL", "")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+        for key, value in environment.items():
+            monkeypatch.setenv(key, value)
 
-    from src import main
+        from src import main
 
-    main = importlib.reload(main)
-    response = TestClient(main.app).post(
-        "/", json=RUN, headers={"x-openbot-agent-token": TOKEN}
-    )
+        main = importlib.reload(main)
+        response = TestClient(main.app).post(
+            "/", json=RUN, headers={"x-openbot-agent-token": TOKEN}
+        )
+        provider_seen = _seen(mock)
 
     assert seen == [destination]
     assert provider_seen == [expected]
