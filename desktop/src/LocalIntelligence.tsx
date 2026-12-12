@@ -327,18 +327,16 @@ function updateFailedSaid(step: string | null, runsWhatItHad = true): string {
 }
 
 /**
- * An ended licence that OpenBot could not renew by itself: what renews it, in the person's words.
- * The agreement and the sign-in have their own card under the row (`LocalNeeds`); anything else is
- * Retry, which renews again.
+ * An ended licence that OpenBot could not renew by itself, in the person's words. The agreement and
+ * the sign-in have their own card under the row, which says what to do (`LocalNeeds`); anything
+ * else is Retry, which renews again.
  */
 export function licenceEndedSaid(
   asks: "eula-acceptance-required" | "authentication-required" | null,
   failure: LocalFailure | null = null,
 ): string {
-  if (asks === "eula-acceptance-required")
-    return "Your OpenBot license has ended. Accept the license agreement to renew it. Your Bots and data stay as they are.";
-  if (asks === "authentication-required")
-    return "Your OpenBot license has ended. Sign in to renew it. Your Bots and data stay as they are.";
+  if (asks)
+    return "Your OpenBot license has ended. Your Bots and data stay as they are.";
   return failure === "timeout"
     ? "Your OpenBot license has ended, and renewing it took too long. Retry."
     : "Your OpenBot license has ended, and OpenBot couldn't renew it. Retry. If it happens again, copy the logs below.";
@@ -1535,10 +1533,13 @@ export function LocalIntelligence({
             </p>
           )}
           {/* A Podman machine too small has its Retry in its card (`PodmanTooSmall`). */}
+          {/* An ended licence that needs the person has one action, in its card: Accept and renew,
+              or Sign in. A Retry beside it would only ask again without them. */}
           {stopped &&
             !waitingOn &&
             !room &&
             !backendLost(sequence) &&
+            !(needsPerson(sequence) && sequence.blocked?.renewal) &&
             !plan && (
               <button type="button" onClick={sequence.retry}>
                 Retry

@@ -2246,6 +2246,8 @@ test("an ended licence is renewed with the person's acceptance, then OpenBot sta
   expect(
     screen.getByRole("link", { name: "Read the license agreement" }),
   ).toBeTruthy();
+  // One way on: a Retry beside it would only ask again without the person.
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
   invokeHandler = answers({
     renew_local_eval: [report({ stack: report().stack })],
