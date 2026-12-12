@@ -461,7 +461,7 @@ describe("`run` runs the repository-wide scanners too", () => {
       "tests/plain.test.ts": 'test("nothing of the tree", () => 1);\n',
       "tests/mentions.test.ts":
         '// Not a scanner: it only says readdirSync( in a comment.\ntest("x", () => 1);\n',
-      "server/tests/fixtures.test.ts":
+      "app/tests/fixtures.test.ts":
         'readdirSync("fixtures");\ntest("x", () => {});\n',
     });
     expect(runSet(root)).toEqual([

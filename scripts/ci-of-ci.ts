@@ -31,6 +31,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { GH } from "./gh";
 import { staleTools } from "./installed-tools";
 
 /** What makes a file read CI: a path under .github/, or a CI script. */
@@ -194,7 +195,7 @@ export function pullRequestTextCheck(
 function currentPullRequest(
   root: string,
 ): { number: number; repository: string } | undefined {
-  const view = Bun.spawnSync(["gh", "pr", "view", "--json", "number,url"], {
+  const view = Bun.spawnSync([...GH, "pr", "view", "--json", "number,url"], {
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
