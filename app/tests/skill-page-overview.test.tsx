@@ -242,7 +242,6 @@ test("saving goes back to the skill and replaces the form, so Back doesn't open 
   const { view, router, history, sent } = draw("/skills/standup?edit=true");
   await view.findByRole("heading", { level: 1, name: "Edit skill" });
   const before = history.length;
-  await userEvent.type(view.getByLabelText("Title"), " notes");
   await userEvent.click(view.getByText("Save changes"));
   await waitFor(() =>
     expect(router.state.location.href).toBe("/skills/standup"),

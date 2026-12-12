@@ -7,13 +7,9 @@ import {
   replaceComponentDraft,
   revokeComponentFunction,
   unpublishComponent,
-  updateComponentDraft,
   withholdBotComponent,
 } from "@/lib/api/generated/components/components";
-import type { ComponentDraftChange } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { changedFields } from "@/lib/changed-fields";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import { type ComponentRecord, componentKeys } from "./queries";
@@ -162,23 +158,12 @@ export function setComponentPublishedMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Whether the server keeps every part of a draft a change leaves out (`partialComponentDraftChanges`). */
-function takesDraftChanges(queryClient: QueryClient): boolean {
-  return (
-    queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
-      ?.partialComponentDraftChanges === true
-  );
-}
-
 /**
  * The description the model will read once it is published. Saving it changes nothing a Bot can see
  * until publication, which is why it is a separate write.
  *
- * Only the description is sent. A Playground component's title and source, as this page read them,
- * would write back over a title or source saved in Playground since (a lost update); the server
- * keeps every part a change leaves out, as Google's update mask, GitHub's PATCH and Notion's page
- * update do. Only a server that doesn't say `partialComponentDraftChanges`, which needs a Playground
- * component's whole draft, gets its title and source as last read, as every save was sent before.
+ * A Playground component's draft is its title, description and source together, so its title and
+ * source go with the new description, as they stand.
  */
 export function saveComponentDraftMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -187,16 +172,6 @@ export function saveComponentDraftMutationOptions(queryClient: QueryClient) {
       description: string;
     }) => {
       const { component, description } = variables;
-      if (takesDraftChanges(queryClient)) {
-        await updateComponentDraft(
-          organizationId(),
-          component.name,
-          { description },
-          key(),
-          { fallback: FALLBACK },
-        );
-        return;
-      }
       await replaceComponentDraft(
         organizationId(),
         component.name,
@@ -257,74 +232,30 @@ export function playgroundName(slug: string): string {
   return `custom_${slug}`;
 }
 
-/**
- * What the playground saves: the draft on screen and, for a component already saved under that
- * name, the draft as the editor opened it (or as it stood after its last save).
- */
-export type PlaygroundSave = {
-  input: PlaygroundDraftInput;
-  opened?: PlaygroundDraftInput | null;
-};
-
-/** A draft as the API holds it: its title, its description, and its source as one document. */
-function draftOf(input: PlaygroundDraftInput) {
-  return {
-    title: input.title,
-    description: input.description,
-    source: {
-      html: input.html,
-      css: input.css,
-      jsFunctions: input.jsFunctions,
-      argumentSchema: input.argumentSchema,
-      sampleArguments: input.sampleArguments,
+/** Save the draft on screen, which makes the component the first time it is saved. */
+async function savePlaygroundDraft(input: PlaygroundDraftInput) {
+  await replaceComponentDraft(
+    organizationId(),
+    playgroundName(input.slug),
+    {
+      title: input.title,
+      description: input.description,
+      source: {
+        html: input.html,
+        css: input.css,
+        jsFunctions: input.jsFunctions,
+        argumentSchema: input.argumentSchema,
+        sampleArguments: input.sampleArguments,
+      },
     },
-  };
-}
-
-/**
- * What changed between the draft the editor opened and the one on screen: the title, the
- * description, and the source whole when any part of it changed, since it is one document an admin
- * edits together (changed-fields.ts).
- */
-export function playgroundChange(
-  opened: PlaygroundDraftInput,
-  now: PlaygroundDraftInput,
-): ComponentDraftChange {
-  return changedFields(draftOf(opened), draftOf(now));
-}
-
-/**
- * Save the draft on screen, which makes the component the first time it is saved.
- *
- * A component the editor opened sends only what changed since (`playgroundChange`), never a title or
- * source as the editor read them, which another tab or admin may have saved over since: sent back,
- * the old copy would undo theirs (a lost update). The server keeps every part a change leaves out.
- * A new name, or a server that doesn't say `partialComponentDraftChanges`, gets the whole draft, as
- * every save was sent before.
- */
-async function savePlaygroundDraft(
-  queryClient: QueryClient,
-  { input, opened }: PlaygroundSave,
-) {
-  const name = playgroundName(input.slug);
-  if (opened && opened.slug === input.slug && takesDraftChanges(queryClient)) {
-    const change = playgroundChange(opened, input);
-    // Nothing changed since it was opened or last saved: there is nothing to send.
-    if (Object.keys(change).length === 0) return;
-    await updateComponentDraft(organizationId(), name, change, key(), {
-      fallback: PLAYGROUND_FALLBACK,
-    });
-    return;
-  }
-  await replaceComponentDraft(organizationId(), name, draftOf(input), key(), {
-    fallback: PLAYGROUND_FALLBACK,
-  });
+    key(),
+    { fallback: PLAYGROUND_FALLBACK },
+  );
 }
 
 export function savePlaygroundDraftMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (save: PlaygroundSave) =>
-      savePlaygroundDraft(queryClient, save),
+    mutationFn: savePlaygroundDraft,
     onSuccess: () => refreshComponents(queryClient),
   });
 }
@@ -338,11 +269,11 @@ export function savePlaygroundDraftMutationOptions(queryClient: QueryClient) {
  */
 export function publishPlaygroundMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (save: PlaygroundSave) => {
-      await savePlaygroundDraft(queryClient, save);
+    mutationFn: async (input: PlaygroundDraftInput) => {
+      await savePlaygroundDraft(input);
       await publishComponent(
         organizationId(),
-        playgroundName(save.input.slug),
+        playgroundName(input.slug),
         key(),
         { fallback: PLAYGROUND_FALLBACK },
       );
