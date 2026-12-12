@@ -69,6 +69,10 @@ import {
   skillsSettingsApprovalBodies,
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
+import {
+  tasksListSettingsApprovalBodies,
+  tasksListSettingsToolCards,
+} from "./settings-tool-cards-tasks-list";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -91,6 +95,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
   ...conversationSettingsToolCards,
+  ...tasksListSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -108,6 +113,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
   ...conversationSettingsApprovalBodies,
+  ...tasksListSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
