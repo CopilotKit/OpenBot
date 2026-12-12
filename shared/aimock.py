@@ -72,7 +72,7 @@ def aimock(fixtures: list[dict[str, Any]], *, whole_bodies: bool = False) -> Ite
     with tempfile.TemporaryDirectory(prefix="aimock-") as folder:
         path = Path(folder) / "fixtures.json"
         path.write_text(json.dumps({"fixtures": fixtures}))
-        options = ["--journal-max-body", "0"] if whole_bodies else []
+        options = ["--journal-body-cap", "0"] if whole_bodies else []
         process = subprocess.Popen(
             [node, str(cli()), "--host", "127.0.0.1", "--port", "0", "--fixtures", str(path), "--strict", *options],
             stdout=subprocess.PIPE,
