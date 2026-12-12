@@ -20,11 +20,12 @@ import { ACTING_LINES } from "./bot-prompt/computer";
 import { DOCUMENT_LINES } from "./bot-prompt/documents";
 import { asParagraphs } from "./bot-prompt/format";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
+import { HTML_DESIGN_GUIDE } from "./html-design-guide";
 import { READ_GUIDE_TOOL } from "./read-guide";
 
 export { READ_GUIDE_TOOL };
 
-export type GuideTopic = "computer" | "artifacts" | "documents";
+export type GuideTopic = "computer" | "artifacts" | "documents" | "html";
 
 /** One guide: what the tool's description says it is for, and its text. */
 type Guide = { when: string; text: (run: { computer: boolean }) => string };
@@ -49,6 +50,10 @@ export const GUIDES: Readonly<Record<GuideTopic, Guide>> = Object.freeze({
   documents: {
     when: "before you build or change a document, deck or spreadsheet, in an app, as an artifact or on your computer",
     text: () => asParagraphs(DOCUMENT_LINES),
+  },
+  html: {
+    when: "before you draw an interface as sandboxed HTML (generateSandboxedUi or HtmlView), never for render_ui",
+    text: () => HTML_DESIGN_GUIDE,
   },
 });
 

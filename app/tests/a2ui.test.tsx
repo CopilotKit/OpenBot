@@ -17,7 +17,7 @@ import {
   OPENBOT_UI_THEME,
 } from "@/lib/copilot/a2ui";
 import { CHART_DESCRIPTION } from "@/lib/copilot/a2ui-chart";
-import { NATIVE_UI_GUIDANCE } from "@/lib/copilot/a2ui-guidance";
+import { NATIVE_UI_HOW } from "@openbot/shared/native-ui-guidance";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -165,8 +165,8 @@ test("a Card is the standard one but for its words, which say the conversation a
     "The conversation already draws every interface inside a card of its own",
   );
   expect(CARD_DESCRIPTION).toContain("such as cards in a Grid");
-  // And every Bot is told the same in its context, beside the catalog.
-  expect(NATIVE_UI_GUIDANCE).toContain(
+  // And every Bot is told the same with the guide it reads before it draws.
+  expect(NATIVE_UI_HOW).toContain(
     "The conversation already shows every interface you draw inside a card of its own, so the top level of a surface needs no Card",
   );
 });
@@ -189,9 +189,9 @@ test("a Chart takes the standard props and events, and its words add how to char
   );
   expect(ours.description).toBe(CHART_DESCRIPTION);
   expect(CHART_DESCRIPTION).toContain(theirs.description ?? "");
-  // And every Bot is told, beside the catalog, how the BI components make up an answer.
+  // And every Bot is told, with the guide, how the BI components make up an answer.
   for (const name of ["KpiCard", "FilterBar", "SourceNote", "horizontal bar"])
-    expect(NATIVE_UI_GUIDANCE).toContain(name);
+    expect(NATIVE_UI_HOW).toContain(name);
 });
 
 /** The trip budget a starter task asks for: three number fields and a total the Bot computes. */
