@@ -198,16 +198,19 @@ def _anthropic_calls(content: Any) -> tuple[list[dict[str, Any]], str]:
 
 
 def sent_anthropic(body: dict[str, Any], ledger: Ledger) -> bool:
-    """Each earlier step's content as Claude answered it, where the request holds the step without
-    its thinking. Whether anything changed."""
+    """Each earlier step's content as Claude answered it, where the run holds the step's reasoning.
+
+    In place of whatever the framework rebuilt, thinking included: Anthropic refuses a thinking
+    block that is not exactly as it was answered ("`thinking` or `redacted_thinking` blocks in the
+    latest assistant message cannot be modified"), and Google ADK's own rebuild from its session
+    changes a block whose text is not empty. A step the run holds no reasoning for is sent as the
+    framework built it. Whether anything changed."""
     changed = False
     for message in body.get("messages") or []:
         if not isinstance(message, dict) or message.get("role") != "assistant":
             continue
         content = message.get("content")
         blocks = content if isinstance(content, list) else ([{"type": "text", "text": content}] if content else [])
-        if any(isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking") for b in blocks):
-            continue
         calls, said = _anthropic_calls(blocks)
         step = ledger.step_for([c["id"] for c in calls], said)
         if step is None:
