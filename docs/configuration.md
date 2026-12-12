@@ -1217,8 +1217,9 @@ Each subagent works within a budget: about 15 model steps, 25 tool calls, 400,00
 twice the steps, calls, input and time. Once half of the subagents a step started have answered, each
 one still working finishes by twice the time the middle one took. A subagent that reaches a limit
 writes one last answer with no tools, with what it found and what it didn't get to, and that answer is
-marked partial: its line in the conversation says "Stopped at its limit", and the Bot decides whether
-the rest needs another subagent. The budget holds for every Bot, built-in or connected over AG-UI,
+marked partial: its line in the conversation says which limit it reached and how many steps it took
+("Stopped at its limit: tool calls · 12 steps"), and the Bot decides whether the rest needs another
+subagent. The budget holds for every Bot, built-in or connected over AG-UI,
 because the server that runs subagents enforces it. Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
