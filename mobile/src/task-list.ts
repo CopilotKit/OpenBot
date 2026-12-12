@@ -62,7 +62,9 @@ export type ServerEntry = Pick<
   TaskListEntry,
   "kind" | "sourceId" | "state" | "speed" | "rank" | "title" | "detail"
 > &
-  Partial<Pick<TaskListEntry, "bots" | "conversationId">>;
+  Partial<
+    Pick<TaskListEntry, "bots" | "conversationId" | "taskId" | "pausedRun">
+  >;
 
 /** The server's list as the phone reads it: its entries (one page, by rank) and its counts of the whole list. */
 export type ServerList = {
@@ -185,7 +187,15 @@ export function buildTaskList(
         section: "needs_you",
         at: record.createdAt,
       });
+  // A task whose run paused at its limit is listed once, as the card the person answers (`pausedRun`), which names the
+  // task; the phone's own record of the task would list it a second time.
+  const pausedTasks = new Set(
+    (server?.entries ?? []).flatMap((entry) =>
+      entry.pausedRun && entry.taskId ? [entry.taskId] : [],
+    ),
+  );
   for (const record of records.tasks) {
+    if (pausedTasks.has(record.id)) continue;
     const section = taskSection(record, now);
     if (section)
       entries.push({

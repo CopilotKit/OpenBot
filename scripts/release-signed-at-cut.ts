@@ -223,8 +223,9 @@ function main(argv: string[]) {
         `Run ${run.id} was still ${run.status} when the wait ran out.`,
       );
     }
-    console.log(`Run ${run.id} is ${run.status}; looking again in 30 seconds.`);
-    Bun.sleepSync(30_000);
+    // A look a minute: each is a request of the Actions token's hour (scripts/api-polls.ts).
+    console.log(`Run ${run.id} is ${run.status}; looking again in a minute.`);
+    Bun.sleepSync(60_000);
     const fresh = gh(["api", `repos/${repo}/actions/runs/${run.id}`]);
     if (fresh !== null) run = JSON.parse(fresh) as Run;
   }

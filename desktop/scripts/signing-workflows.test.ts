@@ -7,9 +7,12 @@
  *
  * Plain file reads only, so it runs on the Windows signing runner as well as the Mac one.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");

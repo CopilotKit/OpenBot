@@ -484,9 +484,10 @@ describe("the upstream upgrade workflow", () => {
     const propose = publish.steps.find((step) =>
       step.run?.includes("bash scripts/gh.sh pr create"),
     )!.run!;
-    // Said plainly in the PR body and the job summary when falling back.
+    // Falling back to GITHUB_TOKEN, whose pushes start no checks (and a ruleset never counts a
+    // dispatched one), the run says so and how to start them.
     expect(propose).toContain('if [ "$TOKEN_KIND" != app ]; then');
-    expect(propose.match(/CI must be started by hand/g)).toHaveLength(2);
+    expect(propose).toContain("::warning::Opened with GITHUB_TOKEN");
     expect(propose).toContain("cannot push changes to");
     expect(propose).toContain("GITHUB_STEP_SUMMARY");
   });

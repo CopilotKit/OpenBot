@@ -193,7 +193,7 @@ async function open(
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
-  await page.getByText("Here is the drone survey").waitFor({ timeout: 8000 });
+  await page.getByText("Here is the drone survey").waitFor();
   return { page, fetched };
 }
 

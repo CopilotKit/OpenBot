@@ -1,6 +1,7 @@
 import type { AnyRouter, LinkOptions } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import type * as React from "react";
+import { isPlainClick } from "@/lib/link-clicks";
 
 /**
  * Where this window has been, one address per step of its history, so a Back link can go back to
@@ -348,14 +349,7 @@ export function useWayOut(link: LinkOptions): {
 
 /** A plain press that would follow the link in this window, not open it in another. */
 function followsHere(event: React.MouseEvent): boolean {
-  return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey
-  );
+  return isPlainClick(event);
 }
 
 /**

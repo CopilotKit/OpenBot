@@ -64,7 +64,49 @@ pub struct Image {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Images {
     pub version: String,
+    /// The public commit the release's images are from. A list from before releases named it
+    /// reads as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     pub images: BTreeMap<String, Image>,
+}
+
+/// The release the server is told it runs as, and the commit it is from, as Compose variables.
+///
+/// The images carry neither: one image serves as whichever release ships it, so a release that
+/// reuses an earlier release's images still says its own number. The server reads them from
+/// `OPENBOT_BUILD_VERSION` and `OPENBOT_BUILD_COMMIT`, which `docker-compose.yml` hands it. A list
+/// that cannot be read, or names neither, gives nothing, and the server reports the release its
+/// source is.
+pub fn release_variables(root: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(images_path(root))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Images>(&text).ok())
+        .map(|manifest| release_of(&manifest))
+        .unwrap_or_default()
+}
+
+/// [`release_variables`] for a list already read.
+pub fn release_of(manifest: &Images) -> Vec<(String, String)> {
+    let mut said = Vec::new();
+    let version = manifest.version.trim();
+    if !version.is_empty() {
+        let version = if version.starts_with('v') {
+            version.to_string()
+        } else {
+            format!("v{version}")
+        };
+        said.push(("OPENBOT_BUILD_VERSION".to_string(), version));
+    }
+    if let Some(commit) = manifest
+        .commit
+        .as_deref()
+        .map(str::trim)
+        .filter(|commit| commit.len() == 40 && commit.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        said.push(("OPENBOT_BUILD_COMMIT".to_string(), commit.to_string()));
+    }
+    said
 }
 
 /// The Compose variable each published image answers to.
@@ -1226,9 +1268,51 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The server is told the release it runs as and the commit it is from by the image list beside
+    /// the deployment, not by its images, so a release that reuses an earlier release's images says
+    /// its own number. A list from before releases named a commit still names the release.
+    #[test]
+    fn the_server_is_told_the_release_and_commit_its_image_list_names() {
+        let root = crate::test_support::temp_root("release-variables");
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(release_variables(&root).is_empty(), "no list, nothing said");
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "v1.2.19", "commit": "0123456789abcdef0123456789abcdef01234567", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            release_variables(&root),
+            vec![
+                ("OPENBOT_BUILD_VERSION".to_string(), "v1.2.19".to_string()),
+                (
+                    "OPENBOT_BUILD_COMMIT".to_string(),
+                    "0123456789abcdef0123456789abcdef01234567".to_string()
+                ),
+            ]
+        );
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "1.2.3", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            release_variables(&root),
+            vec![("OPENBOT_BUILD_VERSION".to_string(), "v1.2.3".to_string())]
+        );
+        std::fs::write(
+            images_path(&root),
+            r#"{ "version": "v1.2.3", "commit": "not a commit", "images": {} }"#,
+        )
+        .unwrap();
+        assert_eq!(release_variables(&root).len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn manifest(names: &[&str]) -> Images {
         Images {
             version: "v0.0.7".into(),
+            commit: None,
             images: names
                 .iter()
                 .map(|name| {

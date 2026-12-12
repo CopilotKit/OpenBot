@@ -129,15 +129,15 @@ let hearingOtherWindows = false;
 function hearOtherWindows() {
   if (hearingOtherWindows || typeof window === "undefined") return;
   hearingOtherWindows = true;
-  window.addEventListener("storage", (event) => {
-    if (event.key === null) {
+  window.addEventListener("storage", ({ key }) => {
+    if (key === null) {
       inMemory.clear();
       for (const name of listeners.keys()) tell(name);
       return;
     }
-    if (!event.key.startsWith(PREFIX)) return;
-    inMemory.delete(event.key);
-    tell(event.key);
+    if (!key.startsWith(PREFIX)) return;
+    inMemory.delete(key);
+    tell(key);
   });
 }
 

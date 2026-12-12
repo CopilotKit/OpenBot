@@ -166,6 +166,80 @@ test("a look's card says what woke it and lists what it raised, Now first, read 
   ).toBe("/chief-of-staff/tasks");
 });
 
+/*
+ * Found in dogfooding (11 Dec 2026): a card named a task, the task's Bot then asked the person a
+ * question, and the Tasks list showed the question in the task's place. Looked up by the task's own
+ * id, the card found nothing and put the task under Done, "No longer on your list", while the Bot
+ * waited on the person. What stands for the task now is what its run asks with.
+ */
+test("a task whose Bot now waits on the person's answer stays under Needs you, opening where it is answered", async () => {
+  serving({
+    entries: [
+      entry({
+        id: "question:q1",
+        kind: "question",
+        ask: "question",
+        speed: "now",
+        title: "Which quarter should the forecast cover?",
+        taskId: "t1",
+        conversationId: "conv_forecast",
+      }),
+      entry({
+        id: "approval:a2",
+        kind: "approval",
+        ask: "approval",
+        title: "Send the renewal to Dana",
+        taskId: "t2",
+        conversationId: "conv_renewal",
+      }),
+    ],
+    counts: { needsYou: 2, beingHandled: 0, done: 0, now: 1 },
+    nextCursor: null,
+  } as TaskListPage);
+  const view = await draw(
+    <LookCard
+      args={{
+        ...LOOK,
+        raised: [
+          {
+            entryId: "task:t1",
+            title: "Draft the Q3 forecast",
+            speed: "today",
+            bots: [INBOX],
+          },
+          {
+            entryId: "task:t2",
+            title: "Renew Acme",
+            speed: "today",
+            bots: [INBOX],
+          },
+        ],
+        more: 0,
+      }}
+    />,
+  );
+  const card = (
+    await view.findByText("Which quarter should the forecast cover?")
+  ).closest("[data-slot=look-card]") as HTMLElement;
+  await waitFor(() => expect(card.getAttribute("data-state")).toBe("posted"));
+  const needsYou = within(card).getByRole("region", { name: "Needs you" });
+  const forecast = needsYou.querySelector(
+    "[data-entry='task:t1']",
+  ) as HTMLElement;
+  expect(forecast.getAttribute("data-current")).toBe("question:q1");
+  expect(
+    within(forecast).getByRole("button", { name: "Open" }).getAttribute("href"),
+  ).toBe("/channel/conv_forecast");
+  const renewal = needsYou.querySelector(
+    "[data-entry='task:t2']",
+  ) as HTMLElement;
+  expect(renewal.getAttribute("data-current")).toBe("approval:a2");
+  expect(
+    within(renewal).getByRole("button", { name: "Open" }).getAttribute("href"),
+  ).toBe("/channel/conv_renewal");
+  expect(within(card).queryByRole("region", { name: "Done" })).toBeNull();
+});
+
 test("a card whose Tasks list can't be read still lists what the look raised", async () => {
   serving(null);
   const view = await draw(

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Onboarding's reels play in a real browser as the designers' videos do: each scene on the video's
@@ -218,7 +219,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       [8.6, "team"],
       [14.0, "welcome"],
     ]);
-    expect(await page.locator("[data-slide-dot]").count()).toBe(2);
+    await expectSettled(() => page.locator("[data-slide-dot]").count()).toBe(2);
     await page.close();
   }, 60_000);
 

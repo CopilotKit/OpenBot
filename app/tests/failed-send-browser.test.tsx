@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { KITE_FILE } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A file a Bot tried to send that never arrived, in a real browser: folded into the one line of the
@@ -220,22 +221,22 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
             try {
               await shoot(page, `${name}-folded`);
               // No miss stands as a line of its own.
-              expect(await page.getByText("Didn't send a file").count()).toBe(
-                0,
-              );
-              expect(await page.getByText("Blocked: Send a file").count()).toBe(
-                0,
-              );
-              expect(
-                await page
-                  .getByText("There's no file at", { exact: false })
-                  .count(),
+              await expectSettled(() =>
+                page.getByText("Didn't send a file").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Blocked: Send a file").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page.getByText("There's no file at", { exact: false }).count(),
               ).toBe(0);
               // The one line of work, then the file. The Bot got past every miss (it wrote the
               // file and sent it), so the line counts none of them (`recoveredSteps`).
               const line = page.getByText(WORK, { exact: true });
               await line.waitFor();
-              expect(await page.getByText(/^\d+ issues?$/).count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText(/^\d+ issues?$/).count(),
+              ).toBe(0);
               const words = (await page.locator("body").innerText()).replace(
                 /\s+/g,
                 " ",
@@ -256,10 +257,12 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
-              expect(await steps.getByText("Send a file").count()).toBe(2);
-              expect(await steps.getByText("Blocked").count()).toBe(
-                tool ? 2 : 1,
-              );
+              await expectSettled(() =>
+                steps.getByText("Send a file").count(),
+              ).toBe(2);
+              await expectSettled(() =>
+                steps.getByText("Blocked").count(),
+              ).toBe(tool ? 2 : 1);
               await shoot(page, `${name}-opened`);
               // Each row fits its line at a phone's width: the reason is cut, not wrapped wide.
               const widest = await steps.evaluate(

@@ -2,16 +2,22 @@ name: Model lock
 
 # A pull request that changes a harness's model client (its requirements, its package.json or
 # lockfile, its Dockerfile, or the ChatGPT plan's Codex client version) must not break a model the
-# model lock (shared/model-lock.json) says that harness runs: a person set to it would get the
-# provider's refusal on every message. This builds the changed harnesses from the pull request,
-# sends each listed model one request through them (scripts/model-compat.ts), and fails when a
-# model the lock verifies no longer answers. See docs/releasing.md, "Model lock".
+# model lock (shared/model-lock.json) says that harness runs: a person set to it would get an error
+# on every message. This builds the changed harnesses from the pull request, sends each model the
+# lock verifies one request through them (scripts/model-compat.ts), and fails when one no longer
+# answers. See docs/releasing.md, "Model lock".
 #
-# A fork's pull request is never given the provider keys, so it is skipped. On 2026-12-09 a fork's
-# pull request (#2636) re-pinned CrewAI to a release that drops Gemini's replies, and merged with
-# this check skipped. So the same check runs again on main, with the keys, for the harnesses whose
-# client the push changed, and a failure there posts one line with the run's link to
-# #staging-alerts the same day.
+# NO MODEL PROVIDER IS CALLED, and no provider key is read. Every answer is the provider's own,
+# recorded once outside CI (scripts/model-replay.ts) and replayed by aimock, strict: the harness is
+# pointed at aimock as its provider address, with a key no provider accepts. On 2026-12-11 the live
+# version of this check spent about 5,800 Gemini requests on pull requests in a day, hit Google's
+# daily quota and turned unrelated pull requests red. scripts/no-live-model-providers.test.ts fails
+# CI if any workflow reads a provider key again.
+#
+# With no secrets to withhold, a fork's pull request runs it too (on 2026-12-09 a fork's pull
+# request, #2636, re-pinned CrewAI to a release that drops Gemini's replies, and merged with the
+# keyed check skipped). It runs again on main for the harnesses whose client the push changed, and a
+# failure there posts one line with the run's link to #staging-alerts the same day.
 on:
   pull_request:
     paths:
@@ -24,6 +30,8 @@ on:
       - "agent-langgraph-agui/src/chatgpt_models.py"
       - "shared/model-lock.json"
       - "scripts/model-compat.ts"
+      - "scripts/model-replay.ts"
+      - "scripts/fixtures/model-replay/**"
       - ".github/workflows/model-lock.yml"
   push:
     branches: [main]
@@ -37,6 +45,8 @@ on:
       - "agent-langgraph-agui/src/chatgpt_models.py"
       - "shared/model-lock.json"
       - "scripts/model-compat.ts"
+      - "scripts/model-replay.ts"
+      - "scripts/fixtures/model-replay/**"
       - ".github/workflows/model-lock.yml"
 
 permissions: {}
@@ -48,7 +58,6 @@ concurrency:
 jobs:
   changed:
     name: Harnesses whose client changed
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     # The 16-core pool, not the shared standard one: a lock change starts a job per harness, and on
     # the standard runners they queued behind every other workflow's jobs.
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
@@ -66,7 +75,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - id: list
         env:
           # A pull request's base and head; on main, the commit before the push and the push's own.
@@ -78,8 +87,8 @@ jobs:
           # The harnesses the check runs: the published ones, and every engine the lock names,
           # published yet or not, that has a row in shared/harnesses.json.
           checked=$(bun scripts/model-compat.ts harnesses)
-          # The check itself, or the lock, changed: every harness the lock names is checked.
-          if grep -qxE 'shared/model-lock.json|scripts/model-compat.ts|\.github/workflows/model-lock.yml' <<<"$changed"; then
+          # The check itself, the lock or the recorded answers changed: every harness the lock names.
+          if grep -qE '^(shared/model-lock\.json|scripts/model-compat\.ts|scripts/model-replay\.ts|scripts/fixtures/model-replay/.*|\.github/workflows/model-lock\.yml)$' <<<"$changed"; then
             harnesses=$(jq -c --argjson checked "$checked" \
               '[.engines | keys[] | select(. as $h | $checked | index($h))]' shared/model-lock.json)
           else
@@ -110,21 +119,17 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
-      - name: One request per model through this pull request's harness
+          bun-version: 1.4.5
+      - name: Install aimock
+        run: bun install --frozen-lockfile --ignore-scripts
+      # The published image too, in the same run: a verified model that fails on both is the
+      # recording's or aimock's, not this change's (`brokenVerified`).
+      - name: One replayed request per locked model through this pull request's harness
         env:
           HARNESS: ${{ matrix.harness }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-        # The published image too, with the same keys in the same run: a verified model that fails
-        # on both is the provider's or the key's today, not this change's (`brokenVerified`).
         run: >-
           bun scripts/model-compat.ts --harness "$HARNESS" --tags latest,source --exit-zero
           --out "$RUNNER_TEMP/model-compat.json"
-      # The run's results, with the repository's own keys: `bun scripts/model-compat.ts lock` writes
-      # the lock from them when a pin moved (docs/releasing.md, "Model lock").
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: model-lock-${{ matrix.harness }}
@@ -144,8 +149,7 @@ jobs:
           fi
           exit "$code"
 
-  # On main only: a client change that merged without this check (a fork's pull request) and
-  # breaks a verified model is posted the same day.
+  # On main only: a client change that breaks a verified model is posted the same day.
   alert:
     name: "Post to #staging-alerts"
     needs: [changed, check]

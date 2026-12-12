@@ -6,6 +6,9 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
@@ -148,7 +151,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -266,7 +269,8 @@ async function onScreen(page: Page, name: string): Promise<boolean> {
   );
 }
 
-describe.skipIf(!asked)("deleting your account, on screen", () => {
+describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS)
@@ -314,7 +318,7 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
               const remove = page
                 .getByRole("dialog")
                 .getByRole("button", { name: "Delete account" });
-              expect(await remove.isEnabled()).toBe(
+              await expectSettled(() => remove.isEnabled()).toBe(
                 state === "dialog" || state === "reauthenticate",
               );
             }
@@ -323,8 +327,8 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
               expect(await onScreen(page, "Sign in again")).toBe(true);
             if (state === "incomplete") {
               expect(await onScreen(page, "Delete account")).toBe(true);
-              expect(
-                await page.getByRole("dialog").getByRole("alert").textContent(),
+              await expectSettled(() =>
+                page.getByRole("dialog").getByRole("alert").textContent(),
               ).toBe(
                 "Your account isn't fully deleted yet. Press Delete account again to finish.",
               );
@@ -349,7 +353,7 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
             // The label is beside Priya's name, inside her row, and beside nobody else's.
             if (state === "members" || state === "picker") {
               const label = page.getByText("Deactivated", { exact: true });
-              expect(await label.count()).toBe(1);
+              await expectSettled(() => label.count()).toBe(1);
               const row =
                 state === "members"
                   ? page

@@ -1,6 +1,9 @@
+import { RUN_PAUSED_TOOL } from "./run-paused";
+
 /**
  * The cards a Bot asks the person with in the conversation itself, and waits on: the approval card,
- * the choice card and the form.
+ * the choice card and the form, and the card OpenBot itself asks with when a run nobody is watching
+ * pauses at its limit (`run-paused.ts`; the harness puts that call on the run, never the model).
  *
  * ONE DECLARATION, READ FROM BOTH SIDES. The browser registers each as a human-in-the-loop tool
  * under this name (`app/src/components/gallery`), and the server watches runs for a call to one that
@@ -14,6 +17,7 @@ export const DECISION_TOOLS = {
   askApproval: "approval",
   askChoice: "question",
   askForm: "question",
+  [RUN_PAUSED_TOOL]: "question",
 } as const;
 
 export type DecisionToolName = keyof typeof DECISION_TOOLS;

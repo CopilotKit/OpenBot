@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { statusInk } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
+import { CHAT_CARD, ChatFold } from "./fold";
 
 /**
  * Inside an artifact a frame draws no card: its title over its content, set apart by space alone.
@@ -10,10 +11,20 @@ import { cn } from "@/lib/utils";
  */
 export const UnboxedFrames = createContext(false);
 
+/**
+ * A Bot's card in a conversation: its title, its body, and what acts on it.
+ *
+ * In a conversation the body is folded to fit the chat it is drawn in (`ChatFold`): what is longer
+ * than the card has room for in what the conversation shows is cut and faded at its foot, with Show
+ * all under it. The title row and the `footer` (a form's submit button) stay outside the fold, so what the card
+ * is and what it asks for are always in view. Inside an artifact, or on paper, nothing is folded: an
+ * artifact is where long content goes to be read whole.
+ */
 export function GalleryFrame({
   title,
   caption,
   action,
+  footer,
   className,
   pendingTitle,
   children,
@@ -25,6 +36,8 @@ export function GalleryFrame({
   caption?: string;
   /** Buttons that act on what is shown, drawn beside the title rather than under the body. */
   action?: ReactNode;
+  /** What acts on the whole card from under it, such as a form's submit: never folded away. */
+  footer?: ReactNode;
   /** Keep the title row in place while the first arguments are arriving. */
   pendingTitle?: boolean;
   children: ReactNode;
@@ -32,6 +45,7 @@ export function GalleryFrame({
   const unboxed = useContext(UnboxedFrames);
   return (
     <figure
+      {...(unboxed ? {} : CHAT_CARD)}
       data-slot="gallery-frame"
       data-unboxed={unboxed ? "" : undefined}
       className={cn(
@@ -62,7 +76,20 @@ export function GalleryFrame({
           {action ? <div className="shrink-0">{action}</div> : null}
         </figcaption>
       )}
-      <div className={unboxed ? undefined : "px-4 py-3"}>{children}</div>
+      {unboxed ? (
+        <div>{children}</div>
+      ) : (
+        // The fold spans the card's width and pads inside it, so a body that runs to the card's
+        // edges (an artifact's table, `-mx-4`) is never cut at its sides.
+        <div className="py-3">
+          <ChatFold className="px-4" controlsClassName="px-4 pt-1.5">
+            {children}
+          </ChatFold>
+        </div>
+      )}
+      {footer ? (
+        <div className={unboxed ? "pt-3" : "px-4 pb-3"}>{footer}</div>
+      ) : null}
     </figure>
   );
 }

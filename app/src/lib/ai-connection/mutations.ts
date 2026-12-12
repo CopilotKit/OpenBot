@@ -442,7 +442,13 @@ export function addAiConnectionMutationOptions(
   scope: ConnectionScope,
 ) {
   return mutationOptions({
-    mutationFn: async ({ input }: ConnectVariables): Promise<Connected> => {
+    mutationFn: async ({
+      input,
+      desktop,
+      onPhase,
+    }: ConnectVariables): Promise<Connected> => {
+      if (scope === "organization" && desktop && input.login === "plan")
+        return addDesktopPlan(input, onPhase);
       const connection =
         scope === "organization"
           ? await connectAiConnection(
@@ -474,6 +480,64 @@ export function addAiConnectionMutationOptions(
       readAgain(queryClient);
     },
   });
+}
+
+/**
+ * A ChatGPT or Claude plan connected beside the others inside OpenBot Desktop. Desktop runs a plan's
+ * engine only beside the default, so a plan connected there runs only as the default: it becomes the
+ * default as it is connected, in the order a switch takes (`connectAi`): the plan's engine starts
+ * (prepare), the server connects it and makes it the default, and Desktop settles to it. The other
+ * connections stay connected. When anything before that fails, Desktop settles back.
+ */
+async function addDesktopPlan(
+  input: AiConnectionInput,
+  onPhase?: (phase: ConnectPhase) => void,
+): Promise<Connected> {
+  try {
+    onPhase?.("starting");
+    await prepareAiConnection(input.provider, input.login);
+    onPhase?.("checking");
+    const added = await connectAiConnection(
+      organizationId(),
+      input,
+      { "Idempotency-Key": idempotencyKey() },
+      { fallback: FALLBACK },
+    );
+    const connection = added.isDefault
+      ? added
+      : await makeAiConnectionDefault(
+          organizationId(),
+          added.id,
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't make it the default. Try again." },
+        );
+    let desktopProblem: string | null = null;
+    if (connection.login) {
+      onPhase?.("finishing");
+      try {
+        await settleAiConnection({
+          provider: connection.provider,
+          login: connection.login,
+          model: connection.model,
+          endpointHost: connection.endpointHost,
+        });
+      } catch (error) {
+        desktopProblem =
+          error instanceof Error
+            ? error.message
+            : "OpenBot Desktop couldn't finish the switch.";
+      }
+    }
+    return {
+      connection,
+      desktopProblem,
+      isDefault: connection.isDefault,
+      answer: { entry: connection },
+    };
+  } catch (error) {
+    await settleBack();
+    throw error;
+  }
 }
 
 export type MakeDefaultVariables = {

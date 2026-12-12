@@ -13,6 +13,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step
@@ -395,14 +396,16 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             );
             const stopped = page.getByTestId("transcript-stopped");
             await stopped.waitFor({ timeout: 15_000 });
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              TURN_INTERRUPTED,
-            );
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(TURN_INTERRUPTED);
             await page.getByTestId("approval-left").waitFor();
             // Nothing says the Bot is still working: no turning step, no Stop.
-            expect(await page.locator(".tool-line-running").count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Stop the Bot" }).count(),
+            await expectSettled(() =>
+              page.locator(".tool-line-running").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Stop the Bot" }).count(),
             ).toBe(0);
             // Nothing drawn wider than the window.
             expect(

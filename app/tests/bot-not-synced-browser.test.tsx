@@ -5,11 +5,13 @@ import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot made after OpenBot opened has a page that works: in a real browser, with the real Bot page
@@ -317,9 +319,10 @@ const go = (page: Page, to: string) =>
 async function openElsewhere(page: Page, theme: string) {
   await page.goto(`${origin}/bots?theme=${theme}`);
   await page.getByText("Somewhere else in OpenBot").waitFor();
-  const deadline = Date.now() + 15_000;
-  while (scene.infoAsked === 0 && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  await waitUntil(
+    () => scene.infoAsked > 0,
+    "the runtime to be asked which Bots it has",
+  );
   expect(scene.infoAsked).toBe(1);
 }
 
@@ -345,50 +348,49 @@ describe.skipIf(!asked)("a Bot's page", () => {
           colorScheme: look.theme,
           reducedMotion: "reduce",
         });
+        // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+        atTestEnd(() => page.close());
         const thrown: string[] = [];
         page.on("pageerror", (error) => thrown.push(error.message));
         page.on("console", (message) => {
           if (message.type() === "error") thrown.push(message.text());
         });
-        try {
-          await openElsewhere(page, look.theme);
+        await openElsewhere(page, look.theme);
 
-          // The person makes a Bot, and OpenBot opens its page.
-          scene.bots = [FIRST, MADE];
-          await go(page, `/bot?agent=${MADE.id}`);
+        // The person makes a Bot, and OpenBot opens its page.
+        scene.bots = [FIRST, MADE];
+        await go(page, `/bot?agent=${MADE.id}`);
 
-          const box = page.getByRole("textbox", { name: "Message" });
-          await box
-            .or(page.getByText(ERROR_SCREEN))
-            .first()
-            .waitFor({ timeout: 15_000 });
-          await shoot(
-            page,
-            `bot-not-synced-opened-${engine}-${look.theme}-${look.width}`,
-          );
-          expect({
-            errorScreen: await page.getByText(ERROR_SCREEN).count(),
-            thrown: thrown.filter((said) =>
-              said.includes("not found after runtime sync"),
-            ),
-          }).toEqual({ errorScreen: 0, thrown: [] });
-          expect(
+        const box = page.getByRole("textbox", { name: "Message" });
+        await box
+          .or(page.getByText(ERROR_SCREEN))
+          .first()
+          .waitFor({ timeout: 15_000 });
+        await shoot(
+          page,
+          `bot-not-synced-opened-${engine}-${look.theme}-${look.width}`,
+        );
+        await expectSettled(async () => ({
+          errorScreen: await page.getByText(ERROR_SCREEN).count(),
+          thrown: thrown.filter((said) =>
+            said.includes("not found after runtime sync"),
+          ),
+        })).toEqual({ errorScreen: 0, thrown: [] });
+        await expectSettled(
+          async () =>
             await page.getByRole("heading", { name: MADE.name }).count(),
-          ).toBe(1);
+        ).toBe(1);
 
-          // And it answers: the run goes to the Bot that was made.
-          await box.click();
-          await page.keyboard.type("Hello");
-          await page.getByRole("button", { name: "Send message" }).click();
-          await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
-          expect(scene.runsFor).toEqual([MADE.id]);
-          await shoot(
-            page,
-            `bot-not-synced-answered-${engine}-${look.theme}-${look.width}`,
-          );
-        } finally {
-          await page.close();
-        }
+        // And it answers: the run goes to the Bot that was made.
+        await box.click();
+        await page.keyboard.type("Hello");
+        await page.getByRole("button", { name: "Send message" }).click();
+        await page.getByText(ANSWER).waitFor({ timeout: 15_000 });
+        expect(scene.runsFor).toEqual([MADE.id]);
+        await shoot(
+          page,
+          `bot-not-synced-answered-${engine}-${look.theme}-${look.width}`,
+        );
       }, 60_000);
 
   for (const engine of engines)
@@ -402,27 +404,27 @@ describe.skipIf(!asked)("a Bot's page", () => {
           colorScheme: look.theme,
           reducedMotion: "reduce",
         });
-        try {
-          await openElsewhere(page, look.theme);
-          await go(page, `/bot?agent=${GONE}`);
-          const said = page.getByText(
-            "This Bot isn't available to you. It may have been deleted, or it isn't shared with you.",
-          );
-          await said
-            .or(page.getByText(/no Bot called/))
-            .first()
-            .waitFor({ timeout: 15_000 });
-          await shoot(
-            page,
-            `bot-not-synced-unavailable-${engine}-${look.theme}-${look.width}`,
-          );
-          expect(await said.count()).toBe(1);
-          expect(await page.getByText(ERROR_SCREEN).count()).toBe(0);
-          await page.getByRole("button", { name: "Open Bots" }).click();
-          await page.getByText("Somewhere else in OpenBot").waitFor();
-          expect(new URL(page.url()).pathname).toBe("/bots");
-        } finally {
-          await page.close();
-        }
+        // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+        atTestEnd(() => page.close());
+        await openElsewhere(page, look.theme);
+        await go(page, `/bot?agent=${GONE}`);
+        const said = page.getByText(
+          "This Bot isn't available to you. It may have been deleted, or it isn't shared with you.",
+        );
+        await said
+          .or(page.getByText(/no Bot called/))
+          .first()
+          .waitFor({ timeout: 15_000 });
+        await shoot(
+          page,
+          `bot-not-synced-unavailable-${engine}-${look.theme}-${look.width}`,
+        );
+        await expectSettled(async () => await said.count()).toBe(1);
+        await expectSettled(
+          async () => await page.getByText(ERROR_SCREEN).count(),
+        ).toBe(0);
+        await page.getByRole("button", { name: "Open Bots" }).click();
+        await page.getByText("Somewhere else in OpenBot").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/bots");
       }, 60_000);
 });

@@ -11,6 +11,7 @@ import {
   EMAIL_GAVE_UP,
 } from "./recovered-step-issues.data";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A step that didn't work and that the Bot got past in the same turn, in a real browser.
@@ -221,7 +222,7 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
             const page = await open(engine, theme, width, turn);
             try {
               await shoot(page, `recovered-${turn}-${name}`);
-              expect(await page.getByText(ISSUES).count()).toBe(0);
+              await expectSettled(() => page.getByText(ISSUES).count()).toBe(0);
               expect(await overflows(page)).toBe(false);
 
               // Opened, the step that didn't work is still a row, marked, inside the column.
@@ -233,8 +234,8 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
               const failed = steps.getByText("Didn't work", { exact: true });
-              expect(await failed.count()).toBe(1);
-              expect(await failed.isVisible()).toBe(true);
+              await expectSettled(() => failed.count()).toBe(1);
+              await expectSettled(() => failed.isVisible()).toBe(true);
               await shoot(page, `recovered-${turn}-opened-${name}`);
               const widest = await steps.evaluate(
                 (list) => list.scrollWidth - list.clientWidth,
@@ -251,8 +252,8 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
           try {
             await shoot(page, `recovered-stopped-${name}`);
             const issue = page.getByText("1 issue", { exact: true });
-            expect(await issue.count()).toBe(1);
-            expect(await issue.isVisible()).toBe(true);
+            await expectSettled(() => issue.count()).toBe(1);
+            await expectSettled(() => issue.isVisible()).toBe(true);
             expect(await overflows(page)).toBe(false);
           } finally {
             await page.close();

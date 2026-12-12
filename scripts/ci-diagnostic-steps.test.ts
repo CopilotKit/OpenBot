@@ -169,10 +169,6 @@ const REQUIRED: Record<string, string> = {
     "a built image's digest, which the manifest is assembled from",
   ".github/workflows/images.yml | manifest | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the built images' digests, which the manifest is assembled from",
-  ".github/workflows/model-compat.yml | report | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
-    "the results the report is written from",
-  ".github/workflows/model-compat.yml | lock | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
-    "the results the lock is written from",
   ".github/workflows/publish-release.yml | github-release | actions/download-artifact ${{ needs.images.outputs.manifest-artifact }}":
     "the image manifest the release publishes",
   ".github/workflows/publish-release.yml | github-release | actions/download-artifact desktop-images-${{ github.run_id }}":
@@ -193,6 +189,8 @@ const REQUIRED: Record<string, string> = {
     "the leg's result, which the date-bomb issue is written from: a leg without one keeps the night red",
   ".github/workflows/date-bomb.yml | issue | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the legs' results the date-bomb issue is written from",
+  ".github/workflows/timings-refresh.yml | refresh | Take the records from main's newest run that ran every shard":
+    "the timing records the refresh pull request is made of",
 };
 
 const steps = allSteps();

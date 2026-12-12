@@ -7,6 +7,7 @@ import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -346,9 +347,13 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-async function shoot(page: Page, name: string) {
+async function shoot(
+  page: Page,
+  name: string,
+  { heldReads = false }: { heldReads?: boolean } = {},
+) {
   await style(page);
-  await still(page);
+  await still(page, { heldReads });
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -439,9 +444,9 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
 
               const stopped = page.getByTestId("transcript-stopped");
               await stopped.waitFor({ timeout: 15_000 });
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_INTERRUPTED);
               await shoot(page, name("1-before"));
               // Dismiss sits beside the sentence, inside the notice, at any width.
               expect(await dismissDrawn(page)).toEqual(DRAWN);
@@ -453,7 +458,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                 await page.getByText(SAVED).click();
                 await page.keyboard.press("Escape");
               }
-              await stopped.waitFor({ state: "detached", timeout: 5_000 });
+              await stopped.waitFor({ state: "detached" });
               // What it saved stays on screen.
               await page.getByText(SAVED).waitFor();
               await shoot(page, name("2-dismissed"));
@@ -472,14 +477,14 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await composer(page);
               await page.getByText(SAVED).waitFor({ timeout: 15_000 });
               await shoot(page, name("3-reloaded"));
-              expect(await stopped.count()).toBe(0);
+              await expectSettled(() => stopped.count()).toBe(0);
 
               // The person types to the Bot, and the next turn's notice is said, with Carry on.
               await type(page, CARRY_ON_TYPED);
               await stopped.waitFor({ timeout: 15_000 });
               expect(scene.runs).toBe(2);
-              expect(
-                await stopped.getByRole("button", { name: "Carry on" }).count(),
+              await expectSettled(() =>
+                stopped.getByRole("button", { name: "Carry on" }).count(),
               ).toBe(1);
               await shoot(page, name("4-next-turn"));
             } finally {
@@ -520,7 +525,10 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await type(page, ASKED);
         const stopped = page.getByTestId("transcript-stopped");
         await stopped.waitFor({ timeout: 15_000 });
-        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`);
+        // The delegation is held back on purpose here, so the screen is still with its read on its way.
+        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`, {
+          heldReads: true,
+        });
         expect(await dismissDrawn(page)).toEqual(DRAWN);
 
         const before = await stopped.elementHandle();
@@ -531,6 +539,8 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await answered;
         // Measured again and again while what the delegation changes is drawn.
         const until = Date.now() + 2_000;
+        // Clock-bound on purpose: a hold proving Dismiss and the notice never move for the whole
+        // window in which the delegation's answer is drawn; it never waits for anything to happen.
         while (Date.now() < until) {
           expect(await dismissDrawn(page)).toEqual(DRAWN);
           expect(await before?.evaluate((row) => row.isConnected)).toBe(true);

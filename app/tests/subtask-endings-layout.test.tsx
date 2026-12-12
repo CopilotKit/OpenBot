@@ -160,6 +160,7 @@ async function open(
   await line.click();
   await page.getByText("Northwind", { exact: false }).first().waitFor();
   // The stopped ones' threads are read once, closed: wait for that read to settle.
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .getByText(/Not started$/)
     .first()

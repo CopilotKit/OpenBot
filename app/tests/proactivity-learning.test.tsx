@@ -18,6 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { LearnedNote } from "@/components/suggestions/proactivity-page";
 import type { AgentProfile } from "@/lib/agents/queries";
+import type { ProactivityLook } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
 import {
@@ -110,6 +111,11 @@ const CHECK = {
 };
 
 let items: Item[] = [];
+/** The Bot's looks, as `listProactivityActivity` answers them for Recent looks. */
+let looks: ProactivityLook[] = [];
+afterEach(() => {
+  looks = [];
+});
 let note = "";
 let paused = false;
 const sent: { method: string; path: string; body: unknown }[] = [];
@@ -185,7 +191,7 @@ function serving() {
         nextCursor: null,
       });
     if (path.endsWith("/proactivity/activity"))
-      return Response.json({ looks: [], nextCursor: null });
+      return Response.json({ looks, nextCursor: null });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
@@ -335,4 +341,52 @@ test("a paused Bot says why on its tab, and Turn back on turns it back on", asyn
   await waitFor(() =>
     expect(view.queryByText("Proactivity is paused")).toBeNull(),
   );
+});
+
+/*
+ * FOUND BY THE PAUSE-AND-ASK JOURNEY (12 Dec 2026): a look paused at its limit, waiting on the person,
+ * read "Looking now." in Recent looks. Its state reads running; `pausedRunId` says it waits, and
+ * every reader asks the one rule (shared/paused-look.ts).
+ */
+test("Recent looks: a look paused at its limit reads as waiting on the person, never as looking", async () => {
+  items = [];
+  note = "";
+  paused = false;
+  const running = {
+    state: "running" as const,
+    raised: 0,
+    heldBack: 0,
+    skipReason: null,
+    why: null,
+  };
+  const of = (id: string, pausedRunId?: string | null): ProactivityLook => ({
+    id,
+    kind: "look",
+    bot: { id: BOT, name: "Expenses", avatarSeed: BOT },
+    chiefOfStaff: false,
+    checkInId: "c1",
+    startedAt: "2026-12-07T10:00:00Z",
+    finishedAt: null,
+    wake: { source: "schedule" },
+    round: null,
+    reads: { total: 0, apps: [] },
+    outcome: pausedRunId === undefined ? running : { ...running, pausedRunId },
+    looks: 1,
+    runNow: false,
+    heldBack: [],
+  });
+  // Paused; under way; and from a server that predates `pausedRunId`, read as under way.
+  looks = [of("paused", "paused-1"), of("under-way", null), of("older")];
+  serving();
+  const view = draw();
+  await waitFor(() =>
+    expect(
+      view.container.querySelectorAll("[data-row=recent-look]").length,
+    ).toBe(3),
+  );
+  expect(
+    [
+      ...view.container.querySelectorAll<HTMLElement>("[data-row=recent-look]"),
+    ].map((row) => row.getAttribute("data-waiting")),
+  ).toEqual(["true", "false", "false"]);
 });

@@ -198,6 +198,7 @@ function GrantedTool({
  */
 export function makeGalleryRender(spec: GalleryComponent, store: GrantStore) {
   const Component = spec.Component;
+  // biome-ignore lint/correctness/noComponentHookFactories: made once per component and handed to the SDK as the card's type; see above.
   return function GalleryRender(props: {
     toolCallId?: string;
     args?: Record<string, unknown>;
@@ -539,6 +540,7 @@ export function makeDecisionRender(
   respond: (result: unknown, toolCallId?: string) => Promise<void>,
 ) {
   const Component = spec.Component;
+  // biome-ignore lint/correctness/noComponentHookFactories: made once per component and handed to the SDK as the card's type.
   return function DecisionRender(props: Record<string, unknown>) {
     const snapshot = useSyncExternalStore(
       store.subscribe,

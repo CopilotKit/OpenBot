@@ -33,6 +33,7 @@ describe("a browser test's default time", () => {
     expect(browserJobs.map(([id]) => id).sort()).toEqual([
       "app-browser",
       "app-browser-desktop",
+      "app-browser-soak",
       "app-browser-webkit",
     ]);
     for (const [id, job] of browserJobs) {

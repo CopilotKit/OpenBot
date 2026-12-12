@@ -38,6 +38,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
 import { HeldWhy } from "./held-why";
 import { BACK_TO_SETTINGS } from "./page-frame";
@@ -50,6 +51,9 @@ export function outcomeOf(look: Look): {
   variant: "muted" | "warning" | "destructive" | "in-progress" | "success";
 } {
   const { outcome } = look;
+  // Paused at its limit, it waits on the person's answer in Tasks: never a look under way.
+  if (lookWaitsOnYou(activityLookRun(look)))
+    return { words: "Waiting for you", variant: "warning" };
   switch (outcome.state) {
     case "running":
       return { words: "Looking", variant: "in-progress" };
@@ -196,6 +200,7 @@ function LookRow({ look }: { look: Look }) {
       data-look-kind={look.kind}
       data-outcome={look.outcome.state}
       data-row="look-row"
+      data-waiting={lookWaitsOnYou(activityLookRun(look))}
       data-wake={look.wake.source}
       size="sm"
     >

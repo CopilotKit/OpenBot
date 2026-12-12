@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -11,10 +17,16 @@ import {
   GetServiceTermsResponse,
 } from "@/lib/api/generated/people/people.zod";
 import { afterTerms } from "@/lib/service-terms/queries";
+import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * The terms of service, on OpenBot Cloud and everywhere else.
@@ -370,7 +382,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -479,7 +491,8 @@ const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 const at = (page: Page) => new URL(page.url()).pathname;
 
-describe("where agreeing to the terms goes on to", () => {
+describe.concurrent("where agreeing to the terms goes on to", () => {
+  endWaitsAfterAll();
   test("a page of this app, and nowhere else", () => {
     expect(afterTerms("/settings?tab=ai")).toBe("/settings?tab=ai");
     expect(afterTerms("/invitations/abc123")).toBe("/invitations/abc123");
@@ -491,7 +504,8 @@ describe("where agreeing to the terms goes on to", () => {
   });
 });
 
-describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`a new person agrees before anything else, then onboarding follows, in ${engine}`, async () => {
       const server = new FakeServer("toAgree");
@@ -501,10 +515,10 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
         // Unticked, and Continue waits for it. Sign out is the only other way.
-        expect(await agree(page).isChecked()).toBe(false);
-        expect(await primary(page).isDisabled()).toBe(true);
-        expect(
-          await page.locator("[data-onboarding-secondary]").textContent(),
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
+        await expectSettled(() =>
+          page.locator("[data-onboarding-secondary]").textContent(),
         ).toBe("Sign out");
         // Both names link to their page, in a new tab.
         for (const [name, href] of [
@@ -512,8 +526,8 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
           ["Acceptable Use Policy", "https://open.bot/legal/acceptable-use"],
         ]) {
           const link = page.getByRole("link", { name });
-          expect(await link.getAttribute("href")).toBe(href);
-          expect(await link.getAttribute("target")).toBe("_blank");
+          await expectSettled(() => link.getAttribute("href")).toBe(href);
+          await expectSettled(() => link.getAttribute("target")).toBe("_blank");
         }
         // Pressing Continue while unticked does nothing.
         await primary(page).click({ force: true });
@@ -528,8 +542,8 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
 
         // The sentence is the box's label.
         await tick(page);
-        expect(await agree(page).isChecked()).toBe(true);
-        expect(await primary(page).isDisabled()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(false);
         await primary(page).click();
         await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/onboarding");
@@ -549,7 +563,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       try {
         await heading(page, "The terms have changed");
         expect(at(page)).toBe("/terms");
-        expect(await agree(page).isChecked()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
         await tick(page);
         await primary(page).click();
         await page.locator("[data-app-settings]").waitFor();
@@ -571,7 +585,7 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await primary(page).click();
         const alert = page.getByRole("alert");
         await alert.waitFor();
-        expect(await alert.textContent()).toBe(
+        await expectSettled(() => alert.textContent()).toBe(
           "The terms have changed since you opened them. Read the new version and agree again.",
         );
         // The new version, unticked: the tick was for the one they saw.
@@ -581,9 +595,9 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
               .querySelector("[data-terms-agree]")
               ?.getAttribute("aria-checked") === "false",
         );
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         await tick(page);
-        expect(await alert.count()).toBe(0);
+        await expectSettled(() => alert.count()).toBe(0);
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(server.accepts).toEqual([
@@ -637,8 +651,8 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await page
           .getByText("Couldn't load the terms. Try again to continue.")
           .waitFor();
-        expect(await agree(page).count()).toBe(0);
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => agree(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         server.termsAnswer = null;
         await page.getByRole("button", { name: "Try again" }).click();
         await page.locator("label[for=terms-agree]").waitFor();
@@ -717,7 +731,8 @@ const TRANSLATOR_CRASH =
 /** The router's own error screen, which a page that throws shows. */
 const ERROR_SCREEN = "Something went wrong!";
 
-describe("The app's start", () => {
+describe.concurrent("The app's start", () => {
+  endWaitsAfterAll();
   test("is ready for a page translator before anything draws, as this fixture is", () => {
     const main = readFileSync(join(APP, "src", "main.tsx"), "utf8");
     const ready = main.indexOf("\nsurviveTranslators();");
@@ -727,7 +742,8 @@ describe("The app's start", () => {
   });
 });
 
-describe.skipIf(!asked)("A page the browser translated", () => {
+describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
+  endWaitsAfterAll();
   /*
    * FOUND ON OPENBOT CLOUD, 8 December 2026. A new person, in Chrome on iOS set to Thai, had the page
    * translated and got the error screen on the terms, so could not get into OpenBot: pressing
@@ -783,10 +799,8 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             // Tick, and Continue: its spinner goes in beside the word the translator moved.
             // The box's name is in Thai now: found by the mark the screen gives it.
             await tick(page);
-            expect(
-              await page
-                .locator("[data-terms-agree]")
-                .getAttribute("aria-checked"),
+            await expectSettled(() =>
+              page.locator("[data-terms-agree]").getAttribute("aria-checked"),
             ).toBe("true");
             await primary(page).click();
             await page
@@ -802,9 +816,10 @@ describe.skipIf(!asked)("A page the browser translated", () => {
             // And on through onboarding's step, still translated: its own spinner, and what it says
             // once it has an answer.
             await primary(page).click();
-            const deadline = Date.now() + 15_000;
-            while (server.onboarding.step === 0 && Date.now() < deadline)
-              await Bun.sleep(50);
+            await waitUntil(
+              () => server.onboarding.step !== 0,
+              "the server to be told onboarding's step was done",
+            );
             await still(page);
             await shoot(page, "translated-get-started", engine, theme, window);
             expect(server.onboarding.step).toBe(1);
@@ -819,44 +834,51 @@ describe.skipIf(!asked)("A page the browser translated", () => {
         }, 60_000);
 });
 
-describe.skipIf(!asked)("A refusal is never read as no terms", () => {
-  /*
-   * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
-   * about this request, the organization it names included, and says nothing about whether the
-   * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
-   */
-  for (const engine of engines)
-    test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
-      const server = new FakeServer("toAgree", true);
-      server.termsAnswer = {
-        status: 404,
-        json: {
+describe.concurrent.skipIf(!asked)(
+  "A refusal is never read as no terms",
+  () => {
+    endWaitsAfterAll();
+    /*
+     * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
+     * about this request, the organization it names included, and says nothing about whether the
+     * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
+     */
+    for (const engine of engines)
+      test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree", true);
+        server.termsAnswer = {
           status: 404,
-          code: "ORGANIZATION_NOT_FOUND",
-          detail: "That organization wasn't found.",
-        },
-      };
-      const page = await open("/settings", server, engine, "light", WIDE);
-      try {
-        // Wherever the gate sends them, the first page they see is the terms.
-        const first = page.getByRole("heading", { level: 1 }).first();
-        await first.waitFor();
-        expect(await first.textContent()).toBe("Agree to the terms");
-        expect(at(page)).toBe("/terms");
-        // Once the read answers, the person agrees and goes on, as after any failed read.
-        server.termsAnswer = null;
-        await page.getByRole("button", { name: "Try again" }).click();
-        await tick(page);
-        await primary(page).click();
-        await page.locator("[data-app-settings]").waitFor();
-        expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-});
+          json: {
+            status: 404,
+            code: "ORGANIZATION_NOT_FOUND",
+            detail: "That organization wasn't found.",
+          },
+        };
+        const page = await open("/settings", server, engine, "light", WIDE);
+        try {
+          // Wherever the gate sends them, the first page they see is the terms.
+          const first = page.getByRole("heading", { level: 1 }).first();
+          await first.waitFor();
+          await expectSettled(() => first.textContent()).toBe(
+            "Agree to the terms",
+          );
+          expect(at(page)).toBe("/terms");
+          // Once the read answers, the person agrees and goes on, as after any failed read.
+          server.termsAnswer = null;
+          await page.getByRole("button", { name: "Try again" }).click();
+          await tick(page);
+          await primary(page).click();
+          await page.locator("[data-app-settings]").waitFor();
+          expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+  },
+);
 
-describe.skipIf(!asked)("On a phone", () => {
+describe.concurrent.skipIf(!asked)("On a phone", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`nothing at the end of the terms or of Welcome sits under the fade above the buttons, in ${engine}`, async () => {
       const found: Record<string, number> = {};
@@ -895,7 +917,8 @@ describe.skipIf(!asked)("On a phone", () => {
     }, 60_000);
 });
 
-describe.skipIf(!asked)("No terms to agree to", () => {
+describe.concurrent.skipIf(!asked)("No terms to agree to", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`a self-hosted OpenBot never shows the terms, in ${engine}`, async () => {
       const server = new FakeServer("none", true);

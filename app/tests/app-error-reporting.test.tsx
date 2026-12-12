@@ -198,6 +198,109 @@ test("Firefox's refusal of Cloudflare's loader is not reported, and OpenBot's ow
   }
 });
 
+/**
+ * FOUND ON OPENBOT CLOUD, 11 December 2026. A browser extension's errors and scripts the browser
+ * puts in the page were told to OpenBot as its own, and set off the alert for a new kind of error.
+ * Each as the browser hands it to the page, with OpenBot at this test page's address; the
+ * extension's id is made up.
+ */
+test("a browser extension's and an injected script's errors are not reported, and OpenBot's own still are", async () => {
+  installAppErrorReporting();
+  const page = window.location.href;
+  const extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+  // A Chrome extension's main-world script making lit-html's Trusted Types policy a second time.
+  const lit = new TypeError(
+    `Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy with name "lit-html" already exists.`,
+  );
+  lit.stack = `TypeError: ${lit.message}\n    at ${extension}/scripts/main-world.js:2130:22\n    at ${extension}/scripts/main-world.js:14498:3`;
+  throwAtWindow(lit, `${extension}/scripts/main-world.js`, 2130, 22);
+  // An extension's setter in Cloudflare's loader's way, from the page's markup.
+  const polyfill = new TypeError(
+    "Failed to set the 'innerHTML' property on 'Element': This document requires 'TrustedHTML' assignment.",
+  );
+  polyfill.stack = `TypeError: ${polyfill.message}\n    at HTMLScriptElement.set [as innerHTML] (${extension}/main-world-polyfills.js:1:4868)\n    at HTMLDocument.c (${page}:321:154)`;
+  throwAtWindow(polyfill, `${extension}/main-world-polyfills.js`, 1, 4868);
+  // Firefox on iOS's reader view, a script it puts in the page: WebKit names it by the page's address.
+  const reader = new TypeError(
+    "undefined is not an object (evaluating 'window.__firefox__.reader')",
+  );
+  reader.stack = `global code@${page}:1:19`;
+  throwAtWindow(reader, page, 1, 19);
+  const firefox = new ReferenceError("Can't find variable: __firefox__");
+  firefox.stack = `global code@${page}:1:12`;
+  throwAtWindow(firefox, page, 1, 12);
+  // A Safari web extension calling its app, a promise nobody handled, with no stack.
+  const native = new Error(
+    "Invalid call to runtime.sendNativeMessage(). The operation couldn’t be completed. (SFErrorDomain error 3.).",
+  );
+  native.stack = "";
+  rejectUnhandled(native);
+
+  // OpenBot's own, from its own file: told, even in words an extension is known to throw.
+  const ownFile = new URL("/assets/web-push-words-D7o7ZyHS.js", page).href;
+  const own = new TypeError(
+    "Cannot read properties of undefined (reading 'toLowerCase')",
+  );
+  own.stack = `TypeError: ${own.message}\n    at a (${ownFile}:2:8747)\n    at Array.find (<anonymous>)`;
+  throwAtWindow(own, ownFile, 2, 8747);
+  const ownInvalidated = new Error("Extension context invalidated.");
+  ownInvalidated.stack = `Error: ${ownInvalidated.message}\n    at send (${ownFile}:9:1)`;
+  rejectUnhandled(ownInvalidated);
+  // And an error with no stack at all, in words of its own.
+  rejectUnhandled(new Error("Load failed"));
+
+  await waitFor(() => expect(reports).toHaveLength(3));
+  await settleReactWork();
+  expect(reports.map((report) => report.body.message)).toEqual([
+    "Cannot read properties of undefined (reading 'toLowerCase')",
+    "Extension context invalidated.",
+    "Load failed",
+  ]);
+});
+
+/**
+ * FOUND ON OPENBOT 1.2.18, 11 December 2026: the browser's own messages, with no stack, reported as
+ * OpenBot's errors from Chrome, Edge and Safari, beside two extensions' (a wallet's, and one making a
+ * Trusted Types policy of its own). The browser's noise is left out as Sentry leaves it out by
+ * default; the extensions' by where they were thrown. Each as the browser hands it to the page.
+ */
+test("the browser's own noise and these extensions' errors are not reported, and OpenBot's own still are", async () => {
+  installAppErrorReporting();
+  const page = window.location.href;
+  // A resize that took more than a frame to settle: the browser fires a bare message, no error.
+  window.dispatchEvent(
+    new ErrorEvent("error", {
+      message: "ResizeObserver loop completed with undelivered notifications.",
+    }),
+  );
+  // An error in another origin's script, of which the browser tells nothing.
+  window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }));
+  // A wallet extension's script in the page, with nothing to connect to.
+  const wallet = "chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn";
+  const metamask = new Error("Failed to connect to MetaMask");
+  metamask.stack = `Error: ${metamask.message}\n    at Object.connect (${wallet}/scripts/inpage.js:9:5362)`;
+  rejectUnhandled(metamask);
+  // An extension making a Trusted Types policy of its own, which the page's rule refuses.
+  const extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+  const policy = new TypeError(
+    `Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy "QB_Executor_Policy" disallowed.`,
+  );
+  policy.stack = `TypeError: ${policy.message}\n    at ${extension}/executor.js:1:2268\n    at ${extension}/executor.js:1:2676`;
+  throwAtWindow(policy, `${extension}/executor.js`, 1, 2268);
+
+  // OpenBot's own error, from its own file, still told: noise is known by its words alone.
+  const ownFile = new URL("/assets/mermaid-HWGCJPDP-D_njsHuy.js", page).href;
+  const own = new TypeError("Failed to fetch");
+  own.stack = `TypeError: ${own.message}\n    at load (${ownFile}:3:120)`;
+  throwAtWindow(own, ownFile, 3, 120);
+
+  await waitFor(() => expect(reports).toHaveLength(1));
+  await settleReactWork();
+  expect(reports.map((report) => report.body.message)).toEqual([
+    "Failed to fetch",
+  ]);
+});
+
 test("the app's error screen is the reporting one", () => {
   expect(appRouter.options.defaultErrorComponent).toBe(ReportedErrorComponent);
 });

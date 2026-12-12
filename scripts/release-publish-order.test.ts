@@ -72,7 +72,18 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
       expression(`steps.decide.outputs.${output}`),
     );
   }
-  expect(gate.permissions).toEqual({ contents: "read", actions: "read" });
+  // issues: read, for the tests set aside (.github/actions/flaky-tests-list), which it hands to
+  // `release tests` as CI's `changes` hands them to its test jobs; read only when the tests run.
+  expect(gate.permissions).toEqual({
+    contents: "read",
+    actions: "read",
+    issues: "read",
+  });
+  expect(gate.outputs?.flaky_tests).toBe(
+    expression("steps.flaky.outputs.list"),
+  );
+  const read = (gate.steps ?? []).find((step) => step.id === "flaky");
+  expect(read?.if).toBe("steps.decide.outputs.mode == 'tests'");
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
   expect(decide?.run).toBe('bun scripts/release-ci-gate.ts "$GITHUB_SHA"');

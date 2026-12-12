@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 // A pull request's checks stop at the first failure (.github/actions/stop-on-failure). The failing
 // job cancels its own run with its own token, so stopping holds no runner of its own. It used to be
@@ -46,7 +49,7 @@ const action = yaml<{ runs: { using: string; steps: Step[] } }>(
   ".github/actions/stop-on-failure/action.yml",
 );
 const stopStep = action.runs.steps.find((step) =>
-  step.run?.includes('"$GH_SH" run cancel'),
+  step.run?.includes("/cancel"),
 );
 
 const allWorkflows = readdirSync(join(ROOT, WORKFLOWS))
@@ -162,8 +165,9 @@ describe("the failing job stops the pull request's checks", () => {
 
   test("the stop acts only on a pull request from this repository, with the job's own token", () => {
     expect(action.runs.using).toBe("composite");
+    // Every step: the stop itself, and the Actions cache marker's lookup and save around it.
     for (const step of action.runs.steps)
-      expect(step.if).toBe(
+      expect(step.if?.split(" && ").slice(0, 3).join(" && ")).toBe(
         "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
       );
     expect(stopStep?.shell).toBe("bash");
@@ -184,10 +188,12 @@ describe("the failing job stops the pull request's checks", () => {
   test("ci.yml: verify still runs on a cancelled run, counts a cancelled check as a failure, and names the jobs that failed", () => {
     const verify = yaml<Workflow>(CI).jobs.verify;
     expect(verify.if).toBe("always()");
-    // pull-requests: read is for the release freeze (scripts/release-refs.test.ts).
+    // pull-requests: read is for the release freeze (scripts/release-refs.test.ts); checks: read
+    // names what cancelled a cancelled run (scripts/cancelled-by.test.ts).
     expect(verify.permissions).toEqual({
       contents: "read",
       actions: "read",
+      checks: "read",
       "pull-requests": "read",
     });
     const step = verify.steps?.find((candidate) => candidate.run);

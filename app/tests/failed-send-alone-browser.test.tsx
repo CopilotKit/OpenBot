@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { DECK_FILE, DECK_MISSING } from "./failed-send-folds.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A file a Bot tried to send that never arrived, with no other work beside it, in a real browser.
@@ -231,15 +232,19 @@ describe.skipIf(!asked)(
               await shoot(page, `failed-send-alone-mended-${name}`);
               // The deck the person asked for, in view, once.
               const deck = page.getByRole("figure", { name: DECK });
-              expect(await deck.count()).toBe(1);
-              expect(await deck.isVisible()).toBe(true);
+              await expectSettled(() => deck.count()).toBe(1);
+              await expectSettled(() => deck.isVisible()).toBe(true);
               // Nothing on the page says it went wrong.
-              expect(await page.getByText(NOT_SENT).count()).toBe(0);
-              expect(await page.getByText(DECK_MISSING).count()).toBe(0);
+              await expectSettled(() => page.getByText(NOT_SENT).count()).toBe(
+                0,
+              );
+              await expectSettled(() =>
+                page.getByText(DECK_MISSING).count(),
+              ).toBe(0);
               // The miss is one folded line between the Bot's words and the deck.
               const line = page.getByText(TRIED, { exact: true });
-              expect(await line.count()).toBe(1);
-              expect(await line.isVisible()).toBe(true);
+              await expectSettled(() => line.count()).toBe(1);
+              await expectSettled(() => line.isVisible()).toBe(true);
               const words = (await page.locator("body").innerText()).replace(
                 /\s+/g,
                 " ",
@@ -256,10 +261,12 @@ describe.skipIf(!asked)(
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
-              expect(await steps.getByText("Send a file").count()).toBe(1);
-              expect(await steps.getByText(DECK_MISSING).isVisible()).toBe(
-                true,
-              );
+              await expectSettled(() =>
+                steps.getByText("Send a file").count(),
+              ).toBe(1);
+              await expectSettled(() =>
+                steps.getByText(DECK_MISSING).isVisible(),
+              ).toBe(true);
               await shoot(page, `failed-send-alone-opened-${name}`);
               const widest = await steps.evaluate(
                 (list) => list.scrollWidth - list.clientWidth,
@@ -276,12 +283,14 @@ describe.skipIf(!asked)(
             try {
               await shoot(page, `failed-send-alone-failed-${name}`);
               const line = page.getByText(NOT_SENT, { exact: true });
-              expect(await line.count()).toBe(1);
-              expect(await line.isVisible()).toBe(true);
-              expect(await page.getByText(DECK_MISSING).isVisible()).toBe(true);
-              expect(await page.getByText(TRIED).count()).toBe(0);
-              expect(
-                await page.getByRole("figure", { name: DECK }).count(),
+              await expectSettled(() => line.count()).toBe(1);
+              await expectSettled(() => line.isVisible()).toBe(true);
+              await expectSettled(() =>
+                page.getByText(DECK_MISSING).isVisible(),
+              ).toBe(true);
+              await expectSettled(() => page.getByText(TRIED).count()).toBe(0);
+              await expectSettled(() =>
+                page.getByRole("figure", { name: DECK }).count(),
               ).toBe(0);
               expect(await overflows(page)).toBe(false);
             } finally {

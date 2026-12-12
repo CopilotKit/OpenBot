@@ -18,6 +18,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -59,6 +60,9 @@ import {
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const {
@@ -525,12 +529,10 @@ test("a refused Make default reads the list again, so the page shows the connect
   const { view } = renderAt("/settings/providers/openai");
   await user.click(await view.findByRole("button", { name: "Make default" }));
   expect(await view.findByText("OpenAI refused the key.")).toBeDefined();
-  await waitFor(() =>
-    expect(
-      (view.getByRole("button", { name: "Make default" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true),
-  );
+  // Stopped now: its Default row offers the fix in its place, never a dead end.
+  const fix = await view.findByRole("button", { name: "Replace key" });
+  expect(fix.getAttribute("href")).toBe("/settings/providers/openai/change");
+  expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
 });
 
 test("disconnecting the default asks on its page which takes over, and sends make-default before the remove", async () => {
@@ -568,7 +570,12 @@ test("connections with no default: the notice shows and a ready connection's pag
   expect((make as HTMLButtonElement).disabled).toBe(false);
 });
 
-test("a stopped connection shows its sentence, and Make default is disabled", async () => {
+/*
+ * Reported on 1.2.18 (Mark): "Fix it before making it the default" with no way to fix it there. A
+ * connection that can't run offers its own fix in the Default row, for every way in: a sign-in
+ * signs in again, a key is replaced.
+ */
+test("a stopped connection shows its sentence, and its Default row offers the fix in place of Make default", async () => {
   const sentence = "Your Google sign-in ended. Sign in again to use it.";
   orgList = [
     entry("anthropic", { isDefault: true }),
@@ -585,8 +592,11 @@ test("a stopped connection shows its sentence, and Make default is disabled", as
   await user.click(view.getByRole("link", { name: /Google sign-in/ }));
   const alert = await view.findByRole("alert");
   expect(alert.textContent).toBe(sentence);
-  const make = view.getByRole("button", { name: "Make default" });
-  expect((make as HTMLButtonElement).disabled).toBe(true);
+  expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
+  await user.click(view.getByRole("button", { name: "Sign in again" }));
+  expect(
+    await view.findByRole("heading", { name: /^Reconnect/ }),
+  ).toBeDefined();
 });
 
 test("Connect another AI is a page: it marks connected providers and posts connectAiConnection, not replace", async () => {
@@ -1363,4 +1373,177 @@ test("after changing the provider that is the default, it says the next message 
   expect(at(router)).toBe(
     "/settings/providers/openai?owner=personal&connected=in-use",
   );
+});
+
+/*
+ * Reported on 1.2.18 (Mark, OpenBot Desktop): a ChatGPT plan beside the default read "Fix it before
+ * you make it the default" with Make default greyed, though the server's own words were "make it the
+ * default to use it"; and once removed, Connect another AI offered OpenAI's key alone, so the plan
+ * could never be connected again. Inside Desktop the organization's list offers Desktop's own plans
+ * and sign-ins as the setup window does, and a plan that only waits to be the default can be made it.
+ *
+ * Desktop is the IPC Tauri injects, standing in for its page commands as desktop_page.rs names them.
+ */
+let desktopCalls: { what: string; args?: unknown }[] = [];
+
+function inDesktop() {
+  desktopCalls = [];
+  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+    invoke: async (command: string, args?: Record<string, unknown>) => {
+      const what = command.replace("plugin:openbot-desktop|", "");
+      desktopCalls.push({ what, args });
+      switch (what) {
+        case "ai_providers":
+          return [];
+        case "begin_plan_sign_in":
+          return { url: "https://auth.openai.com/oauth/authorize?synthetic=1" };
+        case "finish_plan_sign_in":
+        case "cancel_plan_sign_in":
+        case "settle_ai_connection":
+          return null;
+        case "prepare_ai_connection":
+          return { ready: true };
+      }
+      throw `command ${command} not found`;
+    },
+    transformCallback: () => 0,
+  };
+}
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
+
+/** What Desktop was asked about signing in and switching the AI. */
+const SWITCH_COMMANDS = new Set([
+  "begin_plan_sign_in",
+  "finish_plan_sign_in",
+  "prepare_ai_connection",
+  "settle_ai_connection",
+]);
+const desktopAsked = () =>
+  desktopCalls
+    .filter((call) => SWITCH_COMMANDS.has(call.what))
+    .map((call) => call.what);
+
+const ENDPOINT_DEFAULT = entry("openai-compatible", {
+  login: "endpoint",
+  endpointHost: "127.0.0.1:14882",
+  model: "gpt-4.1-mini",
+  isDefault: true,
+});
+
+const PLAN_WAITING = entry("openai", {
+  login: "plan",
+  ready: false,
+  connectedAt: "2026-11-21T09:00:00.000Z",
+  problem: {
+    code: "unreachable",
+    detail:
+      "Your ChatGPT plan only runs while it's the default AI. Make it the default to use it.",
+  },
+});
+
+test("inside Desktop, a plan that only runs as the default can be made the default: its engine starts first", async () => {
+  inDesktop();
+  orgList = [{ ...ENDPOINT_DEFAULT }, { ...PLAN_WAITING }];
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers/openai");
+  const make = await view.findByRole("button", { name: "Make default" });
+  expect((make as HTMLButtonElement).disabled).toBe(false);
+  await user.click(make);
+  await waitFor(() =>
+    expect(desktopAsked()).toEqual([
+      "prepare_ai_connection",
+      "settle_ai_connection",
+    ]),
+  );
+  expect(
+    desktopCalls.find((call) => call.what === "prepare_ai_connection"),
+  ).toEqual({
+    what: "prepare_ai_connection",
+    args: { provider: "openai", login: "plan" },
+  });
+  expect(writes()).toEqual([
+    { method: "POST", path: `${ORG}/ai-connections/openai/make-default` },
+  ]);
+  expect(orgList?.find((one) => one.id === "openai")?.isDefault).toBe(true);
+});
+
+test("inside Desktop, Connect another AI offers the ChatGPT plan again after it was removed, and connects it as the default", async () => {
+  inDesktop();
+  orgList = [{ ...ENDPOINT_DEFAULT }];
+  const user = userEvent.setup({ document });
+  const { view, router } = renderAt("/settings/providers/new");
+  await user.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  // The plan first, as at setup, with the key beside it.
+  const plan = await view.findByRole("tab", { name: "Sign in with my plan" });
+  expect(plan.getAttribute("aria-selected")).toBe("true");
+  expect(view.getByRole("tab", { name: "Use an API key" })).toBeDefined();
+  await user.click(view.getByRole("button", { name: "Sign in with OpenAI" }));
+  const openai = await view.findByRole("button", { name: /^OpenAI/ });
+  await waitFor(() =>
+    expect(
+      within(openai).getByRole("img", { name: "Connected" }),
+    ).toBeDefined(),
+  );
+  expect(at(router)).toBe("/settings/providers/new");
+  // Desktop signs in and starts the plan's engine; the server adds it and makes it the default.
+  expect(desktopAsked()).toEqual([
+    "begin_plan_sign_in",
+    "finish_plan_sign_in",
+    "prepare_ai_connection",
+    "settle_ai_connection",
+  ]);
+  expect(writes()).toEqual([
+    {
+      method: "POST",
+      path: `${ORG}/ai-connections`,
+      body: { provider: "openai", login: "plan" },
+    },
+    { method: "POST", path: `${ORG}/ai-connections/openai/make-default` },
+  ]);
+  // The endpoint stays connected beside it.
+  expect(orgList?.map((one) => one.id)).toEqual([
+    "openai-compatible",
+    "openai",
+  ]);
+});
+
+test("inside Desktop, Sign in again on a ChatGPT plan opens Desktop's plan sign-in, not an API key", async () => {
+  inDesktop();
+  orgList = [{ ...ENDPOINT_DEFAULT }, { ...PLAN_WAITING }];
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers/openai");
+  await user.click(await view.findByRole("link", { name: /Sign in again/ }));
+  expect(
+    await view.findByRole("button", { name: "Sign in with OpenAI" }),
+  ).toBeDefined();
+  expect(view.queryByLabelText(/API key/)).toBeNull();
+});
+
+test("outside Desktop, the organization's list still offers no Desktop plan where the server runs none", async () => {
+  orgList = [{ ...ENDPOINT_DEFAULT }];
+  orgSignIns = [];
+  const user = userEvent.setup({ document });
+  const { view } = renderAt("/settings/providers/new");
+  await user.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  expect(view.queryByRole("tab", { name: "Sign in with my plan" })).toBeNull();
+  expect(view.getByLabelText(/API key/)).toBeDefined();
+});
+
+test("a provider already connected is listed with the first ones, never behind Show more", async () => {
+  orgList = [
+    { ...ENDPOINT_DEFAULT },
+    entry("litellm", {
+      login: "endpoint",
+      endpointHost: "litellm.example.com",
+      model: "gpt-4.1-mini",
+    }),
+  ];
+  const { view } = renderAt("/settings/providers/new");
+  const litellm = await view.findByRole("button", { name: /^LiteLLM/ });
+  expect(within(litellm).getByRole("img", { name: "Connected" })).toBeDefined();
+  // The ones not connected stay behind Show more.
+  expect(view.queryByRole("button", { name: /^TrustedRouter/ })).toBeNull();
 });

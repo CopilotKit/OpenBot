@@ -61,18 +61,23 @@ const NativeResponse = globalThis.Response;
 let openbot: ReturnType<typeof Bun.serve>;
 let releaseSlow: () => void = () => {};
 let slowArrived = false;
+/** The page's error reports the server has taken in this test (`reportsDelivered`). */
+let appErrorsReceived = 0;
 let calls: ShellCall[] = [];
 
 /** The recorder's clock and timers, in the test's hands. */
 let now = 0;
 let timers = new Map<number, { at: number; run: () => void }>();
 let timersStarted = 0;
+/** Every timer's id, unique across the file's tests (see `beforeEach`). */
+let lastTimerId = 0;
 const clock: ProblemClock = {
   now: () => now,
   setTimeout: (run, ms) => {
     timersStarted += 1;
-    timers.set(timersStarted, { at: now + ms, run });
-    return timersStarted;
+    lastTimerId += 1;
+    timers.set(lastTimerId, { at: now + ms, run });
+    return lastTimerId;
   },
   clearTimeout: (timer) => {
     timers.delete(timer as number);
@@ -86,6 +91,15 @@ function waitOut(ms: number) {
       timers.delete(id);
       timer.run();
     }
+}
+
+/**
+ * Waits until the server has taken `count` of the page's error reports. A report goes out after the
+ * browser is read, waited on by nobody (lib/error-reporting.tsx), so a test that makes one waits
+ * for it here: otherwise it went out during the next test, in that test's count of requests.
+ */
+async function reportsDelivered(count: number) {
+  await waitFor(() => expect(appErrorsReceived).toBe(count));
 }
 
 /** What the page handed the desktop app, in order. */
@@ -109,6 +123,7 @@ beforeAll(() => {
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/api/v2/app-errors") appErrorsReceived += 1;
       if (path === "/api/v2/people/me/organizations")
         return NativeResponse.json(
           problemBody(500, "Something broke.", "req_list500"),
@@ -159,9 +174,12 @@ beforeAll(() => {
 });
 beforeEach(() => {
   now = 1_000_000;
+  // Ids go on counting from the last test's, never back to 1: a request an earlier test left in
+  // flight that settles now clears its own timer, never one of this test's.
   timers = new Map();
   timersStarted = 0;
   slowArrived = false;
+  appErrorsReceived = 0;
   setProblemClock(clock);
   resetAppErrorReports();
   setCurrentOrganization(undefined);
@@ -386,15 +404,17 @@ test("an error the page threw and a promise nobody handled are handed over once 
       appVersion: VERSION,
     },
   ]);
+  await reportsDelivered(2);
 });
 
-test("a long message is cut to 500 characters", () => {
+test("a long message is cut to 500 characters", async () => {
   installAppErrorReporting();
   window.dispatchEvent(
     new ErrorEvent("error", { error: new Error("é".repeat(800)) }),
   );
   const [problem] = recorded() as { message: string }[];
   expect(Array.from(problem?.message ?? "")).toHaveLength(500);
+  await reportsDelivered(1);
 });
 
 test("a run that ends with an error is handed over as the sentence the person was shown", async () => {

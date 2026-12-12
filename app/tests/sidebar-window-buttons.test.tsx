@@ -904,7 +904,9 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
    * in OpenBot Desktop on a Mac: only the top of the sidebar moved it, and a press over the page
    * beside it (on the bars over the page, the page's top bar, the window's tint above them) did
    * nothing. The controls in the strip stay controls. Not the open sheet's case: there the scrim
-   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top).
+   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top), but
+   * for its top 48px, which move the window as over every view over the shell
+   * (window-drag-over-overlays.test.tsx).
    */
   for (const shown of CASES.filter((each) => !each.prepare)) {
     test(`${shown.name}: in the macOS desktop, the window's whole top strip moves the window, its controls stay controls`, async () => {

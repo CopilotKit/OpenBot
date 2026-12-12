@@ -59,6 +59,8 @@ export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
   body: Record<string, unknown>;
+  /** The request body byte for byte, as it came off the wire. */
+  raw: string;
   /** Gemini's refusal of the request, where the thought-signature rule refused it. */
   refused?: unknown;
 };
@@ -785,6 +787,7 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       path,
       headers: request.headers,
       body: raw ? JSON.parse(raw) : {},
+      raw,
     };
     requests.push(recorded);
     const refused = geminiRefusal(recorded, issued);

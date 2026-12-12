@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -293,7 +294,9 @@ async function open(
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The screens page draws what it was given and holds every read it repeats on purpose
+  // (settings-tool-cards-mine-screens.fixture.tsx): still means only that nothing moves.
+  await still(page, { heldReads: scene.script === "screens" });
   return page;
 }
 
@@ -435,14 +438,14 @@ describe.skipIf(!asked)(
                 const key = scene.path.split("/").pop() ?? "";
                 const calls = MINE_CALLS.filter((call) => call.scene === key);
                 // Each call that ran or was refused is its own card.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  calls.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(calls.filter((call) => call.state !== "waiting").length);
                 const waiting = page.getByRole("region", {
                   name: "Waiting for your approval",
                 });
-                expect(
-                  await waiting
+                await expectSettled(() =>
+                  waiting
                     .locator(
                       "[data-slot=decision-card] figcaption > div > p:first-child",
                     )

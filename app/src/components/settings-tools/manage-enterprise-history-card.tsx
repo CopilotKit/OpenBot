@@ -74,14 +74,24 @@ function SourceMark({
   );
 }
 
-/** The card's tile mark: the source's own, or the screen's history mark before one is known. */
-function tileOf(source: HistorySyncSource | null): ComponentType<{
-  className?: string;
-}> {
+type Tile = ComponentType<{ className?: string }>;
+
+const TILES = new Map<HistorySyncSource, Tile>();
+
+/**
+ * The card's tile mark: the source's own, or the screen's history mark before one is known. Made
+ * once per source and kept: the cards call this while they render, and a new component each time
+ * would remount the mark on every render. Exported for its tests.
+ */
+export function tileOf(source: HistorySyncSource | null): Tile {
   if (!source) return IconHistory;
-  return function SourceTile() {
+  const made = TILES.get(source);
+  if (made) return made;
+  const tile = function SourceTile() {
     return <SourceMark className="size-4" source={source} />;
   };
+  TILES.set(source, tile);
+  return tile;
 }
 
 const asText = (value: unknown): string =>

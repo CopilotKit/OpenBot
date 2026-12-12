@@ -315,8 +315,9 @@ function keepWipe(computerId: string, wipe: Wipe): void {
  */
 if (typeof window !== "undefined")
   window.addEventListener("storage", (event) => {
-    if (!event.key?.startsWith(WIPED)) return;
-    const computerId = event.key.slice(WIPED.length);
+    const { key } = event;
+    if (!key?.startsWith(WIPED)) return;
+    const computerId = key.slice(WIPED.length);
     const wipe = wipeIn(event.newValue);
     if (!wipe) return;
     // What this page knew, not what storage holds now: that is already the new value.

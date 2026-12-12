@@ -18,6 +18,9 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -733,7 +736,7 @@ async function open(
       sheet = await stylesheet([...new Set(classes)]);
       css.set(key, sheet);
     }
-    await page.addStyleTag({ content: sheet });
+    await addStyle(page, sheet);
   };
   await style(`${screen.name}-${window.width}`);
   await page.evaluate(() => document.fonts.ready);
@@ -856,7 +859,8 @@ async function backdrop(page: Page) {
  * paragraph comes out sharp. So a WebKit screenshot of a dialog shows the page behind it dimmed and
  * unblurred, whatever this primitive does.
  */
-describe.skipIf(!asked)("a dialog's backdrop", () => {
+describe.concurrent.skipIf(!asked)("a dialog's backdrop", () => {
+  endWaitsAfterAll();
   const publish = SCREENS.find((screen) => screen.name === "publish-dialog");
   if (!publish) throw new Error("no publish dialog");
   for (const engine of engines)
@@ -887,7 +891,8 @@ describe.skipIf(!asked)("a dialog's backdrop", () => {
         }, 60_000);
 });
 
-describe.skipIf(!asked)("the team screens", () => {
+describe.concurrent.skipIf(!asked)("the team screens", () => {
+  endWaitsAfterAll();
   for (const screen of SCREENS) {
     if (screen.lookOnly && !shots) continue;
     for (const { engine, theme, window } of combinations(screen)) {
@@ -926,7 +931,7 @@ async function restyle(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
 }
 
@@ -951,7 +956,8 @@ const sidebarTeams = (page: Page) =>
  * there. The app's own Teams, from the menu under the person's name, is still the app's page. In
  * a wide window, where the sidebar is beside the page rather than a sheet over it.
  */
-describe.skipIf(!asked)("Teams opened from Admin", () => {
+describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
+  endWaitsAfterAll();
   const people = SCREENS.find((screen) => screen.name === "admin-people");
   const skills = SCREENS.find((screen) => screen.name === "skills-page-member");
   if (!people || !skills) throw new Error("no People or Skills screen");
@@ -963,10 +969,10 @@ describe.skipIf(!asked)("Teams opened from Admin", () => {
         const backToApp = page.getByRole("link", { name: "Back to app" });
         const inAdmin = async (path: string) => {
           expect(new URL(page.url()).pathname).toBe(path);
-          expect(await backToApp.isVisible()).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() => backToApp.isVisible()).toBe(true);
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
         };
         try {
           await sidebarTeams(page).click();
@@ -1007,8 +1013,8 @@ describe.skipIf(!asked)("Teams opened from Admin", () => {
         try {
           await restyle(app);
           expect(new URL(app.url()).pathname).toBe("/settings/teams");
-          expect(
-            await app
+          await expectSettled(() =>
+            app
               .getByRole("link", { name: /^Sales\b(?! EMEA)/ })
               .getAttribute("href"),
           ).toBe("/settings/teams/team_sales");
@@ -1030,12 +1036,12 @@ describe.skipIf(!asked)("Teams opened from Admin", () => {
           await page.getByText("For a team", { exact: true }).waitFor();
           await restyle(page);
           expect(new URL(page.url()).pathname).toBe("/admin/teams");
-          expect(
-            await page.getByRole("link", { name: "Back to app" }).isVisible(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: "Back to app" }).isVisible(),
           ).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
           await shoot(page, `flow-admin-teams-personal-${engine}-${theme}`);
         } finally {
           await page.close();

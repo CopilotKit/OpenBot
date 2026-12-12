@@ -6,12 +6,78 @@
  * workflow and a test file they reject; neither run had seen the other, and main went red.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { guards, isGuard, type OpenPull, sweepTargets } from "./guards-on-tip";
+import { parseBunOutput } from "./flaky-tests";
+import {
+  guards,
+  isGuard,
+  mustRun,
+  needsSetup,
+  type OpenPull,
+  relayed,
+  sweepTargets,
+} from "./guards-on-tip";
 
 // It starts real processes (git, to find the guards; scripts/test-timeouts.ts): 15 s, not bun's 5 s.
 setDefaultTimeout(15_000);
+
+describe("the guards' run, read by the flaky-test wrapper", () => {
+  test("names each test from the repository's root, and gives one set of counts for every slice", async () => {
+    // Real `bun test` output of two slices of a package that is not the root, as on GitHub Actions
+    // (each file's header a log group), as the guards' run passes it on to scripts/flaky-tests.ts.
+    const dir = mkdtempSync(join(tmpdir(), "guards-relay-"));
+    try {
+      writeFileSync(join(dir, "package.json"), "{}");
+      writeFileSync(
+        join(dir, "a.test.ts"),
+        'import { test, expect } from "bun:test";\ntest("holds", () => expect(1).toBe(1));\n',
+      );
+      writeFileSync(
+        join(dir, "b.test.ts"),
+        'import { test, expect } from "bun:test";\ntest("breaks", () => expect(1).toBe(2));\n',
+      );
+      const slice = async (file: string) => {
+        const proc = Bun.spawn(["bun", "test", `./${file}`], {
+          cwd: dir,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            CLAUDECODE: "",
+            AI_AGENT: "",
+            AGENT: "",
+            GITHUB_ACTIONS: "true",
+          },
+        });
+        const [out, err] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        return relayed("desktop", `${out}${err}`);
+      };
+      const one = await slice("a.test.ts");
+      const two = await slice("b.test.ts");
+      const run = parseBunOutput(
+        `${one.text}\n${two.text}\n 1 pass\n 1 fail\n`,
+      );
+      expect(run.tests.map((t) => [t.file, t.name, t.status])).toEqual([
+        ["desktop/a.test.ts", "holds", "pass"],
+        ["desktop/b.test.ts", "breaks", "fail"],
+      ]);
+      expect([one.counts, two.counts]).toEqual([
+        { pass: 1, fail: 0 },
+        { pass: 0, fail: 1 },
+      ]);
+      // One set of counts for the run, as the wrapper reads one.
+      expect(run.counts).toEqual({ pass: 1, fail: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 const ROOT = join(import.meta.dir, "..");
 const FIX = join(import.meta.dir, "fixtures/guards-on-tip");
@@ -111,6 +177,77 @@ describe("the guards are found, not listed", () => {
   });
 });
 
+describe("every test of CI's own code runs on main's tip", () => {
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "--", "*.test.ts", "*.test.tsx"],
+    {
+      cwd: ROOT,
+    },
+  )
+    .stdout.toString()
+    .split("\n")
+    .filter(Boolean);
+  const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+  const live = (file: string) => /\.live\.test\.|-live\.test\./.test(file);
+  test("every test under scripts/, at any depth, is a guard", () => {
+    const missing = listed.filter(
+      (file) =>
+        file.startsWith("scripts/") && !live(file) && !tests.includes(file),
+    );
+    expect(missing).toEqual([]);
+  });
+  // Found here on its own, from git and the code (its comments left out), not from the rule it
+  // checks: any test whose code names a path into .github/ or the repository's scripts/ runs here,
+  // or needs what only CI's suite gives it (a browser, helm, docker, a database).
+  test("every other test that reads .github/ or scripts/ is a guard, unless it needs more than bun", () => {
+    const names = (file: string, source: string) => {
+      const code = source
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "");
+      if (/\.github\/|["'`]\.github["'`]|["'`]scripts[/"'`]/.test(code))
+        return true;
+      // A relative path that climbs to the repository's root, then into scripts/.
+      for (const [, up] of code.matchAll(/["'`]((?:\.\.\/)+)scripts\//g))
+        if ((up as string).length / 3 === file.split("/").length - 1)
+          return true;
+      return false;
+    };
+    const missing = listed.filter((file) => {
+      if (file.startsWith("scripts/") || live(file) || tests.includes(file))
+        return false;
+      const source = read(file);
+      if (!names(file, source)) return false;
+      return !(/\.browser\.test\./.test(file) || needsSetup(source));
+    });
+    expect(missing).toEqual([]);
+  });
+  test("a new one is a guard the day it lands, wherever it is", () => {
+    expect(mustRun("scripts/release/new.test.ts", "expect(1).toBe(1);")).toBe(
+      true,
+    );
+    expect(
+      mustRun(
+        "app/tests/new.test.ts",
+        'readFileSync(join(ROOT, ".github/workflows/ci.yml"))',
+      ),
+    ).toBe(true);
+    expect(
+      mustRun("app/tests/new.test.ts", 'import { x } from "../../scripts/x";'),
+    ).toBe(true);
+    expect(
+      mustRun("app/tests/new.test.ts", 'import { x } from "../src/x";'),
+    ).toBe(false);
+    expect(
+      mustRun("app/tests/x.browser.test.ts", 'readFileSync(".github/x")'),
+    ).toBe(false);
+  });
+  // 11 December 2026: #3540's new import in a fetched script broke the backend's checks, and this
+  // test, which would have said so, was not in the run that let it merge.
+  test("the test of what other repositories fetch is one", () => {
+    expect(tests).toContain("scripts/fetched-by-other-repos.test.ts");
+  });
+});
+
 describe("which open pull requests a push to main sends back through the guards", () => {
   test("#3476 is run again, on every guard, when #3482 lands (it adds a test file the CI-of-CI set reads)", () => {
     const targets = sweepTargets(
@@ -118,33 +255,30 @@ describe("which open pull requests a push to main sends back through the guards"
       [open(3476, files(3476)), open(1, ["app/src/routes/settings.tsx"])],
       testsOf,
     );
-    expect(targets.map((t) => [t.pull.number, t.only])).toEqual([
-      [3476, undefined],
-      [1, undefined],
-    ]);
+    expect(targets.map((t) => t.pull.number)).toEqual([3476, 1]);
   });
-  test("after a product push, #3476 runs again on just its own guards, and product pull requests not at all", () => {
+  test("a push that changes a file the guards read without importing it runs every open pull request again", () => {
+    const targets = sweepTargets(
+      [".github/fetched-by-other-repos.json"],
+      [
+        open(3540, ["scripts/release-freeze.ts"]),
+        open(1, ["app/src/routes/settings.tsx"]),
+      ],
+      testsOf,
+    );
+    expect(targets.map((t) => t.pull.number)).toEqual([3540, 1]);
+  });
+  test("after a product push, the pull requests that change CI's files run again, and product ones not at all", () => {
     const targets = sweepTargets(
       ["app/src/routes/home.tsx"],
-      [open(3476, files(3476)), open(1, ["app/src/routes/settings.tsx"])],
+      [
+        open(3476, files(3476)),
+        open(3540, ["scripts/release-freeze.ts"]),
+        open(1, ["app/src/routes/settings.tsx"]),
+      ],
       testsOf,
     );
-    expect(targets.map((t) => t.pull.number)).toEqual([3476]);
-    expect(targets[0]?.only).toEqual(
-      expect.arrayContaining([
-        "scripts/ci-runners.test.ts",
-        "scripts/test-timeouts.test.ts",
-      ]),
-    );
-    expect(targets[0]?.only?.length).toBeLessThan(tests.length);
-  });
-  test("a change to a guard's module runs the guards that import it", () => {
-    const [target] = sweepTargets(
-      ["README.md"],
-      [open(1, ["scripts/browser-teardown.ts"])],
-      testsOf,
-    );
-    expect(target?.only).toEqual(["scripts/browser-teardown.test.ts"]);
+    expect(targets.map((t) => t.pull.number)).toEqual([3476, 3540]);
   });
   test("a product push and product pull requests start nothing", () => {
     expect(
@@ -165,12 +299,9 @@ describe("which open pull requests a push to main sends back through the guards"
     };
     expect(
       sweepTargets(["app/src/x.tsx"], [draft, fork, big, added], testsOf).map(
-        (t) => [t.pull.number, t.only],
+        (t) => t.pull.number,
       ),
-    ).toEqual([
-      [3, undefined],
-      [4, ["scripts/new.test.ts"]],
-    ]);
+    ).toEqual([3, 4]);
   });
 });
 
@@ -220,6 +351,17 @@ describe("guards.yml and guards-sweep.yml", () => {
     expect(run).toContain("git fetch --quiet --filter=blob:none origin main");
     expect(run).toMatch(/merge --quiet --no-edit "\$tip"/);
     expect(run).toContain("bun scripts/guards-on-tip.ts run");
+    // Every run runs every guard: no input or setting narrows it (11 December 2026, #3540).
+    const dispatch = (guardsWf.on.workflow_dispatch ?? {}) as {
+      inputs?: Record<string, unknown>;
+    };
+    expect(Object.keys(dispatch.inputs ?? {})).toEqual(["pull"]);
+    const guardStep = steps.find((s) =>
+      s.run?.includes("guards-on-tip.ts run"),
+    ) as { env?: Record<string, string> } | undefined;
+    expect(Object.keys(guardStep?.env ?? {})).toEqual(["PARALLEL"]);
+    const script = readFileSync(join(ROOT, "scripts/guards-on-tip.ts"), "utf8");
+    expect(script).not.toMatch(/process\.env\.ONLY|`only=/);
     expect(String(guardsWf.concurrency["cancel-in-progress"])).toContain(
       "github.ref != 'refs/heads/main'",
     );
@@ -233,7 +375,11 @@ describe("guards.yml and guards-sweep.yml", () => {
       "pull-requests": "read",
     });
     expect(guardsWf.permissions).toEqual({ contents: "read" });
-    expect(guardsWf.jobs.guards?.permissions).toBeUndefined();
+    // And the tests set aside, read once for the guards (.github/actions/flaky-tests-list).
+    expect(guardsWf.jobs.guards?.permissions).toEqual({
+      contents: "read",
+      issues: "read",
+    });
   });
   test("both run on Depot, by label, never a variable or a self-hosted pool", () => {
     for (const job of [guardsWf.jobs.guards, sweepWf.jobs.sweep]) {

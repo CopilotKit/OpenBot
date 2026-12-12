@@ -219,6 +219,33 @@ if [ -z "$MANAGED_AGENT_TOKEN" ]; then
 fi
 export MANAGED_AGENT_TOKEN
 
+# EVERY ENGINE REACHES ITS MODEL THROUGH THE SERVER'S MODEL GATEWAY, as in OpenBot Desktop, the
+# image and the Helm chart: the token the engines present there, generated once and kept in .env,
+# and the gateway's addresses on the Compose network (docker-compose.yml hands both to the server and
+# every engine). The gateway adds the AI connection's key to each call and the provider's cache
+# marks, so an engine that asks for no prompt cache of its own (Pydantic AI's, by default) still
+# reads its conversation back from the cache. Without them a Bot's engine called the provider with
+# the key in .env, marked nothing, and paid full price for its whole history on every step.
+MODEL_GATEWAY_TOKEN="$(setting MODEL_GATEWAY_TOKEN "")"
+if [ -z "$MODEL_GATEWAY_TOKEN" ]; then
+  SECRETS_ROTATED=true
+  MODEL_GATEWAY_TOKEN="$(openssl rand -hex 32)"
+  write_env_setting MODEL_GATEWAY_TOKEN "$MODEL_GATEWAY_TOKEN"
+  printf '\033[2m%s\033[0m\n' "Generated MODEL_GATEWAY_TOKEN and wrote it to .env."
+fi
+export MODEL_GATEWAY_TOKEN
+OPENBOT_MODEL_GATEWAY_URL="$(setting OPENBOT_MODEL_GATEWAY_URL "http://server:3001/api/model-provider")"
+MODEL_GATEWAY_OPENAI_URL="$(setting MODEL_GATEWAY_OPENAI_URL "$OPENBOT_MODEL_GATEWAY_URL/v1")"
+MODEL_GATEWAY_ANTHROPIC_URL="$(setting MODEL_GATEWAY_ANTHROPIC_URL "$OPENBOT_MODEL_GATEWAY_URL/anthropic")"
+export OPENBOT_MODEL_GATEWAY_URL MODEL_GATEWAY_OPENAI_URL MODEL_GATEWAY_ANTHROPIC_URL
+# Kept in .env beside the token, so a `docker compose up` by hand later hands the engines the token
+# and the addresses together: the token alone is a key the provider refuses.
+for name in OPENBOT_MODEL_GATEWAY_URL MODEL_GATEWAY_OPENAI_URL MODEL_GATEWAY_ANTHROPIC_URL; do
+  if ! grep -qE "^$name=" "$ROOT/.env"; then
+    write_env_setting "$name" "${!name}"
+  fi
+done
+
 # The secret a framework Bot presents when it calls a tool back through this server. The other
 # direction of the pair above: that one is the server proving itself to the Bot, this one is the Bot
 # proving itself to the server, and they are deliberately two different secrets.
@@ -307,12 +334,12 @@ identifies_as_openbot() {
     # A field of this server's own payload. A stray 200 does not carry it.
     server)
       curl -fsS --max-time 3 -H "$INSTALL_TOKEN_HEADER" "http://localhost:$port/api/copilotkit/info" 2>/dev/null \
-        | grep -q '"licenseStatus"'
+        | grep '"licenseStatus"' >/dev/null
       ;;
     # The app is static HTML with nothing to interrogate, so its title is the identity available.
     app)
       curl -fsS --max-time 3 "http://localhost:$port/" 2>/dev/null \
-        | grep -qi '<title>[^<]*OpenBot'
+        | grep -i '<title>[^<]*OpenBot' >/dev/null
       ;;
     # Compose services on dedicated loopback ports, answering a route named for this stack.
     *)
@@ -686,7 +713,7 @@ done
 # gateway's own address, as before, which each computer relays (COMPUTER_LOOPBACK_RELAYS above).
 # An Intelligence somewhere else is reached at its own address either way.
 GATEWAY_WS_URL="$(setting INTELLIGENCE_GATEWAY_WS_URL "")"
-if printf '%s' "$GATEWAY_WS_URL" | grep -qE '^[a-zA-Z][a-zA-Z0-9+.-]*://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)' \
+if printf '%s' "$GATEWAY_WS_URL" | grep -E '^[a-zA-Z][a-zA-Z0-9+.-]*://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)' >/dev/null \
    && [ -n "$(setting OPENBOT_PUBLIC_URL "")" ]; then
   export OPENBOT_GATEWAY_PROXY=on
   export OPENBOT_BROWSER_GATEWAY_WS_URL=""
@@ -747,7 +774,7 @@ wait_for_openbot "$SERVER_PORT" server 90
 has_table() {
   docker compose exec -T postgres \
     psql -U openbot -d openbot -tAc "select to_regclass('public.$1')" 2>/dev/null \
-    | grep -q "^$1$"
+    | grep "^$1$" >/dev/null
 }
 for table in agent_profiles agent_preferences; do
   for _ in $(seq 1 30); do

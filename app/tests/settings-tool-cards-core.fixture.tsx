@@ -13,7 +13,8 @@ import { answerTeamBots } from "./bots-api";
 
 /**
  * The cards OpenBot settings' read tools draw (`get_my_settings`, `get_my_bots`,
- * `get_organization_settings`, `where_do_i_change`, `how_do_i`), answered, refused, failed and still
+ * `get_organization_settings`, `get_openbot_update`, `where_do_i_change`, `how_do_i`), answered,
+ * refused, failed and still
  * running, as a page
  * of its own for settings-tool-cards-core.test.tsx to bundle and load in a real browser. Each is
  * drawn as the transcript draws it, from the call's name and the result as the server writes it.
@@ -284,11 +285,13 @@ const guideByHand = answered({
         "Choose **Settings**.",
         "Choose **AI providers** in the Settings sidebar.",
         "Under **Your AI**, press **Connect your AI**.",
+        "Choose **Sign in with my plan**, **Sign in** or **Use an API key**, and sign in or paste your key.",
       ],
       tool: null,
       doneBy: "byHand",
+      // The server's reason for a job done by signing in or by a key (BY_HAND_REASONS.sign_in_or_key).
       reason:
-        "It needs a key typed in, and keys never go through a conversation.",
+        "It's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
     },
   ],
 });
@@ -307,6 +310,20 @@ const guideSkillTool = answered({
     },
   ],
 });
+
+/** `get_openbot_update`'s output, as the server's tool answers it: getOpenBotUpdate's, and its screens. */
+function openbotUpdate(over: Record<string, unknown>): string {
+  return answered({
+    current: "1.2.10",
+    latest: "1.2.18",
+    updateAvailable: true,
+    security: false,
+    releaseNotesUrl: "https://open.bot/changelog",
+    checkedAt: "2026-12-11T09:00:00Z",
+    screens: [],
+    ...over,
+  });
+}
 
 const CALLS: {
   part: string;
@@ -333,6 +350,31 @@ const CALLS: {
     tool: "get_organization_settings",
     result:
       "Refused. Only an admin of this organization can do that, so your Bot can't do it for you.",
+  },
+  {
+    part: "update-newer",
+    tool: "get_openbot_update",
+    result: openbotUpdate({ security: false }),
+  },
+  {
+    part: "update-security",
+    tool: "get_openbot_update",
+    result: openbotUpdate({ security: true }),
+  },
+  {
+    part: "update-current",
+    tool: "get_openbot_update",
+    result: openbotUpdate({
+      current: "1.2.18",
+      updateAvailable: false,
+      security: false,
+    }),
+  },
+  {
+    part: "update-refused",
+    tool: "get_openbot_update",
+    result:
+      "Refused. This is OpenBot Cloud, which CopilotKit keeps up to date, so there is nothing for an admin to update.",
   },
   { part: "screens-done", tool: "where_do_i_change", result: screens },
   { part: "guide-done", tool: "how_do_i", result: guide },

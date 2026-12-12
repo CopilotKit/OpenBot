@@ -34,9 +34,10 @@ import {
   availableModelsQueryOptions,
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
+import { changesAnything, listChange } from "@/lib/list-change";
 import {
+  changeTeamModelsMutationOptions,
   deleteTeamModelsMutationOptions,
-  replaceTeamModelsMutationOptions,
 } from "@/lib/teams/mutations";
 import { type TeamSummary, teamModelsQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
@@ -192,8 +193,13 @@ function TeamModelsDialog({
   nameOf: (name: string) => string;
   onClose: () => void;
 }) {
-  const replace = useMutation(replaceTeamModelsMutationOptions(queryClient));
+  const replace = useMutation(changeTeamModelsMutationOptions(queryClient));
   const clear = useMutation(deleteTeamModelsMutationOptions(queryClient));
+  /*
+   * The list as the dialog opened on it, kept as it was: a save sends only what was ticked and
+   * unticked against it, never the list as read again since, which another admin may have changed.
+   */
+  const [opened] = useState<readonly string[]>(() => saved ?? []);
   const [selected, setSelected] = useState<string[]>([...(saved ?? [])]);
   const [search, setSearch] = useState("");
   const offered = new Set(allowed?.map((model) => model.name));
@@ -360,12 +366,19 @@ function TeamModelsDialog({
           </Button>
           <Button
             disabled={busy || chosen.length === 0}
-            onClick={() =>
+            onClick={() => {
+              /*
+               * Only the models ticked and unticked here, against the list the dialog opened with: a
+               * model another admin added or took off since stays as they left it. One the
+               * organization withdrew is unticked here, so saving takes it off, as the row says.
+               */
+              const change = listChange(opened, chosen);
+              if (!changesAnything(change)) return onClose();
               replace.mutate(
-                { teamId: team.id, models: chosen },
+                { teamId: team.id, change },
                 { onSuccess: onClose },
-              )
-            }
+              );
+            }}
             size="sm"
             type="button"
           >

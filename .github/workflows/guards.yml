@@ -1,16 +1,18 @@
 name: Guards on main's tip
 
 # A pull request's guards, on the pull request merged onto main as main is now
-# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree rather than its own code:
-# the CI-of-CI set (scripts/ci-of-ci.ts) and every test that walks the files. With no merge queue and
+# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree or CI's own files rather
+# than its own code: the CI-of-CI set (scripts/ci-of-ci.ts), every test that walks the files, every
+# test under scripts/, and every other test that reads .github/ or scripts/. With no merge queue and
 # no up-to-date rule, a pull request merges on a run against the main it branched from, so a guard
 # that landed since, or the files main gained since its own guard changed, first meet on main, which
 # goes red (11 December 2026, four times in one night).
 #
 # This is its own required check (.github/required-checks.json). It runs on the pull request's events,
 # and again, as a fresh run on the pull request's branch, whenever a push to main could change its
-# answer (guards-sweep.yml): every open pull request when main's guards change, and otherwise only
-# those that change a guard themselves. A newer run on the branch ends the older one.
+# answer (guards-sweep.yml). A newer run on the branch ends the older one, so a run never runs only
+# some of the guards: it would end a run of all of them and report the same check (11 December 2026,
+# #3540 merged on a run of 1 guard of 93).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,11 +22,6 @@ on:
         description: The pull request whose branch this runs on (guards-sweep.yml names it).
         required: true
         type: string
-      only:
-        description: Just these guards (the pull request's own, when main's did not change); empty runs every guard.
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -41,6 +38,10 @@ jobs:
     name: guards on main's tip
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # The tests set aside (.github/actions/flaky-tests-list).
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,11 +62,19 @@ jobs:
           echo "TIP=the pull request merged onto main at ${tip:0:9}" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - name: The packages
         run: timeout 5m bun install --frozen-lockfile --ignore-scripts
+      # The tests set aside, read once for this run's one job as ci.yml's `changes` reads them, and
+      # written where the guards' run reads them (scripts/flaky-tests.ts). A read that fails sets
+      # nothing aside, with a warning, and never fails the job. The step that runs the guards holds
+      # no token.
+      - name: The tests set aside
+        uses: $/.github/actions/flaky-tests-list
+      # Under scripts/flaky-tests.ts, as every other test step: a guard's test that fails runs once
+      # more, on its own in a fresh process, and one set aside runs but does not fail the check. Before
+      # 12 Dec 2026 this was the one test step that ran bare, so one flake here failed the check.
       - name: The guards
         env:
           PARALLEL: "4"
-          ONLY: ${{ inputs.only }}
-        run: bun scripts/guards-on-tip.ts run
+        run: bun scripts/flaky-tests.ts run -- bun scripts/guards-on-tip.ts run --retry=1

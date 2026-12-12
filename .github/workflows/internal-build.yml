@@ -63,6 +63,10 @@ jobs:
       manifest_artifact: ${{ needs.images.outputs.manifest-artifact }}
       retention_days: 30
       platforms: '["macos","windows"]'
+    permissions:
+      contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # One link per installer, so nobody has to dig through the run page for them. The CLI and Node
   # versions are already in each desktop leg's own summary.

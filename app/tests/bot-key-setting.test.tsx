@@ -210,7 +210,7 @@ test("whoever manages a Bot adds its key on a screen of its own, and Setup says 
   // One write, carrying the key as the Authorization header, and the address left as it is.
   expect(patches).toHaveLength(1);
   expect(patches[0]?.auth).toEqual({ header: "Authorization", value: SECRET });
-  expect(patches[0]?.endpoint).toBe("");
+  expect(patches[0]?.endpoint).toBeUndefined();
   // Back on Setup, which reads the server's answer.
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/bots/${BOT.id}/setup`),

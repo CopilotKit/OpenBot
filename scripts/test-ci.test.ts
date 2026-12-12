@@ -44,6 +44,9 @@ async function runBun(directory: string, script: string, args: string[] = []) {
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.TEST_SHARD;
   delete env.TEST_COUNT_DIR;
+  // The run CI makes, even inside a Date bomb time-of-day leg, which runs one test process at a time
+  // (scripts/test-ci-lanes.ts, laneSchedule).
+  delete env.DATE_BOMB_AT;
   const proc = Bun.spawn(["bun", script, ...args], {
     cwd: directory,
     env,
@@ -110,6 +113,133 @@ test("preserves the child stderr tail before returning the child status", async 
   expect(fixedWrapper.stdout).toContain(
     'error: script "test" exited with code 7',
   );
+});
+
+test("CI runs the suite's files side by side, each in a worker process of its own", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "openbot-test-ci-parallel-"));
+  createdDirectories.push(directory);
+  await writeFile(
+    join(directory, "package.json"),
+    JSON.stringify({ scripts: { test: "bun test" } }),
+  );
+  await mkdir(join(directory, "ran"));
+  // Each file waits until the other has started, so the run passes only if both are running at once.
+  for (const name of ["first", "second"]) {
+    const other = name === "first" ? "second" : "first";
+    await writeFile(
+      join(directory, `${name}.test.ts`),
+      `import {expect,test} from "bun:test";
+import {existsSync,writeFileSync} from "node:fs";
+test("${name} runs beside ${other}", async () => {
+  writeFileSync("ran/${name}", JSON.stringify({pid: process.pid, worker: process.env.BUN_TEST_WORKER_ID ?? null}));
+  const deadline = Date.now() + 10_000;
+  while (!existsSync("ran/${other}") && Date.now() < deadline) await Bun.sleep(20);
+  expect(existsSync("ran/${other}")).toBe(true);
+});`,
+    );
+  }
+  const result = await runBun(directory, join(import.meta.dir, "test-ci.ts"), [
+    "--shard=1/1",
+  ]);
+  expect(result.exitCode).toBe(0);
+  expect(result.stderr).toContain("2 tests ran in shard 1/1");
+  const ran = await Promise.all(
+    ["first", "second"].map(async (name) =>
+      JSON.parse(await readFile(join(directory, "ran", name), "utf8")),
+    ),
+  );
+  expect(ran[0].pid).not.toBe(ran[1].pid);
+  expect(ran[0].worker).not.toBeNull();
+  expect(ran[1].worker).not.toBeNull();
+  expect(ran[0].worker).not.toBe(ran[1].worker);
+});
+
+// Under `bun test --parallel`, a test's timeout makes Bun 1.4.3 kill every child process the file
+// started, one started at its top level for all its tests too (oven-sh/bun#46373): one slow test
+// takes the browser or server every later test of the file needs. scripts/test-ci-lanes.ts finds
+// such a file from its code and runs it in a serial lane of plain `bun test`, beside the parallel one.
+test("a file whose tests share a child process runs in the serial lane, where a timeout leaves the child running", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "openbot-test-ci-lanes-"));
+  createdDirectories.push(directory);
+  await writeFile(
+    join(directory, "package.json"),
+    JSON.stringify({ scripts: { test: "bun test" } }),
+  );
+  await mkdir(join(directory, "ran"));
+  await writeFile(
+    join(directory, "shared.test.ts"),
+    `import {afterAll,expect,test} from "bun:test";
+import {existsSync,writeFileSync} from "node:fs";
+const server = Bun.spawn(["sleep", "30"]);
+afterAll(() => server.kill());
+test("records where it runs, while the parallel lane runs", async () => {
+  writeFileSync("ran/shared", JSON.stringify({worker: process.env.BUN_TEST_WORKER_ID ?? null}));
+  const deadline = Date.now() + 10_000;
+  while (!existsSync("ran/plain") && Date.now() < deadline) await Bun.sleep(20);
+  expect(existsSync("ran/plain")).toBe(true);
+});
+test("an unrelated test runs past its timeout", async () => { await Bun.sleep(1_000); }, 50);
+test("the child the file's tests share is still running", () => {
+  const state = server.signalCode ?? (server.exitCode === null ? "running" : "exited");
+  writeFileSync("ran/shared-child", state);
+  expect(state).toBe("running");
+});`,
+  );
+  await writeFile(
+    join(directory, "plain.test.ts"),
+    `import {expect,test} from "bun:test";
+import {writeFileSync} from "node:fs";
+test("runs in a worker", () => {
+  writeFileSync("ran/plain", JSON.stringify({worker: process.env.BUN_TEST_WORKER_ID ?? null}));
+  expect(1).toBe(1);
+});`,
+  );
+  // The timeout is the situation under test, not a failure of the run: set aside as an open
+  // flaky-test issue would set it aside.
+  await writeFile(
+    join(directory, "quarantine.json"),
+    JSON.stringify({
+      tests: {
+        "an unrelated test runs past its timeout": {
+          number: 0,
+          url: "https://example.invalid/set-aside-by-this-test",
+        },
+      },
+    }),
+  );
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    FLAKY_TESTS_QUARANTINE: join(directory, "quarantine.json"),
+  };
+  for (const name of [
+    "TEST_SHARD",
+    "TEST_COUNT_DIR",
+    "BUN_TEST_WORKER_ID",
+    "GITHUB_STEP_SUMMARY",
+    // The lanes CI runs, even inside a Date bomb time-of-day leg (laneSchedule).
+    "DATE_BOMB_AT",
+  ])
+    delete env[name];
+  const proc = Bun.spawn(
+    ["bun", join(import.meta.dir, "test-ci.ts"), "--shard=1/1"],
+    { cwd: directory, env, stdout: "pipe", stderr: "pipe" },
+  );
+  const [, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  expect({ exitCode, stderr: exitCode === 0 ? "" : stderr }).toEqual({
+    exitCode: 0,
+    stderr: "",
+  });
+  expect(await readFile(join(directory, "ran", "shared-child"), "utf8")).toBe(
+    "running",
+  );
+  const where = async (name: string) =>
+    JSON.parse(await readFile(join(directory, "ran", name), "utf8")).worker;
+  expect(await where("shared")).toBeNull();
+  expect(await where("plain")).not.toBeNull();
 });
 
 test("CI discovery runs production tests without importing Workbench or fake-native tests", async () => {

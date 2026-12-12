@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-08",
+  "checkedAt": "2026-12-12",
   "engines": {
     "agent-adk": {
       "clients": {
@@ -26,7 +26,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -42,6 +42,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -77,20 +78,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -119,7 +128,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -135,6 +144,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -169,20 +179,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -211,7 +229,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -233,6 +251,7 @@
             "gemini-4-argon": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-4-carbon": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-4-hydrogen": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
+            "gemini-4-neon": "Not offered: this engine's client is refused gemini-4-carbon, of the same line: litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-decision-1": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-flash-latest": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-flash-lite-latest": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
@@ -262,20 +281,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -298,6 +325,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -338,7 +366,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         }
       }
@@ -368,7 +396,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -384,6 +412,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -420,20 +449,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -442,7 +479,7 @@
       "clients": {
         "ag-ui-langgraph": "0.0.45",
         "anthropic": "2.10.0",
-        "codex-client": "0.167.0",
+        "codex-client": "0.177.3",
         "google-genai": "2.34.0",
         "langchain-anthropic": "1.7.10",
         "langchain-core": "1.8.2",
@@ -469,7 +506,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "chatgpt": {
@@ -484,7 +521,8 @@
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-sol",
+            "gpt-6.3-astra"
           ],
           "refused": {}
         },
@@ -501,6 +539,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -535,20 +574,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -582,7 +629,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -598,6 +645,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -633,20 +681,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -676,7 +732,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -692,6 +748,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -727,20 +784,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -769,7 +834,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -785,6 +850,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -820,20 +886,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -862,7 +936,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -878,6 +952,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -914,20 +989,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -956,7 +1039,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -978,6 +1061,7 @@
             "gemini-4-argon": "An internal error has occurred while streaming events.",
             "gemini-4-carbon": "An internal error has occurred while streaming events.",
             "gemini-4-hydrogen": "An internal error has occurred while streaming events.",
+            "gemini-4-neon": "Not offered: this engine's client is refused gemini-4-carbon, of the same line: An internal error has occurred while streaming events.",
             "gemini-decision-1": "An internal error has occurred while streaming events.",
             "gemini-flash-latest": "An internal error has occurred while streaming events.",
             "gemini-flash-lite-latest": "An internal error has occurred while streaming events.",
@@ -1007,20 +1091,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -1050,7 +1142,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -1072,6 +1164,7 @@
             "gemini-4-argon": "status_code: 404, model_name: gemini-4-argon, body:",
             "gemini-4-carbon": "status_code: 404, model_name: gemini-4-carbon, body:",
             "gemini-4-hydrogen": "status_code: 404, model_name: gemini-4-hydrogen, body:",
+            "gemini-4-neon": "Not offered: this engine's client is refused gemini-4-carbon, of the same line: status_code: 404, model_name: gemini-4-carbon, body:",
             "gemini-decision-1": "status_code: 404, model_name: gemini-decision-1, body:",
             "gemini-flash-latest": "status_code: 404, model_name: gemini-flash-latest, body:",
             "gemini-flash-lite-latest": "status_code: 404, model_name: gemini-flash-lite-latest, body:",
@@ -1101,20 +1194,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -1143,7 +1244,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -1159,6 +1260,7 @@
             "gemini-3.8-flash",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
             "gemini-pro-latest"
@@ -1194,20 +1296,28 @@
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-6-astra",
+            "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
-            "gpt-6.2-sol"
+            "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol",
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }
@@ -1237,7 +1347,7 @@
             "claude-sonnet-5-5"
           ],
           "refused": {
-            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22"
+            "claude-opus-4-5-20251101": "This model is no longer available to new users, by its provider's catalogue (2027-01-22): lifecycle: deprecated, closed to new adopters; deprecated_at 2026-11-23, retires_at 2027-01-22; replacement: `claude-opus-5-5`"
           }
         },
         "google": {
@@ -1293,22 +1403,26 @@
             "gpt-6-astra",
             "gpt-6-astra-healthcare",
             "gpt-6-luna",
+            "gpt-6-luna-healthcare",
             "gpt-6-sol",
             "gpt-6.1-sol",
             "gpt-6.1-sol-healthcare",
             "gpt-6.1-terra",
+            "gpt-6.1-terra-healthcare",
             "gpt-6.2-astra",
             "gpt-6.2-astra-healthcare",
             "gpt-6.2-sol",
-            "gpt-6.2-sol-healthcare"
+            "gpt-6.2-sol-healthcare",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-healthcare"
           ],
           "refused": {
-            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11",
-            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): shutdown_date 2026-12-11"
+            "gpt-5": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "gpt-5-mini": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.1-terra`",
+            "gpt-5-nano": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6-luna`",
+            "gpt-5-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API",
+            "o3": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol`",
+            "o3-pro": "This model has been retired, by its provider's catalogue (2026-12-11): not in OpenAI's model list (GET /v1/models); deprecations page: Dec 11, 2026; replacement: `gpt-6.2-sol` (`reasoning.mode: pro`) in the Responses API"
           }
         }
       }

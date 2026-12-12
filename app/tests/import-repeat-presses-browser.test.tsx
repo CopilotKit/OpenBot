@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { bundle } from "./artifacts-screens.harness";
 import { answerBotsList } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
@@ -14,6 +15,7 @@ import {
   shows,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Pressed 2, 3 or 50 times, a write is made once. The import's drop, Add to memory, a project's
@@ -450,13 +452,17 @@ const landed = (page: Page) =>
     () => document.querySelector("[data-landed]")?.textContent?.trim() ?? "",
   );
 
+/** Until the page has landed on `what`. */
 async function landedOn(page: Page, what: string) {
-  const until = Date.now() + 6_000;
-  while (Date.now() < until) {
-    if ((await landed(page)) === what) return true;
-    await Bun.sleep(25);
-  }
-  return false;
+  let last = "";
+  await waitUntil(
+    async () => {
+      last = await landed(page);
+      return last === what;
+    },
+    () => `the page to land on ${what} (it is on ${JSON.stringify(last)})`,
+    { every: 25 },
+  );
 }
 
 /** The writes a path got, keyed or not, every one the page sent. */
@@ -471,8 +477,22 @@ const keysTo = (server: Server, method: string, path: string) =>
 
 describe.skipIf(!asked)("a write pressed again and again is made once", () => {
   for (const engine of engines) {
-    const open = (server: Server, path: string, ready: string) =>
-      openScreen({ browser: browserOf(engine), script, server, path, ready });
+    const open = async (server: Server, path: string, ready: string) => {
+      const page = await openScreen({
+        browser: browserOf(engine),
+        script,
+        server,
+        path,
+        ready,
+      });
+      // Let go and closed when the test ends, however it ends: a wait that never ends never
+      // reaches its `finally`.
+      atTestEnd(async () => {
+        server.releaseAll();
+        await page.close();
+      });
+      return page;
+    };
 
     test(`an export dropped again and again is one import, and the same file in another tab is the same import, in ${engine}`, async () => {
       const server = new Server();
@@ -484,7 +504,7 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
       let second: Page | null = null;
       try {
         await dropAtOnce(first);
-        expect(await landedOn(first, "Import aim_1")).toBe(true);
+        await landedOn(first, "Import aim_1");
         expect(sentTo(server, "POST", "/assistant-imports")).toHaveLength(1);
         expect(server.imports.size).toBe(1);
         expect(server.imports.get("aim_1")?.status).toBe("importing");
@@ -496,7 +516,7 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
           "Drop your zip file here",
         );
         await dropAtOnce(second, 3);
-        expect(await landedOn(second, "Import aim_1")).toBe(true);
+        await landedOn(second, "Import aim_1");
         const keys = keysTo(server, "POST", "/assistant-imports");
         expect(keys).toHaveLength(2);
         expect(new Set(keys).size).toBe(1);
@@ -529,16 +549,15 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
         server.writes = deferred();
         await dropAtOnce(first, 2);
         await dropAtOnce(second, 2);
-        const until = Date.now() + 4_000;
-        while (sentTo(server, "POST", "/assistant-imports").length < 2) {
-          if (Date.now() > until)
-            throw new Error("the second tab sent nothing");
-          await Bun.sleep(25);
-        }
+        await waitUntil(
+          () => sentTo(server, "POST", "/assistant-imports").length >= 2,
+          "the second tab to send its import",
+          { every: 25 },
+        );
         server.writes.release();
         server.writes = null;
-        expect(await landedOn(first, "Import aim_1")).toBe(true);
-        expect(await landedOn(second, "Import aim_1")).toBe(true);
+        await landedOn(first, "Import aim_1");
+        await landedOn(second, "Import aim_1");
         expect(server.imports.size).toBe(1);
         expect(new Set(keysTo(server, "POST", "/assistant-imports")).size).toBe(
           1,
@@ -582,10 +601,12 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
         expect(await alerts(page)).toEqual([SEVERAL_PEOPLE]);
         // Sending the same file again can't change it: no Try again, and the drop box stays for
         // another file.
-        expect(
-          await page.getByRole("button", { name: "Try again" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Try again" }).count(),
         ).toBe(0);
-        expect(await page.locator("[data-slot=export-drop]").count()).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-slot=export-drop]").count(),
+        ).toBe(1);
         expect(await landed(page)).toBe("");
       } finally {
         server.releaseAll();
@@ -652,7 +673,7 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
       try {
         await page.getByLabel("Answer", { exact: true }).fill(PROJECT_ANSWER);
         await pressAtOnce(page, { button: "Add name and instructions" });
-        expect(await landedOn(page, "Import aim_p")).toBe(true);
+        await landedOn(page, "Import aim_p");
         expect(
           sentTo(
             server,
@@ -699,7 +720,7 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
         await page.getByRole("button", { name: "Disconnect" }).click();
         await page.getByRole("dialog").waitFor();
         await pressAtOnce(page, { dialogButton: "Disconnect" });
-        expect(await landedOn(page, "Enterprise history")).toBe(true);
+        await landedOn(page, "Enterprise history");
         expect(sentTo(server, "DELETE", SYNC)).toHaveLength(1);
         expect(await alerts(page)).toEqual([]);
       } finally {

@@ -24,8 +24,8 @@ import {
   getUpdateBotMockHandler,
 } from "@/lib/api/generated/bots/bots.msw";
 import {
-  updateBotBodyOneInstructionsMax,
-  updateBotBodyOneRoleDescriptionMax,
+  updateBotBodyInstructionsMax,
+  updateBotBodyRoleDescriptionMax,
 } from "@/lib/api/generated/bots/bots.zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
@@ -83,7 +83,8 @@ const server = setupServer(
       ...stored,
       name: body.name ?? stored.name,
       title: body.title ?? stored.title,
-      roleDescription: body.roleDescription,
+      // As the server keeps it: a field the change leaves out stays as stored.
+      roleDescription: body.roleDescription ?? stored.roleDescription,
       ...(body.instructions === undefined
         ? {}
         : { instructions: body.instructions }),
@@ -154,8 +155,8 @@ async function save(
 }
 
 test("the form holds a Bot's instructions to the API's limit", () => {
-  expect(updateBotBodyOneRoleDescriptionMax).toBe(5000);
-  expect(updateBotBodyOneInstructionsMax).toBe(5000);
+  expect(updateBotBodyRoleDescriptionMax).toBe(5000);
+  expect(updateBotBodyInstructionsMax).toBe(5000);
   const { roleDescription, instructions } = agentFormSchema.shape;
   for (const field of [roleDescription, instructions.unwrap()]) {
     expect(field.safeParse("r".repeat(4999)).success).toBe(true);

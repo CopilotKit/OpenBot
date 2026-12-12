@@ -34,6 +34,8 @@ on:
 
 permissions:
   contents: read
+  # To read the tests set aside (the open flaky-test issues). Every caller grants it too.
+  issues: read
 
 # The identity this build updates from, compiled into the app (`updates.rs`). The same expressions
 # desktop.yml uses; a called workflow does not inherit its caller's `env`.
@@ -55,6 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platforms) }}
+        # One value: the test steps below are shared with `tests`, and each picks its job by group.
+        group: [build]
     steps:
       # A caller can only pass a string, so refuse a channel desktop-version.ts would not know
       # before spending a build on it.
@@ -89,7 +93,7 @@ jobs:
       # setup-bun fails instead of downloading Bun (see the startup job in ci.yml).
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: ${{ inputs.channel == 'release' || runner.os == 'Windows' }}
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
@@ -395,6 +399,8 @@ jobs:
           print(f"Verified packaged Mac version: {build['version']}")
           PY
       # Frontend assets and platform dependencies are ready after the packaged build.
+      # On Windows these steps run beside this build instead, in `tests` below, and are skipped here
+      # (each step's condition reads `matrix.group`: `build` here, `rust` or `window` there).
       # Include main.rs regressions as well as lib.rs; ignored live tests remain opt-in. The ones
       # that need the runner's Docker run beside this build, in desktop.yml's live jobs.
       # Every Rust test step runs under scripts/flaky-tests.ts (`--rerun cargo`): libtest has no
@@ -404,15 +410,18 @@ jobs:
       # (an open `flaky-test` issue) does not fail it. `--no-fail-fast`: every binary runs, so every
       # failure is known. (cargo-nextest, which retries by itself, runs each test in a process of
       # its own, where the suite's in-process locks, such as port 1455's, hold nothing.)
-      - name: Rust regression tests
+      - &rust-tests
+        name: Rust regression tests
+        if: matrix.platform != 'windows' || matrix.group == 'rust'
         run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --no-fail-fast --lib --bins
         working-directory: desktop/src-tauri
       # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
       # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
       # persistent cookie stores, which no mock has. Against the OpenBot stand-in, with a debug build
       # (its test seams are debug-only) under an identifier and a home of its own.
-      - name: Window sign-in survives a quit and a relaunch
-        if: matrix.platform == 'macos' || matrix.platform == 'windows'
+      - &window-sign-in
+        name: Window sign-in survives a quit and a relaunch
+        if: matrix.platform == 'macos' || matrix.group == 'window'
         shell: bash
         working-directory: desktop/src-tauri
         timeout-minutes: 20
@@ -426,8 +435,9 @@ jobs:
           # Relative: the test runs in this folder, and a Windows path is not bash's.
           OPENBOT_E2E_APP="$app" bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- \
             cargo test --locked --lib window_e2e -- --ignored --nocapture
-      - name: Keep the window sign-in run's logs
-        if: failure() && (matrix.platform == 'macos' || matrix.platform == 'windows')
+      - &window-sign-in-logs
+        name: Keep the window sign-in run's logs
+        if: failure() && (matrix.platform == 'macos' || matrix.group == 'window')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: window-e2e-logs-${{ matrix.platform }}
@@ -436,19 +446,23 @@ jobs:
       # The binary run as the Recorder's browsers run it: the native messaging host Chrome starts, and
       # the install that writes its manifests. The host name and extension id come from
       # shared/recorder-extension.json, which the Rust reads at compile time.
-      - name: Recorder native host tests
+      - &recorder-host
+        name: Recorder native host tests
+        if: matrix.platform != 'windows' || matrix.group == 'window'
         run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --test recorder_host
         working-directory: desktop/src-tauri
       # Only a release build is a GUI-subsystem executable on Windows, and only a release build proves
       # the debug-only test seam is absent.
-      - name: Recorder native host tests (release)
-        if: matrix.platform == 'windows'
+      - &recorder-host-release
+        name: Recorder native host tests (release)
+        if: matrix.group == 'window'
         run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --release --test recorder_host
         working-directory: desktop/src-tauri
       # Hosted Windows runners are administrators. Exercise setup again with an actual Users-only
       # account: DISM's feature reads worked as CI's administrator but refused ordinary app users.
-      - name: Windows standard-user setup regression
-        if: matrix.platform == 'windows'
+      - &windows-standard-user
+        name: Windows standard-user setup regression
+        if: matrix.group == 'rust'
         shell: pwsh
         working-directory: desktop/src-tauri
         run: |
@@ -478,3 +492,95 @@ jobs:
             desktop/build-version.json
           if-no-files-found: error
           retention-days: ${{ inputs.retention_days }}
+
+  # Windows' Rust tests, beside its installer build rather than after it. In one job the two ran one
+  # after the other for 12 minutes, the longest leg of every desktop pull request (the Mac's took 5.5
+  # and Linux's 4.7, measured 12 Dec 2026). None of the tests reads the installer: each builds what it
+  # runs, debug or release, from the same tree. Tauri's own pipeline guide builds each platform in a
+  # job of its own (https://v2.tauri.app/distribute/pipelines/github/), and a job per independent check
+  # is how GitHub runs work side by side. Two groups, so neither half waits on the other: `rust` (the
+  # library and binary tests, and the standard-user setup that reuses their test binary) and `window`
+  # (the real window's sign-in, which needs its own debug app, and the Recorder's native host, debug
+  # and release). The Mac and Linux keep their tests in their build job: neither is the long pole,
+  # and Mac runners are the scarce pool a release already waits on.
+  tests:
+    name: tests (windows, ${{ matrix.group }})
+    if: contains(fromJSON(inputs.platforms), 'windows')
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16' }}
+    timeout-minutes: 40 # usually about 5 minutes; the window test alone may take 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows]
+        group: [rust, window]
+    steps:
+      - name: Check the channel
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          case "$CHANNEL" in
+            internal|release) ;;
+            *) echo "::error::channel must be internal or release, got '$CHANNEL'"; exit 1 ;;
+          esac
+      # The whole history, as the build: the build version is numbered by the commit count.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the runner image's tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo npm tar 7z cygpath curl sha256sum cut grep mktemp uname jq
+      # The same cache rules as the build above: none for a release, no cached Bun on Windows.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: ${{ inputs.channel == 'release' || runner.os == 'Windows' }}
+      - name: Rust stable
+        shell: bash
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      # A cache of its own per group: each builds different profiles (the window group a debug app
+      # and a release test), and one key shared with the installer build would hold whichever saved
+      # last.
+      - if: inputs.channel != 'release'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+          key: ${{ matrix.platform }}-tests-${{ matrix.group }}
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - name: The tests set aside
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          list="$RUNNER_TEMP/flaky-tests-quarantine.json"
+          bun scripts/flaky-tests.ts quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
+      # What the build above gives `tauri build` before it compiles: the build version, and the web
+      # assets the crate embeds at compile time (tauri.conf.json's frontendDist, written by
+      # beforeBuildCommand). No CLI, helper or pinned manifest: the tests build unpinned.
+      - name: Prepare build version
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: bun scripts/desktop-version.ts "$CHANNEL"
+        working-directory: desktop
+      - name: Build the web assets the app embeds
+        run: bun run build
+        working-directory: desktop
+      # The same steps as the build job's, each run where its condition says (see the app job).
+      - *rust-tests
+      - *windows-standard-user
+      - *window-sign-in
+      - *window-sign-in-logs
+      - *recorder-host
+      - *recorder-host-release

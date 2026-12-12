@@ -1,13 +1,28 @@
 /**
  * The one bounded retry for every HTTP request a CI script makes to something outside the runner
- * (GitHub's API, a registry, a release asset, another project's published file).
+ * (GitHub's API, a registry, a release asset, another project's published file), and the one place
+ * a CI script's `fetch` meets a rate limit. scripts/gh.sh is the same for the `gh` CLI.
  *
  * A download in CI failed to connect once on 10 Dec 2026 and turned a main branch red. A request
- * that throws (refused, reset, timed out, DNS) or answers 408, 429 or 5xx is tried again, five
- * tries in all, waiting 1, 2, 4 and 8 seconds between them; any other answer, good or bad, is
- * returned as it is for the caller to judge. After the last try the last error is thrown, or the
- * last answer returned, so a caller that needs the request still fails. scripts/ci-downloads.test.ts
- * holds every CI script to it.
+ * that throws (refused, reset, timed out, DNS) or answers 408 or 5xx is tried again, five tries in
+ * all, waiting 1, 2, 4 and 8 seconds between them; any other answer, good or bad, is returned as it
+ * is for the caller to judge. After the last try the last error is thrown, or the last answer
+ * returned, so a caller that needs the request still fails. scripts/ci-downloads.test.ts holds every
+ * CI script to it.
+ *
+ * A RATE LIMIT (a 429, or a 403 that says so) is waited out as GitHub documents it
+ * (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api, read 11 Dec
+ * 2026), and as OpenAI's, Anthropic's and Google's APIs ask too: `retry-after` when given; with the
+ * hour's requests spent (`x-ratelimit-remaining: 0`), until `x-ratelimit-reset`; otherwise at least
+ * a minute, doubling. A second later, as this did before, only spends tries (the primary limit's
+ * reset can be most of an hour away) and, GitHub warns, can get the token banned. Every wait
+ * together is capped (`maxRateLimitWaitMs`, default GH_RATE_LIMIT_MAX_WAIT seconds or 900); past
+ * it the rate-limited answer is returned, which `rateLimited` names for the caller.
+ *
+ * THE RESERVE. A low-priority caller (a scheduled sweep) keeps RESERVE_PERCENT of the token's
+ * hourly limit for the checks people wait on: `belowReserve` reads it from any GitHub answer's
+ * headers, so the sweep and its watches share one rule, a share of the reported limit (a bigger
+ * plan scales), not a count of their own.
  */
 export type Fetcher = (
   input: string | URL,
@@ -21,9 +36,113 @@ export type RetryOptions = {
   timeoutMs?: number;
   fetcher?: Fetcher;
   wait?: (ms: number) => Promise<void>;
+  /** The most milliseconds every rate-limit wait together may take; 0 never waits. */
+  maxRateLimitWaitMs?: number;
+  /** The clock, in seconds, a reset is measured from. */
+  nowSeconds?: () => number;
 };
 
-const RETRIED = new Set([408, 429, 500, 502, 503, 504, 522, 524]);
+const RETRIED = new Set([408, 500, 502, 503, 504, 522, 524]);
+
+/** The share of the token's hourly limit a scheduled sweep leaves for the checks people wait on. */
+export const RESERVE_PERCENT = 30;
+
+/** The rate-limit count an answer of GitHub's carries (`x-ratelimit-*`), when it carries one. */
+export type Quota = {
+  remaining: number;
+  limit: number;
+  /** Epoch seconds. */
+  reset: number;
+  resource?: string;
+};
+
+export function quotaOf(
+  headers: Headers | Record<string, string>,
+): Quota | undefined {
+  const get = (name: string) =>
+    headers instanceof Headers
+      ? headers.get(name)
+      : (headers[name] ?? headers[name.toLowerCase()]);
+  const remaining = Number(get("x-ratelimit-remaining") ?? Number.NaN);
+  const limit = Number(get("x-ratelimit-limit") ?? Number.NaN);
+  if (!Number.isFinite(remaining) || !Number.isFinite(limit) || limit <= 0)
+    return undefined;
+  return {
+    remaining,
+    limit,
+    reset: Number(get("x-ratelimit-reset") ?? 0),
+    resource: get("x-ratelimit-resource") ?? undefined,
+  };
+}
+
+/** Under the reserve: fewer than `percent` of the limit left. Unknown is never under. */
+export function belowReserve(
+  quota: Quota | undefined,
+  percent = RESERVE_PERCENT,
+): boolean {
+  return quota !== undefined && quota.remaining * 100 < percent * quota.limit;
+}
+
+/** Why a call is not made: the hour's count, the reserve, and when it resets. */
+export function reserveText(quota: Quota, percent = RESERVE_PERCENT): string {
+  return `the token has ${quota.remaining} of its ${quota.limit} requests left this hour, under the ${percent}% kept for the checks people wait on`;
+}
+
+/**
+ * How long to wait, in seconds, before calling again when an answer is a rate limit, in GitHub's
+ * documented order: `retry-after` when it is given; `x-ratelimit-reset` when the quota is spent
+ * (`x-ratelimit-remaining: 0`); otherwise at least a minute, doubling with each retry (`attempt`
+ * from 0). A 403 or 429 that is neither (a 403 for want of permission) is not a rate limit:
+ * undefined.
+ */
+export function rateLimitWait(
+  status: number,
+  headers: Record<string, string>,
+  body: string,
+  attempt: number,
+  nowSeconds: number,
+): number | undefined {
+  if (status !== 403 && status !== 429) return undefined;
+  const after = Number(headers["retry-after"]);
+  if (headers["retry-after"] !== undefined && Number.isFinite(after))
+    return Math.max(after, 1);
+  if (headers["x-ratelimit-remaining"] === "0") {
+    const reset = Number(headers["x-ratelimit-reset"]);
+    if (Number.isFinite(reset)) return Math.max(reset - nowSeconds, 1);
+  }
+  if (status === 429 || /rate limit|abuse detection/i.test(body))
+    return 60 * 2 ** attempt;
+  return undefined;
+}
+
+/** Whether an answer is a rate limit (after fetchWithRetry waited all it may). */
+export async function rateLimited(response: Response): Promise<boolean> {
+  if (response.status !== 403 && response.status !== 429) return false;
+  const body = await response
+    .clone()
+    .text()
+    .catch(() => "");
+  return (
+    rateLimitWait(response.status, headersOf(response.headers), body, 0, 0) !==
+    undefined
+  );
+}
+
+/** A response's headers as a plain record, lower-cased as fetch gives them. */
+function headersOf(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
+}
+
+const defaultMaxWaitMs = () => {
+  const seconds = Number(process.env.GH_RATE_LIMIT_MAX_WAIT);
+  return Number.isFinite(seconds) && process.env.GH_RATE_LIMIT_MAX_WAIT !== ""
+    ? seconds * 1000
+    : 900_000;
+};
 
 export async function fetchWithRetry(
   input: string | URL,
@@ -36,20 +155,55 @@ export async function fetchWithRetry(
   // not a download: the one call of the global fetch, inside the retry itself.
   const fetcher: Fetcher = options.fetcher ?? ((i, n) => fetch(i, n));
   const wait = options.wait ?? ((ms: number) => Bun.sleep(ms));
+  const maxWait = options.maxRateLimitWaitMs ?? defaultMaxWaitMs();
+  const now = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+  let limitedWaits = 0;
+  let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
+    let pause = firstDelay * 2 ** (attempt - 1);
     try {
       const signal = init.signal
         ? AbortSignal.any([init.signal, AbortSignal.timeout(timeout)])
         : AbortSignal.timeout(timeout);
       const response = await fetcher(input, { ...init, signal });
-      if (!RETRIED.has(response.status) || attempt >= tries) return response;
-      await response.body?.cancel();
+      // A 429 from a host that says no more (no `retry-after`, no GitHub count) is a blip, tried
+      // again on the short backoff below, as before.
+      const bare429 =
+        response.status === 429 &&
+        !response.headers.has("retry-after") &&
+        !response.headers.has("x-ratelimit-limit");
+      if (bare429) {
+        if (attempt >= tries) return response;
+        await response.body?.cancel();
+      } else if (response.status === 403 || response.status === 429) {
+        const body = await response
+          .clone()
+          .text()
+          .catch(() => "");
+        const seconds = rateLimitWait(
+          response.status,
+          headersOf(response.headers),
+          body,
+          limitedWaits,
+          now(),
+        );
+        if (seconds === undefined) return response;
+        if (attempt >= tries || waitedMs + seconds * 1000 > maxWait)
+          return response;
+        limitedWaits++;
+        pause = seconds * 1000;
+        waitedMs += pause;
+        await response.body?.cancel();
+      } else {
+        if (!RETRIED.has(response.status) || attempt >= tries) return response;
+        await response.body?.cancel();
+      }
     } catch (error) {
       if (attempt >= tries)
         throw new Error(
           `${String(input)} failed: ${error instanceof Error ? error.message : String(error)}, ${tries} times in a row.`,
         );
     }
-    await wait(firstDelay * 2 ** (attempt - 1));
+    await wait(pause);
   }
 }

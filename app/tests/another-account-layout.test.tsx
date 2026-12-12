@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myAccountPath, myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The card for one more account at an app, in a real browser, in the app's stylesheet.
@@ -230,13 +231,19 @@ describe.skipIf(!asked)("the card for one more account", () => {
           await style(page);
           await shoot(page, "card", name);
           // One card, never the app's own "ready now" card beside it.
-          expect(await card.count()).toBe(1);
-          expect(await page.locator("[data-app-access]").count()).toBe(0);
-          expect(await page.getByText(/ready now/).count()).toBe(0);
-          expect(await card.textContent()).toContain(
+          await expectSettled(() => card.count()).toBe(1);
+          await expectSettled(() =>
+            page.locator("[data-app-access]").count(),
+          ).toBe(0);
+          await expectSettled(() => page.getByText(/ready now/).count()).toBe(
+            0,
+          );
+          await expectSettled(() => card.textContent()).toContain(
             "Connect another Gmail account. Bots keep using sam.rivera@work.example until you make another the default.",
           );
-          expect(await connect.textContent()).toBe("Connect another account");
+          await expectSettled(() => connect.textContent()).toBe(
+            "Connect another account",
+          );
           expect(await fits(page)).toEqual({
             inside: true,
             oneLine: true,
@@ -265,7 +272,7 @@ describe.skipIf(!asked)("the card for one more account", () => {
             .waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "connected", name);
-          expect(await card.textContent()).toContain(
+          await expectSettled(() => card.textContent()).toContain(
             "sam.rivera@home.example is connected. Bots use sam.rivera@work.example unless you ask for sam.rivera@home.example.",
           );
           expect(await fits(page)).toEqual({

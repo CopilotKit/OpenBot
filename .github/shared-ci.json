@@ -9,13 +9,18 @@
     "flaky-tests-list",
     "stop-on-failure",
     "date-bomb",
-    "date-bomb-file"
+    "date-bomb-file",
+    "behind-upstream"
   ],
   "scripts": [
     "scripts/date-bomb.ts",
+    "scripts/behind-upstream.ts",
     "scripts/flaky-tests-watch.ts",
     "scripts/ci-watch.ts",
-    "scripts/ci-budget.ts"
+    "scripts/ci-tick.ts",
+    "scripts/ci-budget.ts",
+    "scripts/gh.ts",
+    "scripts/gh.sh"
   ],
   "modules": [
     "scripts/flaky-tests.ts",

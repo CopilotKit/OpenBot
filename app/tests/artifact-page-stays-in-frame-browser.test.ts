@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An artifact's page opens a site only when the person asks, whatever its HTML does.
@@ -315,12 +316,12 @@ for (const engine of engines) {
         await until(() => opened.handed.length > 0, "the recipe handed over");
         expect(opened.handed).toEqual(["https://example.com/miso-eggplant"]);
         await opened.frame.fill("#guests", "10");
-        expect(await opened.frame.locator("#count").innerText()).toBe(
-          "10 guests · 1 vegetarian",
-        );
-        expect(await opened.frame.locator("#shopping").innerText()).toBe(
-          "850 g silken tofu",
-        );
+        await expectSettled(() =>
+          opened.frame.locator("#count").innerText(),
+        ).toBe("10 guests · 1 vegetarian");
+        await expectSettled(() =>
+          opened.frame.locator("#shopping").innerText(),
+        ).toBe("850 g silken tofu");
         expect(opened.moves).toEqual([]);
         expect(opened.left).toEqual([]);
         expect(opened.events.filter((event) => event.type === "error")).toEqual(
@@ -367,8 +368,8 @@ for (const engine of engines) {
       const opened = await visit(engine, "app-link");
       try {
         // The page holds the frames' policy, and it governs frames only, never the window.
-        expect(
-          await opened.page
+        await expectSettled(() =>
+          opened.page
             .locator('head > meta[http-equiv="Content-Security-Policy"]')
             .getAttribute("content"),
         ).toBe(`frame-src ${frameSources(artifacts)}`);
@@ -397,9 +398,9 @@ for (const engine of engines) {
           await opened.frame.click("#recipe");
           await until(() => opened.handed.length > 0, "the recipe handed over");
           expect(opened.handed).toEqual(["https://example.com/miso-eggplant"]);
-          expect(await opened.frame.locator("#here").innerText()).toBe(
-            "Omakase at home",
-          );
+          await expectSettled(() =>
+            opened.frame.locator("#here").innerText(),
+          ).toBe("Omakase at home");
         } finally {
           await opened.page.close();
         }

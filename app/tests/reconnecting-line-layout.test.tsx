@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The retry countdown on a turn's live line, in a real browser.
@@ -390,8 +391,8 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
           await say(page, "dropped");
           await page.getByText(RETRYING).waitFor();
           await style(page);
-          expect(await status.count()).toBe(1);
-          expect(await status.textContent()).toMatch(RETRYING);
+          await expectSettled(() => status.count()).toBe(1);
+          await expectSettled(() => status.textContent()).toMatch(RETRYING);
           expect(await box()).toEqual({
             ...thinking,
             oneLine: true,
@@ -402,7 +403,7 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
 
           await say(page, "back");
           await page.getByText(RETRYING).waitFor({ state: "detached" });
-          expect(await status.textContent()).toBe("Thinking");
+          await expectSettled(() => status.textContent()).toBe("Thinking");
           await say(page, "finished");
         } finally {
           await page.close();

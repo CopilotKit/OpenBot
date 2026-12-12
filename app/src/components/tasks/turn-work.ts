@@ -4,6 +4,7 @@ import {
   TURN_ORIGIN_ACTIVITY,
   turnOfOriginMessage,
 } from "@openbot/shared/turn-origin";
+import { isLookupCard } from "@/components/channels/lookup-cards";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
@@ -75,6 +76,10 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
  * settings worked through 1 step" line, under words that said "The steps are on the card". Every app
  * call alone used to count as a step here. Claude and ChatGPT draw an app's card in the conversation
  * above the words that follow it, and Cursor called its MCP widgets hidden in "Worked for" a bug.
+ *
+ * BUT A LOOKUP THE BOT DID FOR ITSELF IS A STEP, card and all (`isLookupCard`): its Bots, its
+ * settings, a docs search, a list it read before acting. Only the card made to show the person
+ * something (a guide, the models to pick from), a change, and a question for them stay in view.
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
@@ -82,6 +87,7 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
   if (name === SUBAGENT_TOOL) return true;
+  if (isLookupCard(name, item.result)) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.
   if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))
@@ -357,6 +363,44 @@ export function actionsAfterSteps(
         work.rows.some((row) => row.item.id === last.id)
       )
         after.set(anchor, id);
+  }
+  return after;
+}
+
+/**
+ * Where a finished reply's actions are drawn when its turn ends on a card after its last words: by
+ * the card's row id, the id of the reply's last words. The same rule as `actionsAfterSteps`, for a
+ * card: found in dogfooding (11 Dec 2026), "Here's your morning brief." had Copy under it, and the
+ * brief's card under that, so the toolbar sat between a line and the card it introduces. Only a
+ * turn whose rows after its words are all cards drawn in view (not folded into a line of steps).
+ */
+export function actionsAfterCards(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    if (end - 1 === at) continue;
+    const rest = items.slice(at + 1, end);
+    if (
+      rest.every(
+        (item) =>
+          (item.kind === "tool" || item.kind === "tools") &&
+          !folds.inside.has(item.id),
+      )
+    ) {
+      const last = rest.at(-1);
+      if (last) after.set(last.id, id);
+    }
   }
   return after;
 }

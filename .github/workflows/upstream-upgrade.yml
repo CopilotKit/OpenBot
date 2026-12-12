@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - id: baseline
         name: Resolve recorded upstream baseline
         run: |
@@ -163,6 +163,14 @@ jobs:
       UPSTREAM_COMMIT: ${{ inputs.commit }}
       UPGRADE_BRANCH: upgrade/upstream-${{ github.run_id }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          optional: |
+            OPENBOT_UPGRADE_APP_PRIVATE_KEY: not set, so the pull request is opened with the Actions token
+        env:
+          OPENBOT_UPGRADE_APP_PRIVATE_KEY: ${{ secrets.OPENBOT_UPGRADE_APP_PRIVATE_KEY != '' }}
       # A fresh clone of main. Only main's own reviewed scripts run in this job; the candidate
       # arrives as objects in a bundle and is never checked out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,7 +180,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: upstream-bundle-${{ github.run_id }}
@@ -228,7 +236,7 @@ jobs:
             echo "Candidate remains unaccepted until review and distribution CI pass. Deployment is a separate action."
             echo
             if [ "$TOKEN_KIND" != app ]; then
-              echo "**CI must be started by hand.** This pull request was opened with \`GITHUB_TOKEN\` because no upgrade GitHub App is configured, so its CI runs wait for a maintainer to approve them (\"Approve workflows to run\" on this pull request). \`GITHUB_TOKEN\` also cannot push changes to \`.github/workflows\`, so an upstream release that changes workflows needs the App."
+              echo "Opened with \`GITHUB_TOKEN\` because no upgrade GitHub App is configured. Its pushes start no checks of their own, and a ruleset never counts a dispatched run, so close and reopen this pull request to start them. \`GITHUB_TOKEN\` cannot push changes to \`.github/workflows\`, so an upstream release that changes workflows needs the App."
               echo
             fi
             echo "The integration job's regression report and the retained candidate: $RUN_URL"
@@ -241,12 +249,13 @@ jobs:
             echo
             echo "Before publishing a release from this, review migration and configuration changes and write that release's version, starting versions, database transition, downtime and recovery into \`release-policy.json\`."
           } > "$RUNNER_TEMP/upstream-pr.md"
-          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
-            --title "Integrate upstream $UPSTREAM_TAG" --body-file "$RUNNER_TEMP/upstream-pr.md"
+          url=$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$UPGRADE_BRANCH" \
+            --title "Integrate upstream $UPSTREAM_TAG" --body-file "$RUNNER_TEMP/upstream-pr.md")
           if [ "$TOKEN_KIND" != app ]; then
             {
-              echo "### CI must be started by hand"
+              echo "### Required checks not started"
               echo
-              echo "No upgrade GitHub App is configured (OPENBOT_UPGRADE_APP_CLIENT_ID and OPENBOT_UPGRADE_APP_PRIVATE_KEY), so the pull request was opened with GITHUB_TOKEN. Its CI runs wait for a maintainer to approve them on the pull request, and this token cannot push changes to .github/workflows."
+              echo "No upgrade GitHub App is configured (OPENBOT_UPGRADE_APP_CLIENT_ID and OPENBOT_UPGRADE_APP_PRIVATE_KEY), so the pull request was opened with GITHUB_TOKEN, whose pushes start no checks. Close and reopen it to start them, or configure the App. This token cannot push changes to .github/workflows."
             } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Opened with GITHUB_TOKEN: close and reopen $url to start its required checks, or configure the upgrade GitHub App."
           fi

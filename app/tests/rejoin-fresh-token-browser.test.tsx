@@ -5,11 +5,13 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD, RUN_UNREACHABLE } from "@/lib/copilot/quiet-run";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A reply whose socket drops part way is joined again at once, with a fresh join token, and reads
@@ -651,6 +653,9 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           viewport: { width: 390, height: 844 },
           reducedMotion: "reduce",
         });
+        // Closed once the test ends, however it ends: a wait that never comes true never reaches
+        // the `finally` below. A page already closed closes again quietly.
+        atTestEnd(() => page.close());
         await page.addInitScript(watchSockets);
         page.on("pageerror", (error) => console.error(error));
         try {
@@ -668,7 +673,11 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           await page
             .getByText(PIECES.slice(0, 3).join(""), { exact: false })
             .waitFor({ timeout: 15_000 });
-          while (scene.written < BEFORE_DROP) await sleep(20);
+          await waitUntil(
+            () => scene.written >= BEFORE_DROP,
+            "the reply's start written",
+            { every: 20 },
+          );
 
           const drop = () =>
             page.evaluate(() =>
@@ -712,29 +721,26 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           }
           expect(scene.finished).toBe(false);
 
-          // Joined again soon: the gateway takes a socket only on a token not yet spent.
-          const until = Date.now() + 30_000;
-          while (
-            !scene.joins.some((one) => one.at >= back) &&
-            Date.now() < until
-          )
-            await sleep(50);
-          const rejoin = scene.joins.find((one) => one.at >= back);
-          const rejoinMs = rejoin ? rejoin.at - back : null;
+          // Joined again soon: the gateway takes a socket only on a token not yet spent. These waits
+          // have no deadline of their own; the test's limit ends one that never comes true.
+          const rejoin = await waitUntil(
+            () => scene.joins.find((one) => one.at >= back),
+            "a join once a socket could connect again",
+          );
+          const rejoinMs = rejoin.at - back;
 
           // The turn ends, and the whole reply reads on screen soon after.
-          while (!scene.finished && Date.now() < until) await sleep(100);
+          await waitUntil(() => scene.finished, "the turn to end", {
+            every: 100,
+          });
           expect(scene.finished).toBe(true);
-          let wholeMs: number | null = null;
           const since = scene.finishedAt ?? Date.now();
-          while (Date.now() - since < 30_000) {
-            const text = await drawn(page);
-            if (text.includes(flat(WHOLE))) {
-              wholeMs = Date.now() - since;
-              break;
-            }
-            await sleep(100);
-          }
+          await waitUntil(
+            async () => (await drawn(page)).includes(flat(WHOLE)),
+            "the whole reply drawn",
+            { every: 100 },
+          );
+          const wholeMs = Date.now() - since;
           await page
             .getByRole("button", { name: "Stop the Bot" })
             .waitFor({ state: "detached", timeout: 30_000 });
@@ -775,7 +781,7 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           // Joined again once a socket could connect, on a token the runtime minted after the
           // socket went...
           expect(rejoin).toBeDefined();
-          const fresh = scene.tokens.get(rejoin?.token ?? "");
+          const fresh = scene.tokens.get(rejoin.token);
           expect(fresh?.via).toBe("connect");
           expect(fresh?.step ?? 0).toBeGreaterThan(stepAtDrop);
           // ...of the page's own doing: it asked the API about its run after the socket went, and
@@ -793,8 +799,12 @@ describe.skipIf(!asked)("a reply whose socket drops part way", () => {
           expect(wholeMs).not.toBeNull();
           // The reply, whole and once, with no notice under it.
           expect(text.split(flat(WHOLE)).length - 1).toBe(1);
-          expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-          expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
+          await expectSettled(() =>
+            page.getByText(RUN_ENDED_UNHEARD).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText(RUN_UNREACHABLE).count(),
+          ).toBe(0);
           expect(
             await page.evaluate(
               () => document.documentElement.scrollWidth > innerWidth,

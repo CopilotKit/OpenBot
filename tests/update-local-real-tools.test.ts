@@ -61,6 +61,15 @@ function sh(command: string[], input?: string) {
     stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 }
+/**
+ * The registry image both Docker describes run, in Docker before either needs it, pulled through
+ * scripts/pull-image.sh (with its retries) when it is not there yet. Each describe asks for it
+ * itself: the migration tests used to find it only because the registry's `docker run` had pulled
+ * it first, and failed when the shuffled run put them first.
+ */
+function haveRegistryImage() {
+  sh(["bash", join(import.meta.dir, "../scripts/pull-image.sh"), "registry:2"]);
+}
 const cleanup: (() => void)[] = [];
 afterAll(() => {
   for (const step of cleanup.reverse())
@@ -196,6 +205,7 @@ describe.skipIf(!docker)(
     let reference = "";
     // A pinned digest that exists only in a local registry, and not yet in this engine.
     beforeAll(async () => {
+      haveRegistryImage();
       const name = `fix979-registry-${id}`;
       // Chosen here rather than by `-p 127.0.0.1::5000`, because Docker Desktop's engine cannot
       // reach a host port it picked itself for a push.
@@ -477,6 +487,7 @@ describe.skipIf(!docker || !pgDump)("host backups with real pg_dump", () => {
 });
 
 describe.skipIf(!docker)("image migration with real Docker Compose", () => {
+  beforeAll(haveRegistryImage);
   test.each([0, 7])(
     "executes the image without building and propagates migration exit %s",
     async (exitCode) => {

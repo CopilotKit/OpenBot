@@ -45,6 +45,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { browserJobOf, discoveryLine } from "./browser-files";
 import {
   byEngine,
   isBunTest,
@@ -369,27 +370,39 @@ const importName = (path: string) =>
 export const WEBKIT_JOB = "app-browser-webkit";
 
 /**
- * The app's tests CI's WebKit job runs, as its steps name them in ci.yml. A file runs in WebKit
- * there by being on this list, not by anything in the file, so the list is read rather than
- * guessed. A workflow this cannot find the list in throws, and the full suite runs.
+ * The app's tests CI's WebKit job runs, as its steps say in ci.yml: the files a step names, and
+ * the files its discovery line finds (scripts/browser-files.ts), worked out with the same function
+ * on this tree. A workflow this cannot find the list in throws, and the full suite runs.
  */
-export function webkitList(ciWorkflow: string | undefined): Set<string> {
+export function webkitList(
+  ciWorkflow: string | undefined,
+  read: (path: string) => string | undefined,
+): { has: (file: string) => boolean } {
   if (ciWorkflow === undefined) throw new Error(`${CI_WORKFLOW} is missing`);
   const workflow = Bun.YAML.parse(ciWorkflow) as {
     jobs?: Record<string, { steps?: { run?: string }[] }>;
   };
   const files = new Set<string>();
+  let discovers = false;
   for (const step of workflow.jobs?.[WEBKIT_JOB]?.steps ?? []) {
-    for (const match of (step.run ?? "").matchAll(
+    const run = step.run ?? "";
+    if (
+      run.split("\n").some((line) => line.trim() === discoveryLine(WEBKIT_JOB))
+    )
+      discovers = true;
+    for (const match of run.matchAll(
       /(?:^|\s)(app\/tests\/[^\s"'$]+\.test\.tsx?)(?=\s|$)/gm,
     )) {
       if (match[1]) files.add(match[1]);
     }
   }
-  if (files.size === 0) {
+  if (files.size === 0 && !discovers) {
     throw new Error(`${CI_WORKFLOW}'s ${WEBKIT_JOB} job names no test`);
   }
-  return files;
+  return {
+    has: (file) =>
+      files.has(file) || (discovers && browserJobOf(file, read) === WEBKIT_JOB),
+  };
 }
 
 /**
@@ -409,7 +422,7 @@ export function testsFor(
     (path) => isBunTest(path) && deps.read(path) !== undefined,
   );
   const sorted = byEngine(files, deps.read);
-  const webkit = webkitList(deps.read(CI_WORKFLOW));
+  const webkit = webkitList(deps.read(CI_WORKFLOW), deps.read);
   for (const file of files.filter((path) => webkit.has(path))) {
     if (!sorted.browserTests.includes(file)) sorted.browserTests.push(file);
     if (!sorted.webkitTests.includes(file)) sorted.webkitTests.push(file);

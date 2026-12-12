@@ -68,6 +68,7 @@ import {
 import { test } from "./renderer-crash";
 import { ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -1288,11 +1289,11 @@ describe.skipIf(!asked)("a press answers at once", () => {
         ).toBeLessThan(AT_ONCE_MS);
         expect(await filled(page, "Planner")).toBe(true);
         // Every other Bot's button can still be pressed.
-        expect(
-          await page.getByRole("button", { name: "Writer" }).isDisabled(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Writer" }).isDisabled(),
         ).toBe(false);
-        expect(
-          await page.getByRole("button", { name: "Research" }).isDisabled(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Research" }).isDisabled(),
         ).toBe(false);
         server.writes.release();
         server.reads.release();

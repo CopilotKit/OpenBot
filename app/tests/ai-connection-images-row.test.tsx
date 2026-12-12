@@ -13,6 +13,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -41,6 +42,9 @@ import { queryClient } from "@/query-client";
 import { MODEL_CATALOGUE_PATH } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { ProviderPage } = await import("@/components/settings/provider-pages");

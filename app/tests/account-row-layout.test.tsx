@@ -211,6 +211,7 @@ async function measured(page: Page) {
 async function tooltip(page: Page): Promise<string | null> {
   const popup = page.locator('[data-slot="tooltip-content"]');
   try {
+    // clock: a look for something that may not come, so it stops looking after this long.
     await popup.waitFor({ state: "visible", timeout: 3_000 });
   } catch {
     return null;

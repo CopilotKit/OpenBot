@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
 import { PEOPLE_PATH } from "./accounts-api";
 import { APPS_PATH } from "./apps-api";
 import { bundle } from "./artifacts-screens.harness";
@@ -22,6 +23,7 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A write on one row holds that row alone, and a list's row says it is done when the server says so.
@@ -103,15 +105,6 @@ async function open(
 const disabled = (page: Page, role: "button" | "switch", name: string) =>
   page.getByRole(role, { name, exact: true }).isDisabled();
 
-/** Until `holds` is true, looked at every frame's worth of time, for at most `ms`. */
-async function until(holds: () => Promise<boolean>, what: string, ms = 3_000) {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`Not within ${ms}ms: ${what}`);
-    await Bun.sleep(16);
-  }
-}
-
 /** The requests' rows, by their title, and the buttons in each. */
 const requestRow = (page: Page, botName: string) =>
   page
@@ -187,7 +180,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           .click();
         await dialog.getByRole("button", { name: "Removing…" }).waitFor();
         await page.keyboard.press("Escape");
-        await until(
+        await waitUntil(
           async () => (await page.getByRole("dialog").count()) === 0,
           "the dialog closed while the removal is out",
         );
@@ -225,7 +218,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence",
         );
@@ -258,12 +251,14 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           leeRemove: false,
         });
         server.writes.release();
-        await until(
+        await waitUntil(
           async () =>
             !(await disabled(page, "button", "Change role for Sam Ortiz")),
           "Sam's Role menu let go once the server answered",
         );
-        expect(await page.getByText("sam@acme.test · Admin").count()).toBe(1);
+        await expectSettled(() =>
+          page.getByText("sam@acme.test · Admin").count(),
+        ).toBe(1);
         expect(server.unanswered).toEqual([]);
       } finally {
         server.releaseAll();
@@ -288,8 +283,8 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         // Not approved before the server says so: the request is still waiting on the list.
         const helpdesk = requestRow(page, "Helpdesk");
         const invoices = requestRow(page, "Invoices");
-        expect(await helpdesk.count()).toBe(1);
-        expect({
+        await expectSettled(() => helpdesk.count()).toBe(1);
+        await expectSettled(async () => ({
           helpdeskDecline: await helpdesk
             .getByRole("button", { name: "Decline" })
             .isDisabled(),
@@ -299,18 +294,18 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           invoicesDecline: await invoices
             .getByRole("button", { name: "Decline" })
             .isDisabled(),
-        }).toEqual({
+        })).toEqual({
           helpdeskDecline: true,
           invoicesApprove: false,
           invoicesDecline: false,
         });
         // Approved, with the reads after it still held: the request has left the list.
         server.writes.release();
-        await until(
+        await waitUntil(
           async () => (await helpdesk.count()) === 0,
           "the approved request off the list before anything is read again",
         );
-        expect(await invoices.count()).toBe(1);
+        await expectSettled(() => invoices.count()).toBe(1);
         server.reads.release();
         server.reads = null;
         await still(page);
@@ -329,7 +324,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         await requestRow(page, "Helpdesk")
           .getByRole("button", { name: "Approve" })
           .click();
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "That request has already been decided.",
@@ -337,9 +332,9 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
           "the server's sentence",
         );
         const helpdesk = requestRow(page, "Helpdesk");
-        expect(await helpdesk.count()).toBe(1);
-        expect(
-          await helpdesk.getByRole("button", { name: "Approve" }).isDisabled(),
+        await expectSettled(() => helpdesk.count()).toBe(1);
+        await expectSettled(() =>
+          helpdesk.getByRole("button", { name: "Approve" }).isDisabled(),
         ).toBe(false);
       } finally {
         server.releaseAll();
@@ -368,16 +363,20 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         server.reads = deferred();
         server.writes.release();
         const row = page.getByTestId("directory-weatherdesk");
-        await until(
+        await waitUntil(
           async () =>
             (await row.getByText("Added", { exact: true }).count()) === 1,
           "the row saying Added before anything is read again",
         );
-        expect(await page.getByText("Connecting…").count()).toBe(0);
+        await expectSettled(() => page.getByText("Connecting…").count()).toBe(
+          0,
+        );
         server.reads.release();
         server.reads = null;
         await still(page);
-        expect(await row.getByText("Added", { exact: true }).count()).toBe(1);
+        await expectSettled(() =>
+          row.getByText("Added", { exact: true }).count(),
+        ).toBe(1);
         expect(await alerts(page)).toEqual([]);
       } finally {
         server.releaseAll();
@@ -392,7 +391,7 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
         await page
           .getByRole("button", { name: "Connect Weather Desk" })
           .click();
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "Apps can't be added here right now.",
@@ -490,10 +489,10 @@ describe.skipIf(!asked)("a write holds its own row alone", () => {
               await shoot(page, `${name}-waiting-${engine}-${theme}`);
               server.writes.release();
               if (refuse)
-                await until(
+                await waitUntil(
                   async () => (await alerts(page)).length > 0,
                   "a refusal",
-                ).catch(() => undefined);
+                );
               await still(page);
               await shoot(
                 page,

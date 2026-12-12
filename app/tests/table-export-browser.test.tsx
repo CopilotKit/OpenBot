@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A table of links a Bot writes, downloaded from the table's own controls in a real browser, keeps
@@ -253,9 +254,7 @@ async function show(page: Page, state: (typeof STATES)[number]) {
     await page.getByTitle("Copy table").first().click();
   if (state === "fullscreen") {
     await page.getByTitle("View fullscreen").first().click();
-    await page
-      .locator('[data-streamdown="table-fullscreen"]')
-      .waitFor({ timeout: 5_000 });
+    await page.locator('[data-streamdown="table-fullscreen"]').waitFor();
   }
   // Moves the pointer off the button it pressed, so no hover colour is left on either page.
   await page.mouse.move(0, 0);
@@ -385,7 +384,7 @@ async function copy(page: Page, format: "Markdown" | "CSV") {
   return { text: read["text/plain"] ?? "", html: read["text/html"] ?? "" };
 }
 
-describe.skipIf(!asked)("a table of links a Bot writes", () => {
+describe.concurrent.skipIf(!asked)("a table of links a Bot writes", () => {
   for (const engine of engines) {
     for (const theme of THEMES) {
       test(`${engine}, ${theme}: Download as Markdown and as CSV keep the links`, async () => {
@@ -435,7 +434,9 @@ describe.skipIf(!asked)("a table of links a Bot writes", () => {
             "Download table",
             "View fullscreen",
           ])
-            expect(await page.getByTitle(title).first().isEnabled()).toBe(true);
+            await expectSettled(() =>
+              page.getByTitle(title).first().isEnabled(),
+            ).toBe(true);
           await pointAtTable(page);
           expect(await opacity()).toBe("1");
           // Focus in the table shows them without the pointer.
@@ -493,8 +494,8 @@ describe.skipIf(!asked)("a table of links a Bot writes", () => {
           expect(copied.html).toContain(`href="${CLOUD}/routines"`);
           expect(copied.html).not.toContain("127.0.0.1");
           // On screen the link stays the app's own path, opened in the window.
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("link", { name: "Routines", exact: true })
               .getAttribute("href"),
           ).toBe("/routines");
@@ -562,42 +563,49 @@ function readRow(page: Page, view: "inline" | "fullscreen") {
   }, view);
 }
 
-describe.skipIf(!asked)("a table whose one cell wraps to many lines", () => {
-  for (const engine of engines)
-    for (const surface of RENDERERS)
-      for (const width of WIDTHS)
-        test(`${engine}, ${surface}, ${width}px: every cell in a row starts at its top`, async () => {
-          for (const theme of THEMES) {
-            const page = await open(engine, theme, surface, {
-              reply: "wrapping",
-              width,
-            });
-            try {
-              for (const view of ["inline", "fullscreen"] as const) {
-                if (view === "fullscreen") await show(page, "fullscreen");
-                await shoot(
-                  page,
-                  `wrapping-${engine}-${theme}-${surface}-${width}-${view}`,
-                );
-                const cells = await readRow(page, view);
-                // The People cell does wrap, on any system's font, or the row would show nothing
-                // either way.
-                expect(
-                  Math.max(...cells.map((cell) => cell.lines)),
-                ).toBeGreaterThanOrEqual(3);
-                const first = cells[0].top;
-                expect(
-                  cells.map(({ cell, align, top }) => ({ cell, align, top })),
-                ).toEqual(
-                  cells.map(({ cell }) => ({ cell, align: "top", top: first })),
-                );
+describe.concurrent.skipIf(!asked)(
+  "a table whose one cell wraps to many lines",
+  () => {
+    for (const engine of engines)
+      for (const surface of RENDERERS)
+        for (const width of WIDTHS)
+          test(`${engine}, ${surface}, ${width}px: every cell in a row starts at its top`, async () => {
+            for (const theme of THEMES) {
+              const page = await open(engine, theme, surface, {
+                reply: "wrapping",
+                width,
+              });
+              try {
+                for (const view of ["inline", "fullscreen"] as const) {
+                  if (view === "fullscreen") await show(page, "fullscreen");
+                  await shoot(
+                    page,
+                    `wrapping-${engine}-${theme}-${surface}-${width}-${view}`,
+                  );
+                  const cells = await readRow(page, view);
+                  // The People cell does wrap, on any system's font, or the row would show nothing
+                  // either way.
+                  expect(
+                    Math.max(...cells.map((cell) => cell.lines)),
+                  ).toBeGreaterThanOrEqual(3);
+                  const first = cells[0].top;
+                  expect(
+                    cells.map(({ cell, align, top }) => ({ cell, align, top })),
+                  ).toEqual(
+                    cells.map(({ cell }) => ({
+                      cell,
+                      align: "top",
+                      top: first,
+                    })),
+                  );
+                }
+              } finally {
+                await page.close();
               }
-            } finally {
-              await page.close();
             }
-          }
-        }, 120_000);
-});
+          }, 120_000);
+  },
+);
 
 /**
  * Full screen opens wherever a table is drawn, and Escape and its close button each close it again,
@@ -606,7 +614,7 @@ describe.skipIf(!asked)("a table whose one cell wraps to many lines", () => {
  * Reported on 2026-12-10 (OpenBot Cloud, from OpenBot Desktop): "view table fullscreen does not
  * work [button does nothing]".
  */
-describe.skipIf(!asked)("a table's full screen", () => {
+describe.concurrent.skipIf(!asked)("a table's full screen", () => {
   for (const engine of engines)
     for (const surface of [...RENDERERS, ...HOLDERS])
       test(`${engine}, ${surface}: opens, and Escape and Close each close it`, async () => {
@@ -618,9 +626,11 @@ describe.skipIf(!asked)("a table's full screen", () => {
         try {
           await pointAtTable(page);
           await opener.click();
-          await view.waitFor({ timeout: 3_000 });
+          await view.waitFor();
           await shoot(page, `fullscreen-${engine}-${surface}-open`);
-          expect(await view.getByRole("table").isVisible()).toBe(true);
+          await expectSettled(() => view.getByRole("table").isVisible()).toBe(
+            true,
+          );
           // In front: the middle of the screen is the view, not what it opened from.
           expect(
             await page.evaluate(() =>
@@ -632,15 +642,15 @@ describe.skipIf(!asked)("a table's full screen", () => {
             ),
           ).toBe(true);
           await page.keyboard.press("Escape");
-          await view.waitFor({ state: "detached", timeout: 3_000 });
+          await view.waitFor({ state: "detached" });
 
           await pointAtTable(page);
           await opener.click();
-          await view.waitFor({ timeout: 3_000 });
+          await view.waitFor();
           await view.getByRole("button", { name: "Exit fullscreen" }).click();
-          await view.waitFor({ state: "detached", timeout: 3_000 });
+          await view.waitFor({ state: "detached" });
           // What it opened from is still there, the details sheet included.
-          expect(await opener.isVisible()).toBe(true);
+          await expectSettled(() => opener.isVisible()).toBe(true);
         } finally {
           await page.close();
         }

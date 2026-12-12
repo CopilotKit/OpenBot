@@ -117,7 +117,8 @@ const server = setupServer(
     patches.push(body);
     stored = {
       ...stored,
-      name: body.name,
+      // As the server keeps it: a field the change leaves out stays as stored.
+      name: body.name ?? stored.name,
       // Empty or absent leaves the stored address as it is.
       ...(body.endpoint ? { endpoint: body.endpoint } : {}),
     };
@@ -299,7 +300,8 @@ test("renaming a Bot whose stored address the rules now refuse does not send tha
 
   expect(within(view.baseElement).queryByRole("alert")).toBeNull();
   expect(patches).toHaveLength(1);
-  // Empty leaves the stored address where it is (api/openapi.yaml, BotEndpoint).
-  expect(patches[0]).toMatchObject({ name: "Sales Desk", endpoint: "" });
+  // No address at all: absent leaves the stored one where it is (api/openapi.yaml, BotEndpoint).
+  expect(patches[0]).toMatchObject({ name: "Sales Desk" });
+  expect(patches[0]?.endpoint).toBeUndefined();
   expect(stored.endpoint).toBe(local.endpoint);
 });

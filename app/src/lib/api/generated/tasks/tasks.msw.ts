@@ -5,8 +5,10 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  AnswerPausedRunBody,
   MorningBrief,
   MorningBriefSettings,
+  PausedRunAnswer,
   TaskListEntry,
   TaskListPage,
   TaskPage,
@@ -254,9 +256,49 @@ export const getListTaskListEntriesResponseMock = (): TaskListPage => ({
       raisedAt: "2026-12-09T09:10:00Z",
       updatedAt: "2026-12-09T09:30:00Z",
       doneAt: null,
+      pausedRun: null,
+    },
+    {
+      id: "card:thread_7d2e:call_5b1f",
+      kind: "card",
+      sourceId: "thread_7d2e:call_5b1f",
+      state: "needs_you",
+      speed: "now",
+      rank: 3,
+      title: "Keep going?",
+      detail: "Read 40 of the 120 renewal emails and drafted replies to 12.",
+      ask: "decision",
+      bots: [
+        {
+          id: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+          name: "Sales Bot",
+          avatarSeed: null,
+          role: "holder",
+        },
+      ],
+      taskId: null,
+      conversationId: null,
+      link: null,
+      sourceApp: null,
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: null,
+      raisedAt: "2026-12-09T09:12:00Z",
+      updatedAt: "2026-12-09T09:12:00Z",
+      doneAt: null,
+      pausedRun: {
+        id: "3f0c9a7e2b5d41c8a6e91d04b7f2c853",
+        reason: "step_limit",
+        verdict: "progressing",
+        steps: 100,
+        host: { kind: "check-in", title: "Renewals due this month" },
+        summary: "Read 40 of the 120 renewal emails and drafted replies to 12.",
+        found: null,
+        repeated: null,
+      },
     },
   ],
-  counts: { needsYou: 2, beingHandled: 0, done: 0, now: 2 },
+  counts: { needsYou: 3, beingHandled: 0, done: 0, now: 3 },
   nextCursor: null,
 });
 
@@ -292,6 +334,13 @@ export const getKeepTaskOpenResponseMock = (): TaskListEntry => ({
   raisedAt: "2026-12-09T09:40:00Z",
   updatedAt: "2026-12-09T10:12:00Z",
   doneAt: null,
+});
+
+export const getAnswerPausedRunResponseMock = (): PausedRunAnswer => ({
+  id: "3f0c9a7e2b5d41c8a6e91d04b7f2c853",
+  choice: "keep_going",
+  answeredAt: "2026-12-11T09:14:00Z",
+  conversationId: null,
 });
 
 export const getGetMorningBriefSettingsResponseMock =
@@ -612,6 +661,45 @@ export const getKeepTaskOpenMockHandler = (
   );
 };
 
+export const getAnswerPausedRunMockHandler = (
+  overrideResponse?:
+    | PausedRunAnswer
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; pausedRunId: string },
+            AnswerPausedRunBody
+          >
+        >[0],
+      ) => Promise<PausedRunAnswer> | PausedRunAnswer),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; pausedRunId: string },
+    AnswerPausedRunBody
+  >(
+    "*/api/v2/organizations/:organizationId/paused-runs/:pausedRunId/answer",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; pausedRunId: string },
+          AnswerPausedRunBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAnswerPausedRunResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetMorningBriefSettingsMockHandler = (
   overrideResponse?:
     | MorningBriefSettings
@@ -732,6 +820,7 @@ export const getTasksMock = () => [
   getStopTaskMockHandler(),
   getListTaskListEntriesMockHandler(),
   getKeepTaskOpenMockHandler(),
+  getAnswerPausedRunMockHandler(),
   getGetMorningBriefSettingsMockHandler(),
   getUpdateMorningBriefSettingsMockHandler(),
   getGetMorningBriefMockHandler(),

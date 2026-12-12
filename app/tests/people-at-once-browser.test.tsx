@@ -14,10 +14,12 @@ import {
   RevokePersonAccessResponse,
   UpdatePersonResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A person's role and membership answer the press, not the network: Admin's People and Organization
@@ -321,6 +323,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const state = server();
   const holds: ReturnType<typeof hold>[] = [];
@@ -462,22 +467,6 @@ const memberLine = (page: Page, email: string) =>
   page.getByText(`${email} · `, { exact: false });
 
 /**
- * Until `holds` says yes, asked every frame's worth of time, for at most `ms`: the screen has a
- * render to make after a press, and a held request never lets a slower screen catch up meanwhile.
- */
-async function until(
-  holds: () => Promise<boolean>,
-  what: string,
-  ms = 2_000,
-): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`Not within ${ms}ms: ${what}`);
-    await new Promise((done) => setTimeout(done, 16));
-  }
-}
-
-/**
  * Milliseconds from a press to the screen saying what was pressed, measured in the page: the clock
  * starts where the click is made, and a frame-by-frame check stops it once `done` holds.
  */
@@ -546,20 +535,20 @@ describe.skipIf(!asked)(
             await adminSwitch(page, "sam@acme.test").click();
             await write.arrived;
             // The server has not answered: the switch says what was pressed, dimmed while it waits.
-            await until(
+            await waitUntil(
               async () => (await checked(page, "sam@acme.test")) === "true",
               "the Admin switch on while the server decides",
             );
-            expect(await adminSwitch(page, "sam@acme.test").isDisabled()).toBe(
-              true,
-            );
+            await expectSettled(() =>
+              adminSwitch(page, "sam@acme.test").isDisabled(),
+            ).toBe(true);
             await shoot(page, `people-pending-${engine}-${theme}`);
 
             // Answered, and the list read again after it held: on, and no longer waiting.
             const read = holdNext("GET", PEOPLE_PATH);
             write.release();
             await read.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 !(await adminSwitch(page, "sam@acme.test").isDisabled()),
               "the Admin switch let go once the server answered, before the list is read again",
@@ -591,9 +580,9 @@ describe.skipIf(!asked)(
               .getByText("Only an owner can make Lee an admin here.")
               .waitFor();
             expect(await checked(page, "lee@acme.test")).toBe("false");
-            expect(await adminSwitch(page, "lee@acme.test").isDisabled()).toBe(
-              false,
-            );
+            await expectSettled(() =>
+              adminSwitch(page, "lee@acme.test").isDisabled(),
+            ).toBe(false);
             await shoot(page, `people-refused-${engine}-${theme}`);
             expect(unanswered).toEqual([]);
           } finally {
@@ -621,15 +610,15 @@ describe.skipIf(!asked)(
             await write.arrived;
             // Not removed until the server says so.
             await dialog.getByRole("button", { name: "Removing…" }).waitFor();
-            expect(
-              await page.getByText(/^Removed from Acme Freight/).count(),
+            await expectSettled(() =>
+              page.getByText(/^Removed from Acme Freight/).count(),
             ).toBe(0);
 
             const read = holdNext("GET", PEOPLE_PATH);
             write.release();
             await read.arrived;
             // Answered, with the list's read still out: the dialog is gone and the row says it.
-            await until(
+            await waitUntil(
               async () =>
                 (await page.getByRole("dialog").count()) === 0 &&
                 (await page
@@ -660,14 +649,14 @@ describe.skipIf(!asked)(
             const write = holdNext("PATCH", `${MEMBERS_PATH}/sam`);
             await page.getByRole("menuitem", { name: "Admin" }).click();
             await write.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 (await memberLine(page, "sam@acme.test").textContent()) ===
                 "sam@acme.test · Admin",
               "Sam's row saying Admin while the server decides",
             );
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", { name: "Change role for Sam Ortiz" })
                 .isDisabled(),
             ).toBe(true);
@@ -675,21 +664,21 @@ describe.skipIf(!asked)(
             const read = holdNext("GET", MEMBERS_PATH);
             write.release();
             await read.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 !(await page
                   .getByRole("button", { name: "Change role for Sam Ortiz" })
                   .isDisabled()),
               "the Role menu let go once the server answered, before the list is read again",
             );
-            expect(await memberLine(page, "sam@acme.test").textContent()).toBe(
-              "sam@acme.test · Admin",
-            );
+            await expectSettled(() =>
+              memberLine(page, "sam@acme.test").textContent(),
+            ).toBe("sam@acme.test · Admin");
             read.release();
             await page.waitForLoadState("networkidle");
-            expect(await memberLine(page, "sam@acme.test").textContent()).toBe(
-              "sam@acme.test · Admin",
-            );
+            await expectSettled(() =>
+              memberLine(page, "sam@acme.test").textContent(),
+            ).toBe("sam@acme.test · Admin");
             expect(unanswered).toEqual([]);
           } finally {
             await page.close();
@@ -715,9 +704,9 @@ describe.skipIf(!asked)(
               .getByRole("alert")
               .getByText("Lee's role is set by this OpenBot's settings.")
               .waitFor();
-            expect(await memberLine(page, "lee@acme.test").textContent()).toBe(
-              "lee@acme.test · Member",
-            );
+            await expectSettled(() =>
+              memberLine(page, "lee@acme.test").textContent(),
+            ).toBe("lee@acme.test · Member");
             await shoot(page, `members-refused-${engine}-${theme}`);
             expect(unanswered).toEqual([]);
           } finally {

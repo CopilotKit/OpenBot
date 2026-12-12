@@ -179,7 +179,7 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     const page: TaskListPage =
       spec.components.examples.TaskListPageExample.value;
     // The page's approval is one the phone holds; its item, and a stalled hand-off, it doesn't.
-    const handoff = entry("handoff", "ho_1", 3, {
+    const handoff = entry("handoff", "ho_1", 4, {
       title: "Research Bot's hand-off to Sales Bot stalled",
       bots: [
         {
@@ -212,6 +212,8 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
       [
         ["listed", "item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f", "now"],
         ["approval", "approval:appr_5d1c2b3a", "now"],
+        // A scheduled check paused at its limit, with no conversation: listed with its run, to answer there.
+        ["listed", "card:thread_7d2e:call_5b1f", "now"],
         ["listed", "handoff:ho_1", "today"],
       ],
     );
@@ -219,9 +221,13 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(first?.kind === "listed" && first.record.title).toBe(
       "Approve the revised Acme contract before their 11:00 deadline",
     );
+    const paused = list.needs_you[2];
+    expect(paused?.kind === "listed" && paused.record.pausedRun?.id).toBe(
+      "3f0c9a7e2b5d41c8a6e91d04b7f2c853",
+    );
     // The badge says the server's count of the whole list, past the page the phone read.
     expect(needsYouCount(list)).toBe(page.counts.needsYou);
-    expect(needsYouCount({ ...list, counts: undefined })).toBe(3);
+    expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
   });
 
   test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", () => {
@@ -511,6 +517,43 @@ describe("a Bot's Proactivity at a phone's size", () => {
       title: "An app event",
       description: "Every time · Off · Waiting for its signing secret",
     });
+  });
+
+  /*
+   * FOUND BY THE PAUSE-AND-ASK JOURNEY (12 Dec 2026): a look paused at its limit, waiting on the person,
+   * read "Looking now.". Its state reads running; `pausedRunId` says it waits, and the phone asks the web
+   * app's one rule (shared/paused-look.ts, copied to ./shared-copy).
+   */
+  test("a look paused at its limit reads as waiting for the person, never as looking", () => {
+    const running = (pausedRunId?: string | null): ProactivityLook => ({
+      id: "l1",
+      kind: "look",
+      bot: { id: "b", name: "Inbox", avatarSeed: "b" },
+      chiefOfStaff: false,
+      startedAt: at(9),
+      finishedAt: null,
+      wake: { source: "schedule" },
+      round: null,
+      reads: { total: 0, apps: [] },
+      outcome: {
+        state: "running",
+        raised: 0,
+        heldBack: 0,
+        skipReason: null,
+        why: null,
+        ...(pausedRunId === undefined ? {} : { pausedRunId }),
+      },
+      looks: 1,
+      heldBack: [],
+    });
+    const said = (look: ProactivityLook) =>
+      lookLine(look).description.split(". ").at(-1);
+    expect(said(running("paused-1"))).toBe(
+      "Paused at its limit, waiting for you in Tasks.",
+    );
+    // Under way, and from a server that predates `pausedRunId`: looking.
+    expect(said(running(null))).toBe("Looking now.");
+    expect(said(running())).toBe("Looking now.");
   });
 
   test("says its status and what it watches in plain words", () => {

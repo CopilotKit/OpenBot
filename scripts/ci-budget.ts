@@ -38,7 +38,9 @@
  *   One slow run moves a median of five by nothing. And after each run on a pull request, the jobs
  *   it started against the count above, which a matrix known only at run time could outgrow.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { data, type Expr, Lexer, Parser } from "@actions/expressions";
 
@@ -1069,6 +1071,12 @@ export type Sample = {
   minutes: number;
   where: "merge queue" | "main" | "pull requests";
   at: string;
+  /**
+   * What the run was held to, from its own commit (`configOf`): its budget's entry and the job
+   * definition it covers. Only samples with today's are counted; one with none (read before this,
+   * or whose commit could not be read) never is.
+   */
+  config?: string;
 };
 
 /**
@@ -1113,17 +1121,26 @@ const IN: Record<Sample["where"], string> = {
 /**
  * One timed run's samples: each job's slowest shard, the one the run waited for, from the attempt
  * that passed (a steady run's only); and the whole run's minutes and runner minutes, from a first
- * attempt that passed (a re-run's span counts the wait between attempts).
+ * attempt that passed (a re-run's span counts the wait between attempts). Each is stamped with what
+ * the run was held to (`configOf`), from `own`, the run's own commit's .github.
  */
-export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
+export function samplesOf(
+  run: Run,
+  jobs: Job[],
+  own?: Tree,
+): Map<string, Sample> {
   const where: Sample["where"] =
     run.event === "pull_request" ? "pull requests" : "main";
-  const sample = (took: number): Sample => ({
-    run: run.id,
-    minutes: Math.round(took * 100) / 100,
-    where,
-    at: run.created_at,
-  });
+  const sample = (key: string, took: number): Sample => {
+    const config = configOf(own, run.name, key);
+    return {
+      run: run.id,
+      minutes: Math.round(took * 100) / 100,
+      where,
+      at: run.created_at,
+      ...(config === undefined ? {} : { config }),
+    };
+  };
   const slowest = new Map<string, number>();
   for (const job of jobs) {
     if (job.conclusion !== "success" || where === "pull requests") continue;
@@ -1133,7 +1150,7 @@ export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
     slowest.set(key, Math.max(slowest.get(key) ?? 0, took));
   }
   const samples = new Map<string, Sample>();
-  for (const [key, took] of slowest) samples.set(key, sample(took));
+  for (const [key, took] of slowest) samples.set(key, sample(key, took));
   if (run.conclusion === "success" && run.run_attempt === 1) {
     const ran = jobs.filter(
       (j) => j.run_attempt === 1 && j.conclusion !== "skipped",
@@ -1142,11 +1159,221 @@ export function samplesOf(run: Run, jobs: Job[]): Map<string, Sample> {
     // the queue did not, a pull request's only what its change needs), so each is a run of its own
     // shape, with its own median.
     const { busy, runner } = runMinutes(ran);
-    if (busy > 0) samples.set(`(whole run ${IN[where]})`, sample(busy));
-    if (runner > 0)
-      samples.set(`(runner minutes ${IN[where]})`, sample(runner));
+    const whole = `(whole run ${IN[where]})`;
+    const cost = `(runner minutes ${IN[where]})`;
+    if (busy > 0) samples.set(whole, sample(whole, busy));
+    if (runner > 0) samples.set(cost, sample(cost, runner));
   }
   return samples;
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a run was held to: a budget counts only the runs that came after its last change.
+
+/**
+ * A commit's .github, as CI watch reads it: its budgets and its workflow files, by file name. A
+ * branch from before the budget file has none (`file` undefined).
+ */
+export type Tree = { file?: BudgetFile; workflows: Record<string, Workflow> };
+
+/** The .github under `root`, read as data. */
+export function readTree(root: string): Tree {
+  const directory = join(root, ".github/workflows");
+  const workflows: Record<string, Workflow> = {};
+  if (existsSync(directory))
+    for (const name of readdirSync(directory)) {
+      if (!/\.ya?ml$/.test(name)) continue;
+      try {
+        workflows[name] = Bun.YAML.parse(
+          readFileSync(join(directory, name), "utf8"),
+        ) as Workflow;
+      } catch {
+        // A file that does not parse defines no job here; GitHub would not run it either.
+      }
+    }
+  let file: BudgetFile | undefined;
+  try {
+    file = readBudgets(root);
+  } catch {
+    file = undefined;
+  }
+  return { file, workflows };
+}
+
+/** A key of the whole run (its minutes or its runner minutes), not of one job. */
+export function runLevel(key: string): boolean {
+  return key.startsWith("(whole run") || key.startsWith("(runner minutes");
+}
+
+/** One job a workflow defines, as its budgets name it, with its definition. */
+type Defined = { template: string; job: unknown; shape: unknown };
+
+/**
+ * What decides how many runners a job takes and when: where it runs, its legs, what it waits for,
+ * when it runs, and the workflow it calls. A whole run's total is held to every job's shape, not to
+ * every step: on 9 to 11 December 2026 CI's jobs changed on 71 of main's 239 commits, which would
+ * have left a whole run's median with under three runs most of the day; their shape changed on 12.
+ */
+function shapeOf(job: WorkflowJob): unknown {
+  return {
+    "runs-on": job["runs-on"],
+    strategy: job.strategy,
+    needs: job.needs,
+    if: job.if,
+    uses: job.uses,
+  };
+}
+
+/** Every job a workflow file defines, those of the workflows it calls named as GitHub names them. */
+function defined(
+  tree: Tree,
+  file: string,
+  prefix = "",
+  seen = new Set<string>(),
+): Defined[] {
+  if (seen.has(file)) return [];
+  const found: Defined[] = [];
+  for (const [id, job] of Object.entries(tree.workflows[file]?.jobs ?? {})) {
+    // A matrix job with no name is named by its id and its leg's values: `test (1, linux)`.
+    const own =
+      job.name ??
+      (job.strategy?.matrix === undefined ? id : `${id} (${EXPRESSION} }})`);
+    const local = /^[.$]\/\.github\/workflows\/(.+)$/.exec(job.uses ?? "");
+    if (local?.[1]) {
+      const called = defined(
+        tree,
+        local[1],
+        `${prefix}${own} / `,
+        new Set([...seen, file]),
+      );
+      for (const inner of called)
+        found.push({
+          template: inner.template,
+          job: { caller: job, job: inner.job },
+          shape: { caller: shapeOf(job), job: inner.shape },
+        });
+      continue;
+    }
+    found.push({ template: `${prefix}${own}`, job, shape: shapeOf(job) });
+  }
+  return found;
+}
+
+/**
+ * Whether a job's name, as written (`tests (shard ${{ matrix.shard }} of 3)`), can come out as this
+ * budget's key (`tests (shard N of N)`, `component dockerfile (*)`): each expression any text, its
+ * shard numbers as jobKey writes them.
+ */
+export function covers(template: string, key: string): boolean {
+  if (key === "*") return true;
+  const written = template
+    .replace(/\$\{\{[\s\S]*?\}\}/g, "\u0000")
+    .replace(/shard \S+? of [^\s)]+/g, "shard N of N");
+  const source = written
+    .split("\u0000")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".+");
+  return new RegExp(`^${source}$`).test(key);
+}
+
+/** Every job the workflow named `workflow` defines, from a commit's .github. */
+function definedIn(tree: Tree, workflow: string): Defined[] {
+  const file = Object.keys(tree.workflows)
+    .sort()
+    .find((name) => tree.workflows[name]?.name === workflow);
+  return file ? defined(tree, file) : [];
+}
+
+/** The jobs of `workflow` whose names can come out as this job budget's key. */
+export function coveredBy(
+  tree: Tree,
+  workflow: string,
+  key: string,
+): { template: string; job: unknown }[] {
+  return definedIn(tree, workflow)
+    .filter((d) => covers(d.template, key))
+    .map(({ template, job }) => ({ template, job }));
+}
+
+/**
+ * What a run of `workflow` was held to for one key, from a commit's .github: the key's entry in its
+ * ci-budgets.json, and the definition the key covers. For a job, every job its name can come out as
+ * (with the workflow it calls); for the whole run, every job's shape (`shapeOf`). The same for two
+ * commits exactly when neither changed between them, so a run whose head lacks the last change to
+ * either was held to something else, and is not counted against today's budget (`measureLedger`).
+ * Undefined with no commit to read.
+ */
+export function configOf(
+  tree: Tree | undefined,
+  workflow: string,
+  key: string,
+): string | undefined {
+  if (!tree) return undefined;
+  const budget = tree.file?.workflows[workflow] as WorkflowBudget | undefined;
+  const entry = budget?.jobs ? allowedFor(budget, key) : undefined;
+  const definition = runLevel(key)
+    ? definedIn(tree, workflow).map((d) => [d.template, d.shape])
+    : coveredBy(tree, workflow, key).map((d) => [d.template, d.job]);
+  return createHash("sha256")
+    .update(JSON.stringify({ entry: entry ?? null, definition }))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * The directory holding a commit's .github, to read what its run was held to: `root` itself when the
+ * commit's .github is the checkout's, else a copy of the commit's own, fetched by commit without its
+ * files (the token as actions/checkout passes it: a header, never in the command line or a remote),
+ * read as data and never run. Undefined when the commit cannot be fetched.
+ */
+export function treeAt(
+  root: string,
+  sha: string,
+  token = process.env.GH_TOKEN ?? "",
+  work = join(tmpdir(), "ci-trees"),
+): string | undefined {
+  if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
+  const env = token
+    ? {
+        ...process.env,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+        GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+      }
+    : process.env;
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", "-C", root, ...args], {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  const dir = join(work, sha);
+  if (existsSync(join(dir, ".github"))) return dir;
+  if (
+    git(["cat-file", "-e", `${sha}^{commit}`]).exitCode !== 0 &&
+    git([
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--depth=1",
+      "--filter=blob:none",
+      "origin",
+      sha,
+    ]).exitCode !== 0
+  )
+    return undefined;
+  const tree = (ref: string) =>
+    git(["rev-parse", `${ref}:.github`])
+      .stdout.toString()
+      .trim();
+  if (tree(sha) && tree(sha) === tree("HEAD")) return root;
+  const archive = git(["archive", "--format=tar", sha, ".github"]);
+  if (archive.exitCode !== 0) return undefined;
+  mkdirSync(dir, { recursive: true });
+  const untar = Bun.spawnSync(["tar", "-x", "-C", dir], {
+    stdin: archive.stdout,
+  });
+  return untar.exitCode === 0 ? dir : undefined;
 }
 
 /** How close a job's creation must follow another's end to be the one it waited for. */
@@ -1220,19 +1447,49 @@ export function allowedFor(
 
 /**
  * The ledger with one more steady run in it: its samples first (by when the run started, so a run
- * watched late still sits in its place), the same run's earlier attempt replaced, WINDOW kept.
+ * watched late still sits in its place), the same run's earlier attempt replaced, WINDOW kept. `own`
+ * is the run's own commit's .github, which its samples are stamped with (`samplesOf`). With `current`
+ * (main's .github, which budgets are held to today), only the samples it counts are kept (`counted`):
+ * one from a run before a budget's last change would never count again, and would hold a place one
+ * that counts could have.
  */
-export function fold(ledger: Ledger, run: Run, jobs: Job[]): Ledger {
+export function fold(
+  ledger: Ledger,
+  run: Run,
+  jobs: Job[],
+  own?: Tree,
+  current?: Tree,
+): Ledger {
   const next: Ledger = { jobs: { ...ledger.jobs } };
-  for (const [key, sample] of samplesOf(run, jobs)) {
+  for (const [key, sample] of samplesOf(run, jobs, own)) {
     next.jobs[key] = [
       sample,
       ...(next.jobs[key] ?? []).filter((s) => s.run !== run.id),
-    ]
-      .sort((a, b) => b.at.localeCompare(a.at))
-      .slice(0, WINDOW);
+    ].sort((a, b) => b.at.localeCompare(a.at));
+  }
+  for (const [key, list] of Object.entries(next.jobs)) {
+    const kept = counted(list, current, run.name, key).slice(0, WINDOW);
+    if (kept.length) next.jobs[key] = kept;
+    else delete next.jobs[key];
   }
   return next;
+}
+
+/**
+ * The samples a budget counts today: those of runs whose own commit held them to what `current`
+ * holds them to (`configOf`), so a run from before the last change to a budget's entry, or to the
+ * job definition it covers, is never judged by it. A budget tightened in the pull request that
+ * makes its job faster starts clean. Without `current`, every sample.
+ */
+export function counted(
+  list: Sample[],
+  current: Tree | undefined,
+  workflow: string,
+  key: string,
+): Sample[] {
+  if (!current) return list;
+  const today = configOf(current, workflow, key);
+  return list.filter((s) => s.config !== undefined && s.config === today);
 }
 
 export type Measured = {
@@ -1246,16 +1503,22 @@ export type Measured = {
   samples: Sample[];
 };
 
-/** Each budgeted job's median over its samples in the ledger, once it has at least FEWEST. */
+/**
+ * Each budgeted job's median over its samples in the ledger, once it has at least FEWEST. With
+ * `current`, only the samples it counts (`counted`): fewer than FEWEST since a budget's last change,
+ * and that budget says nothing yet.
+ */
 export function measureLedger(
   workflow: string,
   ledger: Ledger,
   budgets: Budgets,
+  current?: Tree,
 ): Measured[] {
   const budget = budgets[workflow];
   if (!budget) return [];
   const measured: Measured[] = [];
-  for (const [job, list] of Object.entries(ledger.jobs)) {
+  for (const [job, all] of Object.entries(ledger.jobs)) {
+    const list = counted(all, current, workflow, job).slice(0, WINDOW);
     const allowed = allowedFor(budget, job);
     if (allowed === undefined || list.length < FEWEST) continue;
     measured.push({
@@ -1268,17 +1531,25 @@ export function measureLedger(
   return measured;
 }
 
-/** The workflow's steady runs among these, folded into a ledger oldest first, then measured. */
+/**
+ * The workflow's steady runs among these, folded into a ledger oldest first, then measured: as CI
+ * watch does, each run stamped with its own commit's .github (`ownOf`) and held to `current`'s.
+ */
 export function measure(
   workflow: string,
   recorded: Recorded[],
   budgets: Budgets,
+  current?: Tree,
+  ownOf?: (run: Run) => Tree | undefined,
 ): Measured[] {
   const ledger = recorded
     .filter(({ run }) => run.name === workflow && timed(run))
     .sort((a, b) => a.run.created_at.localeCompare(b.run.created_at))
-    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
-  return measureLedger(workflow, ledger, budgets);
+    .reduce<Ledger>(
+      (so, { run, jobs }) => fold(so, run, jobs, ownOf?.(run), current),
+      { jobs: {} },
+    );
+  return measureLedger(workflow, ledger, budgets, current);
 }
 
 /**

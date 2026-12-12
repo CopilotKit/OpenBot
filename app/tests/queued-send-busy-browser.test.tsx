@@ -12,6 +12,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A message sent while the conversation still has a run going waits, then goes by itself, and one
@@ -524,7 +525,7 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
           await page.getByRole("button", { name: "Queue message" }).click();
           await page
             .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           return {
             page,
             name: (step: string) =>
@@ -547,27 +548,27 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
             // The turn stops here at once; the run on the server is still letting go.
             await page
               .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             await shoot(page, name("2-waiting"));
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
 
             // Past the first refusal: still nothing said about it.
             await page.waitForTimeout(1_500);
             await shoot(page, name("3-refused"));
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
 
             // Once the thread is free, it goes by itself, once.
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
             await page
               .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-              .waitFor({ state: "detached", timeout: 5_000 });
+              .waitFor({ state: "detached" });
             await page.waitForTimeout(1_000);
             await shoot(page, name("4-answered"));
             // It was refused at least once while the thread was held, and never said so.
@@ -579,13 +580,13 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
               content: FOLLOW,
             });
             // Drawn once, as the turn it is, and nothing about the refusal said anywhere.
-            expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText(FOLLOW, { exact: true }).count(),
+            ).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
           } finally {
             await page.close();
@@ -605,11 +606,11 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
             const waiting = page.getByRole("button", {
               name: `Remove queued message: ${FOLLOW}`,
             });
-            await waiting.waitFor({ timeout: 5_000 });
+            await waiting.waitFor();
             await page.waitForTimeout(500);
-            await waiting.waitFor({ timeout: 5_000 });
+            await waiting.waitFor();
             await waiting.click();
-            await waiting.waitFor({ state: "detached", timeout: 5_000 });
+            await waiting.waitFor({ state: "detached" });
             // Past the run letting go, and a few more tries' worth.
             await page.waitForTimeout(6_000);
             await shoot(page, name("1-removed"));
@@ -618,11 +619,11 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
               scene.runs.map((taken) => taken.messages.at(-1)?.content),
             ).toEqual([ASKED]);
             // Not drawn as sent anywhere, and nothing about a refusal said.
-            expect(await page.getByText(FOLLOW).count()).toBe(0);
+            await expectSettled(() => page.getByText(FOLLOW).count()).toBe(0);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             await fits(page);
           } finally {
             await page.close();

@@ -142,7 +142,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Create the tag and the release's branches
         env:
@@ -190,7 +190,7 @@ jobs:
       # release branch can restore is one that a less careful branch could have written.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - env:
           VERSION: ${{ needs.metadata.outputs.version }}
@@ -247,14 +247,10 @@ jobs:
       - name: Fetch the release manifests of the releases this one upgrades from
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # One API request for all of them (scripts/release-manifests.sh), not three each.
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/release-manifests"
-          while IFS= read -r version; do
-            bash scripts/retry.sh gh release download "$version" --clobber --repo "$GITHUB_REPOSITORY" \
-              --pattern release-manifest.json --output "$RUNNER_TEMP/release-manifests/$version.json" \
-              || echo "$version attached no release manifest."
-          done < <(jq -r '.upgrade.fromVersions[]' release-policy.json)
+          jq -r '.upgrade.fromVersions[]' release-policy.json | bash scripts/release-manifests.sh "$GITHUB_REPOSITORY" "$RUNNER_TEMP/release-manifests"
       # release-policy.json must name this version. One left over from the previous release names
       # that release, and is refused here, before anything is built or pushed. So is one whose
       # database transition is not the one the migrations make.
@@ -325,6 +321,8 @@ jobs:
       contents: read
       # To read the CI runs that stand in.
       actions: read
+      # To read the tests set aside (the open flaky-test issues) for `release tests`.
+      issues: read
     outputs:
       full_checks: ${{ steps.decide.outputs.full_checks }}
       mode: ${{ steps.decide.outputs.mode }}
@@ -332,6 +330,8 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
+      # The tests set aside, as JSON, for `release tests`' flaky-tests-quarantine step.
+      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       # The release commit and the history it is compared with: its own first parents, and main's
       # for a release branch. Without file contents, which the decision fetches for the few files it
@@ -344,7 +344,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: decide
         name: Decide what runs again
@@ -393,6 +393,12 @@ jobs:
       - name: The 12-month support window holds on the day this is published
         if: steps.decide.outputs.full_checks == 'false'
         run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
+      # The tests set aside (the open flaky-test issues), read once with one request when the changed
+      # tests run, and handed to `release tests`, whose steps hold no token, as CI's `changes` hands
+      # them to its test jobs (.github/actions/flaky-tests-list).
+      - id: flaky
+        if: steps.decide.outputs.mode == 'tests'
+        uses: $/.github/actions/flaky-tests-list
 
   # The test files the release commit changed from the tree whose CI passed, with every test that
   # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
@@ -413,7 +419,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The same installs as CI's, since a changed file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
@@ -421,12 +427,17 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, as `gate` read them, as in CI's `tests (changed files)`
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail this job.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.gate.outputs.flaky_tests }}
       # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
       # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
       # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
           TESTS: ${{ needs.gate.outputs.tests }}
           BROWSER_TESTS: ${{ needs.gate.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.gate.outputs.webkit_tests }}
@@ -453,6 +464,9 @@ jobs:
       # CI's `changes` asks for it, to read the tests set aside (open flaky-test issues,
       # scripts/flaky-tests.ts).
       issues: read
+      # CI's `tests` and `verify` ask for it, to name what cancelled a cancelled run
+      # (scripts/cancelled-by.ts). Nothing is cancelled on this push, so it reads nothing.
+      checks: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
@@ -516,6 +530,8 @@ jobs:
       platforms: '["macos","windows"]'
     permissions:
       contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # The release, once the images it describes are pushed, so nothing is announced that was not built.
   # Its tag already exists (`release refs`). The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
@@ -549,7 +565,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The manifest the images above were recorded in, into the workspace, where the step below
       # attaches it to the release.
@@ -744,7 +760,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: cut
         name: Find the signing run of this tree at the cut
@@ -848,7 +864,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
@@ -967,9 +983,11 @@ jobs:
       needs.github-release.result == 'success'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # opens the merge back to main
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -982,11 +1000,22 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # The merge back is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the merge-back PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
@@ -1028,8 +1057,8 @@ jobs:
             echo "$MERGE_BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
             tip="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
-            # Refused when $BRANCH's workflows differ from main's: the token's limit, explained by
-            # the script (a known gap: it takes a token with the workflows permission).
+            # The App's token holds the workflows permission, so $BRANCH's workflows may differ from
+            # main's. A refusal is explained by the script.
             bun scripts/release-refs.ts create "$tip" "refs/heads/$MERGE_BRANCH"
             echo "Created $MERGE_BRANCH at $tip, the tip of $BRANCH."
           else
@@ -1057,7 +1086,6 @@ jobs:
 
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $MERGE_BRANCH or close and reopen this PR to run the checks before merging."
           bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --title "Merge $BRANCH back into main" --body "$body"
 
@@ -1066,9 +1094,8 @@ jobs:
   # images built from main (`main`), so this opens the PR that sets the line to `main` again
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
   # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
-  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. A PR
-  # opened with the workflow's token does not start CI, so the body says to push or close and reopen
-  # it before merging. A candidate, beta or final is published from `release/X.Y`, which keeps its
+  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. It is made and opened
+  # with the CI App's token, so its required checks start at once. A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
   main-images:
     name: main images
@@ -1079,9 +1106,11 @@ jobs:
       needs.github-release.result == 'success'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # moves main's images to the release
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       # Only for the scripts: the file itself is read and written through the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1096,11 +1125,22 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # The PR is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the PR that runs main's images again
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
@@ -1148,6 +1188,5 @@ jobs:
             -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
           body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
-          body="$body"$'\n\n'"A PR opened with GITHUB_TOKEN does not trigger CI. Push an empty commit to $BRANCH or close and reopen this PR to run the checks before merging."
           bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title "Run main's OpenBot images again after $VERSION" --body "$body"

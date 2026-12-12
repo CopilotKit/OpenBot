@@ -1,4 +1,8 @@
 import { addressIn, bedrockRegionOf } from "@openbot/shared/ai-providers";
+import {
+  CHATGPT_DEVICE_CODE_OFF,
+  OUTSIDE_STEPS,
+} from "@openbot/shared/outside-steps";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -206,6 +210,13 @@ export type ChooserMode =
       /** And on the connection's own way in, where the provider offers it: a key asks for the key. */
       login?: AiConnectionLogin | null;
       reconnecting?: string;
+      /**
+       * The organization's list inside OpenBot Desktop, which runs a ChatGPT or Claude plan and a
+       * provider sign-in itself: each is offered here as the setup window offers it, beside the
+       * sign-ins the server runs (`signIns`, none on Desktop's own OpenBot). Without it a plan
+       * connected at setup could never be connected again once removed.
+       */
+      inDesktop?: boolean;
     };
 
 export type ChooserSurface = "dialog" | "card";
@@ -346,8 +357,16 @@ function loginsFor(
   mode: ChooserMode,
   served: readonly string[],
 ) {
-  if (mode.kind === "personal" || mode.kind === "adding")
-    return personalLogins(provider, mode.signIns);
+  if (mode.kind === "personal") return personalLogins(provider, mode.signIns);
+  if (mode.kind === "adding") {
+    const server = personalLogins(provider, mode.signIns);
+    if (!mode.inDesktop) return server;
+    // Inside Desktop: its own plan and sign-ins too, in the setup window's order.
+    const desktop = loginsHere(provider, true, served);
+    return provider.logins.filter(
+      (login) => server.includes(login) || desktop.includes(login),
+    );
+  }
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
   return loginsHere(provider, mode.inDesktop, served);
@@ -360,7 +379,7 @@ function providerSummary(
   served: readonly string[],
 ) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode, served)[0] ?? null)
+  return loginsFor(provider, mode, served).some(isSignIn)
     ? provider.summary
     : provider.keySummary;
 }
@@ -462,12 +481,12 @@ export function ChooseConnection({
       ? mode.share
       : null;
   // The server runs the sign-in (Connect your AI's), never OpenBot Desktop.
-  const serverRun = serverOwned || share !== null;
+  const serverRuns = serverOwned || share !== null;
   // Inside OpenBot Desktop, which can take a plan's redirect for the server's sign-in.
   const inDesktopWindow = desktopShell() !== null;
   // ChatGPT's first way: its browser sign-in where Desktop takes the redirect, a code elsewhere.
   const firstChatGptWay: ChatGptWay =
-    serverRun && inDesktopWindow ? "browser" : "code";
+    serverRuns && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
   // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
@@ -478,13 +497,18 @@ export function ChooseConnection({
    * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
    * Desktop) would open onto nothing, so it is listed only once it is connected.
    */
-  const listed = providersShownFirst(
+  const isConnected = (row: AiProvider) =>
+    adding?.connected.some((one) => one.provider === row.id) === true;
+  const shown = providersShownFirst(
     AI_PROVIDERS.filter(
-      (row) =>
-        loginsFor(row, mode, served).length > 0 ||
-        adding?.connected.some((one) => one.provider === row.id),
+      (row) => loginsFor(row, mode, served).length > 0 || isConnected(row),
     ),
   );
+  // A provider already connected is never behind Show more: it is listed with the first ones.
+  const listed = {
+    first: [...shown.first, ...shown.more.filter(isConnected)],
+    more: shown.more.filter((row) => !isConnected(row)),
+  };
   /*
    * Open from the start where the row to come back to is behind it (the one just connected, whose
    * focus is restored), so nothing the person had in hand is hidden.
@@ -505,6 +529,17 @@ export function ChooseConnection({
       );
   }
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
+  /*
+   * A plan or a sign-in OpenBot Desktop runs for the organization's list, where the server runs no
+   * sign-in for that provider: Desktop signs in, as the organization's chooser does inside Desktop.
+   */
+  const desktopHeld =
+    adding?.inDesktop === true &&
+    !!provider &&
+    login !== null &&
+    isSignIn(login) &&
+    !personalLogins(provider, adding.signIns).includes(login);
+  const serverRun = serverRuns && !desktopHeld;
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
   const mineProvider = share?.mine
@@ -1007,7 +1042,11 @@ export function ChooseConnection({
   function send(body: AiConnectionInput) {
     if (connect.isPending) return;
     connect.mutate(
-      { input: body, desktop: inDesktop, onPhase: setPhase },
+      {
+        input: body,
+        desktop: inDesktop || adding?.inDesktop === true,
+        onPhase: setPhase,
+      },
       {
         onSuccess: (connected) => {
           setApiKey("");
@@ -1523,9 +1562,11 @@ const CODE_SIGN_IN_SAYS =
 
 const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
 
-/** ChatGPT gave no code for its code sign-in: most often, device code sign-in is off. */
-const CHATGPT_NO_CODE =
-  "ChatGPT didn't give OpenBot a code. Device code sign-in is probably turned off. Turn it on in ChatGPT's security settings, then try again.";
+/**
+ * ChatGPT gave no code for its code sign-in: most often, device code sign-in is off, for the person
+ * or, on a work or school account, for their workspace. Both, and a key, which needs neither.
+ */
+const CHATGPT_NO_CODE = `ChatGPT didn't give OpenBot a code. ${CHATGPT_DEVICE_CODE_OFF}`;
 
 function SignInFields({
   busy,
@@ -1634,18 +1675,41 @@ function SignInFields({
       ) : waiting ? (
         <div className="flex flex-col gap-3">
           {/* The code to enter on the provider's page, with a button that copies it to paste there. */}
+          {/*
+           * Big, so it reads at a glance beside OpenAI's page, which asks for it in Codex's words.
+           * FOUND IN USE (12 Dec 2026): the code sat in a line of small text, and a person on
+           * OpenAI's "grant access to Codex CLI" page didn't know what to type.
+           */}
           {waiting.code ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="text-sm">
-                Verification code:{" "}
-                <strong className="font-mono">{waiting.code}</strong>
+            <fieldset
+              aria-labelledby="ai-sign-in-code-label"
+              className="flex min-w-0 flex-col gap-1.5"
+            >
+              <p
+                className="text-muted-foreground text-xs"
+                id="ai-sign-in-code-label"
+              >
+                Your code
               </p>
-              <CopyButton
-                key={waiting.code}
-                label="Copy the code"
-                text={waiting.code}
-              />
-            </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span
+                  className="select-all rounded-md bg-muted px-3 py-1.5 font-mono font-semibold text-2xl tracking-wider"
+                  data-sign-in-code
+                >
+                  {waiting.code}
+                </span>
+                <CopyButton
+                  key={waiting.code}
+                  label="Copy the code"
+                  text={waiting.code}
+                />
+              </div>
+              {waiting.method === "device" && provider.id === "openai" ? (
+                <p className="text-sm">
+                  {OUTSIDE_STEPS.chatgptDeviceCodePage.says}
+                </p>
+              ) : null}
+            </fieldset>
           ) : null}
           <p className="text-muted-foreground text-sm">
             Didn't open?{" "}

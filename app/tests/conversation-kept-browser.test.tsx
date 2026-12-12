@@ -624,6 +624,7 @@ async function switchTo(page: Page, summary: string) {
 async function framesFor(page: Page, ms: number) {
   const seen: { at: number; text: string }[] = [];
   const start = Date.now();
+  // Clock-bound on purpose: a hold, recording every frame for a set time so the test can prove a wrong word never showed in any of them.
   while (Date.now() - start < ms) {
     seen.push({ at: Date.now() - start, text: await words(page) });
     await sleep(16);
@@ -668,6 +669,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const letPlanAnswer = hold(PLAN_THREAD);
           try {
             await switchTo(page, "Launch plan");
+            // clock: the check itself: it shows within AT_ONCE_MS.
             await page.getByText(PLAN_ANSWER).waitFor({ timeout: AT_ONCE_MS });
             expect(await words(page)).not.toContain(PLAN_ADDED);
             expect(
@@ -708,6 +710,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const letNotesAnswer = hold(NOTES_THREAD);
           try {
             await switchTo(page, "Meeting notes");
+            // clock: the check itself: it shows within AT_ONCE_MS.
             await page.getByText(NOTES_ANSWER).waitFor({ timeout: AT_ONCE_MS });
             expect(await words(page)).not.toContain(NOTES_ADDED);
             await shoot(page, "notes-back-kept", name);
@@ -729,7 +732,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           await page
             .getByRole("menuitem", { name: "Sign out" })
             .dispatchEvent("click");
-          await page.waitForURL(/\/sign/, { timeout: 10_000 });
+          await page.waitForURL(/\/sign/);
 
           // And back, in the same page: nothing of either conversation was kept.
           await switchTo(page, "Meeting notes");

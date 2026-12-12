@@ -9,9 +9,12 @@ import type {
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * On a phone, a size tapped on the model picker's slider is the model the conversation runs on.
@@ -180,6 +183,9 @@ async function open(engine: "chromium" | "webkit"): Promise<Page> {
     ...phones[engine],
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -209,16 +215,20 @@ const picked = async (page: Page) =>
   );
 
 /**
- * What `read` says once it has had a moment to settle: what it says when it equals `want`, or what
- * it still says after a second, for the test to compare.
+ * What `read` says once it has settled on `want`, for the test to compare. No deadline of its own: a
+ * read that never comes to `want` meets the test's own limit, which says what it last read.
  */
 async function settled<T>(read: () => Promise<T>, want: T): Promise<T> {
-  const until = Date.now() + 1_000;
-  for (;;) {
-    const now = await read();
-    if (Bun.deepEquals(now, want) || Date.now() > until) return now;
-    await Bun.sleep(25);
-  }
+  let now: T | undefined;
+  await waitUntil(
+    async () => {
+      now = await read();
+      return Bun.deepEquals(now, want);
+    },
+    () => `${JSON.stringify(want)}, last read ${JSON.stringify(now)}`,
+    { every: 25 },
+  );
+  return now as T;
 }
 
 /** Opens the popup with a tap, and waits for the slider in it. */
@@ -233,12 +243,14 @@ async function tapOpen(page: Page): Promise<Locator> {
   return shown;
 }
 
-/** The middle of the slider's stop `index`, its dot, where a finger lands on it. */
+/**
+ * The middle of the slider's stop `index`, its dot, where a finger lands on it: read once the popup
+ * has stopped moving, since it opens in one place and moves a frame later (#3602).
+ */
 async function stopAt(shown: Locator, index: number) {
-  const dot = await shown
-    .locator("[data-slot=slider-stop]")
-    .nth(index)
-    .boundingBox();
+  const dot = await steadyBox(
+    shown.locator("[data-slot=slider-stop]").nth(index),
+  );
   if (!dot) throw new Error(`no stop ${index}`);
   return { x: dot.x + dot.width / 2, y: dot.y + dot.height / 2 };
 }
@@ -271,7 +283,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           ),
         ).toBe("Extra large");
         // Still open on the slider, for the next size: a pick doesn't close it.
-        expect(await popup(page).isVisible()).toBe(true);
+        await expectSettled(() => popup(page).isVisible()).toBe(true);
         if (shots) {
           await still(page);
           mkdirSync(shots, { recursive: true });
@@ -292,17 +304,17 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           });
         }
         expect(holds).toEqual(EXTRA_LARGE);
-        expect(await trigger(page).getAttribute("aria-label")).toBe(
-          "Model: Extra large, GPT-6.2 Astra · Extra high",
+        await expectSettled(() =>
+          trigger(page).getAttribute("aria-label"),
+        ).toBe("Model: Extra large, GPT-6.2 Astra · Extra high");
+        await expectSettled(() => trigger(page).innerText()).toContain(
+          "Extra large",
         );
-        expect(await trigger(page).innerText()).toContain("Extra large");
 
         // Opened again, it is on Extra large, and a tap on the far end picks Extra small.
         const again = await tapOpen(page);
-        expect(
-          await again
-            .locator('input[type="range"]')
-            .getAttribute("aria-valuetext"),
+        await expectSettled(() =>
+          again.locator('input[type="range"]').getAttribute("aria-valuetext"),
         ).toBe("Extra large");
         await tapStop(page, 0);
         const extraSmall = {
@@ -313,7 +325,9 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
         expect(await settled(() => picked(page), extraSmall)).toEqual(
           extraSmall,
         );
-        expect(await trigger(page).innerText()).toContain("Extra small");
+        await expectSettled(() => trigger(page).innerText()).toContain(
+          "Extra small",
+        );
       } finally {
         await page.close();
       }
@@ -341,7 +355,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           connection: "anthropic",
         };
         expect(await settled(() => picked(page), large)).toEqual(large);
-        expect(await trigger(page).innerText()).toContain("Large");
+        await expectSettled(() => trigger(page).innerText()).toContain("Large");
       } finally {
         await page.close();
       }
@@ -381,7 +395,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           connection: "openai",
         };
         expect(await settled(() => picked(page), small)).toEqual(small);
-        expect(await trigger(page).innerText()).toContain("Small");
+        await expectSettled(() => trigger(page).innerText()).toContain("Small");
       } finally {
         await page.close();
       }

@@ -10,17 +10,28 @@ name: Release note
 # A required check of its own (`release note`, beside CI's `verify`), apart from CI: editing a
 # description starts this workflow alone and re-reads the note in seconds, and never re-runs or
 # cancels CI's run. A newer edit or push replaces a check still running, in this group only.
+#
+# It can be dispatched by hand on a branch with its pull request's number. A ruleset never counts a
+# dispatched run: a bot's pull request gets this check by being opened with the CI App's token
+# (scripts/bot-prs.test.ts).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The pull request whose note to check, by number
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: release-note-${{ github.event.pull_request.number }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event.action != 'ready_for_review' }}
+  group: release-note-${{ github.event.pull_request.number || inputs.pull_request }}
+  # A dispatch is never cancelled: it is the only run a bot's pull request gets. Marking a draft
+  # ready changes no code: that run waits for the one in progress on the same head instead of
+  # cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
 
 jobs:
   release-note:
@@ -49,14 +60,25 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # Dispatched for a bot's pull request: the checks read the pull request from the event, so
+      # they are given one that names it, as a pull_request run's does.
+      - name: The pull request a dispatch names
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          NUMBER: ${{ inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          jq -n --argjson number "$NUMBER" '{pull_request: {number: $number}}' > "$RUNNER_TEMP/event.json"
+          # GITHUB_* can't be set through GITHUB_ENV, so each check picks this up in its own shell.
+          echo "DISPATCHED_EVENT=$RUNNER_TEMP/event.json" >> "$GITHUB_ENV"
       - name: CHANGELOG.md is the release's, and the description has the note
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun scripts/release-note-check.ts
+        run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/release-note-check.ts
       - name: The title and description name nothing that is not public
-        if: success() || failure()
+        if: (success() || failure()) && hashFiles('scripts/public-text.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun scripts/public-text.ts text
+        run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/public-text.ts text
