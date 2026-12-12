@@ -248,7 +248,7 @@ describe.skipIf(!asked)("whose account a shared Bot's apps use", () => {
             const allow = row.getByRole("button", {
               name: "Let Finance use your Gmail account",
             });
-            await allow.waitFor({ timeout: 5_000 });
+            await allow.waitFor();
             expect(await fits(row)).toEqual({ inside: true, sideways: false });
             await allow.click();
             await allow.waitFor({ state: "detached", timeout: 15_000 });

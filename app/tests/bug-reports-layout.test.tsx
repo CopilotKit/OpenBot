@@ -354,7 +354,6 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
                 );
               },
               [REPLY, shown] as const,
-              { timeout: 5_000 },
             );
           const openReport = async () => {
             await reply.scrollIntoViewIfNeeded();

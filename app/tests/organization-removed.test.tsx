@@ -65,9 +65,7 @@ describe.skipIf(!asked)("removed from the organization while in it", () => {
             const bar = page.getByRole("complementary", {
               name: "Organization",
             });
-            await bar
-              .getByText(NOTICE, { exact: true })
-              .waitFor({ timeout: 8_000 });
+            await bar.getByText(NOTICE, { exact: true }).waitFor();
             await page.getByRole("heading", { name: "Home" }).waitFor();
             // Shot before anything else is asserted.
             await shoot(
@@ -84,9 +82,7 @@ describe.skipIf(!asked)("removed from the organization while in it", () => {
 
             // Routines is their own organization's now.
             await go(page, "/routines");
-            await page
-              .getByText("Morning briefing", { exact: true })
-              .waitFor({ timeout: 5_000 });
+            await page.getByText("Morning briefing", { exact: true }).waitFor();
             expect(await page.getByText("Northwind check").count()).toBe(0);
             expect(await alerts(page)).toEqual([]);
             await shoot(

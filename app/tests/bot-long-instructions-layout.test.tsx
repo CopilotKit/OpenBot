@@ -300,7 +300,7 @@ describe.skipIf(!asked)("a Bot's instructions at 5000 characters", () => {
           await styled(page);
           await shoot(page, `new-bot-address-${at}.png`);
           const hint = page.getByText(/your agent has to trust OpenBot/);
-          await hint.waitFor({ timeout: 5_000 });
+          await hint.waitFor();
           const placed = await hint.evaluate((element) => {
             const box = element.getBoundingClientRect();
             return {

@@ -2,17 +2,20 @@ name: Model lifecycle
 
 # Is any model ID OpenBot ships retired, closed to new users, or on its way out, by its provider's
 # own word? On 2026-12-01 Google shut gemini-2.5-flash and gemini-2.5-pro to new users; the model
-# lock kept verifying both (the CI key is an older project's, which Google still answers) and nobody
-# saw it for nine days. scripts/model-lifecycle.ts reads each provider's own catalogue (Anthropic's
-# lifecycle, OpenAI's shutdown_date, Google's list, deprecations schedule and countTokens, xAI's
-# list) for every model the lock verifies and every default OpenBot ships, and fails on one that is
-# retired, closed to new users, missing, or a default with a shutdown date. See docs/releasing.md,
+# lock kept verifying both and nobody saw it for nine days. scripts/model-lifecycle.ts checks every
+# model the lock verifies and every default OpenBot ships against each provider's published
+# deprecation schedule (Anthropic's, OpenAI's and Google's deprecations pages, read live: they need
+# no key) and against the providers' catalogues as last recorded (the four model lists and Google's
+# countTokens, scripts/fixtures/model-lifecycle/catalogues.json). See docs/releasing.md,
 # "Model lifecycle".
 #
-# Daily, and on a pull request that changes the lock, the defaults or the check, so a pull request
-# can't ship a retired ID. A daily run that fails posts one line with the run's link to
-# #staging-alerts. A fork's pull request is never given the provider keys, so it is skipped and the
-# daily run covers it once it merges.
+# NO PROVIDER KEY IS READ, and no model provider's API is called: the keyed catalogues are recorded
+# by a person on their own machine (`bun scripts/model-lifecycle.ts record`), never here.
+# scripts/no-live-model-providers.test.ts fails CI if a workflow reads a provider key again.
+#
+# Daily, and on a pull request that changes the lock, the defaults, the recording or the check, so a
+# pull request can't ship a retired ID. A daily run that fails posts one line with the run's link to
+# #staging-alerts.
 on:
   schedule:
     - cron: "23 7 * * *"
@@ -33,7 +36,8 @@ on:
       - "desktop/src/ProviderPicker.tsx"
       - "examples/*/src/**"
       - "scripts/model-lifecycle.ts"
-      - ".github/workflows/model-lifecycle-live.yml"
+      - "scripts/fixtures/model-lifecycle/**"
+      - ".github/workflows/model-lifecycle.yml"
 
 permissions: {}
 
@@ -44,7 +48,6 @@ concurrency:
 jobs:
   check:
     name: Every shipped model ID is current with its provider
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -52,31 +55,14 @@ jobs:
     outputs:
       line: ${{ steps.check.outputs.line }}
     steps:
-      - name: Secrets this job reads are set
-        uses: $/.github/actions/secrets-preflight
-        timeout-minutes: 1
-        with:
-          required: ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
-          optional: |
-            XAI_API_KEY: not set yet, so xAI is skipped
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
-      - name: Ask each provider about every shipped model ID
+      - name: Check every shipped model ID against the providers' schedules and recorded catalogues
         id: check
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
         run: |
           set +e
           bun scripts/model-lifecycle.ts --summary "$RUNNER_TEMP/lifecycle.md" \

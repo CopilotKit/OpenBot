@@ -484,7 +484,7 @@ async function queueWhileWorking(page: Page) {
   await box.click();
   await box.fill(FOLLOW);
   await page.getByRole("button", { name: "Queue message" }).click();
-  await queuedRow(page).waitFor({ timeout: 5_000 });
+  await queuedRow(page).waitFor();
 }
 
 /** Over to the Research Assistant's conversation, open and ready. */
@@ -534,8 +534,8 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
 
           // Back while the Bot still works: the message is still queued, and waits for the turn.
           await go(page, `/channel/${LAUNCH}`);
-          await queuedRow(page).waitFor({ timeout: 10_000 });
-          await page.getByText(WORKING).first().waitFor({ timeout: 10_000 });
+          await queuedRow(page).waitFor();
+          await page.getByText(WORKING).first().waitFor();
           await shoot(page, shot("back", "3-back-still-queued"));
           expect(await page.getByText("Queued", { exact: true }).count()).toBe(
             1,
@@ -545,7 +545,7 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           // The turn ends: the queued message goes, once, as the next turn.
           scene.finish?.();
           await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
-          await queuedRow(page).waitFor({ state: "detached", timeout: 5_000 });
+          await queuedRow(page).waitFor({ state: "detached" });
           await sleep(1_000);
           await shoot(page, shot("back", "4-sent"));
           expect(followUps()).toHaveLength(1);

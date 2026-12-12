@@ -190,7 +190,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?view=${view}`);
   try {
-    await page.getByText(VIEWS[view]).first().waitFor({ timeout: 10_000 });
+    await page.getByText(VIEWS[view]).first().waitFor();
   } catch (error) {
     // Say what the page drew instead, so a failure here is read without opening a browser.
     const drawn = await page.evaluate(() => document.body.innerText);

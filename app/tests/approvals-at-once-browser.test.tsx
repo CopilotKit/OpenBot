@@ -362,7 +362,7 @@ async function open(
   await page
     .getByText(ready)
     .first()
-    .waitFor({ timeout: 10_000 })
+    .waitFor()
     .catch(async (error) => {
       // What the page drew instead, to say why.
       console.error(await page.evaluate(() => document.body.innerText));

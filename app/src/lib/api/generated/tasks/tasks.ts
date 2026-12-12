@@ -18,6 +18,8 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AnswerPausedRunBody,
+  AnswerPausedRunHeaders,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -30,6 +32,10 @@ import type {
   MorningBriefSettings,
   OrganizationNotFoundResponse,
   OwnOnlyResponse,
+  PausedRunAnswer,
+  PausedRunConflictResponse,
+  PausedRunGoneResponse,
+  PausedRunNotFoundResponse,
   PlanRequiredResponse,
   ReopenTaskHeaders,
   ResolveTaskHeaders,
@@ -1767,6 +1773,170 @@ export const useKeepTaskOpen = <
   TContext
 > => {
   return useMutation(getKeepTaskOpenMutationOptions(options), queryClient);
+};
+export const getAnswerPausedRunUrl = (
+  organizationId: string,
+  pausedRunId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/paused-runs/${encodeURIComponent(String(pausedRunId))}/answer`;
+};
+
+/**
+ * The person's answer to a run nobody was watching that paused at its step or spending limit to ask whether to go on: a scheduled check, a Chief of Staff's look, a routine, a goal or a task. Keep going gives it a fresh allowance and it carries on from where it stopped, to its own end. Stop here gives it one last step with no tools, to write its answer from what it has, and it ends as stopped short. Either way the run carries on on the server, whether or not any app stays open, and the entry leaves the Tasks list. It is the same answer as the one given on the run's card in its conversation, or from Slack or Teams: whichever comes first is the answer, and the rest are told it was answered. A paused run that is another person's is not found.
+ * @summary Answer a run paused at its limit
+ */
+export const answerPausedRun = async (
+  organizationId: string,
+  pausedRunId: string,
+  answerPausedRunBody: AnswerPausedRunBody,
+  headers: AnswerPausedRunHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<PausedRunAnswer> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<PausedRunAnswer>(
+    getAnswerPausedRunUrl(organizationId, pausedRunId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(answerPausedRunBody),
+    },
+  );
+};
+
+export const getAnswerPausedRunMutationKey = () => ["answerPausedRun"] as const;
+
+export const getAnswerPausedRunMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | PausedRunNotFoundResponse
+    | PausedRunConflictResponse
+    | PausedRunGoneResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof answerPausedRun>>,
+    TError,
+    AnswerPausedRunMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof answerPausedRun>>,
+  TError,
+  AnswerPausedRunMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAnswerPausedRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof answerPausedRun>>,
+    AnswerPausedRunMutationVariables
+  > = (props) => {
+    const { organizationId, pausedRunId, data, headers } = props ?? {};
+
+    return answerPausedRun(
+      organizationId,
+      pausedRunId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AnswerPausedRunMutationResult = NonNullable<
+  Awaited<ReturnType<typeof answerPausedRun>>
+>;
+export type AnswerPausedRunMutationBody = AnswerPausedRunBody;
+export type AnswerPausedRunMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | PausedRunNotFoundResponse
+  | PausedRunConflictResponse
+  | PausedRunGoneResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type AnswerPausedRunMutationVariables = {
+  organizationId: string;
+  pausedRunId: string;
+  data: AnswerPausedRunBody;
+  headers: AnswerPausedRunHeaders;
+};
+
+/**
+ * @summary Answer a run paused at its limit
+ */
+export const useAnswerPausedRun = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | PausedRunNotFoundResponse
+    | PausedRunConflictResponse
+    | PausedRunGoneResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof answerPausedRun>>,
+      TError,
+      AnswerPausedRunMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof answerPausedRun>>,
+  TError,
+  AnswerPausedRunMutationVariables,
+  TContext
+> => {
+  return useMutation(getAnswerPausedRunMutationOptions(options), queryClient);
 };
 export const getGetMorningBriefSettingsUrl = (
   organizationId: string,

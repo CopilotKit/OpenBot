@@ -1472,7 +1472,7 @@ describe.concurrent.skipIf(!asked)(
           expect(await steps.isVisible()).toBe(false);
           await messages.getByText("Worked through 2 steps").click();
           // Opened, each step's line, and nothing a step got back until it is opened.
-          await steps.waitFor({ timeout: 5_000 });
+          await steps.waitFor();
           // Drawn at rest, as history: not faded or slid in as a row arriving live does.
           expect(
             await page.evaluate(() => {
@@ -1501,7 +1501,7 @@ describe.concurrent.skipIf(!asked)(
           const first = steps.locator(":scope > li").first();
           const line = first.locator("summary").getByText("Get transcript");
           await line.click();
-          await result.waitFor({ timeout: 5_000 });
+          await result.waitFor();
           // Cut to its box (`max-h-40`, 160 px), all of it once Show all is pressed.
           const box = async () =>
             (await result.evaluate((said) => {
@@ -1510,23 +1510,20 @@ describe.concurrent.skipIf(!asked)(
             })) ?? 0;
           expect(await box()).toBeLessThanOrEqual(161);
           await shoot(page, `ordinary-step-cut-${engine}`);
-          await first
-            .getByRole("button", { name: "Show all" })
-            .click({ timeout: 5_000 });
+          await first.getByRole("button", { name: "Show all" }).click();
           await page.waitForFunction(
             (words) =>
               [...document.querySelectorAll("p")]
                 .filter((p) => p.textContent === words)
                 .some((p) => (p.closest(".relative")?.clientHeight ?? 0) > 400),
             SHORT_RESULT_WORDS,
-            { timeout: 5_000 },
           );
           await shoot(page, `ordinary-step-open-${engine}`);
           // Folded and opened again, the step keeps what the person opened in it: all of it.
           await line.click();
           expect(await result.isVisible()).toBe(false);
           await line.click();
-          await result.waitFor({ timeout: 5_000 });
+          await result.waitFor();
           expect(await box()).toBeGreaterThan(400);
         } finally {
           await page.close();

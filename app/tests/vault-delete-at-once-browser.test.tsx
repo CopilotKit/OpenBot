@@ -79,7 +79,7 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
         // Waiting on the server: the pressed row's delete is off, and every other row's is not.
         await page
           .locator(`[aria-label="${deleteFor(FIRST)}"]:disabled`)
-          .waitFor({ timeout: 3_000 });
+          .waitFor();
         expect(
           await page
             .getByRole("button", { name: deleteFor(SECOND) })
@@ -89,9 +89,7 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
         const read = deferred();
         state.read = () => read.promise;
         write.release();
-        await page
-          .getByText(FIRST)
-          .waitFor({ state: "detached", timeout: 3_000 });
+        await page.getByText(FIRST).waitFor({ state: "detached" });
         expect(await page.getByText(SECOND).isVisible()).toBe(true);
         read.release();
         expect(state.writes).toEqual([

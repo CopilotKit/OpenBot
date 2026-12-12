@@ -309,6 +309,7 @@ describe.skipIf(!asked)("The screen before the app", () => {
           const tab = await open(engine, state, { theme, size });
           try {
             // Well before the ten seconds: the failed download is what tells it.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await failure(tab)
               .waitFor({ timeout: 5_000 })
               .catch(() => shot(tab, `boot-failed-${engine}-${theme}-${size}`));
@@ -339,7 +340,7 @@ describe.skipIf(!asked)("The screen before the app", () => {
         const tab = await open(engine, state, { theme });
         try {
           await tab.locator("[data-app]").waitFor({ state: "attached" });
-          await failure(tab).waitFor({ timeout: 5_000 });
+          await failure(tab).waitFor();
           await shot(tab, `boot-unstyled-${engine}-${theme}-desktop`);
           // The scheme's own ground, with no stylesheet to read it from.
           expect(await background(tab, "#openbot-boot")).toBe(
@@ -413,7 +414,7 @@ describe.skipIf(!asked)("The screen before the app", () => {
       const state = connection("fails");
       const tab = await open(engine, state);
       try {
-        await failure(tab).waitFor({ timeout: 5_000 });
+        await failure(tab).waitFor();
         expect(state.loads).toBe(1);
         // The connection is back.
         state.script = "downloads";

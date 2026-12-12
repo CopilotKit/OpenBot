@@ -468,6 +468,7 @@ async function loaded(
   const page = await open(engine, theme, edition, visit, trail, look);
   await page.locator('[data-intro="box"]').waitFor();
   await answered(trail);
+  // clock: the check itself: it shows within ANSWERED_WITHIN_MS.
   await page.locator("h1:not(:empty)").waitFor({ timeout: ANSWERED_WITHIN_MS });
   await still(page);
   return { page, frames: await framesOf(page) };

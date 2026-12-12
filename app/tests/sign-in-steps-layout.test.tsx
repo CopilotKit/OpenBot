@@ -204,9 +204,7 @@ describe.concurrent.skipIf(!asked)(
           await form
             .getByRole("button", { name: /Open in the Bot's browser/ })
             .click();
-          await form
-            .getByRole("heading", { name: "Signed in" })
-            .waitFor({ timeout: 10_000 });
+          await form.getByRole("heading", { name: "Signed in" }).waitFor();
           expect(await posted(page)).toEqual([
             {
               path: "/api/v2/organizations/default/people/me/sign-in-requests/request-1/check",

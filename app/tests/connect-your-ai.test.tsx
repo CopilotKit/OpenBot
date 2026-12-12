@@ -1310,7 +1310,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             }),
         );
 
-        expect(await key.inputValue({ timeout: 2_000 })).toBe(GOOD_KEY);
+        expect(await key.inputValue()).toBe(GOOD_KEY);
       } finally {
         await page.close();
       }

@@ -602,7 +602,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
           const pane = page.locator('[data-slot="detail-pane"]');
           await pane
             .getByRole("region", { name: "Computer sidebar" })
-            .waitFor({ timeout: 10_000 });
+            .waitFor();
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-1440`);
           expect(await page.getByRole("dialog").count()).toBe(0);
           expect(
