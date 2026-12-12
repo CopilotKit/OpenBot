@@ -109,6 +109,7 @@ export function planView(plan: RoomPlan) {
     tokens: Math.round(plan.tokens * 1000) / 1000,
     counted: plan.counted,
     chars: plan.chars,
+    floorForced: plan.floorForced === true,
   };
 }
 
