@@ -8,13 +8,13 @@
     },
     "ci.yml:app-browser-webkit": {
       "cores": 8,
-      "why": "Eight workers, a browser each. The shards took 2.5 to 3.5 minutes on 8 against 2.0 to 2.8 on 16, under the memory soak's 4.9. On 4 cores eight browsers starve the tests that wait on a clock (ci.yml).",
-      "runs": [49018466007]
+      "why": "One file per two cores (four here), four tests each. A fixed eight on 8 cores timed a test out twice. At four the shards took 3.4 to 4.0 minutes against 2.0 to 2.8 on 16, under the memory soak's 4.9, and the whole run took 5.5 minutes against main's 5.4.",
+      "runs": [49018466007, 49022576333]
     },
     "ci.yml:app-browser-desktop": {
       "cores": 8,
-      "why": "Eight of a file's tests at a time, a page each. 2.0 minutes on 8, 1.9 on 16.",
-      "runs": [49018466007]
+      "why": "One of a file's tests at a time per two cores (four here), a page each. 2.0 minutes on 8, 1.9 on 16.",
+      "runs": [49018466007, 49022576333]
     },
     "ci.yml:test": {
       "cores": 8,
