@@ -216,11 +216,8 @@ def _tools_called(messages):
     }
 
 
-def _kept_whole(messages):
-    """The results a replay keeps whole: the newest `KEEP_WHOLE_RESULTS`, and every result of the
-    latest step, as the room keeps them."""
-    results = [index for index, message in enumerate(messages) if _is_result(message)]
-    kept = set(results[max(0, len(results) - KEEP_WHOLE_RESULTS) :])
+def _latest_step_results(messages):
+    """The results of the latest step: what the Bot is working from now, whatever their number."""
     latest = next(
         (
             {call.id for call in message.tool_calls}
@@ -229,7 +226,19 @@ def _kept_whole(messages):
         ),
         set(),
     )
-    kept.update(index for index in results if messages[index].tool_call_id in latest)
+    return {
+        index
+        for index, message in enumerate(messages)
+        if _is_result(message) and message.tool_call_id in latest
+    }
+
+
+def _kept_whole(messages):
+    """The results a replay keeps whole: the newest `KEEP_WHOLE_RESULTS`, and every result of the
+    latest step, as the room keeps them."""
+    results = [index for index, message in enumerate(messages) if _is_result(message)]
+    kept = set(results[max(0, len(results) - KEEP_WHOLE_RESULTS) :])
+    kept.update(_latest_step_results(messages))
     return kept
 
 
@@ -376,6 +385,7 @@ def conversation_content(
     recall=False,
     budget=REPLAY_BUDGET_TOKENS,
     room=None,
+    firm=False,
 ):
     """Replay completed history as labelled data; keep attached images as images.
 
@@ -407,6 +417,9 @@ def conversation_content(
 
     `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
 
+    `firm` is a budget under the model's price cliff, which the newest results don't get past
+    (`fit_to_budget`).
+
     `room` is the one context room the server forwarded (`read_forwarded_room`), applied first
     (`with_room`): what it cleared is sent in its words, what it left out is left out, and only
     then does the replay's own budget cut or clear anything more.
@@ -424,6 +437,7 @@ def conversation_content(
         budget=budget,
         cut_all=fit_results,
         recall=recall,
+        firm=firm,
     )
     content = [
         {
@@ -650,7 +664,7 @@ def _is_result(message):
     return message.role == "tool" and isinstance(message.content, str)
 
 
-def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
+def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False, firm=False):
     """The replay's entries, with older tool results cut, then cleared, to fit `budget`.
 
     A tool result is the largest thing in a thread by far: a page of email, an app's tool list, a
@@ -671,6 +685,10 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
     cleared it, and its words stay as they are so the prompt starts the same on the next query.
     `cut_all` is the retry after the model refused the turn as too long: every result is cut to
     `OLD_RESULT_CHARS` first, these included.
+
+    `firm` is a budget that keeps the run under its model's price cliff (`replay_budget`): past it
+    every token of the request costs more, so of the newest results only the latest step's are
+    kept whole there, and the rest cut and cleared like any other.
     """
     budget = REPLAY_BUDGET_TOKENS if budget is None else budget
     entries = list(entries)
@@ -681,7 +699,7 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
         for index, message in enumerate(messages)
         if _is_result(message) and not is_room_note(message.content)
     ]
-    newest = _kept_whole(messages)
+    newest = _latest_step_results(messages) if firm else _kept_whole(messages)
     latest = _latest_request(messages)
     tools = _tools_called(messages)
 
@@ -1025,6 +1043,7 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     budget=replay_budget(
                         forwarded.get(CONTEXT_WINDOW_PROP), run_model_id(forwarded)
                     ),
+                    firm=bool(price_cliff_tokens(provider="anthropic", model=run_model_id(forwarded))),
                     # The thread's room, as the server holds it (shared/context_room.py).
                     room=read_forwarded_room(forwarded),
                 ),
