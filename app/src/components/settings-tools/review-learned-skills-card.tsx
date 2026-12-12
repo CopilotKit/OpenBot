@@ -15,7 +15,8 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { skillTitle } from "@/lib/learning/display";
+import { APPROVED_NOT_WRITTEN } from "@/lib/learning/display";
+import { proposalState, skillTitle } from "@/lib/learning/display";
 import { CardRows, ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
@@ -158,15 +159,37 @@ export function reviewTitle(
   }
 }
 
+/**
+ * Whether an approval's skill isn't written yet: the result says it was approved and names no
+ * published skill (`publishedSkillId` null), as on Intelligence 0.18, where the skill is written
+ * after the approval. A result from before the field existed says nothing, and reads as it always did.
+ */
+export function approvedNotWritten(output: unknown): boolean {
+  if (!isObject(output) || !Object.hasOwn(output, "publishedSkillId"))
+    return false;
+  return (
+    proposalState({
+      status: text(output.status),
+      publishedSkillId: output.publishedSkillId as string | null,
+    }) === "approved"
+  );
+}
+
 /** The badge, in the review's own words: Approved, Published, Rejected, Shared. */
 function labelsOf(
   action: Action | null,
   scope: "mine" | "organization",
+  notWritten = false,
 ): Partial<Record<SettingsChangeState, string>> | undefined {
   switch (action) {
     case "approve":
       return scope === "organization"
-        ? { running: "Publishing", done: "Published", refused: "Not published" }
+        ? {
+            running: "Publishing",
+            // "Published" only once the skill is: the same words as the Automatic learning page.
+            done: notWritten ? APPROVED_NOT_WRITTEN.row : "Published",
+            refused: "Not published",
+          }
         : { running: "Approving", done: "Approved", refused: "Not approved" };
     case "reject":
       return {
@@ -366,9 +389,16 @@ function reachesEveryone(
   return false;
 }
 
-/** What reaching every Bot means, said on the card whatever the server's words. */
-function everyoneNote(action: Action | null, scope: string): string {
-  if (action === "approve" && scope === "organization")
+/**
+ * What reaching every Bot means, said on the card whatever the server's words. An approval whose skill
+ * isn't written yet isn't used from the next conversation: it says who may use it, as sharing does.
+ */
+function everyoneNote(
+  action: Action | null,
+  scope: string,
+  notWritten = false,
+): string {
+  if (action === "approve" && scope === "organization" && !notWritten)
     return "Each of them uses it from its next conversation.";
   if (action === "set_sharing")
     return "Every Bot in your organization can draw on the skills you share.";
@@ -383,6 +413,7 @@ function ReviewBody({
   value,
   change,
   made,
+  notWritten = false,
 }: {
   action: Action | null;
   scope: "mine" | "organization";
@@ -391,6 +422,8 @@ function ReviewBody({
   value: unknown;
   change: unknown;
   made: boolean;
+  /** The approval's skill isn't written yet (`approvedNotWritten`). */
+  notWritten?: boolean;
 }) {
   const view = changeViewOf(change);
   const wide = reachesEveryone(action, scope, status, value);
@@ -399,7 +432,7 @@ function ReviewBody({
       affected={view?.affected.summary ? view.affected : null}
       made={made}
       wide={wide}
-      {...(wide ? { note: everyoneNote(action, scope) } : {})}
+      {...(wide ? { note: everyoneNote(action, scope, notWritten) } : {})}
     />
   );
   return (
@@ -439,7 +472,8 @@ export function ReviewLearnedSkillsCard({
   const status = text(output?.status) || null;
   const view = changeViewOf(output);
   const link = state === "done" ? screenLinkOf(output?.screens) : undefined;
-  const labels = labelsOf(action, scope);
+  const notWritten = state === "done" && approvedNotWritten(output);
+  const labels = labelsOf(action, scope, notWritten);
   const shown = state === "done" && (subject || view);
   return (
     <SettingsChangeCard
@@ -456,6 +490,7 @@ export function ReviewLearnedSkillsCard({
               action={action}
               change={output}
               made
+              notWritten={notWritten}
               scope={scope}
               status={status}
               subject={subject}

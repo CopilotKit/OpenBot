@@ -13,7 +13,7 @@ import {
   QueryObserver,
 } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { APPROVED_NOT_WRITTEN } from "@/components/learning/proposal-dialog";
+import { APPROVED_NOT_WRITTEN } from "@/lib/learning/display";
 import { LearningReview } from "@/components/settings/learning-review";
 import { LearningSharing } from "@/components/settings/learning-sharing";
 import type {

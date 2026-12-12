@@ -21,10 +21,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
-import {
-  APPROVED_NOT_WRITTEN,
-  ProposalDialog,
-} from "@/components/learning/proposal-dialog";
+import { ProposalDialog } from "@/components/learning/proposal-dialog";
 import { BotPicker } from "@/components/manage/bot-picker";
 import { PagedBots } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
@@ -49,6 +46,7 @@ import { useBotListScope } from "@/lib/agents/list-scope";
 import { botLabels, labelWithOwner } from "@/lib/agents/owners";
 import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
+  APPROVED_NOT_WRITTEN,
   containerIdFor,
   containerName,
   containerNameLimit,

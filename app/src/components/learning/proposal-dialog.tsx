@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  APPROVED_NOT_WRITTEN,
   proposalReason,
   proposalState,
   skillTitle,
@@ -106,19 +107,6 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
     </ul>
   );
 }
-
-/**
- * What is said of a proposal that is approved while its skill isn't written yet (`proposalState`
- * `approved`): never "Published", which it isn't.
- *
- * PLACEHOLDER WORDS. These are strings the app already shows ("Approved" is the approval cards'
- * badge). The wording for this state is still to be decided; it drops in here, for the row and the
- * dialog at once.
- */
-export const APPROVED_NOT_WRITTEN = {
-  row: "Approved",
-  note: "Approved",
-} as const;
 
 /**
  * What the dialog says once a proposal is decided. Nothing while it waits, and nothing for a status a

@@ -21,7 +21,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { APPROVED_NOT_WRITTEN } from "@/components/learning/proposal-dialog";
+import { APPROVED_NOT_WRITTEN } from "@/lib/learning/display";
 import userEvent from "@testing-library/user-event";
 import type {
   LearningEvidence,

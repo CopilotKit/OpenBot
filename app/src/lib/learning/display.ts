@@ -144,6 +144,20 @@ export function proposalState(proposal: {
   }
 }
 
+/**
+ * What is said of a proposal that is approved while its skill isn't written yet (`proposalState`
+ * `approved`): never "Published", which it isn't. Used by the Automatic learning page's rows, the
+ * proposal dialog and the Bot's review card alike.
+ *
+ * PLACEHOLDER WORDS. These are strings the app already shows ("Approved" is the approval cards'
+ * badge). The wording for this state is still to be decided; it drops in here, for every surface at
+ * once.
+ */
+export const APPROVED_NOT_WRITTEN = {
+  row: "Approved",
+  note: "Approved",
+} as const;
+
 /*
  * A Learning container, as an admin reads and names it.
  *
