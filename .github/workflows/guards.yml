@@ -38,6 +38,10 @@ jobs:
     name: guards on main's tip
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # The tests set aside (.github/actions/flaky-tests-list).
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +65,16 @@ jobs:
           bun-version: 1.4.5
       - name: The packages
         run: timeout 5m bun install --frozen-lockfile --ignore-scripts
+      # The tests set aside, read once for this run's one job as ci.yml's `changes` reads them, and
+      # written where the guards' run reads them (scripts/flaky-tests.ts). A read that fails sets
+      # nothing aside, with a warning, and never fails the job. The step that runs the guards holds
+      # no token.
+      - name: The tests set aside
+        uses: $/.github/actions/flaky-tests-list
+      # Under scripts/flaky-tests.ts, as every other test step: a guard's test that fails runs once
+      # more, on its own in a fresh process, and one set aside runs but does not fail the check. Before
+      # 12 Dec 2026 this was the one test step that ran bare, so one flake here failed the check.
       - name: The guards
         env:
           PARALLEL: "4"
-        run: bun scripts/guards-on-tip.ts run
+        run: bun scripts/flaky-tests.ts run -- bun scripts/guards-on-tip.ts run --retry=1

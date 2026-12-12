@@ -41,6 +41,11 @@ on:
       # The steps OpenBot gives in another product's screens, and the check of their docs.
       - "shared/outside-steps.ts"
       - "scripts/outside-steps.ts"
+      # The check for models a provider released that the picker still hides, and the Codex client
+      # version it reads.
+      - "scripts/new-models.ts"
+      - "scripts/fixtures/new-models/**"
+      - "agent-langgraph-agui/src/chatgpt_models.py"
 
 permissions: {}
 
@@ -56,7 +61,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      line: ${{ steps.check.outputs.line || steps.outside.outputs.line }}
+      line: ${{ steps.check.outputs.line || steps.outside.outputs.line || steps.new.outputs.line }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +96,27 @@ jobs:
           code=$?
           if [ -s "$RUNNER_TEMP/outside.txt" ]; then
             echo "line=$(head -c 1500 "$RUNNER_TEMP/outside.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+      # A model a provider released that the picker still hides (scripts/new-models.ts): models.dev
+      # and Codex's published catalogue, read live with no key, against the model lock. On
+      # 2026-12-11 OpenAI released GPT-6.3 Astra and nothing said OpenBot didn't offer it. The daily
+      # run fails while one is hidden, and posts the models to #staging-alerts, so a release never
+      # lags a provider by more than a day. A pull request sees the table but is never failed by a
+      # provider's release it didn't cause.
+      - name: Find models a provider released that the picker hides
+        id: new
+        if: ${{ !cancelled() && hashFiles('scripts/new-models.ts') != '' }}
+        env:
+          EXIT_ZERO: ${{ github.event_name == 'pull_request' && '--exit-zero' || '' }}
+        run: |
+          set +e
+          bun scripts/new-models.ts --summary "$RUNNER_TEMP/new-models.md" \
+            --alert "$RUNNER_TEMP/new-models.txt" $EXIT_ZERO
+          code=$?
+          if [ -f "$RUNNER_TEMP/new-models.md" ]; then cat "$RUNNER_TEMP/new-models.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -s "$RUNNER_TEMP/new-models.txt" ]; then
+            echo "line=$(head -c 1500 "$RUNNER_TEMP/new-models.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
           fi
           exit "$code"
 
