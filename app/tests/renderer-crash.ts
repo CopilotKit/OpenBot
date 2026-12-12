@@ -52,6 +52,60 @@ function watchBrowser(browser: Browser) {
   return browser;
 }
 
+/*
+ * A BROWSER A TEST LEFT CLOSED IS LAUNCHED AGAIN FOR THE NEXT TEST, NOT HANDED ON CLOSED.
+ *
+ * A file launches its browser once and every test opens its pages in it. When one test's browser
+ * went away (the browser process crashed, a test or its timeout closed it), every test after it in
+ * the file failed with "Target page, context or browser has been closed", for nothing it checks:
+ * on CI (12 Dec 2026) artifact-page-present-browser's "a deck that asks for full screen itself",
+ * already set aside as flaky, took Chromium down, and "any other press leaves full screen alone",
+ * set aside by no one, failed after it, twice running. Playwright's own runner does the same thing
+ * a different way: after a failure it throws the worker away, browser and all, and starts a new one
+ * for the next test (https://playwright.dev/docs/test-retries, "workers are always shutdown after
+ * a test failure to guarantee pristine environment for following tests",
+ * https://playwright.dev/docs/test-parallel).
+ *
+ * So a browser launched here is handed back as one that launches itself again, with the same
+ * options, the next time a page or context is asked of it while it is closed. A test still fails
+ * when its own browser goes away under it; only the tests after it get a browser that works.
+ */
+let browsersRelaunched = 0;
+
+/** How many browsers a test had left closed were launched again: for this module's own test. */
+export function relaunches(): number {
+  return browsersRelaunched;
+}
+
+function relaunching(first: Browser, launch: () => Promise<Browser>): Browser {
+  let current = first;
+  let launching: Promise<Browser> | undefined;
+  const live = async () => {
+    if (current.isConnected()) return current;
+    launching ??= launch().then((browser) => {
+      current = browser;
+      browsersRelaunched += 1;
+      launching = undefined;
+      console.warn(
+        "The browser was closed by an earlier test, so it was launched again for this one.",
+      );
+      return browser;
+    });
+    return launching;
+  };
+  return new Proxy(first, {
+    get(_target, key) {
+      if (key === "newPage" || key === "newContext")
+        return async (...args: unknown[]) => {
+          const browser = await live();
+          return (browser[key] as (...a: unknown[]) => unknown)(...args);
+        };
+      const value: unknown = Reflect.get(current, key, current);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
+}
+
 /** Patch Playwright's browser types once per process, when a test file asks for a real browser. */
 if (process.env.OPENBOT_APP_BROWSER === "1") {
   const playwright = await import("playwright-core");
@@ -60,8 +114,10 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     if (marked.rendererCrashWatched) continue;
     marked.rendererCrashWatched = true;
     const launch = type.launch.bind(type);
-    type.launch = async (...args: Parameters<typeof type.launch>) =>
-      watchBrowser(await launch(...args));
+    type.launch = async (...args: Parameters<typeof type.launch>) => {
+      const again = async () => watchBrowser(await launch(...args));
+      return relaunching(await again(), again);
+    };
   }
 }
 

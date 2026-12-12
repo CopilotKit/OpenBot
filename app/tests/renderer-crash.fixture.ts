@@ -123,6 +123,24 @@ test.each(["one"])("fails without a crash, through each (%s)", async (row) => {
   expect(await page.evaluate(() => 1 + 1)).toBe(3);
 });
 
+/*
+ * A test that leaves the whole browser closed (as a crash of the browser, or a test's own timeout
+ * closing it, does), and the test after it, which must get a browser that works: the same `browser`
+ * the file launched.
+ */
+test("takes the browser down", async () => {
+  go("takes the browser down");
+  await browser.close();
+  expect(browser.isConnected()).toBe(false);
+});
+
+test("runs after the browser went down", async () => {
+  go("runs after the browser went down");
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
 // The rest of bun's `test` is bun's own, and a file using it still loads.
 test.skip("skipped, through skip", () => {
   go("skipped, through skip");
