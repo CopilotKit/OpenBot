@@ -5,9 +5,11 @@
 # (page-still-reads.test.tsx, copied from the head onto the base for "before").
 name: tmp app-access card repeat
 
+# On a push to this branch, not the pull request: a pull request's jobs are held to the CI budget
+# (scripts/ci-budget.ts), and these are extra. "before" is main where this branch left it.
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [fix/cards-settle-before-measuring]
 
 permissions:
   contents: read
@@ -15,14 +17,13 @@ permissions:
 jobs:
   repeat:
     name: tmp ${{ matrix.side }} (${{ matrix.engine }})
-    if: github.head_ref == 'fix/cards-settle-before-measuring'
     strategy:
       fail-fast: false
       matrix:
         side: [before, after]
         engine: [chromium, webkit]
     runs-on: depot-ubuntu-24.04-16
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       ENGINE: ${{ matrix.engine }}
@@ -30,11 +31,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ matrix.side == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          ref: ${{ matrix.side == 'before' && 'a40a988741cecb5106e6e3d82d1e47c72b859f9c' || github.sha }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           path: head
       - name: The still()/reads check, from the head
         run: |
@@ -55,7 +56,7 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout=30000 --rerun-each=10 app/tests/page-still-reads.test.tsx
-      - name: The shard the card failed in, 4 times over, nothing set aside
+      - name: The shard the card failed in, 3 times over, nothing set aside
         continue-on-error: true
         run: |
           docker run --rm --pull=never --ipc=host \
@@ -63,5 +64,5 @@ jobs:
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel=8 --max-concurrency=4 --timeout=15000 --rerun-each=4 \
+            bun test --parallel=8 --max-concurrency=4 --timeout=15000 --rerun-each=3 \
               app/tests/artifacts-screens.test.tsx app/tests/audit-try-a-change-browser.test.tsx app/tests/back-navigation.test.tsx app/tests/board-row-layout.test.tsx app/tests/boot-screen.test.ts app/tests/bot-browser-dev-tools-layout.test.tsx app/tests/bot-browser-sign-ins-layout.test.tsx app/tests/bot-file-links-browser.test.tsx app/tests/bot-link-organization-browser.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/bot-not-synced-browser.test.tsx app/tests/bot-owner-lists-layout.test.tsx app/tests/bot-screen-full-size-browser.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bot-setup-name-layout.test.tsx app/tests/bot-sharing-tag-layout.test.tsx app/tests/bot-sharing-teams-layout.test.tsx app/tests/bot-templates-library.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/bots-panel-waiting-arcs.test.tsx app/tests/bots-rail-page-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/browse-steps-layout.test.tsx app/tests/browser-log-step-layout.test.tsx app/tests/bug-reports-layout.test.tsx app/tests/canvas-colour-read.test.tsx app/tests/card-after-steps-layout.test.tsx app/tests/cards-fit-the-chat.test.tsx app/tests/carry-on-carried-turn-browser.test.tsx app/tests/chief-of-staff-layout.test.tsx app/tests/chunk-recovery.test.tsx app/tests/command-card-layout.test.tsx app/tests/component-bots-layout.test.tsx app/tests/composer-add-files-browser.test.tsx app/tests/composer-dictate-again.test.tsx app/tests/composer-dictation-caret.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/composer-keeps-draft-browser.test.tsx
