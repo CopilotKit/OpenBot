@@ -302,6 +302,7 @@ export function defineIcon(
   glyph: IconSvgElement,
   { filled = false }: { filled?: boolean } = {},
 ): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load, like lucide's createLucideIcon; never during a render.
   const Component = forwardRef<SVGSVGElement, IconProps>(
     ({ className, stroke, ...props }, ref) => (
       <HugeiconsIcon

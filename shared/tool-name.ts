@@ -94,11 +94,20 @@ export function readToolName(given: string, running = false): ToolName {
   const own = ownToolLabel(name, running);
   if (own) return { label: own };
   const parts = name.split("__");
+  /*
+   * ONE OF OPENBOT'S OWN TOOLS THIS COPY HAS NO WORDS FOR: newer than the app reading it (a window
+   * left open across a release), read without OpenBot's namespace. Found in dogfooding (11 Dec 2026):
+   * the morning brief's card, said by a newer OpenBot to a window opened before it had one, read
+   * "Openbot morning brief". Every tool OpenBot adds is named `openbot_…` (own-tool-namespace.test.ts).
+   */
+  const bare = name.startsWith(OWN_NAMESPACE)
+    ? name.slice(OWN_NAMESPACE.length)
+    : name;
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
       label:
-        wordsOf(name).length > 0
-          ? humanise(name)
+        wordsOf(bare).length > 0
+          ? humanise(bare)
           : running
             ? "Using a tool"
             : "Used a tool",
@@ -2110,6 +2119,18 @@ const OWN_TOOLS: Record<string, OwnTool> = {
  * namespace.
  */
 export const OWN_TOOL_NAMES: readonly string[] = Object.keys(OWN_TOOLS);
+
+/** The namespace every tool OpenBot adds is named in (`shared/tests/own-tool-namespace.test.ts`). */
+const OWN_NAMESPACE = "openbot_";
+
+/**
+ * Whether a tool is one of OpenBot's own: named in the table above, or in OpenBot's namespace, so a
+ * tool added after this copy was built counts too. What such a tool answers is OpenBot's, and a
+ * person never reads it as JSON.
+ */
+export function isOwnTool(name: string): boolean {
+  return Object.hasOwn(OWN_TOOLS, name) || name.startsWith(OWN_NAMESPACE);
+}
 
 /** One of OpenBot's own tools in words, or null for any other name. */
 export function ownToolLabel(name: string, running = false): string | null {

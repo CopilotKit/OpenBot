@@ -52,12 +52,24 @@ jobs:
     outputs:
       line: ${{ steps.check.outputs.line }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY
+          optional: |
+            XAI_API_KEY: not set yet, so xAI is skipped
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - name: Ask each provider about every shipped model ID
         id: check
         env:
@@ -87,6 +99,13 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: STAGING_ALERTS_SLACK_WEBHOOK
+        env:
+          STAGING_ALERTS_SLACK_WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK != '' }}
       - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}

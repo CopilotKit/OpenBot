@@ -34,6 +34,7 @@ import { NextStepTool } from "./next-step-tool";
 import { OrchestrationTools } from "./orchestration-tools";
 import { OwnBrowserTools } from "./own-browser-tools";
 import { PlanTool } from "./plan-tool";
+import { RunPausedTool } from "./run-paused-tool";
 import { SandboxedTools } from "./sandboxed-tools";
 import { SendFileTool } from "./send-file-tool";
 import { SignInTool } from "./sign-in-tool";
@@ -139,6 +140,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <ArtifactCommentTools />
         {/* A coding harness Bot's own tools, which it runs itself: commands, diffs and its plan. */}
         <CodingTools />
+        {/*
+          A run nobody was watching, paused at its limit: Keep going or Stop here, answered as an
+          approval card is. Never offered to a Bot; OpenBot puts the call on the run.
+        */}
+        <RunPausedTool />
         {/* Gallery tools are registered once; their handlers ask about the Bot that made the call (see botOfCall). */}
         <GalleryTools />
         {/* Browser-authored components use the same component grants as the compiled gallery. */}

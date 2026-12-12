@@ -22,6 +22,8 @@ info:
 
     An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
+    An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
+
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the request under, and a problem's requestId is the same id. So does every other answer under /api, the four addresses outside /api/v2 included. Quote it when reporting a failure, so the request can be found in the server's logs.
 
     This file is the single source of truth: the clients, the server's types, the docs and the contract tests are all generated from it or checked against it. A change that breaks an existing client fails the pull request.
@@ -33871,7 +33873,7 @@ paths:
         - Tasks
       operationId: getMorningBrief
       summary: Read one morning brief
-      description: One morning brief as it was posted, with each entry it named as that entry stands now, so the brief's card in the Chief of Staff's conversation shows what became of each one when it is opened again, on any device. An entry no longer on the list (answered, hidden or cleared long ago) keeps its words and has `current` null.
+      description: 'One morning brief as it was posted, with each entry it named as that entry stands now, so the brief''s card in the Chief of Staff''s conversation shows what became of each one when it is opened again, on any device. Each entry''s `current` is the entry on the list that stands for the same work now: the entry itself, or, while a task''s run asks the person something, the approval or question it asks. An entry nothing on the list stands for any more (answered, hidden or cleared long ago) keeps its words and has `current` null.'
       security:
         - webSession: []
         - appOAuth:
@@ -45403,7 +45405,7 @@ components:
       x-extensible-enum:
         - now
         - today
-      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals and questions a run is stopped on are now; the rest are today.'
+      description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.'
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -60206,14 +60208,15 @@ components:
         - question
         - task
         - handoff
-      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, or a hand-off between Bots that stalled.'
+        - card
+      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A client that doesn''t know a kind reads it as other and opens its conversation.'
     TaskListState:
       type: string
       x-extensible-enum:
         - needs_you
         - being_handled
         - done
-      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
+      description: 'Where an entry stands. needs_you waits on the person: a decision, an approval, a question, a card a run is stopped on, a task to review, answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is working on. done was finished today, in the person''s time zone.'
     TaskListAsk:
       type: string
       x-extensible-enum:
@@ -60310,12 +60313,12 @@ components:
       properties:
         id:
           type: string
-          description: 'The entry''s id on the list, stable while it is listed: its kind and its source''s id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`).'
+          description: 'The entry''s id on the list, stable while it is listed: its kind and its source''s id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`).'
         kind:
           $ref: '#/components/schemas/TaskListEntryKind'
         sourceId:
           type: string
-          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask).'
+          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.'
         state:
           $ref: '#/components/schemas/TaskListState'
         speed:
@@ -60344,7 +60347,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none.'
+          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.'
         conversationId:
           type:
             - string
@@ -60453,7 +60456,7 @@ components:
           description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
-          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs.'
+          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs yet. While it doesn''t, no brief comes and nextAt is null: the person is never briefed at UTC''s time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person''s Slack or Teams profile; or the person sets it here.'
         weekdays:
           type: array
           description: The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
@@ -60466,7 +60469,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.
+          description: When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
         lastAt:
           type:
             - string
@@ -60526,7 +60529,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/TaskListEntry'
             - type: 'null'
-          description: The entry as it stands now, or null when it is no longer on the list.
+          description: 'The entry on the list that stands for the same work now: the entry itself, or, while a task''s run asks the person something, the approval or question it asks (its `id` is then not `entryId`, and its `taskId` is the task''s). Null when nothing on the list stands for it any more.'
     MorningBrief:
       type: object
       description: One morning brief, as the Chief of Staff posted it.

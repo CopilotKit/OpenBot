@@ -33,7 +33,7 @@ const workflow = yaml<{
   jobs: { stop: { steps: Step[]; permissions: Record<string, string> } };
 }>(".github/workflows/stop-run.yml");
 const step = workflow.jobs.stop.steps.find((one) =>
-  one.run?.includes("gh run cancel"),
+  one.run?.includes("/actions/runs/$RUN_ID/cancel"),
 );
 
 const fake = fakeGitHub(REPOSITORY);

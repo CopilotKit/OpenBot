@@ -54,6 +54,7 @@ import {
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -91,7 +92,11 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { actionsAfterSteps, foldTurnWork } from "@/components/tasks/turn-work";
+import {
+  actionsAfterCards,
+  actionsAfterSteps,
+  foldTurnWork,
+} from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -121,6 +126,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -175,7 +181,9 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -231,6 +239,11 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
+import {
+  newestAnswerStart,
+  openOnRow,
+  untilThePersonMoves,
+} from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { recoveredSteps } from "./recovered-steps";
@@ -312,6 +325,12 @@ type ChatTranscriptProps = {
   onSendQueuedNow?: (id: string) => void;
   /** History has been asked for and has not arrived. Drawn only when there is nothing else to draw. */
   restoring?: boolean;
+  /**
+   * Whether a Bot had said something the person had not read when the conversation was opened,
+   * asked once its history is drawn (`useOpenedUnread`). It then opens where the Bot's newest answer
+   * starts rather than at its end (`opening-place.ts`). Absent, it opens at its end.
+   */
+  unreadOnOpen?: () => boolean;
   /**
    * The message rows are for reading only: a press on anything in them, by pointer, key or form,
    * goes nowhere, whatever drew it. Only the rows: queued messages, notices and the working rows
@@ -864,8 +883,14 @@ function RunGuardNotice({ text }: { text: string }) {
  *
  * The app's notice, as `RunGuardNotice` draws it: one outlined row, its icon in the media tile, the
  * sentence in the foreground. Muted ink, not a warning: nothing failed, and the answer is below it.
+ *
+ * A model its provider retired is said as retired: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra
+ * answered instead." Both models are named as the model picker names them, from the same catalogue
+ * (already read for the picker, so no new request), and by the catalogue's own rule for a model it
+ * no longer offers.
  */
 function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
+  const { data: catalogue } = useQuery(modelCatalogueQueryOptions());
   return (
     <Item
       aria-label="Note from OpenBot"
@@ -881,7 +906,7 @@ function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemDescription className="line-clamp-none text-foreground text-sm">
-          {modelFallbackLine(fallback)}
+          {modelFallbackLine(fallback, catalogue)}
         </ItemDescription>
       </ItemContent>
     </Item>
@@ -2510,13 +2535,23 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
    * nothing at all for it.
    */
+  const generated =
+    call || isCanvasActivity(message) ? null : renderActivityMessage(message);
   const drawn = call ? (
     <VoiceChatCard call={call} />
   ) : isCanvasActivity(message) ? (
     <CanvasCard message={message} />
-  ) : (
-    renderActivityMessage(message)
-  );
+  ) : generated ? (
+    /*
+     * An interface a Bot generated (A2UI, or its own page) is folded to fit the chat as every card
+     * a Bot draws is (`ChatFold`): a connected Bot's long list or board stood taller than the window.
+     * Opening it in the canvas beside the conversation is the Bot's choice, drawn as `CanvasCard`.
+     */
+    <div data-slot="generated-interface">
+      {/* Show all lines up with the interface's own text, inside its frame's padding. */}
+      <ChatFold controlsClassName="pt-1 pl-4">{generated}</ChatFold>
+    </div>
+  ) : null;
   if (!drawn) return null;
 
   return (
@@ -3010,8 +3045,9 @@ export function ServerToolLine({
                 name === SEARCH_TOOLS
                 ? foundToolsInWords(answer)
                 : undefined
-              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
-                folderStepBody(name, body);
+              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -3361,6 +3397,62 @@ function useSmoothSendScroll(
   }, [newestUserMessageId, onSend, reducedMotion, restoring, viewport]);
 }
 
+/**
+ * Opens the conversation on a row instead of its end (`opening-place.ts`), when the end would cut the
+ * row's start off, and holds it there until the person moves. Renders nothing; inside the scroller to
+ * reach it, and after it, so its layout effect runs once the scroller has landed at the end in the
+ * same commit, before anything is painted.
+ *
+ * THROUGH THE SCROLLER, NOT AROUND IT. Its own move to a message leaves it no longer following the
+ * end, so the rows the Bot is still writing below add under the person rather than carrying them
+ * down; its scroll-to-end button then shows, the way back to the newest message.
+ */
+function OpenOn({
+  id,
+  onBackToEnd,
+  onLanded,
+  onMoved,
+  viewportRef,
+}: {
+  id: string | null;
+  /**
+   * It opened on the row, off the end: the transcript stops following the end, as after a jump from
+   * the rail, so neither the scroller nor a reply being written takes the view back down.
+   */
+  onLanded: () => void;
+  /** The row it opened on gave way to one that needs no move: back to the end, following it. */
+  onBackToEnd: () => void;
+  /** The person scrolled, pressed, typed or touched: where it opened is theirs from now on. */
+  onMoved: () => void;
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  useEffect(() => untilThePersonMoves(onMoved), [onMoved]);
+  /*
+   * Whether the view was moved off the end for a row: one found again (the newest turn arriving a
+   * moment late) starts from the end, as the scroller left it, and is landed on only if it needs it.
+   */
+  const movedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (id === null || viewport === null) return;
+    const movedFor = movedRef.current;
+    movedRef.current = null;
+    const release = openOnRow(id, viewport, () => {
+      const moved = scrollToMessage(id, { align: "start" });
+      if (moved) {
+        movedRef.current = id;
+        onLanded();
+      }
+      return moved;
+    });
+    if (movedFor !== null && movedFor !== id && movedRef.current === null)
+      onBackToEnd();
+    return release;
+  }, [id, viewportRef, scrollToMessage, onLanded, onBackToEnd]);
+  return null;
+}
+
 /** The transcript's one `LateRenderersWatch`, with what it needs from the provider and the server. */
 function TranscriptRenderersWatch({
   onVersion,
@@ -3403,6 +3495,7 @@ export function ChatTranscript({
   onSendQueuedNow,
   queued = EMPTY_QUEUE,
   restoring = false,
+  unreadOnOpen,
   readOnly = false,
   kept = false,
   older,
@@ -3518,7 +3611,16 @@ export function ChatTranscript({
   const newestReply = [...replies.keys()].at(-1);
   // A reply whose turn ends on a line of steps has its actions under that line, not its words.
   const actionsAfter = actionsAfterSteps(items, replies, folds);
-  const actionsMoved = new Set(actionsAfter.values());
+  // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
+  const actionsUnderCard = new Map(
+    [...actionsAfterCards(items, replies, folds)].filter(
+      ([, reply]) => ![...actionsAfter.values()].includes(reply),
+    ),
+  );
+  const actionsMoved = new Set([
+    ...actionsAfter.values(),
+    ...actionsUnderCard.values(),
+  ]);
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -3680,10 +3782,28 @@ export function ChatTranscript({
   /* Whether the view follows a streaming reply; see `follow-intent`. */
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
-  const followOnSend = useCallback(
-    () => dispatchFollow({ type: "send" }),
-    [dispatchFollow],
-  );
+  /*
+   * Where this opening put the view (`openPlace` below), kept from here so a send can see it: an
+   * opening on a row the person hasn't moved from yet.
+   */
+  const openPlaceRef = useRef<{
+    unread: boolean;
+    untouched: boolean;
+    landed: boolean;
+    id: string | null;
+  } | null>(null);
+  const followOnSend = useCallback(() => {
+    /*
+     * NOT A SEND WHEN NOBODY HAS TOUCHED THE PAGE. The person's message arriving with the history
+     * (the question an unread answer replies to, drawn in the same commit as it) reads as a send
+     * here, and would have the view follow the end again just after the conversation opened on that
+     * answer. A send from this page always comes with a key or a press, which marks the opening
+     * touched first.
+     */
+    const place = openPlaceRef.current;
+    if (place?.landed && place.untouched) return;
+    dispatchFollow({ type: "send" });
+  }, [dispatchFollow]);
   const followOnQueued = useCallback(
     () => dispatchFollow({ type: "queued" }),
     [dispatchFollow],
@@ -3944,6 +4064,53 @@ export function ChatTranscript({
      */
     window.requestAnimationFrame(() => goToTurnStill(landing));
   }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+
+  /*
+   * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's
+   * newest answer starts when the person had not read it, or it is still being written, and at the
+   * end otherwise. Whether it was unread is asked once per opening.
+   *
+   * THE ANSWER IS FOUND AGAIN AS HISTORY KEEPS ARRIVING, until the person touches anything. The read
+   * taken with the join can be a moment behind, so the newest turn comes in after the conversation
+   * is drawn; opened on the answer before it, the person would have been left there, with the one
+   * they came for below. Not while a turn goes: what arrives then is that turn, written below the
+   * place it opened on. Only a row drawn: an answer longer than the opening page opens on the first
+   * of its rows that is.
+   */
+  if (restoring) {
+    openPlaceRef.current = null;
+  } else if (openPlaceRef.current === null) {
+    openPlaceRef.current = {
+      unread: landing === null && (busy || unreadOnOpen?.() === true),
+      untouched: true,
+      landed: false,
+      id: null,
+    };
+  }
+  const openPlace = openPlaceRef.current;
+  if (
+    openPlace?.unread &&
+    openPlace.untouched &&
+    (openPlace.id === null || !busy)
+  ) {
+    const start = newestAnswerStart(items);
+    const index =
+      start === null ? -1 : items.findIndex((item) => item.id === start);
+    openPlace.id =
+      index === -1 ? null : (items[Math.max(index, pagesFrom)]?.id ?? null);
+  }
+  const openOn = openPlace?.id ?? null;
+  const openPlaceTouched = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.untouched = false;
+  }, []);
+  const openedOnRow = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.landed = true;
+    dispatchFollow({ type: "jump" });
+  }, [dispatchFollow]);
+  const openedAtEnd = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.landed = false;
+    dispatchFollow({ type: "opened-at-end" });
+  }, [dispatchFollow]);
 
   /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
@@ -4231,6 +4398,10 @@ export function ChatTranscript({
     const ask = artifactAsks.get(item.id);
     const offersArtifact =
       ask !== undefined && onMakeArtifact !== undefined && !readOnly;
+    // The reply this card ends, when its turn ends on it: its actions go under the card.
+    const cardEnded = actionsUnderCard.get(item.id);
+    const cardCopy =
+      cardEnded === undefined ? undefined : replies.get(cardEnded);
     return (
       <MessageScrollerItem
         key={item.id}
@@ -4242,7 +4413,7 @@ export function ChatTranscript({
         }
         {...openingProps(item.id)}
         // The row is the hover that brings out an earlier drawn answer's action.
-        {...(offersArtifact
+        {...(offersArtifact || cardCopy !== undefined
           ? {
               className: cn(openingProps(item.id).className, "group/message"),
             }
@@ -4250,6 +4421,26 @@ export function ChatTranscript({
         {...rowGuard}
       >
         {rowContent(subtaskLists.get(item.id) ?? item, index)}
+        {cardEnded !== undefined && cardCopy !== undefined ? (
+          // Lined up with the card, under the face of the Bot that drew it where it has one.
+          <SpeakerIndent
+            speaker={
+              item.kind === "tool"
+                ? item.speaker
+                : item.kind === "tools"
+                  ? item.steps[0]?.speaker
+                  : undefined
+            }
+          >
+            <ReplyActions
+              copy={cardCopy}
+              messageId={cardEnded}
+              newestReply={cardEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          </SpeakerIndent>
+        ) : null}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.
@@ -4470,6 +4661,14 @@ export function ChatTranscript({
                   <OlderMessagesRow older={older} />
                 ) : null}
                 <FollowScroll request={follow.request} />
+                {/* After the scroller's own landing at the end, in the same commit: before any paint. */}
+                <OpenOn
+                  id={openOn}
+                  onBackToEnd={openedAtEnd}
+                  onLanded={openedOnRow}
+                  onMoved={openPlaceTouched}
+                  viewportRef={viewportRef}
+                />
                 {/*
                  * Not while every turn is in view: beside two short turns its marks read as a stray
                  * dash in the margin, and choosing one moved nothing.

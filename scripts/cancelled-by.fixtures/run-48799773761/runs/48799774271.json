@@ -1,0 +1,9 @@
+{
+  "conclusion": "failure",
+  "event": "pull_request",
+  "head_sha": "cde666bab128112e779cd482db3eeaff7427de34",
+  "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48799774271",
+  "id": 48799774271,
+  "name": "Release note",
+  "status": "completed"
+}

@@ -142,7 +142,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Create the tag and the release's branches
         env:
@@ -190,7 +190,7 @@ jobs:
       # release branch can restore is one that a less careful branch could have written.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - env:
           VERSION: ${{ needs.metadata.outputs.version }}
@@ -344,7 +344,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: decide
         name: Decide what runs again
@@ -413,7 +413,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The same installs as CI's, since a changed file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
@@ -453,6 +453,9 @@ jobs:
       # CI's `changes` asks for it, to read the tests set aside (open flaky-test issues,
       # scripts/flaky-tests.ts).
       issues: read
+      # CI's `tests` and `verify` ask for it, to name what cancelled a cancelled run
+      # (scripts/cancelled-by.ts). Nothing is cancelled on this push, so it reads nothing.
+      checks: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
@@ -516,6 +519,8 @@ jobs:
       platforms: '["macos","windows"]'
     permissions:
       contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # The release, once the images it describes are pushed, so nothing is announced that was not built.
   # Its tag already exists (`release refs`). The manifest is the useful artefact: it pins the digest, so a deploy or a rollback
@@ -549,7 +554,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The manifest the images above were recorded in, into the workspace, where the step below
       # attaches it to the release.
@@ -744,7 +749,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: cut
         name: Find the signing run of this tree at the cut
@@ -848,7 +853,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
@@ -967,11 +972,11 @@ jobs:
       needs.github-release.result == 'success'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20 # opens the merge back to main
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
-      # To start the merge back's required checks (scripts/bot-pr-checks.ts).
-      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -979,17 +984,27 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/release-refs.ts
-            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # The merge back is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the merge-back PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
@@ -1031,8 +1046,8 @@ jobs:
             echo "$MERGE_BRANCH already exists at $out."
           elif grep -q 'HTTP 404' <<<"$out"; then
             tip="$(bash scripts/gh.sh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
-            # Refused when $BRANCH's workflows differ from main's: the token's limit, explained by
-            # the script (a known gap: it takes a token with the workflows permission).
+            # The App's token holds the workflows permission, so $BRANCH's workflows may differ from
+            # main's. A refusal is explained by the script.
             bun scripts/release-refs.ts create "$tip" "refs/heads/$MERGE_BRANCH"
             echo "Created $MERGE_BRANCH at $tip, the tip of $BRANCH."
           else
@@ -1060,19 +1075,16 @@ jobs:
 
           body="$VERSION was released from $BRANCH. This brings its version and the fixes made on that branch to main."
           body="$body"$'\n\n'"It comes from $MERGE_BRANCH, which is $BRANCH with main's own \`desktop/intelligence-cli.json\` and \`backend-images.env\`. The release pinned the Intelligence CLI and the OpenBot images to exact versions, and main keeps its own choices."
-          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
-          url="$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
-            --title "Merge $BRANCH back into main" --body "$body")"
-          bun scripts/bot-pr-checks.ts "$url"
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
+            --title "Merge $BRANCH back into main" --body "$body"
 
   # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
   # images built from main (`main`), so this opens the PR that sets the line to `main` again
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
   # the release PR merged onto: that copy was v1.2.4 after 1.2.4's own PR went unmerged, and 1.2.5
-  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. A PR
-  # opened with the workflow's token starts no CI of its own, so the job dispatches its required
-  # checks on its branch (scripts/bot-pr-checks.ts). A candidate, beta or final is published from `release/X.Y`, which keeps its
+  # and 1.2.6 put it back. It is a PR and not a push, so a person reviews it. It is made and opened
+  # with the CI App's token, so its required checks start at once. A candidate, beta or final is published from `release/X.Y`, which keeps its
   # pin; the merge-back above puts main's copy back for a final.
   main-images:
     name: main images
@@ -1083,11 +1095,11 @@ jobs:
       needs.github-release.result == 'success'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60 # moves main's images to the release
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
-      contents: write
-      pull-requests: write
-      # To start the PR's required checks (scripts/bot-pr-checks.ts).
-      actions: write
+      contents: read
     steps:
       # Only for the scripts: the file itself is read and written through the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1097,17 +1109,27 @@ jobs:
           sparse-checkout: |
             scripts/release-main-images.sh
             scripts/release-refs.ts
-            scripts/bot-pr-checks.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
+      # The PR is pushed and opened with the CI App's token, so its required checks start at once: a
+      # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
+      # for main's rules. Workflows write: the branch carries the release's workflow files.
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open the PR that runs main's images again
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
@@ -1155,7 +1177,5 @@ jobs:
             -f content="$(base64 -w0 < "$RUNNER_TEMP/main-copy")" -f branch="$BRANCH" -f sha="${branch_copy%% *}" >/dev/null
 
           body="$VERSION pinned \`$FILE\` to its own version, so a checkout of $VERSION runs the OpenBot images of that release. This sets the line to \`main\` again, so main runs the images built from main."
-          body="$body"$'\n\n'"Opened with GITHUB_TOKEN, whose pushes start no checks: the release starts this PR's required checks itself (scripts/bot-pr-checks.ts)."
-          url="$(bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-            --title "Run main's OpenBot images again after $VERSION" --body "$body")"
-          bun scripts/bot-pr-checks.ts "$url"
+          bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Run main's OpenBot images again after $VERSION" --body "$body"
