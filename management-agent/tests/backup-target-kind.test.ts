@@ -34,6 +34,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { releaseManifestDigest } from "../../shared/management-contract";
+import { waitUntil } from "../../tests/support/wait-until";
 import {
   FakeManagementService,
   makePki,
@@ -79,23 +80,28 @@ async function shAsync(command: string, args: string[]) {
     throw new Error(`${command} ${args.join(" ")} failed: ${stderr}`);
   return stdout;
 }
-async function until<T>(
+/**
+ * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
+ * failed, say) is asked again. The test's own limit (the hour above) ends a wait that never holds,
+ * and the wait says what it waited for and the check's last error.
+ */
+function until<T>(
   what: string,
   check: () => T | undefined | false | Promise<T | undefined | false>,
-  minutes = 20,
 ) {
-  const deadline = Date.now() + minutes * 60_000;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await check();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await Bun.sleep(5_000);
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
+  return waitUntil(
+    async () => {
+      try {
+        return await check();
+      } catch (error) {
+        last = error;
+        return undefined;
+      }
+    },
+    () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
+    { every: 5_000 },
+  );
 }
 
 interface Build {
@@ -332,18 +338,14 @@ run("backup target guard on a real cluster and real RDS", () => {
       hours: 4,
     };
     await desire(from);
-    await until(
-      `${from.version} installed and verified`,
-      () => {
-        const last = latest();
-        return (
-          last?.openbot.version === from.version &&
-          last.upgrade.state === "idle" &&
-          last
-        );
-      },
-      40,
-    );
+    await until(`${from.version} installed and verified`, () => {
+      const last = latest();
+      return (
+        last?.openbot.version === from.version &&
+        last.upgrade.state === "idle" &&
+        last
+      );
+    });
     expect(pinned()).toBe(from.digest);
     // What the agent reads: /release on the server's internal status Service.
     const release = JSON.parse(
@@ -371,18 +373,14 @@ run("backup target guard on a real cluster and real RDS", () => {
     expect(before?.spec.replicas).toBeGreaterThan(0);
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
     await desire(to);
-    const refused = await until(
-      "the upgrade refused",
-      () => {
-        const entry = journal();
-        return (
-          entry?.toVersion === to.version &&
-          entry.phase === "recovery-required" &&
-          entry
-        );
-      },
-      15,
-    );
+    const refused = await until("the upgrade refused", () => {
+      const entry = journal();
+      return (
+        entry?.toVersion === to.version &&
+        entry.phase === "recovery-required" &&
+        entry
+      );
+    });
     expect(refused.databaseMayHaveChanged).toBe(false);
     expect(refused.backupReference).toBe("none");
     expect(refused.error).toContain("backup target refused");
@@ -394,14 +392,10 @@ run("backup target guard on a real cluster and real RDS", () => {
     );
     expect(refused.recovery).toContain("Nothing was changed");
 
-    const heartbeat = await until(
-      "a heartbeat that says why",
-      () => {
-        const last = latest();
-        return last?.upgrade.state === "recovery-required" && last;
-      },
-      5,
-    );
+    const heartbeat = await until("a heartbeat that says why", () => {
+      const last = latest();
+      return last?.upgrade.state === "recovery-required" && last;
+    });
     expect(heartbeat.upgrade.journal).toContain("backup target refused");
     expect(heartbeat.upgrade.journal).toContain(otherInstance);
 
@@ -437,16 +431,12 @@ run("backup target guard on a real cluster and real RDS", () => {
       "-p",
       '[{"op":"remove","path":"/data/journal.json"}]',
     );
-    await until(
-      `${to.version} installed and verified`,
-      () => {
-        const last = latest();
-        return (
-          last?.openbot.version === to.version && last.upgrade.state === "idle"
-        );
-      },
-      60,
-    );
+    await until(`${to.version} installed and verified`, () => {
+      const last = latest();
+      return (
+        last?.openbot.version === to.version && last.upgrade.state === "idle"
+      );
+    });
     expect(pinned()).toBe(to.digest);
     const accepted = journal();
     expect(accepted.phase).toBe("accepted");

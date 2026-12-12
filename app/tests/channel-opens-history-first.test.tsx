@@ -813,6 +813,7 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
   });
   // Looked at every 20 ms from the stored copy until well after the read that replaces it.
   const from = Date.now();
+  // Clock-bound on purpose: a hold, proving the stored copy stays up, unchanged, through the slow replay and the read after it.
   while (Date.now() - from < 4500) {
     expect(shown(view.container, PLAIN_USER)).toBe(1);
     expect(shown(view.container, PLAIN_REPLY)).toBe(1);

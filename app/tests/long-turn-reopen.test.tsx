@@ -5,10 +5,12 @@ import type {
   Browser,
   BrowserServer,
   BrowserType,
+  CDPSession,
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -88,8 +90,10 @@ const ANSWER_MS = 15_000;
  * Read from the operating system (the renderer's resident memory: Chromium's `--type=renderer`,
  * WebKit's web process), in a browser opened for the page alone (renderer-memory.ts): these tests
  * run side by side, and in a shared browser each was measured at the largest of their pages. On
- * CI's Linux runners, measured alone (run 48932485706, 48 of each): Chromium 0.8 to 1.0 GiB cold
- * and 1.0 to 1.4 reloaded; WebKit 1.5 to 1.9 cold and 1.7 to 2.1 reloaded. So it counts what the page costs the machine, the DOM and layout as well
+ * CI's Linux runners, measured alone (run 48940255456, 48 of each): Chromium 0.6 to 0.7 GiB cold
+ * and 0.9 to 1.1 reloaded; WebKit 1.2 to 1.4 cold and 1.5 to 1.6 reloaded. Before each long
+ * result was read once (`OPEN_MOST_ALLOCATED`), WebKit reloaded took 1.7 to 2.1 GiB, over this
+ * bound one time in twelve (run 48940249339). So it counts what the page costs the machine, the DOM and layout as well
  * as JavaScript, the same way in both engines, from the address being opened until the replay is
  * over and the answer has been found by its words. The thread itself is 40 MB of events and a 31 MB
  * read, and the page keeps all of it (the runtime needs it to run the next turn), which with the
@@ -99,6 +103,22 @@ const ANSWER_MS = 15_000;
  * 2 GiB is the fixed peak and over a quarter again, and under the least the page took before.
  */
 const PEAK_BYTES = 2 * 1024 ** 3;
+
+/**
+ * THE MOST JAVASCRIPT THE PAGE MAY ALLOCATE TO OPEN THE CONVERSATION, garbage and all: 1 GiB.
+ *
+ * Counted by V8's sampling heap profiler (Chromium's DevTools protocol, every object sampled whether
+ * it was collected or not), from the address being opened until the replay is over. The renderer's
+ * peak above is mostly this garbage, waiting to be collected. The transcript reads each step's
+ * result several times at every draw, and a long one is decoded once and kept (`asText` in
+ * tool-result.ts). Before the fix the store held 256 results, so a turn of 1,712 emptied it on every
+ * draw and decoded every result again: 1.8 GiB opened cold, 2.1 GiB reloaded, 1.6 GiB of it
+ * decoding (CI run 48938262819), which put WebKit's reloaded renderer over its 2 GiB. Read once,
+ * it allocates 0.26 to 0.48 GiB, cold or reloaded (run 48940255456, 48 of each). Unlike the
+ * renderer's resident memory, what is allocated hardly varies from run to run, so this fails the
+ * moment any reader of the transcript starts copying the whole turn again at each draw.
+ */
+const OPEN_MOST_ALLOCATED = 1024 ** 3;
 
 /**
  * WHAT THE OPENED PAGE MAY HOLD: under 5,000 elements and 200,000 characters of text.
@@ -1099,19 +1119,15 @@ type Opening = {
   text: number;
 };
 
-/**
- * How long past its answer an opening is watched for a replay that does not end: before the fix the
- * page went on applying the replay for minutes. Fixed, the join is over a couple of seconds in.
- */
-const SETTLE_MS = 30_000;
-
 /** How long finding the answer by its words may take: well under a second, fixed. */
 const FIND_MS = 15_000;
 
 /**
  * Open (or reload) the long conversation, measured: how long until its answer is on screen, and the
- * renderer's peak memory until the gateway's replay of it is over (or {@link SETTLE_MS} past the
- * answer) and the page has had two seconds to settle, when how much the page holds is read too.
+ * renderer's peak memory until the gateway's replay of it is over and the page has had two seconds
+ * to settle, when how much the page holds is read too. Before the fix the page went on applying the
+ * replay for minutes; fixed, the join is over a couple of seconds in. A replay that never ends meets
+ * the test's own limit: the wait for it has no deadline of its own.
  */
 async function measuredOpening(
   engine: string,
@@ -1140,15 +1156,13 @@ async function measuredOpening(
     await Promise.race([open(), crashed]);
     await Promise.race([answerShown(page, LONG_NEWEST, ANSWER_MS), crashed]);
     const answerMs = Date.now() - started;
-    // Until this opening's replay is over, or for SETTLE_MS after the answer showed if it never ends.
-    const deadline = Date.now() + SETTLE_MS;
-    while (
-      (of.lastStarted < started || of.going > 0) &&
-      Date.now() < deadline
-    ) {
-      unlessCrashed();
-      await Bun.sleep(100);
-    }
+    // Until this opening's replay is over (or the page has crashed, said just after). The check
+    // never throws: in a concurrent test the wait cannot tell when the test has ended.
+    await waitUntil(
+      () => crash !== null || (of.lastStarted >= started && of.going === 0),
+      "this opening's replay to end",
+      { every: 100 },
+    );
     unlessCrashed();
     await Bun.sleep(2_000);
     unlessCrashed();
@@ -1239,6 +1253,7 @@ function logged(engine: string, page: Page): Page {
 describe.concurrent.skipIf(!asked)(
   "a conversation with one very long turn, opened again",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`opened cold in a new tab, it shows its answer soon with its renderer's memory bounded, in ${engine}`, async () => {
         const measured = await newMeasuredPage(engine);
@@ -1277,8 +1292,85 @@ describe.concurrent.skipIf(!asked)(
         }
       }, 300_000);
     }
+
+    test.skipIf(!engines.includes("chromium"))(
+      "opened cold and reloaded, it reads each step's result once, not at every draw, in chromium",
+      async () => {
+        const measured = await newMeasuredPage("chromium");
+        const { page } = measured;
+        try {
+          const devtools = await page.context().newCDPSession(page);
+          for (const how of ["cold", "reloaded"] as const) {
+            const allocated = await allocatedOpening(page, devtools, () =>
+              how === "cold"
+                ? page.goto(`${origin()}/channel/long-turn`)
+                : page.reload(),
+            );
+            console.log(
+              `chromium, ${how}: ${Math.round(allocated.bytes / 1024 ** 2)} MiB of JavaScript allocated opening it; the most:\n${allocated.most}`,
+            );
+            expect(allocated.bytes).toBeLessThan(OPEN_MOST_ALLOCATED);
+          }
+          await devtools.detach();
+        } finally {
+          await measured.close();
+        }
+      },
+      300_000,
+    );
   },
 );
+
+/** A node of V8's sampling heap profile: a function, what it allocated itself, what it called. */
+type AllocationNode = {
+  callFrame: { functionName: string; url: string; lineNumber: number };
+  selfSize: number;
+  children: AllocationNode[];
+};
+
+/**
+ * What the page's JavaScript allocates while `open` opens the long conversation, until its answer
+ * is shown and the replay is over: in all, collected or not (V8's sampling heap profiler), and the
+ * functions that allocated most of it, to say where when it is too much.
+ */
+async function allocatedOpening(
+  page: Page,
+  devtools: CDPSession,
+  open: () => Promise<unknown>,
+): Promise<{ bytes: number; most: string }> {
+  await devtools.send("HeapProfiler.startSampling", {
+    samplingInterval: 64 * 1024,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
+  });
+  const started = Date.now();
+  const of = replaysOf(LONG_THREAD);
+  await open();
+  await answerShown(page, LONG_NEWEST, 60_000);
+  await waitUntil(
+    () => of.lastStarted >= started && of.going === 0,
+    "the opening's replay to be over",
+    { every: 100 },
+  );
+  const { profile } = (await devtools.send(
+    "HeapProfiler.stopSampling",
+  )) as unknown as { profile: { head: AllocationNode } };
+  const byFunction = new Map<string, number>();
+  let bytes = 0;
+  const walk = (node: AllocationNode) => {
+    const where = `${node.callFrame.functionName || "(anonymous)"} ${node.callFrame.url.split("/").pop()}:${node.callFrame.lineNumber}`;
+    bytes += node.selfSize;
+    byFunction.set(where, (byFunction.get(where) ?? 0) + node.selfSize);
+    for (const child of node.children) walk(child);
+  };
+  walk(profile.head);
+  const most = [...byFunction.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([where, size]) => `  ${Math.round(size / 1024 ** 2)} MiB ${where}`)
+    .join("\n");
+  return { bytes, most };
+}
 
 /**
  * A LONG TURN FOLLOWED WHILE IT RUNS KEEPS ITS TAB.
@@ -1302,6 +1394,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "a very long turn, followed while it runs",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`keeps its page the same size however many steps it takes, and shows its answer, in ${engine}`, async () => {
         startRunning();
@@ -1328,9 +1421,11 @@ describe.concurrent.skipIf(!asked)(
         try {
           await page.goto(`${origin()}/channel/running-turn`);
           // Until the join has heard what is stored and listens for the rest, as the Bot goes on.
-          const listening = Date.now() + 60_000;
-          while (running.open.size === 0 && !crashed && Date.now() < listening)
-            await Bun.sleep(100);
+          await waitUntil(
+            () => running.open.size > 0 || crashed !== "",
+            "the page's join to listen for the rest of the turn",
+            { every: 100 },
+          );
           expect(crashed).toBe("");
           expect(running.open.size).toBeGreaterThan(0);
           await measure("opened");
@@ -1400,6 +1495,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "an ordinary conversation, opened again",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`shows its folded line, each step once it is opened, and each step's result once that is, in ${engine}`, async () => {
         const page = await newPage(engine);

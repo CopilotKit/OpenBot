@@ -7,6 +7,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ManagementAgent } from "../src/agent";
 import type { ManagementClient } from "../src/client";
 import { heartbeatIntervalMs, loadAgent, type ReadyAgent } from "../src/config";
@@ -96,10 +97,12 @@ describe("heartbeat interval", () => {
       ticks.push(Date.now());
     };
     const controller = new AbortController();
+    // In a hook too, so the loop stops however the test ends: a wait that never ends never reaches
+    // the line after it.
+    atTestEnd(() => controller.abort());
     const looping = management.loop(controller.signal);
     // Ticks at 0, 1 to 1.1 and 2 to 2.2 seconds; with the default minute only the first.
-    const deadline = Date.now() + 10_000;
-    while (ticks.length < 3 && Date.now() < deadline) await Bun.sleep(50);
+    await waitUntil(() => ticks.length >= 3, "three ticks of the agent's loop");
     controller.abort();
     await looping;
     expect(ticks).toHaveLength(3);
@@ -127,9 +130,14 @@ describe("heartbeat interval", () => {
       failures.push(error);
     };
     const controller = new AbortController();
+    // In a hook too, so the loop stops however the test ends: a wait that never ends never reaches
+    // the line after it.
+    atTestEnd(() => controller.abort());
     const looping = management.loop(controller.signal);
-    const deadline = Date.now() + 5_000;
-    while (failures.length < 1 && Date.now() < deadline) await Bun.sleep(50);
+    await waitUntil(
+      () => failures.length >= 1,
+      "the agent's check called after a failed heartbeat",
+    );
     controller.abort();
     await looping;
     expect(String(failures[0])).toContain("ECONNRESET");
