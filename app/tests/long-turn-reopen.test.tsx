@@ -113,7 +113,7 @@ const PEAK_BYTES = 2 * 1024 ** 3;
  * tool-result.ts). Before the fix the store held 256 results, so a turn of 1,712 emptied it on every
  * draw and decoded every result again: 1.8 GiB opened cold, 2.1 GiB reloaded, 1.6 GiB of it
  * decoding (CI run 48938262819), which put WebKit's reloaded renderer over its 2 GiB. Read once,
- * it allocates 0.26 to 0.49 GiB, cold or reloaded (run 48940255456, 48 of each). Unlike the
+ * it allocates 0.26 to 0.48 GiB, cold or reloaded (run 48940255456, 48 of each). Unlike the
  * renderer's resident memory, what is allocated hardly varies from run to run, so this fails the
  * moment any reader of the transcript starts copying the whole turn again at each draw.
  */
