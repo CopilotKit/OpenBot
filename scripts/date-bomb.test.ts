@@ -9,6 +9,7 @@ import {
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -513,6 +514,78 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(run.exitCode).toBe(0);
   }, 60_000);
 
+  test("a second copy of the preload in a file's global moves its clock no further: each file starts a day after the last", () => {
+    const folder = join(scratch, "second-copy");
+    mkdirSync(folder, { recursive: true });
+    const copy = join(folder, "date-bomb-time-of-day.ts");
+    cpSync(join(ROOT, "scripts/date-bomb-time-of-day.ts"), copy);
+    const out = join(scratch, "second-copy.json");
+    const run = runScript(
+      [
+        "run",
+        "--days",
+        "7",
+        "--at",
+        "23:58:30",
+        "--out",
+        out,
+        "--",
+        "bun",
+        "test",
+        laneSchedule({ DATE_BOMB_AT: "23:58:30" }).parallel,
+        "./scripts/date-bomb.fixtures/second-copy.fixture.ts",
+        "./scripts/date-bomb.fixtures/one-second.fixture.ts",
+      ],
+      { DATE_BOMB_SECOND_COPY: copy },
+    );
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
+    // Two files, two days in a row from the moved one: not four.
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    const first = Math.floor(realClock() / DAY) * DAY + 7 * DAY;
+    expect(result.ran?.from.slice(0, 10)).toBe(
+      new Date(first).toISOString().slice(0, 10),
+    );
+    expect(result.ran?.to.slice(0, 10)).toBe(
+      new Date(first + DAY).toISOString().slice(0, 10),
+    );
+  }, 60_000);
+
+  test.skipIf(Bun.spawnSync(["sh", "-c", "command -v cc"]).exitCode !== 0)(
+    "threads that read the clock at once, while it is read from the time file on every call, never read the real one",
+    () => {
+      // libfaketime emptied the time file's name in a buffer every thread shares, on each read, so a
+      // thread could read no file and take the real clock for an instant (scripts/date-bomb.ts,
+      // patchLibfaketime): a token minted on one clock and checked on the other was refused.
+      const program = join(scratch, "threads-clock");
+      const built = Bun.spawnSync(
+        [
+          "cc",
+          "-O1",
+          "-pthread",
+          "-o",
+          program,
+          join(ROOT, "scripts/date-bomb.fixtures/threads-clock.c"),
+        ],
+        { env: unmoved(), stderr: "pipe" },
+      );
+      expect(built.stderr.toString()).toBe("");
+      expect(built.exitCode).toBe(0);
+      const run = runScript([
+        "run",
+        "--days",
+        "7",
+        "--at",
+        "12:00:00",
+        "--",
+        program,
+      ]);
+      expect(run.stderr).not.toContain("strayed");
+      expect(run.exitCode).toBe(0);
+    },
+    60_000,
+  );
+
   test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {
     const at = (time: string) =>
       runScript([
@@ -528,6 +601,28 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       ]).exitCode;
     expect(at("12:00:00")).toBe(0);
     expect(at("23:58:30")).not.toBe(0);
+  }, 60_000);
+
+  test("the same failure on a file that ran more than 30 days on is named, as one that fails only later, and its leg stays green", () => {
+    const out = join(scratch, "fails-later.json");
+    const run = runScript([
+      "run",
+      "--days",
+      "40",
+      "--at",
+      "23:58:30",
+      "--out",
+      out,
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]?.ranDays).toBe(40);
+    expect(run.stdout).toContain("fails only later");
   }, 60_000);
 
   test("the suite runs one test process at a time there, so a second's wait beside other files' tests still reads as a second", () => {
@@ -1043,6 +1138,59 @@ describe("the date-bomb issue", () => {
     expect(action.body).toContain(
       "| is said once a day | `app/tests/time-text.test.ts` | +7 days, +7 days at 23:58:30 UTC, +30 days |",
     );
+  });
+
+  test("a failure on a file that ran more than 30 days on fails only later: named with its date, and the night stays green", () => {
+    // As the 00:00:01 leg of a long suite: the file ran on its 864th day, the other on its 30th.
+    const ofDay = (name: string, ranDays: number, ranAt: string) => ({
+      name,
+      file: "app/tests/connection.test.ts",
+      ranDays,
+      ranAt,
+    });
+    const timeOfDay = (failures: Failure[]): LegResult => ({
+      ...leg(7, ["x"]),
+      at: "00:00:01",
+      failures,
+    });
+    const first = planIssue(undefined, night(60, [leg(7, ["a"])]));
+    if (first.kind !== "open") throw new Error("expected an open");
+    const later = timeOfDay([
+      ofDay(
+        "the next run is on the new connection",
+        864,
+        "2029-04-24T00:00:01.000Z",
+      ),
+    ]);
+    const action = planIssue(
+      asIssue(5, first.body),
+      night(61, [leg(30), later]),
+    );
+    expect(action).toMatchObject({ kind: "update", number: 5 });
+    if (action.kind !== "update") return;
+    expect(action.body).toContain("**Last night: green,**");
+    expect(readState(action.body)).toMatchObject({ green: 1, failing: [] });
+    expect(action.body).toContain("**Fails only later.**");
+    expect(action.body).toContain(
+      "- the next run is on the new connection (`app/tests/connection.test.ts`): +864 days at 00:00:01 UTC, 2029-04-24",
+    );
+    expect(action.body).not.toContain("| Test | File |");
+    // Within the 30 days, red as ever.
+    const near = planIssue(
+      asIssue(5, action.body),
+      night(62, [
+        timeOfDay([
+          ofDay("says it is due today", 30, "2027-01-11T00:00:01.000Z"),
+        ]),
+      ]),
+    );
+    expect(near).toMatchObject({ kind: "update" });
+    if (near.kind !== "update") return;
+    expect(near.body).toContain("**Last night: red,**");
+    expect(near.body).toContain(
+      "| says it is due today | `app/tests/connection.test.ts` | +30 days at 00:00:01 UTC, 2027-01-11 |",
+    );
+    expect(near.body).not.toContain("**Fails only later.**");
   });
 
   test("a leg that hung is named as a tooling hang, not a date bomb, and the night is not green", () => {
