@@ -177,6 +177,8 @@ export type RoomRule = {
    * placeholder.
    */
   readonly clearResults: boolean;
+  /** Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back. */
+  readonly recall: boolean;
 };
 
 /** About how long the provider's own placeholder for a result it cleared is, in characters. */
@@ -197,6 +199,7 @@ export function roomRule(
     charsPerToken: table.chars_per_token_fallback,
     holdBoundary: table.hold_boundary,
     clearResults: native !== "clearing",
+    recall: true,
   };
 }
 
@@ -253,6 +256,7 @@ function keptNoteOf(text: string): string | undefined {
 export function previewNote(
   entry: { readonly callId: string; readonly tool: string; readonly text: string },
   previewChars: number = CONTEXT_ROOM.preview_chars,
+  recall = true,
 ): string {
   // A search's first line names the tools it found, and stays whole: the server reads it.
   const first = entry.text.split("\n", 1)[0] ?? "";
@@ -266,10 +270,13 @@ export function previewNote(
   const head = headOf(flat, previewChars);
   const more = head.length < flat.length ? "…" : "";
   const tool = entry.tool || "a tool";
+  // Where the Bot is offered no way to read it back (`recall`), the note says nothing of one.
   const how = kept
-    ? kept
-    : `Call ${RECALL_EARLIER_RESULTS} with call_id "${entry.callId}" to read it whole.`;
-  const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, cleared to make room: "${head}${more}" ${how}]`;
+    ? ` ${kept}`
+    : recall
+      ? ` Call ${RECALL_EARLIER_RESULTS} with call_id "${entry.callId}" to read it whole.`
+      : "";
+  const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, cleared to make room: "${head}${more}"${how}]`;
   return found ? `${found}\n${note}` : note;
 }
 
@@ -280,8 +287,8 @@ export const LEFT_OUT_ID = "openbot:context-room:left-out";
  * What stands, as a message from the person right after their latest one, where earlier steps were
  * left out. Its count changes only when more steps are left out, never from one request to the next.
  */
-export function leftOutNote(steps: number): string {
-  return `[${steps} earlier steps of this task, each a tool call and its result, were left out here to make room in the conversation. They were done: do not do them again. Call ${RECALL_EARLIER_RESULTS} with a few words to read any of their results back.]`;
+export function leftOutNote(steps: number, recall = true): string {
+  return `[${steps} earlier steps of this task, each a tool call and its result, were left out here to make room in the conversation. They were done: do not do them again.${recall ? ` Call ${RECALL_EARLIER_RESULTS} with a few words to read any of their results back.` : ""}]`;
 }
 
 /** Whether a result's words are already a room's note. */
@@ -366,7 +373,7 @@ export function planRoom(
       boundary = Math.max(boundary, resultAt.get(call) ?? -1);
     }
   }
-  let chars = extraChars + (leftOutSteps > 0 ? leftOutNote(leftOutSteps).length : 0);
+  let chars = extraChars + (leftOutSteps > 0 ? leftOutNote(leftOutSteps, rule.recall).length : 0);
   const results: number[] = [];
   entries.forEach((entry, at) => {
     if (entry.kind === "result") {
@@ -430,7 +437,7 @@ export function planRoom(
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (isRoomNote(entry.text)) continue;
-    const note = previewNote(entry, rule.previewChars);
+    const note = previewNote(entry, rule.previewChars, rule.recall);
     const gain = entryChars(entry, undefined) - note.length;
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
@@ -460,7 +467,7 @@ export function planRoom(
         return (
           notes.has(entry.callId) ||
           newNotes.has(entry.callId) ||
-          entry.text.length <= previewNote(entry, rule.previewChars).length
+          entry.text.length <= previewNote(entry, rule.previewChars, rule.recall).length
         );
       });
       if (!eligible) continue;
@@ -481,8 +488,8 @@ export function planRoom(
       }
       // The note that says steps were left out comes with the first.
       if (leftOutSteps + leftOutAdded.length === 0) {
-        gain -= leftOutNote(1).length;
-        ownGain -= leftOutNote(1).length;
+        gain -= leftOutNote(1, rule.recall).length;
+        ownGain -= leftOutNote(1, rule.recall).length;
       }
       leftOutAdded.push(step.id);
       for (const call of step.calls) newlyLeftOut.add(call);
@@ -658,6 +665,23 @@ export type RoomReport = {
   /** The input tokens the run's first model call came to, cached included, as the provider said. */
   readonly firstCallTokens?: number;
 };
+
+/**
+ * What the server forwards a run of `held`: what it was counted at and the turn's level. What was
+ * cleared and left out is already in the messages it sends, so it is not sent twice.
+ */
+export function forwardedRoom(
+  held: HeldRoom,
+  native?: NativeRoom,
+): ForwardedRoom {
+  const slim: { -readonly [K in keyof HeldRoom]: HeldRoom[K] } = {
+    v: 1,
+    cleared: [],
+  };
+  if (held.last) slim.last = held.last;
+  if (held.level) slim.level = held.level;
+  return native ? { held: slim, native } : { held: slim };
+}
 
 /** The room a run was forwarded, or undefined (a run from a server that forwards none). */
 export function readForwardedRoom(
