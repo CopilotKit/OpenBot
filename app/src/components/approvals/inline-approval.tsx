@@ -10,6 +10,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { ActionDetails } from "@/components/approvals/action-details";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
+import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
@@ -136,9 +137,10 @@ export function InlineApproval({
   const change = settingsChangeOf(
     (request?.action.target as { change?: unknown } | undefined)?.change,
   );
-  // A settings tool may draw its own body for the change; the shared rows otherwise.
+  // A settings tool, or a comment a Bot would write, may draw its own body; the shared rows otherwise.
   const ownBody = request
-    ? settingsApprovalBodyFor(request.action.toolRef)
+    ? (settingsApprovalBodyFor(request.action.toolRef) ??
+      commentApprovalBodyFor(request.action.toolRef))
     : null;
   const heading = title.charAt(0).toUpperCase() + title.slice(1);
   const caption = request
