@@ -483,8 +483,21 @@ export function racesIn(file: string, source: string): Offence[] {
       found.push(offence(m.index as number, close, "race", `Promise.${m[1]}`));
   }
 
-  for (const m of code.matchAll(/\bnew\s+Promise\s*(?:<[^()]*?>)?\s*\(/g)) {
-    const open = (m.index as number) + m[0].length - 1;
+  for (const m of code.matchAll(/\bnew\s+Promise\b/g)) {
+    // Past its type argument, whatever it holds: `new Promise<(string | Uint8Array)[]>(…)`.
+    let open = (m.index as number) + m[0].length;
+    while (/\s/.test(code[open] ?? "")) open++;
+    if (code[open] === "<") {
+      let depth = 0;
+      for (; open < code.length; open++) {
+        if (code[open] === "<") depth++;
+        else if (code[open] === ">" && code[open - 1] !== "=") depth--;
+        if (depth === 0) break;
+      }
+      open++;
+      while (/\s/.test(code[open] ?? "")) open++;
+    }
+    if (code[open] !== "(") continue;
     const close = closerOf(code, open);
     if (close < 0) continue;
     const executor = code.slice(open + 1, close);

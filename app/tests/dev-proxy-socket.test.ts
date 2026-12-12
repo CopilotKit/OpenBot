@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
-import { waitUntil } from "../../tests/support/wait-until";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (9 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -90,12 +90,10 @@ function throughTheDevServer(
 ) {
   const socket = new WebSocket(`ws://${host}:${appPort}${SOCKET}`);
   socket.binaryType = "arraybuffer";
+  // No clock of its own: a socket that never answers meets the test's own limit, and is closed then.
+  atTestEnd(() => socket.close());
   return new Promise<(string | Uint8Array)[]>((resolve, reject) => {
     const received: (string | Uint8Array)[] = [];
-    const timer = setTimeout(
-      () => reject(new Error(`No answer through ${host}.`)),
-      10_000,
-    );
     socket.onopen = () => {
       for (const frame of frames) socket.send(frame);
     };
@@ -106,12 +104,10 @@ function throughTheDevServer(
           : new Uint8Array(event.data as ArrayBuffer),
       );
       if (received.length < frames.length) return;
-      clearTimeout(timer);
       socket.close();
       resolve(received);
     };
     socket.onerror = () => {
-      clearTimeout(timer);
       reject(new Error(`The socket through ${host} failed.`));
     };
   });

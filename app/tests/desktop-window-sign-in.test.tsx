@@ -7,7 +7,11 @@ import { parse } from "yaml";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
-import { atTestEnd, endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";

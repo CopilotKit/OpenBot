@@ -1041,7 +1041,7 @@ async function reconnectThrough(
 }
 
 describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
-    endWaitsAfterAll();
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`the person works through the list and is taken home when done, in ${engine}`, async () => {
       const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);

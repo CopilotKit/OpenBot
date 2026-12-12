@@ -60,7 +60,7 @@ function pathOf(page: Page): string {
 }
 
 describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
-    endWaitsAfterAll();
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const hold of HOLDS)
       for (const look of LOOKS) {

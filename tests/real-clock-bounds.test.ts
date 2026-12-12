@@ -142,6 +142,16 @@ test("the event arrives", async () => {
     setTimeout(fail, 5_000, new Error("no event"));
   });
 });
+
+test("the socket answers", async () => {
+  await new Promise<(string | Uint8Array)[]>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("no answer")), 10_000);
+    socket.onmessage = () => {
+      clearTimeout(timer);
+      resolve([]);
+    };
+  });
+});
 `,
   );
   fixture(
@@ -667,6 +677,8 @@ test("every promise raced against a timer is seen, raced or settled by hand", ()
     [12, "race", "Promise.any"],
     [17, "watchdog", "setTimeout"],
     [29, "watchdog", "setTimeout"],
+    // A type argument with parentheses in it hides nothing.
+    [35, "watchdog", "setTimeout"],
   ]);
   expect(hits[1]?.expression).toBe(
     "Promise.race([server.stop(true),Bun.sleep(2_000)])",

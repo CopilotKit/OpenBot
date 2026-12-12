@@ -269,7 +269,7 @@ async function onScreen(page: Page, name: string): Promise<boolean> {
 }
 
 describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
-    endWaitsAfterAll();
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS)

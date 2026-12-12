@@ -321,7 +321,7 @@ for (const engine of engines)
   describe.concurrent.skipIf(!asked)(
     `the template library, in ${engine}`,
     () => {
-    endWaitsAfterAll();
+      endWaitsAfterAll();
       let browser: Browser;
 
       beforeAll(async () => {
