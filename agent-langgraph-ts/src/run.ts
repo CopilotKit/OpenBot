@@ -103,7 +103,14 @@ import {
   ModelDeclinedError,
   runFailure,
 } from "./errors.ts";
+import { deferredToolNames } from "./deferred-tools.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
+import { reasoningOf } from "./reasoning.ts";
+import {
+  bindsThinking,
+  refusesThinkingBinding,
+  stopThinkingBinding,
+} from "./thinking-binding.ts";
 import {
   chatModel,
   type Env,
@@ -113,6 +120,7 @@ import {
   type RunModel,
   runModel,
   runRoute,
+  throughGateway,
 } from "./models.ts";
 import {
   refusesSystemReminder,
@@ -474,7 +482,21 @@ async function streamStep(
       );
 
     // What the run's thread keeps of the step, the provider's own content with it (step-history.ts).
-    return keptStep(whole, { messageId, before, calls, nameless });
+    const step = keptStep(whole, { messageId, before, calls, nameless });
+    // And for every later run: the step's reasoning, on its message, the AG-UI way (reasoning.ts).
+    // Only on a message the caller holds, one with words or a call.
+    const reasoning =
+      carry.textOpen || calls.length > 0
+        ? reasoningOf(step, run.model)
+        : undefined;
+    if (reasoning)
+      run.emit({
+        type: "REASONING_ENCRYPTED_VALUE",
+        subtype: "message",
+        entityId: messageId,
+        encryptedValue: reasoning,
+      } as BaseEvent);
+    return step;
   }
 }
 
@@ -621,6 +643,12 @@ async function answer(state: StateType, config: RunnableConfig) {
         run.cacheKey = undefined;
         continue;
       }
+      // One that does not take the thinking binding control: asked as before (thinking-binding.ts).
+      if (bindsThinking(run.model) && refusesThinkingBinding(error)) {
+        run.log.warn(JSON.stringify({ type: "thinking-binding-refused" }));
+        stopThinkingBinding(run.model);
+        continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -761,6 +789,8 @@ export async function runAgent(
       ? input.forwardedProps
       : {}
   ) as Record<string, unknown>;
+  // The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts).
+  const waiting = deferredToolNames(input.context ?? []);
   // The route and its token stay in this run's model: neither is logged or sent anywhere else.
   const choice: RunModel = {
     ...runModel(props),
@@ -777,6 +807,10 @@ export async function runAgent(
       : {}),
     signal: options.signal,
   };
+  // Through the gateway the waiting tools go marked, to be loaded the provider's way; anywhere else
+  // they are left out, and a search's finds are called through `call_found_tool`.
+  const marked = throughGateway(choice, env);
+  if (marked && waiting.size > 0) choice.deferredTools = waiting;
   const emit = options.emit;
   emit({
     type: "RUN_STARTED",
@@ -812,7 +846,7 @@ export async function runAgent(
     const run: RunContext = {
       at,
       // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
-      ...runTools(offered),
+      ...runTools(offered, marked ? new Set() : waiting),
       model,
       emit,
       signal: options.signal,
@@ -822,6 +856,8 @@ export async function runAgent(
       usage,
       log,
       room: startingRoom(input, clearTriggerFor(starting.window)),
+      // The server made room in what it sent (models.ts, context-room.ts).
+      serverMadeRoom: !!choice.room,
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.
@@ -829,7 +865,12 @@ export async function runAgent(
         ? { cacheKey: promptCacheKey(input.threadId) }
         : {}),
     };
-    const thread = modelMessages(input.messages ?? [], input.context ?? []);
+    // Each step's reasoning goes back to the model whose provider wrote it (reasoning.ts).
+    const thread = modelMessages(
+      input.messages ?? [],
+      input.context ?? [],
+      model,
+    );
     const final = await graph.invoke(
       { messages: thread },
       {
@@ -841,7 +882,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room);
+    keepStage(input, run);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a
@@ -854,7 +895,7 @@ export async function runAgent(
           ...(input.messages ?? []),
           ...all
             .slice(thread.length)
-            .map((message) => asAgui(message, run.progressUpdates))
+            .map((message) => asAgui(message, run.progressUpdates, run.model))
             .filter((message): message is Message => !!message),
         ],
       } as BaseEvent);

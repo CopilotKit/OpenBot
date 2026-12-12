@@ -1008,22 +1008,22 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(subagentsGuidance([])).toEqual([]);
   });
 
-  test("how to work: reuse, batch a few reads, act instead of announcing, change approach, deliver", () => {
+  test("how to work: reuse, everything independent in one step, act instead of announcing, change approach, deliver", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain("use what you already have first");
     expect(said).toContain(
       "look it up directly instead of searching for it again",
     );
-    expect(said).toContain("a few at a time");
-    expect(said).toContain("read every result before the next batch");
-    // Independent reads together, dependent ones in order, and a component drawn only from what was
-    // read. Said once: the second batching sentence gave its room to the every-source rule.
+    // Every independent call in one step, changes too, with no cap (parity runs, 11 Dec 2026): the
+    // per-app limit on calls at once holds a burst, not the prompt.
     expect(said).toContain(
-      "run reads that do not depend on each other together",
+      "make them all in the same step rather than one step each",
     );
-    expect(said).toContain(
-      "keep anything that depends on another result, and every change, one after another",
-    );
+    expect(said).toContain("changes that do not need each other's results");
+    expect(said).not.toContain("about five");
+    expect(said).not.toContain("every change, one after another");
+    expect(said).toContain("read every result before you answer from it");
+    // A component is still drawn only from what was read.
     expect(said).not.toContain("only batch tool calls");
     expect(said).toContain(
       "draw a component only from results you have already read",
@@ -1236,12 +1236,32 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Nothing invites giving the list out across steps any more.
     expect(said).not.toContain("in batches across several steps");
     expect(said).not.toContain("if that is easier");
-    // The "a few at a time" rule is about reads, and no longer names subagents: a run without the
+    // How to work's one-step rule is about calls, and never names subagents: a run without the
     // subagent tool is told nothing of them (parity round 4), and one with it is told this.
     expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
-      "run reads that do not depend on each other together, a few at a time",
+      "when you need several calls that do not depend on each other, make them all in the same step",
     );
     expect(flat(HOW_TO_WORK_GUIDANCE)).not.toContain("subagent");
+  });
+
+  /*
+   * Measured on staging (11 Dec 2026): helpers took 83 of 207 minutes; follow-up batches, often
+   * re-checking the first, cost 34. Anthropic's research system scales effort to the request, its
+   * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
+   * a capped one's output marked partial.
+   */
+  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("two to four subagents");
+    expect(said).toContain("never start one to check, verify or redo work");
+    expect(said).toContain(
+      "start another round only for parts that need the answers of the first",
+    );
+    expect(said).toContain("name the apps it needs");
+    expect(said).toContain("about 300 words or a table");
+    expect(said).toContain("marked partial");
+    // How many run at once is the connection's, no longer a set number.
+    expect(said).not.toContain("a set number");
   });
 
   /*

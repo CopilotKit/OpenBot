@@ -278,7 +278,60 @@ test("a gateway that refuses prompt_cache_key has the step asked again without i
   }
 });
 
-// Last in this file: a refusal is remembered for the life of the process, by address.
+/*
+ * FOUND IN CODE, 11 DEC 2026: a refusal was remembered for the address, and every Claude run through
+ * OpenBot's model gateway calls the same one (`${gateway}/anthropic`), so one connection's proxy
+ * refusing a mark switched caching off for every Bot and organization on this engine. Remembered for
+ * the connection (address and credential), another connection's runs keep their marks.
+ */
+test("a refusal of cache_control on one connection through the gateway leaves another connection's runs marked", async () => {
+  const provider = await fakeProvider((request) =>
+    // The run's pass, as the engine presents it to the gateway.
+    request.headers.authorization === "Bearer token-refusing" &&
+    JSON.stringify(request.body).includes("cache_control")
+      ? {
+          status: 400,
+          body: {
+            type: "error",
+            error: {
+              type: "invalid_request_error",
+              message: "cache_control: Extra inputs are not permitted",
+            },
+          },
+        }
+      : { text: "ok" },
+  );
+  try {
+    await withEngine({ env: routed(provider.base) }, async (base) => {
+      for (const [runId, token] of [
+        ["run-a", "token-refusing"],
+        ["run-b", "token-taking"],
+      ] as const) {
+        const result = await run(
+          base,
+          conversation({
+            runId,
+            tools: [WEATHER_TOOL],
+            forwardedProps: {
+              openbotModel: { model: "claude-sonnet-5-5" },
+              openbotModelRoute: { via: "anthropic", token },
+            },
+          }),
+        );
+        assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+      }
+    });
+    // The refusing connection: marked, refused, asked again unmarked. The other: still marked.
+    assert.deepEqual(
+      provider.requests.map((request) => marks(request.body).length > 0),
+      [true, false, true],
+    );
+  } finally {
+    await provider.close();
+  }
+});
+
+// Last in this file: a refusal is remembered for the life of the process, by connection.
 test("a proxy that refuses cache_control is asked again without it, and never sent it again", async () => {
   const provider = await fakeProvider((request) =>
     JSON.stringify(request.body).includes("cache_control")

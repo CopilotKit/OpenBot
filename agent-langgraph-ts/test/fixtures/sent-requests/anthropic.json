@@ -33,6 +33,23 @@
           }
         },
         {
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": ["name"]
+          }
+        },
+        {
           "name": "recall_earlier_results",
           "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
           "input_schema": {
@@ -55,7 +72,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -67,7 +87,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -142,19 +162,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -180,7 +201,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -192,7 +216,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -225,8 +249,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -243,7 +268,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -294,19 +319,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -332,7 +358,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -344,7 +373,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -377,8 +406,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -395,7 +425,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -404,8 +434,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -418,7 +449,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -487,19 +518,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -525,7 +557,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -537,7 +572,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -570,8 +605,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -588,7 +624,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -597,8 +633,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -611,7 +648,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -708,19 +745,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -746,7 +784,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -758,7 +799,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -791,8 +832,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -809,7 +851,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -818,8 +860,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -832,7 +875,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -859,8 +902,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -886,8 +930,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -955,19 +1000,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -993,7 +1039,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1005,7 +1054,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1038,8 +1087,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1056,7 +1106,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1065,8 +1115,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1079,7 +1130,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1106,8 +1157,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1133,8 +1185,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1160,8 +1213,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1229,19 +1283,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1267,7 +1322,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1279,7 +1337,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1312,8 +1370,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1330,7 +1389,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1339,8 +1398,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1353,7 +1413,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1380,8 +1440,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1407,8 +1468,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1434,8 +1496,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1461,8 +1524,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -1530,19 +1594,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1568,7 +1633,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1580,7 +1648,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1613,8 +1681,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1631,7 +1700,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1640,8 +1709,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1654,7 +1724,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1681,8 +1751,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -1708,8 +1779,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -1735,8 +1807,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -1762,8 +1835,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -1787,7 +1861,17 @@
         },
         {
           "role": "assistant",
-          "content": "Thinking 6.\n\nParis is sunny, the email is sent."
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
         },
         {
           "role": "user",
@@ -1839,19 +1923,20 @@
           }
         },
         {
-          "name": "send_email",
-          "description": "Send an email.",
+          "name": "call_found_tool",
+          "description": "Call a tool that search_tools found when it is not among the tools you can call directly.",
           "input_schema": {
             "type": "object",
             "properties": {
-              "to": {
+              "name": {
                 "type": "string"
               },
-              "body": {
-                "type": "string"
+              "arguments": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
-            "required": ["to", "body"]
+            "required": ["name"]
           }
         },
         {
@@ -1877,7 +1962,10 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates"
+        "display": "updates",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
       },
       "context_management": {
         "edits": [
@@ -1889,7 +1977,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1922,8 +2010,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 0."
+              "type": "thinking",
+              "thinking": "Thinking 0.",
+              "signature": "thought-0"
             },
             {
               "type": "tool_use",
@@ -1940,7 +2029,7 @@
           "content": [
             {
               "type": "tool_result",
-              "content": "Tools found: send_email",
+              "content": "Tools found: send_email\nYou can call them from your next step, for \"email\".\nWhat each one does:\n- send_email: Send an email.\n  Arguments: {\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}",
               "tool_use_id": "call-search"
             }
           ]
@@ -1949,8 +2038,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 1."
+              "type": "thinking",
+              "thinking": "Thinking 1.",
+              "signature": "thought-1"
             },
             {
               "type": "tool_use",
@@ -1963,7 +2053,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1990,8 +2080,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 2."
+              "type": "thinking",
+              "thinking": "Thinking 2.",
+              "signature": "thought-2"
             },
             {
               "type": "tool_use",
@@ -2017,8 +2108,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 3."
+              "type": "thinking",
+              "thinking": "Thinking 3.",
+              "signature": "thought-3"
             },
             {
               "type": "tool_use",
@@ -2044,8 +2136,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 4."
+              "type": "thinking",
+              "thinking": "Thinking 4.",
+              "signature": "thought-4"
             },
             {
               "type": "tool_use",
@@ -2071,8 +2164,9 @@
           "role": "assistant",
           "content": [
             {
-              "type": "text",
-              "text": "Thinking 5."
+              "type": "thinking",
+              "thinking": "Thinking 5.",
+              "signature": "thought-5"
             },
             {
               "type": "tool_use",
@@ -2096,7 +2190,17 @@
         },
         {
           "role": "assistant",
-          "content": "Thinking 6.\n\nParis is sunny, the email is sent."
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "Thinking 6.",
+              "signature": "thought-6"
+            },
+            {
+              "type": "text",
+              "text": "Paris is sunny, the email is sent."
+            }
+          ]
         },
         {
           "role": "user",
@@ -2106,8 +2210,13 @@
           "role": "assistant",
           "content": [
             {
+              "type": "thinking",
+              "thinking": "Thinking 7.",
+              "signature": "thought-7"
+            },
+            {
               "type": "text",
-              "text": "Thinking 7.\n\nChecking tomorrow."
+              "text": "Checking tomorrow."
             },
             {
               "type": "tool_use",

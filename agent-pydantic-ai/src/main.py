@@ -13,6 +13,7 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 import gemini_signatures
+import reasoning_carry
 from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
 
@@ -74,9 +75,44 @@ def _drop_blank_base_urls() -> None:
             os.environ.pop(name, None)
 
 
+def _model_settings() -> dict:
+    """What every model call is asked with, so each step's reasoning goes back to the model.
+
+    PYDANTIC AI CARRIES THE REASONING ITSELF. Its AG-UI adapter sends each step's `ThinkingPart` as
+    a reasoning message with the part's signature, id and provider details as its `encryptedValue`
+    (`pydantic_ai/ui/ag_ui/_thinking_0_11.py`); the caller stores and returns the reasoning message
+    and its `encryptedValue`, as AG-UI requires, and the adapter reads it back into the part, which
+    the model is sent as its provider takes it: Claude's signed thinking first in the step's
+    message, a Responses reasoning item with its `encrypted_content` (asked for by Pydantic AI on
+    every model that gives it) before the step's calls. Only to the provider that wrote it.
+
+    STATELESS ON THE RESPONSES API, where the provider table's route says so (`store: false`,
+    shared/model-call-policy.json): nothing is kept at OpenAI, and each reasoning item goes back
+    with its encrypted content, as Codex runs
+    (https://openai.com/index/unrolling-the-codex-agent-loop/).
+    """
+    settings = bot_settings("agent-pydantic-ai")
+    route = reasoning_carry.bot_route(settings.provider, settings.model)
+    if settings.provider == "openai" and reasoning_carry.responses_stateless(route):
+        return {"openai_store": False}
+    return {}
+
+
+def _binds_thinking() -> bool:
+    """Whether this Bot's Claude calls ask for a thinking block whose prefix changed to be dropped,
+    never refused (shared/reasoning_carry.py)."""
+    settings = bot_settings("agent-pydantic-ai")
+    if settings.provider != "anthropic":
+        return False
+    route = reasoning_carry.bot_route(settings.provider, settings.model)
+    return reasoning_carry.binds_thinking(route, settings.model)
+
+
 _drop_blank_base_urls()
+# Claude models with preserved thinking check each block sent back against what came before it.
+reasoning_carry.install_thinking_binding(_binds_thinking)
 # A word now and then on a long job: see reminders.py.
-agent = Agent(_model_id(), capabilities=[ProgressReminder()])
+agent = Agent(_model_id(), capabilities=[ProgressReminder()], model_settings=_model_settings())
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)

@@ -28,8 +28,14 @@
  * per step.
  *
  * A proxy in front of Claude that refuses the field is remembered for the life of the process, as
- * one that refuses context editing is, and asked again without it.
+ * one that refuses context editing is, and asked again without it: for that connection alone, its
+ * address and its credential. Until 11 Dec 2026 it was remembered for the address, and every Claude
+ * route through OpenBot's model gateway shares one (`${gateway}/anthropic`), so one refusal switched
+ * caching off for every Bot and every organization on this engine until it restarted. Through the
+ * gateway each run's credential is its own pass, and the gateway asks a refusing endpoint again
+ * without the mark itself, remembering it per connection there.
  */
+import { createHash } from "node:crypto";
 import type { Tool } from "@ag-ui/core";
 import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
@@ -39,18 +45,24 @@ import { links, providerWords, statusOf } from "./errors.ts";
 /** A five-minute cache entry, Anthropic's default. */
 export const EPHEMERAL = { type: "ephemeral" } as const;
 
-/** The addresses that refused a cache mark, kept for the life of the process. */
+/** The connections (address and credential) that refused a cache mark, kept for the life of the process. */
 const cacheRefused = new Set<string>();
 /** The models whose requests carry the marks. */
 const caching = new WeakSet<ChatAnthropic>();
 
-function addressOf(model: ChatAnthropic): string {
-  return model.apiUrl?.trim() || "https://api.anthropic.com";
+/** A model's connection: its address and a hash of its credential, never the credential itself. */
+function connectionOf(model: ChatAnthropic): string {
+  const address = model.apiUrl?.trim() || "https://api.anthropic.com";
+  const credential = createHash("sha256")
+    .update(model.apiKey ?? model.anthropicApiKey ?? "")
+    .digest("hex")
+    .slice(0, 32);
+  return `${address}|${credential}`;
 }
 
-/** A Claude model whose requests carry the cache marks, unless its address has refused them. */
+/** A Claude model whose requests carry the cache marks, unless its connection has refused them. */
 export function withPromptCache(model: ChatAnthropic): ChatAnthropic {
-  if (!cacheRefused.has(addressOf(model))) caching.add(model);
+  if (!cacheRefused.has(connectionOf(model))) caching.add(model);
   return model;
 }
 
@@ -59,10 +71,10 @@ export function cachesPrompt(model: BaseChatModel): model is ChatAnthropic {
   return model instanceof ChatAnthropic && caching.has(model);
 }
 
-/** Send this model, and every later one at its address, without the marks. */
+/** Send this model, and every later one on its connection, without the marks. */
 export function stopPromptCache(model: BaseChatModel): void {
   if (!(model instanceof ChatAnthropic)) return;
-  cacheRefused.add(addressOf(model));
+  cacheRefused.add(connectionOf(model));
   caching.delete(model);
 }
 

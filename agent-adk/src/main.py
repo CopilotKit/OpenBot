@@ -11,20 +11,29 @@ import os
 import sys
 from pathlib import Path
 
+import litellm
+
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
+from context_window import clear_trigger_for
 import gemini_signatures
+import reasoning_wire
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
 # placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
 # call, so the thread has none to bring back. The process that made the call keeps the real one
 # in its session. See gemini_signatures.py.
 gemini_signatures.install()
+# Each step's reasoning back to the model on every later step and turn, from the thread, not only
+# from this process's session: Claude's signed thinking and the Responses API's encrypted items.
+# `ag_ui_adk` sends reasoning out but never reads it back, and ADK hands a Responses item back as
+# its words only. See reasoning_wire.py.
+reasoning_wire.setup("agent-adk")
 
 from ag_ui.core import (
     AssistantMessage,
@@ -368,16 +377,26 @@ def _model_id() -> str:
     `openai/openai/gpt-5.6-terra`. Treating a slash as "already a provider" dropped the prefix,
     and litellm then either routed to a provider nobody configured (`LLM Provider NOT provided`)
     or sent only the second half to the endpoint.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is named `openai/responses/<model>`,
+    LiteLLM's own way to send a chat call there
+    (https://docs.litellm.ai/docs/providers/openai/responses_api, "Chat Completions Bridge"). Otherwise
+    LiteLLM sends `gpt-6.1-sol` to Chat Completions, which hands no reasoning back at all.
     """
     settings = bot_settings("agent-adk")
     provider = settings.provider
     model = settings.model
+    if provider == "openai" and openai_api(model) == "responses":
+        return litellm_model_id(provider, f"responses/{model}")
     return litellm_model_id(provider, model)
 
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")
@@ -400,11 +419,24 @@ async def health():
 # the server sends, with its old tool results cleared, never reaches a live session. ADK's own
 # events compaction does it here instead (https://adk.dev/context/compaction/): after a run whose
 # prompt reached `token_threshold` tokens, the events before the newest `event_retention_size` are
-# summarised by the Bot's own model, and later prompts carry the summary in their place. The same
-# numbers OpenBot's other engines use: past 100,000 tokens, and about the last ten tool calls and
-# their results (one event each) kept as they were.
-COMPACTION_TOKEN_THRESHOLD = 100_000
+# summarised by the Bot's own model, and later prompts carry the summary in their place.
+#
+# The threshold is where every OpenBot engine makes room (shared/context_window.py, the twin of
+# context-window.ts): 150,000 input tokens, Anthropic's default compaction trigger, whatever the
+# window; earlier on a window too small for that; 100,000 where litellm does not know the model.
+# ADK counts it in the provider's own reported prompt tokens, so no characters-per-token estimate is
+# needed here. The retention is ADK's own: what follows it is a summary, not the room's previews and
+# handles, so it keeps about the last ten tool calls and their results (one event each) as they were.
 COMPACTION_EVENT_RETENTION = 20
+
+
+def compaction_threshold(model_id: str) -> int:
+    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window."""
+    try:
+        window = litellm.get_model_info(model_id).get("max_input_tokens")
+    except litellm.exceptions.ModelNotMappedError:
+        window = None
+    return clear_trigger_for(window)
 
 
 def _app() -> App:
@@ -419,7 +451,7 @@ def _app() -> App:
             instruction="Answer the question you are asked, briefly and correctly.",
         ),
         events_compaction_config=EventsCompactionConfig(
-            token_threshold=COMPACTION_TOKEN_THRESHOLD,
+            token_threshold=compaction_threshold(_model_id()),
             event_retention_size=COMPACTION_EVENT_RETENTION,
         ),
     )

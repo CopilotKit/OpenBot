@@ -130,6 +130,9 @@ export function SubtaskStep({
             ) : null}
             <SubtaskStatus
               answered={result !== null && "answer" in result}
+              partial={
+                result !== null && "answer" in result && result.partial === true
+              }
               count={count}
               handedBack={handedBack !== null}
               model={result && "model" in result ? result.model : undefined}
@@ -256,6 +259,7 @@ function SubtaskStatus({
   neverStarted,
   handedBack,
   answered,
+  partial,
   count,
   model,
   bot,
@@ -273,6 +277,11 @@ function SubtaskStatus({
   handedBack: boolean;
   /** It finished with an answer. */
   answered: boolean;
+  /**
+   * OpenBot stopped it at its limit before it finished: its answer is what it found and what it did
+   * not get to (`SubagentResult.partial`). Said beside its steps, so its line never reads as done.
+   */
+  partial?: boolean;
   count: number;
   /** The model the Bot gave it, when not the conversation's. */
   model?: string | undefined;
@@ -304,7 +313,12 @@ function SubtaskStatus({
   const ended = endingWord(step.subtask?.ending, neverStarted);
   if (ended)
     return <span className="shrink-0 text-muted-foreground">{by(ended)}</span>;
-  const said = [bot, model, steps || (answered ? ANSWERED_DIRECTLY : "")]
+  const said = [
+    bot,
+    model,
+    partial ? "Stopped at its limit" : "",
+    steps || (answered ? ANSWERED_DIRECTLY : ""),
+  ]
     .filter(Boolean)
     .join(" · ");
   return said ? (
