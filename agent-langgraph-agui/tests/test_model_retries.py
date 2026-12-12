@@ -1,10 +1,11 @@
 """A model call that fails for a passing reason is asked again, and the turn carries on.
 
 Every check goes through the production AG-UI endpoint, with the engine's real model client
-pointed at a provider on localhost that answers as the real one does: its status, its JSON error
-body, its headers (`retry-after-ms`, `retry-after`, `x-should-retry`), its streamed answer, and a
-TCP reset part way through one. The ChatGPT plan's backend, whose address the client pins, is
-answered at the HTTP client's send instead, as in test_model_choice.py.
+pointed at aimock (`model_answers.py`), which answers as the real provider does: its status, its
+JSON error body and its headers (`retry-after-ms`, `retry-after`, `x-should-retry`) verbatim, its
+streamed answer in the provider's wire format, and a connection that drops part way through one.
+The ChatGPT plan's backend, whose address the client pins, is reached at aimock the same way, from
+the HTTP client's send.
 
 The policy is the one every engine reads (shared/model-retry.json, through shared/model_retry.py);
 test_shared_retry_policy.py holds its reading to real provider answers. These hold this engine to it
@@ -12,14 +13,9 @@ end to end.
 """
 
 import json
-import socket
-import struct
 import sys
-import time
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import ExitStack
 from pathlib import Path
-from threading import Thread
 from types import SimpleNamespace
 
 import httpx2
@@ -27,11 +23,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from test_model_choice import TOKEN, responses_events, run, run_body
-from test_provider_boundaries import (
-    _install_loopback_socket_guard,
-    _write_synthetic_chatgpt_store,
-)
+from model_answers import answering, in_turn, reach_pinned_hosts, verbatim
+from test_model_choice import TOKEN, run, run_body
+from test_provider_boundaries import _write_synthetic_chatgpt_store
 
 from src import model_retries
 
@@ -47,7 +41,7 @@ PROVIDER_ANSWERS = {
 
 
 def provider_answer(name):
-    """A fixture answer as this file's provider sends it: its status and its JSON body."""
+    """A fixture answer as the provider sent it: its status and its JSON body."""
     answer = PROVIDER_ANSWERS[name]
     return (answer["status"], json.loads(answer["body"]))
 
@@ -157,195 +151,53 @@ GEMINI_UNAVAILABLE = (
 )
 
 
+# Each reply is what aimock answers one request with, on the wire the test's provider speaks.
+
+
 def refuse(refusal, **headers):
+    """The provider's refusal, verbatim: its status, its JSON body, and `headers` (`retry_after_ms`
+    is sent as `retry-after-ms`)."""
     status, body = refusal
-    return ("refuse", status, body, headers)
+    sent = {name.replace("_", "-"): str(value) for name, value in headers.items()}
+    return lambda wire: verbatim(status, body, sent)
 
 
 def answer(text):
-    return ("answer", text)
+    return lambda wire: {"response": {"content": text}}
+
+
+# The frames each wire sends before an answer's first words: Chat Completions' role chunk;
+# Messages' message_start and content_block_start.
+BEFORE_WORDS = {"openai-chat": 1, "anthropic": 2}
 
 
 def broken(text=""):
-    """A stream that resets part way, after `text`: no finish, no end of the answer."""
-    return ("break", text)
+    """A stream whose connection drops part way, after `text`: no finish, no end of the answer.
+    Without `text`, it drops before any words."""
+
+    def on(wire):
+        return {
+            "response": {"content": text or "never heard"},
+            "chunkSize": 10_000,
+            "truncateAfterChunks": BEFORE_WORDS[wire] + (1 if text else 0),
+        }
+
+    return on
 
 
 def broken_in_a_call():
-    """A Chat Completions stream that resets while it is writing a call's arguments."""
-    return ("break_call", "")
-
-
-def _chat_call_frames(model):
-    chunk = {
-        "id": "chatcmpl-retry",
-        "object": "chat.completion.chunk",
-        "created": 0,
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "delta": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "index": 0,
-                            "id": "call_deck",
-                            "type": "function",
-                            "function": {"name": "make_deck", "arguments": '{"title": "Call'},
-                        }
-                    ],
-                },
-                "finish_reason": None,
-            }
-        ],
+    """A Chat Completions stream that drops while it is writing a call's arguments: its role chunk,
+    the call's name, then the first piece of its arguments."""
+    return lambda wire: {
+        "response": {
+            "toolCalls": [{"name": "make_deck", "arguments": json.dumps({"title": "Call deck"})}]
+        },
+        "chunkSize": 8,
+        "truncateAfterChunks": 3,
     }
-    return [f"data: {json.dumps(chunk)}\n\n"], []
 
 
-def _chat_frames(text, model):
-    chunk = {
-        "id": "chatcmpl-retry",
-        "object": "chat.completion.chunk",
-        "created": 0,
-        "model": model,
-        "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}],
-    }
-    done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-    return [f"data: {json.dumps(chunk)}\n\n"], [f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-
-
-def _anthropic_frames(text, model):
-    message = {"id": "msg_retry", "type": "message", "role": "assistant", "model": model, "stop_sequence": None}
-    head = [
-        ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-        ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-    ]
-    if text:
-        head.append(("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}))
-    tail = [
-        ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-        ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-        ("message_stop", {"type": "message_stop"}),
-    ]
-    frame = lambda name, data: f"event: {name}\ndata: {json.dumps(data)}\n\n"  # noqa: E731
-    return [frame(*event) for event in head], [frame(*event) for event in tail]
-
-
-def _responses_frames(text, model):
-    whole = responses_events(model, text).decode()
-    frames = [frame + "\n\n" for frame in whole.split("\n\n") if frame]
-    # Up to and including the text's delta, then the rest.
-    return frames[:3], frames[3:]
-
-
-def _gemini_frames(text, model):
-    chunk = {
-        "candidates": [{"content": {"parts": [{"text": text}], "role": "model"}, "finishReason": "STOP", "index": 0}],
-        "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2},
-        "modelVersion": model,
-    }
-    return [f"data: {json.dumps(chunk)}\r\n\r\n"], []
-
-
-class Provider:
-    """A model provider on localhost that answers each request with the next reply in `script`."""
-
-    def __init__(self):
-        self.script = []
-        self.requests = []
-
-    def frames(self, path, text, model):
-        if path.startswith("/v1/chat/completions"):
-            return _chat_frames(text, model)
-        if path.startswith("/v1/responses"):
-            return _responses_frames(text, model)
-        if path.startswith("/v1/messages"):
-            return _anthropic_frames(text, model)
-        return _gemini_frames(text, model)
-
-    @contextmanager
-    def serving(self):
-        _install_loopback_socket_guard()
-        provider = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                provider.requests.append(
-                    {
-                        "path": self.path,
-                        "body": body,
-                        "at": time.monotonic(),
-                        "headers": {name.lower(): value for name, value in self.headers.items()},
-                    }
-                )
-                reply = provider.script.pop(0) if provider.script else answer("unscripted")
-                model = body.get("model") or self.path.split("/models/")[-1].split(":")[0]
-                if reply[0] == "refuse":
-                    _, status, error, headers = reply
-                    data = json.dumps(error).encode()
-                    self.send_response(status)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(data)))
-                    for name, value in headers.items():
-                        self.send_header(name.replace("_", "-"), str(value))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
-                _, text = reply
-                head, tail = (
-                    _chat_call_frames(model)
-                    if reply[0] == "break_call"
-                    else provider.frames(self.path, text, model)
-                )
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.end_headers()
-                for frame in head:
-                    self.wfile.write(frame.encode())
-                if reply[0] in ("break", "break_call"):
-                    # A TCP reset part way, as OpenBot Cloud's engines read one (`ECONNRESET`).
-                    self.wfile.flush()
-                    time.sleep(0.05)
-                    self.connection.setsockopt(
-                        socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
-                    )
-                    self.connection.close()
-                    self.close_connection = True
-                    return
-                for frame in tail:
-                    self.wfile.write(frame.encode())
-
-            def finish(self):
-                try:
-                    super().finish()
-                except OSError:
-                    pass  # A connection this handler reset on purpose.
-
-            def log_message(self, *_args):
-                return
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}"
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join()
-
-
-@pytest.fixture
-def provider():
-    serving = Provider()
-    with serving.serving() as base:
-        serving.base = base
-        yield serving
-
-
-# Each provider the engine builds a client for, and the model it is chosen with.
+# Each provider the engine builds a client for, the model it is chosen with, and aimock's wire.
 def use_openai_chat(monkeypatch, base):
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
@@ -370,6 +222,41 @@ def use_gemini(monkeypatch, base):
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
     monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", base)
     return {"model": "gemini-3.1-pro-preview"}
+
+
+WIRE = {
+    use_openai_chat: "openai-chat",
+    use_openai_responses: "openai-responses",
+    use_anthropic: "anthropic",
+    use_gemini: "gemini",
+}
+
+
+class Answers:
+    """`serve(use, *replies)`: aimock answering the Nth model request with the Nth reply, on
+    `use`'s provider, and the engine's client pointed at it; returns the run's model choice. A
+    request past the last reply is refused (aimock, strict). `requests`: what aimock was sent."""
+
+    def __init__(self, monkeypatch, stack):
+        self._monkeypatch = monkeypatch
+        self._stack = stack
+        self._served = None
+
+    def serve(self, use, *replies):
+        wire = WIRE[use]
+        fixtures = in_turn(*(reply(wire) for reply in replies))
+        self._served = self._stack.enter_context(answering(fixtures))
+        return use(self._monkeypatch, self._served.url)
+
+    @property
+    def requests(self):
+        return self._served.requests
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    with ExitStack() as stack:
+        yield Answers(monkeypatch, stack)
 
 
 def custom(events, name):
@@ -407,13 +294,15 @@ def recovered(events):
 async def test_a_passing_429_is_asked_again_after_the_wait_the_provider_asked_for(
     provider, monkeypatch
 ):
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after_ms=250), answer("answered")]
+    choice = provider.serve(
+        use_openai_chat, refuse(OPENAI_RATE_LIMIT, retry_after_ms=250), answer("answered")
+    )
 
     events = recovered(await run(run_body(model=choice)))
 
-    assert len(provider.requests) == 2
-    assert provider.requests[1]["at"] - provider.requests[0]["at"] >= 0.25, "the wait was kept to"
+    asked = provider.requests
+    assert [request["status"] for request in asked] == [429, 200]
+    assert asked[1]["at"] - asked[0]["at"] >= 0.25, "the wait was kept to"
     assert custom(events, "openbot.reconnecting") == [
         {"attempt": 1, "attempts": 10, "retryInMs": 250}
     ]
@@ -440,8 +329,8 @@ async def test_a_gemini_per_minute_limit_is_a_throttle_asked_again_after_the_wai
     """Gemini answers every limit with "please check your plan and billing details"; its
     QuotaFailure says this one is per minute, and its RetryInfo how long to wait. Found on OpenBot
     Cloud, 2026-12-09: read as out of credit, it was never asked again."""
-    choice = use_gemini(monkeypatch, provider.base)
-    provider.script = [
+    choice = provider.serve(
+        use_gemini,
         refuse(
             provider_answer(
                 "Gemini, a per-minute token limit on a paid tier (said as 'billing details', "
@@ -449,11 +338,11 @@ async def test_a_gemini_per_minute_limit_is_a_throttle_asked_again_after_the_wai
             )
         ),
         answer("answered"),
-    ]
+    )
 
     events = recovered(await run(run_body(model=choice)))
 
-    assert len(provider.requests) == 2
+    assert [request["status"] for request in provider.requests] == [429, 200]
     assert waits == [10.0], "Google's retryDelay was kept to"
     [waiting] = custom(events, "openbot.reconnecting")
     assert waiting == {"attempt": 1, "attempts": 10, "retryInMs": 10_000}
@@ -470,8 +359,9 @@ async def test_a_run_nobody_watches_waits_out_a_longer_wait_than_one_somebody_wa
 ):
     """A provider asking for 90 s: an unattended run (a routine, a task) waits it out, up to five
     minutes; a run somebody is watching tells them after a minute."""
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after=90), answer("answered")]
+    choice = provider.serve(
+        use_openai_chat, refuse(OPENAI_RATE_LIMIT, retry_after=90), answer("answered")
+    )
     body = run_body(model=choice)
     if unattended is not None:
         body["forwardedProps"]["openbotUnattended"] = unattended
@@ -481,12 +371,12 @@ async def test_a_run_nobody_watches_waits_out_a_longer_wait_than_one_somebody_wa
     if waited:
         recovered(events)
         assert waits == [90.0]
-        assert len(provider.requests) == 2
+        assert [request["status"] for request in provider.requests] == [429, 200]
         assert said(events) == "answered"
     else:
         assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
         assert waits == []
-        assert len(provider.requests) == 1
+        assert [request["status"] for request in provider.requests] == [429]
 
 
 @pytest.mark.asyncio
@@ -501,18 +391,17 @@ async def test_a_run_nobody_watches_waits_out_a_longer_wait_than_one_somebody_wa
     ids=["anthropic-529", "openai-503", "responses-500", "gemini-503"],
 )
 async def test_an_overloaded_or_failing_provider_is_asked_again(provider, monkeypatch, use, refusal):
-    choice = use(monkeypatch, provider.base)
-    provider.script = [refuse(refusal), answer("answered")]
+    choice = provider.serve(use, refuse(refusal), answer("answered"))
 
     events = recovered(await run(run_body(model=choice)))
 
-    assert len(provider.requests) == 2
+    asked = provider.requests
+    assert [request["status"] for request in asked] == [refusal[0], 200]
+    # Asked on the provider's own route both times: the retry is this engine's, not a fallback.
+    assert len({request["path"].split("?")[0] for request in asked}) == 1
     # Every call says this engine retries its own, so OpenBot's model gateway passes the answer
     # through rather than asking again too: one owner of retries.
-    assert [request["headers"].get("x-openbot-retries") for request in provider.requests] == [
-        "own",
-        "own",
-    ]
+    assert [request["headers"].get("x-openbot-retries") for request in asked] == ["own", "own"]
     # The thread's answer. (A Gemini step's words reach the stream only in the snapshot: the AG-UI
     # integration streams no text from its content parts, retried or not.)
     [snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
@@ -526,45 +415,32 @@ async def test_the_chatgpt_plan_is_asked_again_after_its_backend_fails(monkeypat
     auth_file = tmp_path / "chatgpt-auth.json"
     _write_synthetic_chatgpt_store(auth_file)
     monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
-    asked = []
-    send = httpx2.AsyncClient.send
+    # The Codex backend's own answer to a failure upstream of it, then its streamed answer.
+    replies = in_turn(
+        verbatim(502, {"detail": "Upstream unavailable"}), {"response": {"content": "answered on the plan"}}
+    )
 
-    async def codex(client, request, **kwargs):
-        if request.url.host != "chatgpt.com":
-            return await send(client, request, **kwargs)
-        body = json.loads(request.content)
-        asked.append(body)
-        if len(asked) == 1:
-            return httpx2.Response(
-                502, json={"detail": "Upstream unavailable"}, request=request
-            )
-        return httpx2.Response(
-            200,
-            content=responses_events(body["model"], "answered on the plan"),
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
+    with answering(replies) as backend:
+        reach_pinned_hosts(monkeypatch, backend)
+        events = recovered(await run(run_body(model={"model": "gpt-5.6-sol"})))
 
-    monkeypatch.setattr(httpx2.AsyncClient, "send", codex)
-
-    events = recovered(await run(run_body(model={"model": "gpt-5.6-sol"})))
-
-    assert len(asked) == 2
+    assert backend.targeted == ["https://chatgpt.com/backend-api/codex/responses"] * 2
+    assert [request["status"] for request in backend.requests] == [502, 200]
     assert said(events) == "answered on the plan"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use", [use_openai_chat, use_anthropic], ids=["openai", "anthropic"])
 async def test_a_connection_dropped_before_any_words_is_asked_again(provider, monkeypatch, use):
-    choice = use(monkeypatch, provider.base)
-    provider.script = [broken(), answer("answered")]
+    choice = provider.serve(use, broken(), answer("answered"))
 
     events = recovered(await run(run_body(model=choice)))
 
-    assert len(provider.requests) == 2
+    asked = provider.requests
+    assert len(asked) == 2
     assert said(events) == "answered"
     # Nothing was said, so the step is asked as it was: no continuation.
-    assert provider.requests[1]["body"]["messages"] == provider.requests[0]["body"]["messages"]
+    assert asked[1]["body"]["messages"] == asked[0]["body"]["messages"]
 
 
 @pytest.mark.asyncio
@@ -573,12 +449,15 @@ async def test_a_stream_that_breaks_while_writing_a_call_is_not_asked_again_here
     the server carries it on from where it was (run-carry-on.ts), as for the built-in Bot. Found in
     the live provider-errors journey, 2026-12-10: ten tries of a call that broke every time ran the
     person's wait out before that carry-on."""
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [broken_in_a_call(), answer("never asked")]
+    choice = provider.serve(use_openai_chat, broken_in_a_call(), answer("never asked"))
 
     events = await run(run_body(model=choice))
 
     assert len(provider.requests) == 1
+    # The call had begun on the person's screen before the stream broke.
+    assert [event["toolCallName"] for event in events if event["type"] == "TOOL_CALL_START"] == [
+        "make_deck"
+    ]
     assert custom(events, "openbot.reconnecting") == []
     assert run_types(events)[-1] == "RUN_ERROR"
 
@@ -586,8 +465,7 @@ async def test_a_stream_that_breaks_while_writing_a_call_is_not_asked_again_here
 @pytest.mark.asyncio
 async def test_a_timeout_is_asked_again(provider, monkeypatch):
     """httpx raises `ReadTimeout` when the provider sends nothing in the client's time."""
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [answer("answered")]
+    choice = provider.serve(use_openai_chat, answer("answered"))
     send = httpx2.AsyncClient.send
     timed_out = []
 
@@ -636,9 +514,8 @@ async def test_a_timeout_is_asked_again(provider, monkeypatch):
 async def test_a_refusal_asking_again_cannot_change_is_asked_once(
     provider, monkeypatch, use, reply, code
 ):
-    choice = use(monkeypatch, provider.base)
     # An answer waits behind it: a retry would have found it.
-    provider.script = [reply, answer("never reached")]
+    choice = provider.serve(use, reply, answer("never reached"))
 
     events = await run(run_body(model=choice))
 
@@ -650,8 +527,9 @@ async def test_a_refusal_asking_again_cannot_change_is_asked_once(
 
 @pytest.mark.asyncio
 async def test_a_wait_longer_than_a_minute_is_told_not_waited_out(provider, monkeypatch, waits):
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after=120), answer("never reached")]
+    choice = provider.serve(
+        use_openai_chat, refuse(OPENAI_RATE_LIMIT, retry_after=120), answer("never reached")
+    )
 
     events = await run(run_body(model=choice))
 
@@ -662,13 +540,14 @@ async def test_a_wait_longer_than_a_minute_is_told_not_waited_out(provider, monk
     assert len(provider.requests) == 1
     assert run_types(events) == ["RUN_STARTED", "RUN_ERROR"]
     # The provider's own words reach the person.
-    assert "Rate limit reached" in events[-1]["message"]
+    assert OPENAI_RATE_LIMIT[1]["error"]["message"] in events[-1]["message"]
 
 
 @pytest.mark.asyncio
 async def test_a_provider_that_keeps_failing_is_asked_ten_times_more_at_most(provider, monkeypatch):
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_UNAVAILABLE) for _ in range(20)]
+    # One refusal more than the tries: an eleventh retry would find it rather than aimock's own
+    # refusal of a request it has no answer for.
+    choice = provider.serve(use_openai_chat, *[refuse(OPENAI_UNAVAILABLE) for _ in range(12)])
 
     events = await run(run_body(model=choice))
 
@@ -680,8 +559,9 @@ async def test_a_provider_that_keeps_failing_is_asked_ten_times_more_at_most(pro
 @pytest.mark.asyncio
 async def test_a_passing_429_is_asked_again_ten_times_at_most(provider, monkeypatch):
     """Claude Code's ten, for a throttle as for every other passing failure."""
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_RATE_LIMIT, retry_after_ms=1) for _ in range(20)]
+    choice = provider.serve(
+        use_openai_chat, *[refuse(OPENAI_RATE_LIMIT, retry_after_ms=1) for _ in range(12)]
+    )
 
     events = await run(run_body(model=choice))
 
@@ -692,8 +572,7 @@ async def test_a_passing_429_is_asked_again_ten_times_at_most(provider, monkeypa
 
 @pytest.mark.asyncio
 async def test_a_run_the_server_retries_itself_is_asked_once(provider, monkeypatch):
-    choice = use_openai_chat(monkeypatch, provider.base)
-    provider.script = [refuse(OPENAI_UNAVAILABLE), answer("never reached")]
+    choice = provider.serve(use_openai_chat, refuse(OPENAI_UNAVAILABLE), answer("never reached"))
 
     events = await run(run_body(model=choice, send_once=True))
 
@@ -707,8 +586,7 @@ async def test_a_run_the_server_retries_itself_is_asked_once(provider, monkeypat
 async def test_a_stream_that_breaks_after_words_carries_on_without_saying_them_twice(
     provider, monkeypatch, use
 ):
-    choice = use(monkeypatch, provider.base)
-    provider.script = [broken("Hello, "), answer("world.")]
+    choice = provider.serve(use, broken("Hello, "), answer("world."))
 
     events = recovered(await run(run_body(model=choice)))
 
@@ -719,13 +597,19 @@ async def test_a_stream_that_breaks_after_words_carries_on_without_saying_them_t
     # Asked again with what it said and Anthropic's way to carry on.
     messages = provider.requests[1]["body"]["messages"]
     assert messages[-2]["role"] == "assistant"
-    assert json.dumps(messages[-2]["content"]).count("Hello, ") == 1
+    assert words(messages[-2]["content"]) == "Hello, "
     assert messages[-1]["role"] == "user"
-    assert CONTINUE in json.dumps(messages[-1]["content"])
+    assert words(messages[-1]["content"]) == CONTINUE
     # The thread keeps the whole answer once.
     [snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
     reply = snapshot["messages"][-1]
     assert reply["role"] == "assistant"
-    assert json.dumps(reply["content"]).count("Hello, ") == 1
-    assert "world." in json.dumps(reply["content"])
+    assert words(reply["content"]) == "Hello, world."
     assert reply["id"] == started[0]["messageId"]
+
+
+def words(content):
+    """A message's text, as a string or as content blocks."""
+    if isinstance(content, str):
+        return content
+    return "".join(block.get("text", "") for block in content if block.get("type") == "text")
