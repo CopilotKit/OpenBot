@@ -61,6 +61,7 @@ import {
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
+import { useDraft } from "@/lib/use-draft";
 import {
   type TeamSummary,
   teamPickerPagesQueryOptions,
@@ -227,7 +228,8 @@ export function WindowsAllowlistSection() {
       close();
       return;
     }
-    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
+    // Only the one program added: one added or removed elsewhere since this list was read stays.
+    save.mutate({ addApps: [program] }, { onSuccess: close });
   };
   return (
     <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
@@ -248,7 +250,7 @@ export function WindowsAllowlistSection() {
               aria-label={WINDOWS_ALLOWLIST_TITLE}
               checked={enabled}
               disabled={saving}
-              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+              onCheckedChange={(next) => save.mutate({ enabled: next })}
             />
           </ItemActions>
         </Item>
@@ -267,19 +269,16 @@ export function WindowsAllowlistSection() {
                     <Button
                       aria-label={`Remove ${program}`}
                       disabled={saving}
-                      onClick={() =>
-                        save.mutate({
-                          enabled,
-                          apps: apps.filter((entry) => entry !== program),
-                        })
-                      }
+                      onClick={() => save.mutate({ removeApps: [program] })}
                       size="sm"
                       type="button"
                       variant="ghost"
                     >
                       {/* Still on the list until the server has taken it off. */}
                       {saving &&
-                      save.variables?.apps.includes(program) === false
+                      save.variables &&
+                      "removeApps" in save.variables &&
+                      save.variables.removeApps.includes(program)
                         ? "Removing…"
                         : "Remove"}
                     </Button>
@@ -756,11 +755,20 @@ function NetworkDialog({
       row.scopeKind === initial.scopeKind && row.scopeId === initial.scopeId,
   );
   const [team, setTeam] = useState(initial.scopeId || firstWithout?.id || "");
-  const [mode, setMode] = useState<NetworkMode>(
-    existing?.mode ?? "defaults_plus_allowlist",
-  );
-  const [rules, setRules] = useState(rulesToText(existing?.rules ?? []));
-  const [locked, setLocked] = useState(existing?.locked ?? false);
+  /*
+   * The policy's parts as the dialog holds them over the policy as the screen reads it now
+   * (use-draft.ts): a part the admin left alone follows a newer save, from another tab or another
+   * admin, and a save sends only the parts the admin changed, so it never writes back the rest.
+   */
+  const draft = useDraft({
+    mode: existing?.mode ?? ("defaults_plus_allowlist" as NetworkMode),
+    rules: rulesToText(existing?.rules ?? []),
+    locked: existing?.locked ?? false,
+  });
+  const { mode, rules, locked } = draft.values;
+  const setMode = (next: NetworkMode) => draft.set("mode", next);
+  const setRules = (next: string) => draft.set("rules", next);
+  const setLocked = (next: boolean) => draft.set("locked", next);
   const [written, setWritten] = useState<WrittenAllowlist | null>(null);
   const save = useMutation(setNetworkPolicyMutationOptions(queryClient));
   const remove = useMutation(removeNetworkPolicyMutationOptions(queryClient));
@@ -823,13 +831,24 @@ function NetworkDialog({
             onSubmit={(event) => {
               event.preventDefault();
               if (broken) return;
+              const { rules: rulesChanged, ...otherChanges } = draft.changes;
+              const changes = {
+                ...otherChanges,
+                ...(rulesChanged === undefined
+                  ? {}
+                  : { rules: rulesFromText(rulesChanged) }),
+              };
+              // A policy that is already as the dialog holds it has nothing to save.
+              if (existing && Object.keys(changes).length === 0) {
+                onClose();
+                return;
+              }
               save.mutate(
                 {
                   scopeKind: initial.scopeKind,
                   scopeId,
-                  mode,
-                  rules: entries,
-                  locked,
+                  policy: { mode, rules: entries, locked },
+                  ...(existing ? { changes } : {}),
                   ...(written
                     ? {
                         authoring: {
