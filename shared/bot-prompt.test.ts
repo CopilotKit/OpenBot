@@ -1217,21 +1217,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * because this said "in batches across several steps if that is easier" and nothing said the next
    * step waits for all of them. Seven groups in turn took seven to eight minutes.
    */
-  test("subagents: every independent part starts in one step, and the next step waits for them all", () => {
+  test("subagents: every part starts in one step, and the next step waits for them all", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("start every independent part in one step");
-    expect(said).toContain("all in the same reply, however long the list");
+    expect(said).toContain("start every part in one step");
+    expect(said).toContain("all in the same reply. that is one round");
     expect(said).toContain(
-      "the rest queue and start by themselves as places free",
+      "your next step waits until every subagent in it has finished",
     );
-    expect(said).toContain(
-      "your next step waits until every subagent you started has finished",
-    );
-    expect(said).toContain(
-      "spreading the parts over several steps only makes the person wait",
-    );
-    // It still keeps going through a long list, and approvals still come back to the Bot.
-    expect(said).toContain("not a reason to stop partway");
+    // Approvals still come back to the Bot.
     expect(said).toContain("hands it back to you");
     // Nothing invites giving the list out across steps any more.
     expect(said).not.toContain("in batches across several steps");
@@ -1255,13 +1248,37 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("two to four subagents");
     expect(said).toContain("never start one to check, verify or redo work");
     expect(said).toContain(
-      "start another round only for parts that need the answers of the first",
+      "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
     );
     expect(said).toContain("name the apps it needs");
     expect(said).toContain("about 300 words or a table");
     expect(said).toContain("marked partial");
     // How many run at once is the connection's, no longer a set number.
     expect(said).not.toContain("a set number");
+  });
+
+  /*
+   * Measured in the fused candidate against ChatGPT (12 Dec 2026): helper rounds were about half of
+   * OpenBot's extra time, and ChatGPT used none; one task asked for a helper per row of a 101-row
+   * list. Anthropic runs 3-5 subagents in parallel, Codex at most 6 threads by default, and Claude
+   * Code stays in the main conversation when latency matters. The server enforces the numbers; this
+   * is what the Bot is told about them.
+   */
+  test("subagents: few, short and once: at most six, never one per row, a short brief, the answer cut, large only with a reason", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain(
+      "when the person is waiting, doing the work yourself is usually faster",
+    );
+    expect(said).toContain("a task has at most six");
+    expect(said).toContain("is never one subagent per item");
+    expect(said).toContain("in one pass");
+    expect(said).toContain("not a retelling of this conversation");
+    expect(said).toContain("with the ids, links and quotes you need first");
+    expect(said).toContain("its answer is cut at its limit");
+    expect(said).toContain("say why in its large");
+    // Nothing invites a whole long list out to subagents any more.
+    expect(said).not.toContain("however long the list");
+    expect(said).not.toContain("not a reason to stop partway");
   });
 
   /*

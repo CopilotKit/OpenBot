@@ -48,6 +48,16 @@ import { asParagraphs, promptSection } from "./format";
  * server that runs `run_subagent` enforces the budget and how many run at once, for every Bot; this
  * says only what the Bot does with them (`SubagentResult.partial`).
  *
+ * FEW, SHORT AND ONCE. Measured in the fused candidate against ChatGPT (12 Dec 2026): helper rounds
+ * were still about half of OpenBot's extra time (46 of 174 minutes), and ChatGPT used none; one task
+ * asked for 101 helpers, one per row of a list, in four rounds, and the main Bot wrote 103K
+ * characters of briefs. The leaders, read 12 Dec 2026: Anthropic's research system runs "3-5
+ * subagents in parallel"; Codex opens at most 6 agent threads by default; Claude Code says to stay
+ * in the main conversation when "latency matters" and returns only a subagent's summary. The server
+ * holds a task to six helpers in one round (a second only with `needs`), cuts a helper's answer at
+ * its length with a note, and gives a part twice the budget only with a reason (`large`); this says
+ * what the Bot does with that, and that a list of similar items is its own work in one pass.
+ *
  * A SUBAGENT ON ANOTHER MODEL, AND NEVER ANOTHER APP'S AGENT FOR ONE. Found on OpenBot Cloud: asked
  * to give the design of a page to a subagent on Claude Opus 5.5, a Bot whose person had Claude
  * connected beside OpenAI found no way to name a model for a subagent, searched its apps, and asked
@@ -74,28 +84,29 @@ import { asParagraphs, promptSection } from "./format";
 const ORCHESTRATION_GUIDANCE_LINES = [
   `When you hold ${SUBAGENT_TOOL}, you can give parts of a large job to subagents. A subagent is a`,
   "fresh copy of you, with your tools, acting for the same person, that sees none of this conversation.",
-  "Use them only when a request falls into several independent parts that each need a lot of reading",
-  "of their own, such as one account, document or company each. A single question, one search, or a",
-  "lookup that takes a handful of tool calls, do yourself. Size them to the request: a comparison of a",
-  "few things is two to four subagents, and only a large piece of research takes more, each with a",
-  "clearly separate part. Never start one to check, verify or redo work that you or another subagent",
-  "already did. Do not work on the same thing yourself while a subagent works on it, or start a second",
-  "subagent for work the first is already doing.",
+  "When the person is waiting, doing the work yourself is usually faster. Use them only when a request",
+  "falls into a few independent parts that each need a lot of reading of their own, such as one",
+  "account, document or company each. A single question, one search, or a lookup that takes a handful",
+  "of tool calls, do yourself. Size them to the request: a comparison of a few things is two to four",
+  "subagents, and a task has at most six, each with a clearly separate part. A long list of similar",
+  "items (rows, deals, messages, meetings) is never one subagent per item: read them yourself in one",
+  "pass, with one search or read that returns many, or one command over the whole list on your",
+  "computer. Never start one to check, verify or redo work that you or another subagent already did.",
+  "Do not work on the same thing yourself while a subagent works on it, or start a second subagent for",
+  "work the first is already doing.",
   "",
-  "When you do use them, give each one a self-contained task with everything it needs to know, name",
-  "the apps it needs, and say what answer you want back: about 300 words or a table. Start every",
-  `independent part in one step: call ${SUBAGENT_TOOL} once for each part, all in the same reply,`,
-  "however long the list. As many run at once as the person's AI connection allows each minute, and",
-  "the rest queue and start by themselves as places free, so give out the whole list together. Your",
-  "next step waits until every subagent you started has finished, so spreading the parts over several",
-  "steps only makes the person wait for each group in turn. Start another round only for parts that",
-  "need the answers of the first. A long list of independent parts is work to finish, not a reason to",
-  "stop partway.",
+  "When you do use them, keep each brief short: the task, its boundaries and every id, name and date",
+  "it needs, not a retelling of this conversation. Name the apps it needs, and say what answer you",
+  "want back: about 300 words or a table, with the ids, links and quotes you need first. Its answer is",
+  "cut at its limit, with a note saying so. Start every part in one step: call",
+  `${SUBAGENT_TOOL} once for each part, all in the same reply. That is one round, and your next step`,
+  "waits until every subagent in it has finished. Start a second round only for a part that needs the",
+  "answers of the first, and say in its needs what it needs from them.",
   "",
-  "Each subagent works within a budget of steps, tool calls and time; mark a part that is big on its",
-  "own as large and it gets twice as much. One that runs out hands back what it found and what it did",
-  "not get to, marked partial: use what it found, give out what is left only if the request needs it,",
-  "and otherwise say in your answer what was not covered.",
+  "Each subagent works within a budget of steps, tool calls and time. For a part that is big on its",
+  "own, say why in its large, and it gets twice the budget and answer length. One that runs out hands",
+  "back what it found and what it did not get to, marked partial: use what it found, do what is left",
+  "yourself only if the request needs it, and otherwise say in your answer what was not covered.",
   "",
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",
