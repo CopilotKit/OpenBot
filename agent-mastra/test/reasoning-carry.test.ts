@@ -312,10 +312,12 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         },
       ],
     });
-    const sent = (
-      (asked[0]?.prompt as { content: { providerOptions: unknown }[] }[])[0]
-        ?.content ?? []
-    ).map((p) => JSON.stringify(p.providerOptions));
+    const prompt = (asked[0]?.prompt ?? []) as {
+      content: { providerOptions: unknown }[];
+    }[];
+    const sent = (prompt[0]?.content ?? []).map((p) =>
+      JSON.stringify(p.providerOptions),
+    );
     expect(sent.join()).not.toContain("from-grok");
     expect(sent.join()).toContain("from-sol");
     expect(sent.join()).toContain("from-o4");
