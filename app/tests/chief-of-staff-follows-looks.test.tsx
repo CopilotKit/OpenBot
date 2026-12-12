@@ -201,7 +201,12 @@ const serve = (async (input: RequestInfo | URL, init?: RequestInit) => {
   // The first look, started as the page opens: the server answers with it under way.
   if (path === `${BASE}/set-up`) {
     server.hasLooked = true;
-    server.lastRun = { startedAt, outcome: "running", itemsRaised: 0, why: null };
+    server.lastRun = {
+      startedAt,
+      outcome: "running",
+      itemsRaised: 0,
+      why: null,
+    };
     server.looks = [look("running")];
     return NativeResponse.json(state());
   }
@@ -377,8 +382,10 @@ test("every read that says a kind feeds it is read again on a hint of that kind"
   // One Bot's read is not another Bot's.
   expect(staleAfter(botLooksQueryOptions("b2"), "activity")).toBe(false);
   // Any read that says so, however new, under a key nobody listed.
-  expect(staleAfter({ queryKey: ["new-screen"], ...hinted("memory") }, "memory"))
-    .toBe(true);
-  expect(staleAfter({ queryKey: ["new-screen"], ...hinted("memory") }, "bots"))
-    .toBe(false);
+  expect(
+    staleAfter({ queryKey: ["new-screen"], ...hinted("memory") }, "memory"),
+  ).toBe(true);
+  expect(
+    staleAfter({ queryKey: ["new-screen"], ...hinted("memory") }, "bots"),
+  ).toBe(false);
 });
