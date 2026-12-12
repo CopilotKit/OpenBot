@@ -10,7 +10,7 @@
       "devDependencies": {
         "@actions/expressions": "0.3.62",
         "@biomejs/biome": "2.6.10",
-        "@copilotkit/aimock": "1.53.1",
+        "@copilotkit/aimock": "1.54.0",
         "@copilotkit/runtime": "1.92.0",
         "@noble/curves": "2.4.0",
         "@octokit/plugin-rest-endpoint-methods": "18.0.0",
@@ -356,7 +356,7 @@
 
     "@copilotkit/a2ui-renderer": ["@copilotkit/a2ui-renderer@1.92.0", "", { "dependencies": { "@a2ui/web_core": "0.15.0", "@copilotkit/shared": "1.92.0", "clsx": "^2.1.1", "marked": "12.0.2", "zod": "^3.25.75", "zod-to-json-schema": "^3.24.1" }, "peerDependencies": { "react": "^18 || ^19 || ^19.0.0-rc", "react-dom": "^18 || ^19 || ^19.0.0-rc" }, "optionalPeers": ["react", "react-dom"] }, "sha512-OcVwf2NpoFeVMnGbsVKi82PrdQuOq28cjA05qlQnzf8R6eNCkhF4MBRb7+tRyQxHojsQta/fbm2BLk/EhK06Og=="],
 
-    "@copilotkit/aimock": ["@copilotkit/aimock@1.53.1", "", { "peerDependencies": { "jest": ">=29", "vitest": ">=3" }, "optionalPeers": ["jest", "vitest"], "bin": { "aimock": "dist/aimock-cli.js", "llmock": "dist/cli.js" } }, "sha512-ONec1EQBb6bB63Vx5tsh6GU8kYsxw+fjtLBQZQS0lUIKQJphK/8dHfxaSyRWp1SzBzO3dzM2a6n9p8lNn4nnGw=="],
+    "@copilotkit/aimock": ["@copilotkit/aimock@1.54.0", "", { "peerDependencies": { "jest": ">=29", "vitest": ">=3" }, "optionalPeers": ["jest", "vitest"], "bin": { "aimock": "dist/aimock-cli.js", "llmock": "dist/cli.js" } }, "sha512-1elmqvoU/QdfBd9K58V6dvVgGeH3tbWndLOWUr8TKyjLRI1kapqvEtbCeRMQF+BacDdH8CZamImZ8zasJPVZaA=="],
 
     "@copilotkit/channels-core": ["@copilotkit/channels-core@0.13.0", "", { "dependencies": { "@ag-ui/client": "1.0.5", "@ag-ui/core": "1.0.5", "@copilotkit/channels-ui": "~0.13.0", "@copilotkit/core": "^1.90.1", "@copilotkit/shared": "^1.90.1", "zod-to-json-schema": "^3.24.1" }, "peerDependencies": { "react": ">=18", "takumi-js": "^2.7.3" }, "optionalPeers": ["react", "takumi-js"] }, "sha512-WUgYFLsmiztmNbtoKD1fVLo+iGgC2NocVXSzQL/WeFnxWHt9z3alzmYFEsLy0n+D9yMnN9Q0UvksJN98LIKyKw=="],
 

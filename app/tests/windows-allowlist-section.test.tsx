@@ -56,6 +56,32 @@ let allowlist: { enabled: boolean; apps: string[] };
 let windowsOn: boolean;
 const writes: unknown[] = [];
 
+/**
+ * The server's change, as it makes it (settings-operations.ts, `changeWindowsAllowlist`): every part
+ * a change leaves out keeps what is stored now; `apps` replaces the list; `addApps` and `removeApps`
+ * change only the programs they name.
+ */
+function applied(
+  stored: typeof allowlist,
+  change: {
+    enabled?: boolean;
+    apps?: string[];
+    addApps?: string[];
+    removeApps?: string[];
+  },
+): typeof allowlist {
+  const drop = new Set(change.removeApps ?? []);
+  return {
+    enabled: change.enabled ?? stored.enabled,
+    apps: [
+      ...new Set([
+        ...(change.apps ?? stored.apps).filter((app) => !drop.has(app)),
+        ...(change.addApps ?? []),
+      ]),
+    ],
+  };
+}
+
 function serving() {
   writes.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -63,12 +89,23 @@ function serving() {
     if (path !== ALLOWLIST_PATH)
       return Response.json({ error: "not served" }, { status: 404 });
     if ((init?.method ?? "GET") === "PATCH") {
-      const body = JSON.parse(String(init?.body)) as typeof allowlist;
+      const body = JSON.parse(String(init?.body));
       writes.push(body);
-      allowlist = body;
+      allowlist = applied(allowlist, body);
     }
     return Response.json({ ...allowlist, available: windowsOn });
   }) as unknown as typeof fetch;
+}
+
+/** A server that takes only what changes (`partialWindowsAllowlistChanges`). */
+function takingChanges() {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    partialWindowsAllowlistChanges: true,
+  });
 }
 
 beforeEach(() => {
@@ -233,4 +270,61 @@ test("a refused save stays in the dialog and says why", async () => {
       "Enter a program's file name, like notepad.exe, without a folder.",
     ),
   ).toBeTruthy();
+});
+
+/** Another tab, or another admin, changes the list at the server, as the screen there does. */
+async function elsewhere(change: Record<string, unknown>) {
+  await fetch(ALLOWLIST_PATH, {
+    method: "PATCH",
+    body: JSON.stringify(change),
+  });
+}
+
+/*
+ * The list open in two tabs. The other adds a program; this tab, still showing the list as it read
+ * it, takes another program off. It used to send the whole list as it had read it, which put the
+ * other tab's program off again with no warning. Each press sends only its own change.
+ */
+test("taking a program off keeps one another tab added since", async () => {
+  allowlist = { enabled: true, apps: ["notepad.exe", "calc.exe"] };
+  serving();
+  takingChanges();
+  const view = await draw();
+  const remove = await view.findByRole("button", { name: "Remove calc.exe" });
+  await elsewhere({ addApps: ["excel.exe"] });
+
+  fireEvent.click(remove);
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1]).toEqual({ removeApps: ["calc.exe"] });
+  expect(allowlist).toEqual({
+    enabled: true,
+    apps: ["notepad.exe", "excel.exe"],
+  });
+  expect(await view.findByText("excel.exe")).toBeTruthy();
+});
+
+test("adding a program, or turning the list off, keeps one another tab added since", async () => {
+  allowlist = { enabled: true, apps: ["notepad.exe"] };
+  serving();
+  takingChanges();
+  const view = await draw();
+  const user = userEvent.setup({ document });
+  const field = await openAdd(view, user);
+  await elsewhere({ addApps: ["excel.exe"] });
+
+  await user.type(field, "word.exe");
+  await user.click(view.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1]).toEqual({ addApps: ["word.exe"] });
+  expect(allowlist.apps).toEqual(["notepad.exe", "excel.exe", "word.exe"]);
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  await elsewhere({ addApps: ["paint.exe"] });
+  fireEvent.click(view.getByRole("switch", { name: HEADING }));
+  await waitFor(() => expect(writes).toHaveLength(4));
+  expect(writes[3]).toEqual({ enabled: false });
+  expect(allowlist).toEqual({
+    enabled: false,
+    apps: ["notepad.exe", "excel.exe", "word.exe", "paint.exe"],
+  });
 });
