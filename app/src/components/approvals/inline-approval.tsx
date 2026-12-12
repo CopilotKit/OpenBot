@@ -10,6 +10,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { ActionDetails } from "@/components/approvals/action-details";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
+import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
@@ -17,6 +18,7 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -136,9 +138,10 @@ export function InlineApproval({
   const change = settingsChangeOf(
     (request?.action.target as { change?: unknown } | undefined)?.change,
   );
-  // A settings tool may draw its own body for the change; the shared rows otherwise.
+  // A settings tool, or a comment a Bot would write, may draw its own body; the shared rows otherwise.
   const ownBody = request
-    ? settingsApprovalBodyFor(request.action.toolRef)
+    ? (settingsApprovalBodyFor(request.action.toolRef) ??
+      commentApprovalBodyFor(request.action.toolRef))
     : null;
   const heading = title.charAt(0).toUpperCase() + title.slice(1);
   const caption = request
@@ -190,14 +193,17 @@ export function InlineApproval({
               title={heading}
             >
               {change && ownBody ? (
-                <ownBody.Body
-                  args={
-                    (request.action.args as Record<string, unknown> | null) ??
-                    {}
-                  }
-                  change={change}
-                  tool={ownBody.tool}
-                />
+                // Waiting on the person: every part of the body words the change as one to come.
+                <ProposedChange>
+                  <ownBody.Body
+                    args={
+                      (request.action.args as Record<string, unknown> | null) ??
+                      {}
+                    }
+                    change={change}
+                    tool={ownBody.tool}
+                  />
+                </ProposedChange>
               ) : change ? (
                 <div className="flex flex-col gap-2">
                   <p className="text-sm">{change.summary}</p>

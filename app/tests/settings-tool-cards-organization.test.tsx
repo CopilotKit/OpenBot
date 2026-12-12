@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { OUTCOME_WORDS } from "@/components/settings-tools/change-tense";
 import { appForOrgResultOf } from "@/components/settings-tools/organization-tool-results";
 import { settingsResult } from "@/components/settings-tools/registry";
 import { queryClient } from "@/query-client";
@@ -350,7 +351,9 @@ test("people's lists read as Members and Invitations, with the search and a line
   expect(
     waiting.getByText("Cancel the invitation to lena.koch@northwind.example"),
   ).toBeTruthy();
-  expect(waiting.getByText("Removed")).toBeTruthy();
+  // Still waiting on the person: what will happen, never that it has.
+  expect(waiting.getByText(OUTCOME_WORDS.removed.proposed)).toBeTruthy();
+  expect(waiting.queryByText(OUTCOME_WORDS.removed.made)).toBeNull();
 
   await view.findByText("Invitations");
   const [members, invitations, canceled] = cardsOf(view.container).map((card) =>

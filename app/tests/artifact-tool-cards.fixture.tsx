@@ -15,10 +15,16 @@ import {
   type AuthenticatedUser,
   currentUserQueryOptions,
 } from "@/lib/auth/queries";
+import { ArtifactCommentTools } from "@/lib/copilot/artifact-comment-tools";
 import { ArtifactTools } from "@/lib/copilot/artifact-tools";
 import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import {
+  COMMENT_CASES,
+  type CommentCase,
+  commentTurn,
+} from "./artifact-comment-tool-cards.data";
 import { CASES, type Case, ME, turn } from "./artifact-tool-cards.data";
 
 /**
@@ -54,7 +60,23 @@ const SHOWN: [string, Case][] = [
   ["Rename found nothing", CASES.renameNotFound],
   ["Pin not allowed", CASES.pinForbidden],
   ["Not found", CASES.notFound],
+  ["Deleted", CASES.deleted],
+  ["Delete nobody asked for", CASES.deleteUnattended],
+  ["Delete not allowed", CASES.deleteForbidden],
+  ["Duplicated", CASES.duplicate],
+  ["Asked for access", CASES.accessAsked],
+  ["Requests for access", CASES.requests],
+  ["Turned a request down", CASES.requestDeclined],
   ["Cut off", { ...CASES.running, key: "cut-off" }],
+];
+
+/** The comment tool's writes, each in a turn of its own. */
+const COMMENTED: [string, CommentCase][] = [
+  ["Commented", COMMENT_CASES.started],
+  ["Deleted a comment", COMMENT_CASES.deleted],
+  ["Reopened a thread", COMMENT_CASES.reopened],
+  ["Comment delete nobody asked for", COMMENT_CASES.deleteUnattended],
+  ["Comment declined", COMMENT_CASES.declined],
 ];
 
 /** A task the Bot handed out, finished: the app's own chat card, to compare with. */
@@ -90,6 +112,9 @@ const delegated: Message[] = [
 const messages: Message[] = [
   ...delegated,
   ...SHOWN.flatMap(([label, call], index) => turn([call], label, `${index}-`)),
+  ...COMMENTED.flatMap(([label, call], index) =>
+    commentTurn([call], label, `comment-${index}-`),
+  ),
   ...turn([CASES.running], "Still making one", "last-"),
 ];
 
@@ -123,6 +148,7 @@ if (root) {
       <CopilotKitProvider runtimeUrl="/api/copilotkit">
         <OrchestrationTools />
         <ArtifactTools />
+        <ArtifactCommentTools />
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>

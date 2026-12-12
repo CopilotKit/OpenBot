@@ -10,7 +10,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { CardRows } from "./admin-card-parts";
 import { syncWords } from "./manage-memory-card";
-import type { SettingsToolCardProps } from "./registry";
+import { useAskedBot } from "./bot-card-frame";
+import { type SettingsToolCardProps, spokenName } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 import {
   counted,
@@ -115,11 +116,53 @@ function MemoryListRow({ memory }: { memory: Listed }) {
   );
 }
 
+/**
+ * The line under the title: how many, and which Bot or search the read was for.
+ *
+ * FOUND IN THE V4 END-TO-END RUN: a Bot checking each of its Bots' memory sources drew five cards
+ * that each read "Your memory: No memories yet." over the same empty state, so they looked like one
+ * read repeated. Each says which Bot it was read for, or what it searched for, and the count is said
+ * once, never again as the empty state below it.
+ */
+function captionOf({
+  total,
+  waiting,
+  sources,
+  bot,
+  search,
+}: {
+  total: number;
+  waiting: number;
+  sources: number;
+  bot: string | undefined;
+  search: string | undefined;
+}): string {
+  const counts = [
+    total > 0 ? counted(total, "memory", "memories") : null,
+    waiting > 0 ? `${waiting} waiting for your review` : null,
+    sources > 0 ? counted(sources, "app source", "app sources") : null,
+  ].filter(Boolean);
+  const scope = [
+    search ? `Memories with “${search}”` : null,
+    bot ? `What ${bot} could learn from` : null,
+  ].filter(Boolean);
+  const lines = [
+    counts.length > 0 ? `${counts.join(", ")}.` : null,
+    scope.length > 0 ? `${scope.join(", and ")}.` : null,
+  ].filter(Boolean);
+  return lines.length > 0
+    ? lines.join(" ")
+    : "What your Bots remember about you.";
+}
+
 export function GetMyMemoriesCard({
+  args,
   output,
   state,
   reason,
 }: SettingsToolCardProps) {
+  const asked = useAskedBot(args);
+  const search = spokenName(args.search);
   const memories = memoriesOf(output?.memories);
   const sources = sourcesOf(output?.sources);
   const total =
@@ -139,20 +182,13 @@ export function GetMyMemoriesCard({
   };
   return (
     <SettingsReadCard
-      caption={
-        total === 0
-          ? "No memories yet."
-          : [
-              counted(total, "memory", "memories"),
-              waiting > 0 ? `${waiting} waiting for your review` : null,
-              sources.length > 0
-                ? counted(sources.length, "app source", "app sources")
-                : null,
-            ]
-              .filter(Boolean)
-              .join(", ")
-              .concat(".")
-      }
+      caption={captionOf({
+        total,
+        waiting,
+        sources: sources.length,
+        bot: asked?.name ?? spokenName(args.botId),
+        search,
+      })}
       icon={IconBrain}
       link={link}
       state={state}

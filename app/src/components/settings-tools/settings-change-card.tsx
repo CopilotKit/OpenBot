@@ -103,14 +103,24 @@ export type SettingsChangeState =
   | "waiting"
   | "done"
   | "refused"
-  | "failed";
+  | "failed"
+  | "stopped";
 
-const STATE: Record<SettingsChangeState, { label: string; tone: Tone }> = {
+/**
+ * The badge for each state, in the words every settings card uses: the one table, read by each frame
+ * a card is drawn in (this card, `AdminChangeCard`, `BotCardFrame`, `SettingsReadCard`), so a state
+ * added later is worded everywhere at once.
+ */
+export const STATE_BADGES: Record<
+  SettingsChangeState,
+  { label: string; tone: Tone }
+> = {
   running: { label: "Changing", tone: "neutral" },
   waiting: { label: "Waiting for you", tone: "caution" },
   done: { label: "Changed", tone: "positive" },
   refused: { label: "Not changed", tone: "negative" },
   failed: { label: "Didn't work", tone: "negative" },
+  stopped: { label: "Stopped", tone: "neutral" },
 };
 
 /** A change as the server sent it, or null when it isn't one. */
@@ -325,8 +335,8 @@ export function SettingsChangeCard({
   children?: ReactNode;
 }) {
   const badge = {
-    ...STATE[state],
-    label: stateLabels?.[state] ?? STATE[state].label,
+    ...STATE_BADGES[state],
+    label: stateLabels?.[state] ?? STATE_BADGES[state].label,
   };
   // Nothing under the header yet (a change still running): the header is the whole card.
   const body = Boolean(reason || change || lead || children || link);

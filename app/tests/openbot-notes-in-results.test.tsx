@@ -38,12 +38,16 @@ import {
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
+import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
+import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-ups.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
@@ -248,6 +252,14 @@ const GOAL_DELETED = {
  * personal, Routines and model-choice fixtures, add_custom_mcp's test, the docs' answers), in the
  * shapes those use.
  */
+/** A GitHub repository whose events reach the person's goals, as the Routines tools answer it. */
+const GITHUB_SOURCE = {
+  id: "source-storefront",
+  repository: "acme/storefront",
+  addedAt: "2026-12-04T10:00:00.000Z",
+  webhookAddress: "https://openbot.example.test/api/events/github/source",
+};
+
 const MORE_ANSWERS: { tool: string; result: string }[] = [
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
@@ -518,6 +530,53 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
       "routines",
     ),
   },
+  {
+    tool: "update_trigger",
+    result: ran(
+      {
+        trigger: {
+          id: "trigger-github",
+          kind: "github",
+          enabled: true,
+          goal: { id: "goal-triage", title: "Triage new issues" },
+          listensFor: [{ label: "Events", value: "issues.opened" }],
+        },
+        before: { kind: "github", listensFor: [] },
+        after: { kind: "github", listensFor: [] },
+        summary:
+          'Changed what the GitHub trigger on "Triage new issues" listens for.',
+        changes: [
+          { label: "Events", before: "Every event", after: "issues.opened" },
+        ],
+      },
+      "routines",
+    ),
+  },
+  {
+    tool: "list_github_event_sources",
+    result: ran(
+      {
+        repositories: [GITHUB_SOURCE],
+        goals: [],
+        summary: "1 repository sends events to your goals.",
+      },
+      "routines",
+    ),
+  },
+  {
+    tool: "disconnect_github_events",
+    result: ran(
+      {
+        disconnected: GITHUB_SOURCE,
+        goals: [],
+        before: { repository: GITHUB_SOURCE, goals: [] },
+        after: null,
+        summary:
+          "Stopped acme/storefront's events reaching your goals, and retired its webhook secret.",
+      },
+      "routines",
+    ),
+  },
 ];
 
 const ROUTINES_TOOLS = new Set([
@@ -526,6 +585,9 @@ const ROUTINES_TOOLS = new Set([
   "list_check_ins",
   "update_check_in",
   "delete_check_in",
+  "update_trigger",
+  "list_github_event_sources",
+  "disconnect_github_events",
 ]);
 
 /**
@@ -535,6 +597,7 @@ const ROUTINES_TOOLS = new Set([
 const CARD_ANSWERS: { name: string; result: string }[] = [
   ...[
     ...ADMIN_CALLS,
+    ...AGENTS_CALLS.map((call) => ({ ...call, tool: "manage_agents" })),
     ...BOTS_CALLS,
     ...GOVERNANCE_CALLS,
     ...SKILLS_CALLS,
@@ -543,6 +606,9 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...AUTHORING_CALLS,
     ...GITHUB_CALLS,
     ...HISTORY_CALLS,
+    ...CONVERSATION_CALLS,
+    ...TASKS_CALLS,
+    ...EVENT_WAKE_UP_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",

@@ -11,19 +11,27 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { ActivityRow } from "@/components/bot-profile/activity";
 import { ManageSection } from "@/components/bot-profile/manage";
 import { SharingSections } from "@/components/bot-profile/sharing";
 import { TemplateLibrary } from "@/components/bots/template-library";
 import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import { PageShell } from "@/components/layout/page-shell";
+import {
+  PageRows,
+  PageSection,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { WorkspaceSnapshotsSection } from "@/components/manage/workspace-snapshots-section";
+import { Separator } from "@/components/ui/separator";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AgentProfile } from "@/lib/agents/queries";
+import type { ActivityItem } from "@/lib/bot-lifecycle/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { CALLS, type Call } from "./settings-tool-cards-bots.calls";
@@ -152,6 +160,86 @@ function Templates() {
   );
 }
 
+const handed = (
+  id: string,
+  title: string,
+  detail: string,
+  status: string,
+  stoppable: boolean,
+): ActivityItem => ({
+  id,
+  kind: "handoff",
+  title,
+  detail,
+  status,
+  at: "2026-12-11T09:40:00.000Z",
+  channelId: null,
+  needsYou: false,
+  stoppable,
+  cancellable: false,
+});
+
+/** Scout's Activity page: a delegated task still working, and the one the card stopped. */
+const WORK: { title: string; items: ActivityItem[]; live?: boolean }[] = [
+  {
+    title: "Working",
+    live: true,
+    items: [
+      handed(
+        "handoff:scout-helper-2",
+        "Check the carrier contracts for fuel surcharges",
+        "Delegated to Research Helper",
+        "running",
+        true,
+      ),
+    ],
+  },
+  {
+    title: "Stopped",
+    items: [
+      handed(
+        "handoff:scout-helper-1",
+        "Pull last quarter's freight invoices from the shared drive and total them by carrier",
+        "Delegated to Research Helper",
+        "stopped",
+        false,
+      ),
+    ],
+  },
+];
+
+/** A Bot's Activity page, as `BotActivitySections` lists its groups. */
+function BotActivity() {
+  return (
+    <PageShell
+      description="Review the tasks, routines and goals this Bot is running, has scheduled and has finished."
+      title="Activity"
+    >
+      {WORK.map((group) => (
+        <PageSection key={group.title} title={group.title}>
+          <PageRows>
+            {group.items.map((one, index) => (
+              <Fragment key={one.id}>
+                {index > 0 ? <Separator /> : null}
+                <ActivityRow agentId={SCOUT.id} item={one} live={group.live} />
+              </Fragment>
+            ))}
+          </PageRows>
+        </PageSection>
+      ))}
+    </PageShell>
+  );
+}
+
+/** A Bot's Computer page's Saved copies, with the restore the card started. */
+function BotComputer() {
+  return (
+    <PageShell title="Computer">
+      <WorkspaceSnapshotsSection botId={SCOUT.id} />
+    </PageShell>
+  );
+}
+
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
 const appRoute = createRoute({
@@ -178,6 +266,8 @@ const router = createRouter({
       app("/screens/sharing", BotSharing),
       app("/screens/templates", Templates),
       app("/screens/report-a-bug", () => <ReportBugPage />),
+      app("/screens/activity", BotActivity),
+      app("/screens/computer", BotComputer),
     ]),
     createRoute({
       getParentRoute: () => rootRoute,

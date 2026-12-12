@@ -21,6 +21,9 @@ import type {
   ChangeLine,
   ChangeView,
 } from "./admin-tool-results";
+import { useOutcomeWords } from "./change-tense";
+import type { SettingsToolCallState } from "./registry";
+import { STATE_BADGES } from "./settings-change-card";
 import { openScreen, ScreenLinks as SettingsScreenLinks } from "./screen-link";
 
 /**
@@ -105,6 +108,7 @@ function Value({ text, was }: { text: string; was?: boolean }) {
 
 /** A before and an after, as two values and an arrow. Added and removed say so. */
 export function BeforeAfter({ line }: { line: ChangeLine }) {
+  const removed = useOutcomeWords("removed");
   if (line.before === null && line.after !== null)
     return (
       <span className="flex flex-wrap items-center gap-1.5">
@@ -120,7 +124,7 @@ export function BeforeAfter({ line }: { line: ChangeLine }) {
           aria-hidden
           className="size-3.5 shrink-0 text-muted-foreground"
         />
-        <Badge tone="negative">Removed</Badge>
+        <Badge tone="negative">{removed}</Badge>
       </span>
     );
   // Two short values sit on one line; a long one stacks, the new value under the old.
@@ -311,16 +315,8 @@ export function AdminChangeDetails({
   );
 }
 
-/** Where a change is, as the settings card registry says it: being saved, saved, or not. */
-export type AdminCardState = "running" | "done" | "refused" | "failed";
-
-const STATE_BADGES: Record<AdminCardState, { label: string; tone: Tone }> = {
-  // The words every settings card uses (settings-change-card.tsx).
-  running: { label: "Changing", tone: "neutral" },
-  done: { label: "Changed", tone: "positive" },
-  refused: { label: "Not changed", tone: "negative" },
-  failed: { label: "Didn't work", tone: "negative" },
-};
+/** Where a change is, as the settings card registry says it (`settingsResult`). */
+export type AdminCardState = SettingsToolCallState;
 
 /**
  * The card a change leaves in the conversation once it's done, or once it wasn't: the frame every
@@ -347,6 +343,7 @@ export function AdminChangeCard({
   result?: AdminToolResult;
   footer?: ReactNode;
 }) {
+  // The words every settings card uses for its state (settings-change-card.tsx).
   const badge = STATE_BADGES[state];
   return (
     <figure

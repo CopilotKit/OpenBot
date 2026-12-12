@@ -225,6 +225,19 @@ export function withoutUntrustedEnvelope(text: unknown): string {
   return readOnce("envelope", textOf(text), unwrapped);
 }
 
+/**
+ * What the app itself said inside the untrusted-content envelope, without OpenBot's words for the
+ * model around it, or undefined when there is no envelope. For a failure, this is the app's own
+ * sentence: the line in front of it is how the Bot should go on, not what went wrong.
+ */
+export function untrustedContentOf(text: unknown): string | undefined {
+  const match =
+    /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/.exec(
+      textOf(text),
+    );
+  return match?.[1]?.replace(/<\\\/untrusted_data/gi, "</untrusted_data");
+}
+
 function unwrapped(text: string): string {
   return text.replace(
     /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/g,

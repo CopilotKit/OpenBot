@@ -612,6 +612,81 @@ test("an export is the file, as every file a Bot sends is drawn, naming the arti
   });
 });
 
+test("delete, duplicate, asking for access and turning a request down are each a card of their own, live and reloaded", async () => {
+  // Deleted: what it was and what went with it, and nothing to open.
+  await bothWays([CASES.deleted], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Deleted Board update, November",
+    });
+    expect(card.getAttribute("data-slot")).toBe("artifact-deleted");
+    expect(said(card)).toContain("Slides · Deleted");
+    expect(said(card)).toContain("Deleted for everyone");
+    expect(within(card).queryByRole("button", { name: /^Open/ })).toBeNull();
+    expect(said(view.container)).not.toContain('"ok"');
+  });
+  // Duplicated: the copy, a way into it, and what it came from.
+  await bothWays([CASES.duplicate], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Copied Q4 launch plan to Q4 launch plan (copy)",
+    });
+    expect(card.getAttribute("data-slot")).toBe("artifact-duplicate");
+    expect(said(card)).toContain("Document · v1 · Private copy");
+    expect(said(card)).toContain("Copied from “Q4 launch plan”");
+    expect(
+      within(card).getByRole("button", { name: "Open Q4 launch plan (copy)" }),
+    ).toBeTruthy();
+  });
+  // Asked for access: the role, the owner, never the answer.
+  await bothWays([CASES.accessAsked], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Asked for access to Board update, November",
+    });
+    expect(said(card)).toContain("Owned by Priya Raman");
+    expect(said(card)).toContain("Asked to be an editor");
+  });
+  // The requests, as the Share dialog lists them: who, and what they ask to be, in their words.
+  await bothWays([CASES.requests], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Asking for access to Q4 launch plan",
+    });
+    expect(said(card)).toContain("2 asking for access");
+    expect(said(card)).toContain(
+      `Asks to be an editor: "I'm updating the pricing section for Thursday."`,
+    );
+    expect(said(card)).toContain("Asks to be a viewer.");
+  });
+  // Turned down: who, and that they aren't told.
+  await bothWays([CASES.requestDeclined], async (view) => {
+    const card = await view.findByRole("region", {
+      name: "Turned down Sam Okafor's request for Q4 launch plan",
+    });
+    expect(said(card)).toContain("They aren't told.");
+    expect(said(card)).toContain("Turned down");
+  });
+});
+
+test("a delete nobody asked for, or one the person can't make, says so in one sentence", async () => {
+  await bothWays([CASES.deleteUnattended], async (view) => {
+    const notice = await view.findByText(
+      "Didn't delete the artifact. That only happens when you ask for it in a conversation.",
+    );
+    expect(
+      notice.closest("[data-slot=artifact-notice]")?.getAttribute("data-tone"),
+    ).toBe("blocked");
+    expect(view.container.querySelector("[data-slot=artifact-deleted]")).toBe(
+      null,
+    );
+  });
+  await bothWays([CASES.deleteForbidden], async (view) => {
+    expect(
+      await view.findByText(
+        "Didn't delete the artifact. It isn't allowed here.",
+      ),
+    ).toBeTruthy();
+    expect(said(view.container)).not.toContain("{");
+  });
+});
+
 test("a refusal is one sentence a person understands, never the answer's JSON", async () => {
   const sentences: [Case, string, string][] = [
     [
