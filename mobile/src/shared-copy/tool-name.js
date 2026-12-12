@@ -6265,8 +6265,8 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
   "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
-  "So call this, rather than running a command, before any answer that depends on the time now: what is due, late or new, how long until or since something, a window such as 'the last hour' or 'this morning', or an 'as of' time. On a long job call it again, since time has passed."
+  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6658,6 +6658,8 @@ var UPDATE_PLAN_TOOL_DESCRIPTION = [
 ].join(" ");
 
 var READ_ATTACHMENT_TOOL = "read_attachment";
+
+var READ_GUIDE_TOOL = "read_guide";
 
 var READ_RESULT_PART = "read_result_part";
 
@@ -7098,6 +7100,11 @@ var OWN_TOOLS = {
   [CURRENT_TIME_TOOL]: {
     running: "Checking the time",
     done: "Checked the time",
+    answersTheModel: true
+  },
+  [READ_GUIDE_TOOL]: {
+    running: "Checking how to do this",
+    done: "Checked how to do this",
     answersTheModel: true
   },
   [SEARCH_TOOLS]: {
