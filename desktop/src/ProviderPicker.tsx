@@ -9,7 +9,7 @@ import {
   shownFirst,
 } from "../../shared/ai-providers";
 import { EndpointMark } from "./EndpointMark";
-import { ExternalLink } from "./ExternalLink";
+import { ExternalLink, openInBrowser } from "./ExternalLink";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
 import { IconEye, IconEyeOff } from "./icons";
 import { ButtonMark, Mark } from "./Mark";
@@ -411,7 +411,7 @@ export function ProviderPicker({
       setSignInUrl(authorization.url);
       setOauthCode(authorization.userCode);
       try {
-        await invoke("plugin:opener|open_url", { url: authorization.url });
+        await openInBrowser(authorization.url);
       } catch (error) {
         if (current()) setFailure(asProblem(error));
       }
@@ -993,9 +993,9 @@ export function ProviderPicker({
                     with no link is then a dead end. */}
                     <p className="fallback">
                       Didn't open?{" "}
-                      <a href={signInUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink href={signInUrl}>
                         Open the sign-in page
-                      </a>
+                      </ExternalLink>
                     </p>
                   </>
                 ) : (
@@ -1219,13 +1219,9 @@ export function ProviderPicker({
               {row.caution && (login === "plan" || login === "oauth") && (
                 <p className="caution">
                   {row.caution.says}{" "}
-                  <a
-                    href={row.caution.reads_more_at}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  <ExternalLink href={row.caution.reads_more_at}>
                     What this means
-                  </a>
+                  </ExternalLink>
                 </p>
               )}
             </div>
