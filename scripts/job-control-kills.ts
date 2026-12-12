@@ -15,6 +15,9 @@ import { join } from "node:path";
 export const SCANNED =
   /^(\.github\/.+\.(ya?ml|sh|ts)|scripts\/.+\.(sh|ts)|desktop\/scripts\/.+\.(sh|ts))$/;
 
+/** This module, which names the shapes it looks for. */
+const SELF = "scripts/job-control-kills.ts";
+
 /** A line that is a comment in shell, YAML or TypeScript. */
 const COMMENT = /^\s*(#|\/\/|\*|\/\*)/;
 
@@ -63,7 +66,7 @@ export function scannedFiles(root: string): string[] {
   return listed.stdout
     .toString()
     .split("\n")
-    .filter((file) => SCANNED.test(file));
+    .filter((file) => SCANNED.test(file) && file !== SELF);
 }
 
 /** Every use in a repository. */
