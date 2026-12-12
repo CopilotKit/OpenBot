@@ -32,6 +32,11 @@ afterEach(() => {
 
 const DRAFT_ID = "r-3635166802825465024";
 const PREVIEW = "Hi Sam, revenue for Q4 came in at 4.2M, up 12%.";
+const CHANNEL_ID = "C0CPQKJ2HTN";
+const CHANNEL_NAME = "bot-parity-testing";
+const TS = "1797096216.707399";
+const FIRST_LINE = "Pipeline update – week 50 (EB)";
+const NEW_TEXT = `*${FIRST_LINE}*\n\n*HubSpot S1+ — 81 open deals*`;
 
 /** A pending request as the inbox holds it, its target as the server sends it. */
 const request = (
@@ -70,6 +75,32 @@ const request = (
   },
 });
 
+/** A Slack edit asked about as a share, as the server sends it: names, and the message by its first line. */
+function shareRequest() {
+  const asked = request(
+    "edit",
+    "openbot/share_private_information",
+    `external:${CHANNEL_ID}`,
+    {
+      audience: `composio-slack: #${CHANNEL_NAME}`,
+      recipients: 0,
+      contentDigest: "9f2c",
+      preview: NEW_TEXT,
+    },
+  );
+  return {
+    ...asked,
+    action: {
+      ...asked.action,
+      target: {
+        kind: "external",
+        id: CHANNEL_ID,
+        item: { message: FIRST_LINE },
+      },
+    },
+  };
+}
+
 function serving() {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const approvals = approvalInboxResponse(String(input), {
@@ -82,7 +113,8 @@ function serving() {
           "draft",
           "composio-gmail/GMAIL_SEND_DRAFT",
           "composio-gmail",
-          { draft_id: DRAFT_ID },
+          // `user_id: "me"` as the Bot sends it: Gmail's word for the signed-in account (NX-03).
+          { user_id: "me", draft_id: DRAFT_ID },
           {
             to: "sam.okafor@acme.example",
             subject: "Q4 numbers",
@@ -100,6 +132,19 @@ function serving() {
         request("bare", "composio-gmail/GMAIL_SEND_DRAFT", "composio-gmail", {
           draft_id: "r-1",
         }),
+        // A Slack edit, asked about as a share: the channel by name, the message by its first line.
+        shareRequest(),
+        // A message named only by its timestamp, where no name came back: shown as its time.
+        request(
+          "reply",
+          "composio-slack/SLACK_SEND_MESSAGE",
+          "composio-slack",
+          {
+            channel: `#${CHANNEL_NAME}`,
+            thread_ts: TS,
+            markdown_text: "Thanks!",
+          },
+        ),
       ],
     });
     if (approvals) return approvals;
@@ -172,4 +217,44 @@ test("on the Bot's page, the row shows the same details first", async () => {
     values.indexOf(DRAFT_ID),
   );
   expect(values).toContain("Q4 board deck.pdf");
+});
+
+/*
+ * FOUND IN CANDIDATE 3 ON STAGING (12 Dec 2026): a send card read "User ID: me", Slack's cards named
+ * the channel by its id, and an edit's card showed "channel: … / ts: … / markdown text: …". A card
+ * shows names, never raw ids or placeholders, and an edit says which message it changes.
+ */
+test("a Slack edit's card says which message it changes and shows the new text, with no keys or ids", async () => {
+  serving();
+  const view = draw(<InlineApproval toolCallId="call-edit" fallback={null} />);
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(definitions(card)).toEqual([FIRST_LINE]);
+  const text = within(card).getByRole("blockquote").textContent ?? "";
+  expect(text).toContain("HubSpot S1+");
+  expect(card.textContent).not.toContain(CHANNEL_ID);
+  expect(card.textContent).not.toContain(TS);
+  expect(card.textContent).not.toMatch(/\bts:|markdown text:/i);
+});
+
+test("a message named only by its timestamp shows when it was sent, never the timestamp", async () => {
+  serving();
+  const view = draw(<InlineApproval toolCallId="call-reply" fallback={null} />);
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const values = definitions(card);
+  expect(values).toContain(`#${CHANNEL_NAME}`);
+  expect(values.join(" ")).toMatch(/2026/);
+  expect(card.textContent).not.toContain(TS);
+});
+
+test("a placeholder for the signed-in account is left off the card", async () => {
+  serving();
+  const view = draw(<InlineApproval toolCallId="call-draft" fallback={null} />);
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(definitions(card)).not.toContain("me");
 });

@@ -1,4 +1,8 @@
-import { actionSummary } from "@openbot/shared/tool-name";
+import {
+  actionSummary,
+  approvalDetails,
+  approvalItemOf,
+} from "@openbot/shared/tool-name";
 import { ShareText } from "@/components/approvals/share-details";
 
 /**
@@ -41,20 +45,7 @@ export function ActionDetails({
   if (lines.length === 0 && !message) return null;
   return (
     <div className="space-y-2" data-slot="action-details">
-      {lines.length > 0 ? (
-        <dl className="grid gap-1 text-sm">
-          {lines.map((line) => (
-            <div className="flex min-w-0 gap-3" key={line.label}>
-              <dt className="w-24 shrink-0 text-muted-foreground">
-                {line.label}
-              </dt>
-              <dd className="min-w-0 flex-1 whitespace-pre-line break-words">
-                {line.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <DetailRows lines={lines} />
       {message ? (
         <ShareText
           label={called.message ? undefined : "Preview"}
@@ -63,4 +54,35 @@ export function ActionDetails({
       ) : null}
     </div>
   );
+}
+
+/** Labelled rows of a card's details, a label column beside each value, stacking in a narrow column. */
+export function DetailRows({
+  lines,
+}: {
+  lines: readonly { label: string; value: string }[];
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <dl className="grid gap-1 text-sm">
+      {lines.map((line) => (
+        <div className="flex min-w-0 gap-3" key={line.label}>
+          <dt className="w-24 shrink-0 text-muted-foreground">{line.label}</dt>
+          <dd className="min-w-0 flex-1 whitespace-pre-line break-words">
+            {line.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * What a share's card says about the thing it changes, above the text: which message an edit
+ * replaces, by its first line (`item`, from the server). FOUND IN CANDIDATE 3 ON STAGING (PX-36): a
+ * Slack edit's card showed its raw fields ("channel: … / ts: … / markdown text: …") and no word of
+ * which message it changes.
+ */
+export function ShareItem({ target }: { target: unknown }) {
+  return <DetailRows lines={approvalDetails(approvalItemOf(target))} />;
 }
