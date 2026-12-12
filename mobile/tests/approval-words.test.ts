@@ -442,3 +442,29 @@ test("another action's arguments read as labelled lines, as on the web", () => {
   for (const each of args)
     expect(approvalDetails(each)).toEqual(webApprovalDetails(each));
 });
+
+/*
+ * FOUND ON STAGING (12 Dec 2026): a "Send draft on Gmail" card showed only the draft's id. The
+ * server describes what the id names (`target.item`), and the phone shows it first, as the web does.
+ */
+test("an action on something named by its id shows what the server says it is, before the id", () => {
+  const card = approvalCard({
+    botId: "scout",
+    toolRef: "composio-gmail/GMAIL_SEND_DRAFT",
+    scope: "composio-gmail",
+    args: { draft_id: "r-3635166802825465024" },
+    target: {
+      serverId: "composio-gmail",
+      item: { to: "sam@example.test", subject: "Q4 numbers" },
+    },
+  });
+  expect(card.lines.map((line) => line.value)).toEqual([
+    "sam@example.test",
+    "Q4 numbers",
+    "r-3635166802825465024",
+  ]);
+  expect(card.lines.map((line) => line.label)).toEqual([
+    ...webApprovalDetails({ to: "a", subject: "b" }).map((line) => line.label),
+    ...webApprovalDetails({ draft_id: "x" }).map((line) => line.label),
+  ]);
+});
