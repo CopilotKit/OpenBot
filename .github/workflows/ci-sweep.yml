@@ -104,7 +104,7 @@ jobs:
       # is on the one `main-red` issue until it is green (scripts/main-red.ts). Three or four requests:
       # the issue, and the last day's scheduled runs a page of 100 at a time.
       - name: Scheduled runs on main
-        if: ${{ !cancelled() && !inputs.run }}
+        if: ${{ !cancelled() && !inputs.run && hashFiles('scripts/main-red.ts') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
@@ -115,7 +115,7 @@ jobs:
           bun scripts/main-red.ts "${args[@]}"
       # Every tick, whatever the sweep found; not for one run read by hand.
       - name: Pause or resume contributor CI
-        if: ${{ !cancelled() && !inputs.run }}
+        if: ${{ !cancelled() && !inputs.run && hashFiles('scripts/contributor-ci.ts') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_RESERVE_PERCENT: "30"
