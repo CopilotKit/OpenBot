@@ -14,10 +14,13 @@
  * Each workflow's `runs-on`, `if` and `strategy` are evaluated here with GitHub's own expression
  * evaluator (@actions/expressions) against the contexts each kind of run gets.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const REPOSITORY = "CopilotKit/OpenBot";
 const directory = join(import.meta.dir, "..", ".github/workflows");
@@ -35,9 +38,12 @@ const VARIABLES = {
   OPENBOT_PRIORITY_RUNNER: "openbot-ubuntu-16core-priority",
   OPENBOT_PRIORITY_RUNNER_WINDOWS: "openbot-windows-16core-priority",
 };
-/** The jobs a draft still runs on the 16-core pool: the unit tests, the build, the lock checks. */
+/**
+ * The jobs a draft still runs on the 16-core pool: the unit tests (the shards, or only the tests the
+ * change reaches), the build, the lock checks.
+ */
 const DRAFT_FAST_SET: Record<string, string[]> = {
-  "ci.yml": ["test", "build"],
+  "ci.yml": ["test", "changed-tests", "build"],
   "model-lock.yml": ["changed", "check"],
 };
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */

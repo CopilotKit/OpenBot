@@ -9,6 +9,8 @@ import {
   routeCalendar,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The setup window's move to OpenBot Cloud: each of its screens at the window's size, and the move
@@ -31,9 +33,10 @@ withSetupWindow();
  * and reopened OpenBot to get past it. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each,
  * light and dark, taken before anything is asserted.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud at the window's size",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const SIZES = [
@@ -437,9 +440,9 @@ describe.skipIf(!asked)(
             if (sheet) sheet.scrollTop = 0;
           });
           await page.waitForTimeout(600);
-          const keep = await page
-            .getByRole("button", { name: "Keep OpenBot on this computer" })
-            .boundingBox();
+          const keep = await steadyBox(
+            page.getByRole("button", { name: "Keep OpenBot on this computer" }),
+          );
           expect(keep).not.toBeNull();
           if (!keep) return;
           expect(keep.y + keep.height).toBeLessThanOrEqual(height);
@@ -669,9 +672,10 @@ const headingsSeen = (page: Page) =>
  * Chromium, and with `OPENBOT_APP_ENGINE=webkit` in the engine the Mac window draws with.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each screen.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the move to OpenBot Cloud, due at a relaunch that would update OpenBot",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const shoot = async (page: Page, name: string) => {

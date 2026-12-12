@@ -41,12 +41,19 @@
  * WHAT IS FLAGGED. A bound matcher (`toBeLessThan`, `toBeLessThanOrEqual`, `toBeGreaterThan`,
  * `toBeGreaterThanOrEqual`, `toBeCloseTo`) on a value derived from a real clock read (`Date.now()`,
  * `performance.now()`, `new Date().getTime()`, `Bun.nanoseconds()`, `process.hrtime`), inline or
- * through a variable assigned in the same file:
+ * through a variable assigned in the same file, in brackets scaled or rounded (`(Date.now() -
+ * started) / 1000`, `Math.round(performance.now() - t0)`), or as an object's property read back
+ * under its key (`return { seconds: (Date.now() - started) / 1000 }`, then `run.seconds`):
  *   - REMAINING (a clock read on the spot is subtracted: `at - Date.now()`): every bound. Against a
  *     clock the test read into a name before acting (`at - before`) it is the exact bracket, and
  *     is not flagged.
  *   - ELAPSED (the clock comes first: `Date.now() - started`): upper bounds and `toBeCloseTo`.
  *   - Inside `Math.abs(…)`: every bound, as it bounds both sides.
+ *   - Carried where no binding shows it (`carriedTimes`): handed back by a helper (`return
+ *     performance.now() - started`, `return { ms: … }`), kept under an object's key, pushed into
+ *     a collection, and read back through `seen.ms`, `Math.max(...samples)` or a `map`. On 11 Dec
+ *     2026 a test bounded the slowest of a run of requests that way, and a loaded runner read
+ *     172 ms against 158 on pull requests that never touched it.
  * A file that runs on Bun's fake clock (`useFakeTimers(` or `setSystemTime(`) is not scanned for
  * these: there `Date.now()` is the test's own.
  *
@@ -96,10 +103,52 @@
  * made from it, in a file that pins no clock. What a test does instead: pin the clock at each point
  * that matters, or hand the formatter a fixed `now`.
  *
+ * A START OFF THE REAL CLOCK, ASSUMED TO STAY ON ITS DAY. A start read off the real clock keeps the
+ * real time of day, so "a minute later is the same day" holds except in the last minute before
+ * midnight. A test of a certificate warning said once a day started an injected clock at
+ * `Date.now()`, stepped it a minute and asserted "once a day"; at 23:58 UTC on 11 Dec 2026 the step
+ * crossed midnight and CI went red twice. It is flagged as SAME-DAY:
+ * in a test that counts days and pins no clock, a move by less than a day of an injected clock
+ * (`clock.now = at + 60_000`, `clock.now += 60_000`) the test started from such a name. What a test
+ * does instead: start at a named time of day (`Math.floor(Date.now() / DAY) * DAY + DAY / 2`), and
+ * give the minute before midnight a case of its own.
+ *
+ * A RECORDED ANSWER'S END DATES, ON THE REAL CLOCK. A provider's answer recorded for the tests (a
+ * model listing whose models each carry a `shutdown_date`) holds dates that were ahead on the day it
+ * was recorded. Code that judges them against the real clock (a model past its shutdown date is not
+ * offered) is right, and a test that feeds it the recording raw passes until the first of those
+ * dates comes, then fails with no change to any code: on 11 Dec 2026 at 00:00 UTC a recorded
+ * listing's `"shutdown_date": "2026-12-11"` came due, three tests that picked those models went
+ * red, and the same recording held five more such dates. It is flagged as FIXTURE-DATE: a test that
+ * reads a recorded file (under a `fixtures`, `testdata` or `recordings` folder) holding an end date
+ * (a field naming a retirement, expiry, deprecation, deadline, shutdown, sunset or end of life,
+ * given as a date) raw, and hands what it read to code whole or reads that field itself, in a file
+ * that pins no clock and gives that code no fixed date to judge by. A test that only picks other
+ * fields out of it (`listing.data.map((m) => m.id)`) is not flagged. What a test does instead: pin
+ * the clock (`setSystemTime(RECORDED_ON)`), hand the code a fixed "as of" (`classify(listing, id,
+ * NOW)` with `NOW` a date written out), or read the recording through a loader that moves its end
+ * dates with the clock (`asOfRecording(listing)`: a name that says "as of").
+ *
+ * A WAIT WITH A DEADLINE OF ITS OWN. On 11 Dec 2026 a test's wait gave up after 5 s of real time and
+ * threw, inside a test whose own limit was also 5 s: Bun ended the test first, and the throw landed
+ * in the next one as "Unhandled error between tests". A wait's deadline is a second clock racing the
+ * test's own limit: shorter, and a loaded runner fails a test that would have passed; the same or
+ * longer, and its failure lands after the test, on whatever runs next. It is flagged as DEADLINE, in
+ * a test file or a helper beside it:
+ *   - `while`/`for`: a loop whose condition compares a real clock read (`while (Date.now() <
+ *     deadline)`, `for (; performance.now() < until; )`).
+ *   - `if…throw`/`if…return`/`if…break`: an `if` inside a loop that compares one and leaves the loop
+ *     (`if (Date.now() > deadline) throw …`).
+ * What a test does instead: a shared wait with no clock of its own (tests/support/wait-until.ts:
+ * `waitUntil`), which the test's own limit ends, as Playwright's `expect(…).toPass()` does by default
+ * (timeout 0, https://playwright.dev/docs/test-assertions). A loop where the time is the behaviour
+ * (a hold proving nothing changes for a while, an idle limit under test, a start at a file's top
+ * level where no test limit applies) says so in a `// Clock-bound on purpose:` comment and is listed.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Role =
@@ -110,7 +159,10 @@ export type Role =
   | "watchdog"
   | "cross-clock"
   | "dated"
-  | "around-now";
+  | "around-now"
+  | "same-day"
+  | "fixture-date"
+  | "deadline";
 export type Offence = {
   file: string;
   line: number;
@@ -283,6 +335,370 @@ function clockNamesIn(code: string): Set<string> {
   return names;
 }
 
+/** The top-level items of a list: `a, f(b, c), ...d` is `a`, `f(b, c)` and `...d`. */
+function topLevelItems(list: string): string[] {
+  const items: string[] = [];
+  for (let from = 0; from < list.length; ) {
+    const end = expressionEnd(list, from);
+    items.push(list.slice(from, end));
+    if (end >= list.length || list[end] !== ",") break;
+    from = end + 1;
+  }
+  return items.filter((item) => item.trim() !== "");
+}
+
+/** An expression cut at each top-level operator given: `a * 3 + 30` by `+` is `a * 3` and `30`. */
+function topLevelOperands(expr: string, ops: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      depth === 0 &&
+      ops.includes(c) &&
+      !"=*/+-".includes(expr[i + 1] ?? "") &&
+      !"=*/+-".includes(expr[i - 1] ?? "") &&
+      expr.slice(from, i).trim() !== ""
+    ) {
+      out.push(expr.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(expr.slice(from));
+  return out;
+}
+
+/**
+ * A function declaration's body, given its parameters' `(`: the `{ … }` after them and after any
+ * return type, which may hold braces of its own (`: Promise<{ ms: number }>`).
+ */
+function functionBody(code: string, paramsOpen: number): string | null {
+  const paramsClose = closerOf(code, paramsOpen);
+  if (paramsClose < 0) return null;
+  // Its body, or a return type and then its body: anything else was a call, not a declaration.
+  if (!/^\s*[{:]/.test(code.slice(paramsClose + 1))) return null;
+  let angles = 0;
+  for (let i = paramsClose + 1; i < code.length; i++) {
+    const c = code[i];
+    if (c === "<") angles++;
+    else if (c === ">" && code[i - 1] !== "=") angles--;
+    else if (c === "(" || c === "[") {
+      const close = closerOf(code, i);
+      if (close < 0) return null;
+      i = close;
+    } else if (c === "{") {
+      const close = closerOf(code, i);
+      if (close < 0) return null;
+      // A type's braces are followed by more of the type, or by the body itself.
+      const next = code.slice(close + 1).trimStart()[0];
+      if (angles > 0 || (next !== undefined && "{|&[>".includes(next))) {
+        i = close;
+        continue;
+      }
+      return code.slice(i, close + 1);
+    } else if (angles === 0 && ";,)}".includes(c)) return null;
+  }
+  return null;
+}
+
+/** A function as a value, up to its body: `async (path) => `, `({ took }) => `, `function () `. */
+const FUNCTION_VALUE =
+  /^\s*(?:async\s*)?(?:function\b[^(]*\([^)]*\)[^{]*|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>)/;
+/** Calls that hand back what they were given, or one of its items, or the biggest or smallest. */
+const KEEPS =
+  /^(?:Math\s*\.\s*(?:max|min|round|floor|ceil|trunc)|Number|Promise\s*\.\s*all)$/;
+/** A collection's methods that hand back its own items. */
+const ITEMS = new Set([
+  "sort",
+  "toSorted",
+  "slice",
+  "filter",
+  "at",
+  "reverse",
+  "toReversed",
+  "concat",
+  "find",
+  "findLast",
+  "flat",
+  "pop",
+  "shift",
+]);
+
+/**
+ * HOW LONG SOMETHING TOOK, CARRIED WHERE A NAME'S BINDING DOESN'T SHOW IT. On 11 Dec 2026 a test
+ * bounded the slowest of a run of requests at three times their usual time plus 30 ms, and a
+ * loaded runner read 172 ms against 158, twice in a day, on pull requests that never touched it.
+ * Its elapsed time came back from a helper (`async function request() { … return
+ * performance.now() - started }`), into an object (`during.push({ at, took: await request() })`),
+ * and out through `Math.max(...during.map(({ took }) => took))`: no name in the test was bound to
+ * a clock difference, so nothing here saw it.
+ *
+ * So a value is followed, to a fixed point, through:
+ *   - a helper, by what it hands back: `function timed() { … return performance.now() - t }`, the
+ *     same bound to a name, or a method of that name (`server.timed()`);
+ *   - an object's key, by its value: `return { response, ms: performance.now() - started }`, then
+ *     `seen.ms`, `const { ms: took } = …`, or `({ took }) => took`;
+ *   - a collection, by what is pushed into it (`samples.push(await timed())`), its items
+ *     (`samples[3]`, `samples.sort()`, `for (const s of samples)`), and what a `map` makes of them;
+ *   - `Math.max`, `Math.min`, rounding, `Number(…)`, `Promise.all(…)`, arithmetic, `await`, `as`,
+ *     and the left of a `??` or `||`.
+ * Only a value that IS the time is followed: a helper whose body merely uses one, or an object that
+ * holds one among other things, is not a time itself, and neither is a count of a collection
+ * (`samples.length`). A clock less a constant (`Date.now() - 60_000`) is a time an hour back, not
+ * how long something took, and is not carried.
+ *
+ * Returns the role of a value, as an expression in this file. Names are learned afresh here, not
+ * taken from the bindings above, which take a clock less a constant for elapsed time.
+ */
+function carriedTimes(
+  code: string,
+  clockNames: Set<string>,
+): (value: string) => Role | null {
+  const names = new Map<string, Role>();
+  const keys = new Map<string, Role>();
+  const helpers = new Map<string, Role>();
+  /** Every function this file defines by a name of its own. */
+  const ours = new Set<string>();
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    if (FUNCTION_VALUE.test(code.slice(from, expressionEnd(code, from))))
+      ours.add(m[1]);
+  }
+  for (const f of code.matchAll(
+    /(?<![\w$.])function\s*\*?\s*([A-Za-z_$][\w$]*)/g,
+  ))
+    ours.add(f[1]);
+
+  const strip = (value: string): string => {
+    let e = value.trim();
+    for (let again = true; again; ) {
+      again = false;
+      const before = e;
+      e = e
+        .replace(/^(?:await\b|\.\.\.|\+(?!\+))\s*/, "")
+        .replace(/!$/, "")
+        .replace(/\s+(?:as|satisfies)\s+[\w$.<>[\]\s|]+$/, "")
+        .trim();
+      if (e.startsWith("(") && closerOf(e, 0) === e.length - 1)
+        e = e.slice(1, -1).trim();
+      // The left of a fallback: `ping?.atMs ?? Infinity`.
+      if (/\?\?|\|\|/.test(e)) {
+        // Each two-character operator as one mark and a space, so positions stay those of `e`.
+        const at = topLevelOperands(
+          e.replace(/\?\?|\|\|/g, "\u0001 "),
+          "\u0001",
+        );
+        if (at.length > 1) e = e.slice(0, at[0].length).trim();
+      }
+      again = e !== before;
+    }
+    return e;
+  };
+
+  /** What a function hands back, given what follows its head: a `{ … }` body or an expression. */
+  const handsBack = (body: string, depth: number): Role | null => {
+    const b = body.trim();
+    if (!b.startsWith("{")) return valueRole(b, depth);
+    for (const r of b.matchAll(/(?<![\w$.])return\b/g)) {
+      const from = (r.index as number) + r[0].length;
+      const role = valueRole(b.slice(from, expressionEnd(b, from)), depth);
+      if (role) return role;
+    }
+    return null;
+  };
+
+  const valueRole = (value: string, depth = 0): Role | null => {
+    if (depth > 12) return null;
+    const e = strip(value);
+    if (e === "" || e.startsWith("{")) return null;
+    const minus = topLevelMinus(e);
+    if (minus) {
+      const [left, right] = minus;
+      if (CLOCK.test(left) || clockNames.has(left.trim()))
+        return /[a-z]/.test(right) ? "elapsed" : null;
+      if (CLOCK.test(right)) return "remaining";
+      return valueRole(left, depth + 1);
+    }
+    for (const ops of ["+", "*/"]) {
+      const operands = topLevelOperands(e, ops);
+      if (operands.length > 1) {
+        for (const operand of operands) {
+          const role = valueRole(operand, depth + 1);
+          if (role) return role;
+        }
+        return null;
+      }
+    }
+    const fn = FUNCTION_VALUE.exec(e);
+    if (fn) return null;
+    // A list of them: `[...pausedAfter, ...resumedAfter]`.
+    if (e.startsWith("[") && closerOf(e, 0) === e.length - 1) {
+      for (const item of topLevelItems(e.slice(1, -1))) {
+        const role = valueRole(item, depth + 1);
+        if (role) return role;
+      }
+      return null;
+    }
+
+    // A name, or a bracketed value, then reads of it: `took`, `seen.ms`, `samples[3]`,
+    // `timed(path)`, `xs.map(cb)`, `(await timed(path)).ms`.
+    let at: number;
+    /** The role of what has been read so far. */
+    let role: Role | null;
+    /** The name a call at this point calls, and the dotted path to it while it is only names. */
+    let callee: string | null;
+    let path: string | null;
+    const head = /^(?:new\s+)?([A-Za-z_$][\w$]*)/.exec(e);
+    if (head) {
+      at = head[0].length;
+      role = names.get(head[1]) ?? keys.get(head[1]) ?? null;
+      callee = head[1];
+      path = head[1];
+    } else if (e.startsWith("(")) {
+      const close = closerOf(e, 0);
+      if (close < 0) return null;
+      at = close + 1;
+      role = valueRole(e.slice(1, close), depth + 1);
+      callee = null;
+      path = null;
+    } else return null;
+    /** Whether what has been read so far is something with items: a call's `this`. */
+    let held: Role | null = null;
+    for (;;) {
+      const rest = e.slice(at);
+      const prop = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/.exec(rest);
+      if (prop) {
+        at += prop[0].length;
+        held = role;
+        callee = prop[1];
+        path = path === null ? null : `${path}.${prop[1]}`;
+        role = prop[1] === "length" ? null : (keys.get(prop[1]) ?? null);
+        continue;
+      }
+      const open = /^\s*(?:\?\.)?([[(])/.exec(rest);
+      if (!open) break;
+      const openAt = at + open[0].length - 1;
+      const close = closerOf(e, openAt);
+      if (close < 0) return null;
+      const inside = e.slice(openAt + 1, close);
+      at = close + 1;
+      const name = callee;
+      const dotted = path;
+      callee = null;
+      path = null;
+      // An item of it keeps its role: `samples[3]`.
+      if (open[1] === "[") continue;
+      // A call.
+      const args = topLevelItems(inside);
+      if (dotted !== null && KEEPS.test(dotted)) {
+        role = null;
+        for (const arg of args) role ??= valueRole(arg, depth + 1);
+      } else if (name === "map" || name === "flatMap") {
+        const cb = args[0] ? FUNCTION_VALUE.exec(args[0]) : null;
+        role = cb ? handsBack(args[0].slice(cb[0].length), depth + 1) : null;
+      } else if (dotted === "Array.from") {
+        const cb = args[1] ? FUNCTION_VALUE.exec(args[1]) : null;
+        role = cb
+          ? handsBack(args[1].slice(cb[0].length), depth + 1)
+          : valueRole(args[0] ?? "", depth + 1);
+      } else if (name !== null && ITEMS.has(name) && held !== null) {
+        // `samples.sort(…)`, `samples.at(-1)`: its own items.
+        role = held;
+      } else if (name !== null && helpers.has(name))
+        role = helpers.get(name) ?? null;
+      else if (name !== null && dotted === name && ours.has(name)) {
+        // A helper of this file's own handed one, and handing back what it makes of it:
+        // `p95(during.map((each) => each.ms))`.
+        role = null;
+        for (const arg of args) role ??= valueRole(arg, depth + 1);
+      } else role = null;
+      held = null;
+    }
+    return e.slice(at).trim() === "" ? role : null;
+  };
+
+  const learn = (into: Map<string, Role>, name: string, role: Role | null) => {
+    if (!role || into.has(name)) return false;
+    into.set(name, role);
+    return true;
+  };
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const m of code.matchAll(ASSIGNMENT)) {
+      const from = (m.index as number) + m[0].length;
+      const value = code.slice(from, expressionEnd(code, from));
+      const fn = FUNCTION_VALUE.exec(value);
+      if (fn)
+        grew =
+          learn(helpers, m[1], handsBack(value.slice(fn[0].length), 0)) || grew;
+      else grew = learn(names, m[1], valueRole(value)) || grew;
+    }
+    for (const f of code.matchAll(
+      /(?<![\w$.])function\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^()]*?>)?\s*\(/g,
+    )) {
+      const body = functionBody(code, (f.index as number) + f[0].length - 1);
+      if (body) grew = learn(helpers, f[1], handsBack(body, 0)) || grew;
+    }
+    // A method of an object, by its name: `{ async timed(path) { … return performance.now() - t } }`.
+    for (const f of code.matchAll(
+      /(?<=[{,;]\s*)(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(/g,
+    )) {
+      if (/^(?:if|for|while|switch|catch|function|return)$/.test(f[1]))
+        continue;
+      const body = functionBody(code, (f.index as number) + f[0].length - 1);
+      if (body) grew = learn(helpers, f[1], handsBack(body, 0)) || grew;
+    }
+    // An object's key, by its value, and a key set on an object.
+    for (const k of code.matchAll(
+      /(?<=[{,]\s*)([A-Za-z_$][\w$]*)\s*:(?![:=])|(?<![\w$])[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*\.\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g,
+    )) {
+      const from = (k.index as number) + k[0].length;
+      const value = code.slice(from, expressionEnd(code, from));
+      const fn = FUNCTION_VALUE.exec(value);
+      if (fn)
+        grew =
+          learn(
+            helpers,
+            k[1] ?? k[2],
+            handsBack(value.slice(fn[0].length), 0),
+          ) || grew;
+      else grew = learn(keys, k[1] ?? k[2], valueRole(value)) || grew;
+    }
+    // A collection, by what is pushed into it.
+    for (const p of code.matchAll(
+      /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*(?:push|unshift)\s*\(/g,
+    )) {
+      const open = (p.index as number) + p[0].length - 1;
+      const close = closerOf(code, open);
+      if (close < 0) continue;
+      for (const item of topLevelItems(code.slice(open + 1, close)))
+        grew = learn(names, p[1], valueRole(item)) || grew;
+    }
+    // Its items, one at a time.
+    for (const f of code.matchAll(
+      /\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\b/g,
+    )) {
+      const close = closerOf(code, code.indexOf("(", f.index as number));
+      const from = (f.index as number) + f[0].length;
+      if (close > from)
+        grew = learn(names, f[1], valueRole(code.slice(from, close))) || grew;
+    }
+    // A key taken out under a name of its own: `const { ms: took } = …`.
+    for (const d of code.matchAll(/\b(?:const|let|var)\s*\{([^{}]*)\}\s*=/g))
+      for (const item of topLevelItems(d[1])) {
+        const pair = /^\s*([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/.exec(
+          item,
+        );
+        if (pair)
+          grew = learn(names, pair[2], keys.get(pair[1]) ?? null) || grew;
+      }
+  }
+  return (value) => valueRole(value);
+}
+
 export function offencesIn(file: string, source: string): Offence[] {
   const stripped = stripComments(source);
   if (FAKE_CLOCK.test(stripped)) return [];
@@ -293,10 +709,15 @@ export function offencesIn(file: string, source: string): Offence[] {
   // difference involving one, with its role.
   const clockNames = new Set<string>();
   const derived = new Map<string, Role>();
-  const roleOf = (expr: string): Role | null => {
+  const mentions = (s: string) =>
+    CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
+  /**
+   * `nested`: the expression sits inside brackets of a larger one, where only a difference between
+   * two clock readings counts (`(Date.now() - started) / 1000`), not a time made off one
+   * (`iso(NOW - 60_000)`, a fixture's date).
+   */
+  const roleOf = (expr: string, nested = false): Role | null => {
     const e = expr.trim();
-    const mentions = (s: string) =>
-      CLOCK.test(s) || [...clockNames].some((n) => word(n).test(s));
     if (/\bMath\.abs\s*\(/.test(e) && CLOCK.test(e)) return "two-sided";
     let inner = e;
     while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
@@ -304,11 +725,24 @@ export function offencesIn(file: string, source: string): Offence[] {
     const parts = topLevelMinus(inner);
     if (parts) {
       const [left, right] = parts;
-      if (mentions(left)) return "elapsed";
+      if (mentions(left) && (!nested || mentions(right))) return "elapsed";
       // `at - Date.now()` read after the fact is remaining time. `at - before`, against a clock
       // read the test took BEFORE the action, is the exact bracket and is left alone.
       if (CLOCK.test(right)) return "remaining";
     }
+    // The same difference inside brackets, scaled or handed to a call: `(Date.now() - started) /
+    // 1000`, `Math.round(performance.now() - from)`, `(at.getTime() - Date.now()) / 60_000`. Load
+    // moves it just the same. FOUND (12 Dec 2026): `(Date.now() - started) / 1000`, carried out as
+    // `readySeconds` and bounded below 4, went red on a busy runner, and no rule here saw it.
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] !== "(" && inner[i] !== "[") continue;
+      const close = closerOf(inner, i);
+      if (close < 0) break;
+      const role = roleOf(inner.slice(i + 1, close), true);
+      if (role) return role;
+      i = close;
+    }
+    if (nested) return null;
     // A name derived from one, used again: `took / 1000`, `wait`, or carried out in an object
     // under its own name and read back as a property (`return { answerMs }`, `opening.answerMs`).
     for (const [name, role] of derived)
@@ -328,6 +762,17 @@ export function offencesIn(file: string, source: string): Offence[] {
     const role = roleOf(expr);
     if (role) derived.set(m[1], role);
   }
+  // And a property an object literal gives one, read back under its key: `return { seconds:
+  // (Date.now() - started) / 1000 }`, then `expect(run.seconds)`. Only a difference between two
+  // clock readings, as inside brackets: a fixture's `{ startedAt: now - 2_000 }` is a date.
+  for (const m of code.matchAll(/[{,]\s*([A-Za-z_$][\w$]*)\s*:(?!:)/g)) {
+    const from = (m.index as number) + m[0].length;
+    const role = roleOf(code.slice(from, expressionEnd(code, from)), true);
+    if (role) derived.set(m[1], role);
+  }
+  // And a time carried through a helper's return, a collection, Math.max or a destructuring, which
+  // no binding shows (`carriedTimes`).
+  const carried = carriedTimes(code, clockNames);
 
   const contexts = contextsOf(code, stripped);
 
@@ -347,7 +792,9 @@ export function offencesIn(file: string, source: string): Offence[] {
     const matcher = parts[parts.length - 1];
     if (!UPPER.has(matcher) && !LOWER.has(matcher)) continue;
     const subject = code.slice(open + 1, close).split(",")[0];
-    const role = roleOf(subject);
+    const role =
+      roleOf(subject) ??
+      carried(topLevelItems(code.slice(open + 1, close))[0] ?? "");
     if (!role) continue;
     if (role === "elapsed" && LOWER.has(matcher)) continue;
     const argClose = closerOf(code, close + chain[0].length);
@@ -438,8 +885,21 @@ export function racesIn(file: string, source: string): Offence[] {
       found.push(offence(m.index as number, close, "race", `Promise.${m[1]}`));
   }
 
-  for (const m of code.matchAll(/\bnew\s+Promise\s*(?:<[^()]*?>)?\s*\(/g)) {
-    const open = (m.index as number) + m[0].length - 1;
+  for (const m of code.matchAll(/\bnew\s+Promise\b/g)) {
+    // Past its type argument, whatever it holds: `new Promise<(string | Uint8Array)[]>(…)`.
+    let open = (m.index as number) + m[0].length;
+    while (/\s/.test(code[open] ?? "")) open++;
+    if (code[open] === "<") {
+      let depth = 0;
+      for (; open < code.length; open++) {
+        if (code[open] === "<") depth++;
+        else if (code[open] === ">" && code[open - 1] !== "=") depth--;
+        if (depth === 0) break;
+      }
+      open++;
+      while (/\s/.test(code[open] ?? "")) open++;
+    }
+    if (code[open] !== "(") continue;
     const close = closerOf(code, open);
     if (close < 0) continue;
     const executor = code.slice(open + 1, close);
@@ -731,6 +1191,707 @@ export function aroundNowIn(file: string, source: string): Offence[] {
   return found;
 }
 
+/** A day's length: `DAY`, `ONE_DAY`, `MS_PER_DAY`, `DAY_MS`, `86_400_000`, `24 * 60 * 60`, `24 * HOUR`. */
+const DAY_UNIT =
+  /\b[A-Z_]*DAYS?(?:_MS)?\b|\b86_?400_?000\b|\b24\s*\*\s*(?:60\s*\*\s*60\b|[A-Z_]*HOURS?(?:_MS)?\b)/;
+/** A start floored to a whole day, or set to a time of day: `Math.floor(Date.now() / DAY) * DAY`, `setUTCHours(12)`. */
+const DAY_ALIGNED = new RegExp(
+  String.raw`/\s*\(?\s*(?:${DAY_UNIT.source})|\bset(?:UTC)?Hours\s*\(|\bstartOf\s*\(`,
+);
+/** Less than a day: a fraction of one (`DAY / 2`), a number, or seconds, minutes or hours. */
+const subDay = (term: string) =>
+  DAY_UNIT.test(term)
+    ? /\//.test(term)
+    : /^\(?\s*\d/.test(term) ||
+      /\b[A-Z_]*(?:SECONDS?|MINUTES?|HOURS?)(?:_MS)?\b/.test(term);
+
+/** The top-level terms of a sum or difference: `at + 10 * DAY - 60_000` is `at`, `10 * DAY`, `60_000`. */
+function topLevelTerms(expr: string): string[] {
+  const terms: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      (c === "+" || c === "-") &&
+      depth === 0 &&
+      expr[i + 1] !== c &&
+      expr[i - 1] !== c &&
+      expr.slice(from, i).trim() !== ""
+    ) {
+      terms.push(expr.slice(from, i).trim());
+      from = i + 1;
+    }
+  }
+  terms.push(expr.slice(from).trim());
+  return terms.filter(Boolean);
+}
+
+/** An injected clock moved: `clock.now = …`, `issuer.clock.now += …`. */
+const CLOCK_MOVE = /\.\s*now\s*([+-]?)=(?![=>])/g;
+
+/**
+ * SAME DAY: a start read off the real clock, moved on by less than a day, in a test that counts
+ * days. The start keeps the real time of day, so a minute later is the same day except in the last
+ * minute before midnight: a test of a certificate warning said once a day read `Date.now()`,
+ * started the issuer's injected clock there, stepped it a minute and asserted "once a day"; at
+ * 23:58 UTC on 11 Dec 2026 the minute crossed midnight and CI went red twice (fixed by starting at
+ * a named time of day).
+ *
+ * Flagged: inside a test that asserts something, in a file that counts days (`DAY_UNIT`) and pins
+ * no clock, each move of an injected clock (`x.now = …`, `x.now += …`) by less than a day, once the
+ * test has set that clock from a name read off the real clock that keeps its time of day. A start
+ * floored to the day (`Math.floor(Date.now() / DAY) * DAY + DAY / 2`) names its time of day, and a
+ * clock moved by whole days only keeps the start's, so neither is flagged. What a test does
+ * instead: start at a named time of day, and give the moment before midnight a case of its own.
+ *
+ * Not seen: a time passed straight to the code (`issue(at + 60_000)`), with no clock object moved.
+ * The nightly Date bomb's time-of-day legs (scripts/date-bomb.ts, `--at`) start every test at
+ * 23:58:30, 23:59:59 and 00:00:01 UTC, and catch that shape by running it.
+ */
+export function sameDayIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!DAY_UNIT.test(code) || !CLOCK.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  const innermost = (at: number) =>
+    contexts
+      .filter((c) => c.start <= at && c.end >= at)
+      .sort((a, b) => b.start - a.start)[0];
+  const bindings: { at: number; name: string; expr: string }[] = [];
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    bindings.push({
+      at: m.index as number,
+      name: m[1],
+      expr: code.slice(from, expressionEnd(code, from)),
+    });
+  }
+  const reading = (names: Set<string>) => (text: string) =>
+    [...names].some((n) => word(n).test(text));
+  /** The names a move at `at` can see that were read off the real clock and keep its time of day. */
+  const unalignedAt = (at: number) => {
+    const around = contexts.filter((c) => c.start <= at && c.end >= at);
+    const seen = bindings.filter((b) => {
+      const home = innermost(b.at);
+      return home === undefined || around.includes(home);
+    });
+    const aligned = new Set<string>();
+    const unaligned = new Set<string>();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const b of seen) {
+        if (aligned.has(b.name) || unaligned.has(b.name)) continue;
+        if (DAY_ALIGNED.test(b.expr) || reading(aligned)(b.expr)) {
+          aligned.add(b.name);
+          grew = true;
+        } else if (CLOCK.test(b.expr) || reading(unaligned)(b.expr)) {
+          unaligned.add(b.name);
+          grew = true;
+        }
+      }
+    }
+    // A later binding of the same name in a nearer block, not off the clock, hides it.
+    for (const b of seen)
+      if (
+        unaligned.has(b.name) &&
+        innermost(b.at) !== undefined &&
+        !CLOCK.test(b.expr) &&
+        !reading(unaligned)(b.expr)
+      )
+        unaligned.delete(b.name);
+    return unaligned;
+  };
+  type Move = { at: number; end: number; op: string; expr: string };
+  const byTest = new Map<Context, Move[]>();
+  for (const m of code.matchAll(CLOCK_MOVE)) {
+    const from = (m.index as number) + m[0].length;
+    const end = expressionEnd(code, from);
+    // The clock's own name, back to the start of `a.b.now`.
+    let at = m.index as number;
+    while (
+      at > 0 &&
+      /[\w$.\s]/.test(code[at - 1] ?? "") &&
+      code[at - 1] !== "\n"
+    )
+      at--;
+    while (/\s/.test(code[at] ?? "")) at++;
+    const test = innermost(at);
+    if (!test || !/\bexpect\s*\(/.test(code.slice(test.start, test.end)))
+      continue;
+    const moves = byTest.get(test) ?? [];
+    moves.push({ at, end, op: m[1], expr: code.slice(from, end) });
+    byTest.set(test, moves);
+  }
+  const found: Offence[] = [];
+  for (const [, moves] of byTest) {
+    const fromReal = (move: Move) =>
+      move.op === "" && reading(unalignedAt(move.at))(move.expr);
+    if (!moves.some(fromReal)) continue;
+    for (const move of moves) {
+      const real = unalignedAt(move.at);
+      const terms = topLevelTerms(move.expr).filter(
+        (t) => !reading(real)(t) && !/\.\s*now\b/.test(t),
+      );
+      if (move.op === "" && !fromReal(move)) continue;
+      if (!terms.some(subDay)) continue;
+      found.push({
+        file,
+        line: lineOf(code, move.at),
+        role: "same-day",
+        matcher: ".now",
+        expression: squash(stripped.slice(move.at, move.end)),
+        context: contextAt(contexts, move.at),
+      });
+    }
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
+/** Folders that hold answers recorded for the tests to read. */
+const RECORDED_DIRS = new Set([
+  "fixtures",
+  "__fixtures__",
+  "testdata",
+  "recordings",
+  "__recordings__",
+  "cassettes",
+]);
+/** A recorded answer's file: JSON, YAML, or one JSON value a line. */
+const DATA_FILE = /^[\w.-]+\.(?:json|jsonc|ya?ml|jsonl|ndjson)$/;
+/**
+ * A field that says when something ends (it retires, expires, is deprecated, shuts down, sunsets,
+ * reaches end of life, falls due), given an absolute date: `"shutdown_date": "2026-12-11"`,
+ * `"retires_at": "2027-01-22T00:00:00Z"`, `expires_at: 2027-03-01`, `"expires": 1796083200`.
+ */
+const ENDS_ON =
+  /(?:retir|expir|deprecat|deadline|shutdown|sunset|end[_-]?of[_-]?life)[\w$-]*["']?\s*[:=]\s*["']?(?:\d{4}-[01]\d-[0-3]\d|\d{10}(?:\d{3})?(?!\d))/gi;
+
+/** The fields in a recorded file's text that give an end date, by name. */
+export function endFields(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(ENDS_ON)) {
+    // The key's start, before the word that matched: `shutdown_date`, `model_retires_at`.
+    let start = m.index as number;
+    while (start > 0 && /[\w$-]/.test(text[start - 1] as string)) start--;
+    names.add(
+      text.slice(
+        start,
+        (m.index as number) + (/^[\w$-]*/.exec(m[0])?.[0].length ?? 0),
+      ),
+    );
+  }
+  return [...names];
+}
+
+/** A recorded file, and the fields in it that give an end date (read when first asked). */
+export type Recorded = { path: string; readonly ends: string[] };
+const recordedUnder = new Map<string, Map<string, Recorded[]>>();
+
+/** Every recorded answer under `root`, by its file name, found once per root. */
+export function recordedData(root: string): Map<string, Recorded[]> {
+  const known = recordedUnder.get(root);
+  if (known) return known;
+  const byName = new Map<string, Recorded[]>();
+  const walk = (dir: string, inside: boolean) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      if (SKIP.has(entry.name) && !RECORDED_DIRS.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory())
+        walk(full, inside || RECORDED_DIRS.has(entry.name));
+      else if (inside && DATA_FILE.test(entry.name)) {
+        let ends: string[] | undefined;
+        byName.set(entry.name, [
+          ...(byName.get(entry.name) ?? []),
+          {
+            path: full,
+            get ends() {
+              ends ??= endFields(readFileSync(full, "utf8"));
+              return ends;
+            },
+          },
+        ]);
+      }
+    }
+  };
+  walk(root, false);
+  recordedUnder.set(root, byName);
+  return byName;
+}
+
+/** The text inside each string and template literal (a template's holes cut out). */
+function literalsIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(
+    /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g,
+  ))
+    if (m[3] !== undefined) out.push(...m[3].split(/\$\{[^}]*\}/));
+    else out.push(m[1] ?? m[2] ?? "");
+  return out;
+}
+
+/** A name that says "as of": `asOfRecording`, `LISTINGS_AS_OF`, `readAsOf`, an option `asOf`. */
+const AS_OF_NAME = (name: string) =>
+  /(?:^|_)as_?of(?:_|$)/i.test(name) ||
+  /^asOf(?:[A-Z0-9]|$)/.test(name) ||
+  /[a-z0-9]AsOf(?:[A-Z0-9]|$)/.test(name);
+
+/** A read of a file the code names: Bun's, Node's, a `require` or an `import()`. */
+const FILE_READ =
+  /\bBun\s*\.\s*file\s*\(|(?<![\w$.])(?:readFileSync|readFile|require)\s*\(|(?<![\w$.])import\s*\(/g;
+/** A static import of a data file: `import listing from "./fixtures/models.json"`. */
+const DATA_IMPORT =
+  /\bimport\s+(?:\*\s*as\s+)?([A-Za-z_$][\w$]*)\s+from\s*(["'])([^"']+)\2/g;
+
+/**
+ * The calls around a position, innermost first: each one's name and argument span. Object and array
+ * literals are looked through (`make({ listing, now: NOW })`); a function's body is not.
+ */
+function callsAround(code: string, at: number, levels = 3) {
+  const out: { name: string; open: number; close: number }[] = [];
+  let from = at;
+  while (out.length < levels) {
+    let parens = 0;
+    let braces = 0;
+    let open = -1;
+    for (let j = from - 1; j >= 0; j--) {
+      const c = code[j];
+      if (c === ")") parens++;
+      else if (c === "(") {
+        if (parens === 0) {
+          open = j;
+          break;
+        }
+        parens--;
+      } else if (c === "}") braces++;
+      else if (c === "{") {
+        if (braces > 0) braces--;
+        // A function's body: what is inside it is not an argument of the call around it.
+        else if (/(?:=>|\))\s*$/.test(code.slice(Math.max(0, j - 40), j)))
+          break;
+      } else if (c === ";" && parens === 0 && braces === 0) break;
+    }
+    if (open < 0) break;
+    const close = closerOf(code, open);
+    if (close < 0) break;
+    const name =
+      /([A-Za-z_$][\w$]*)\s*(?:<[^()]*>)?\s*$/.exec(
+        code.slice(Math.max(0, open - 80), open),
+      )?.[1] ?? "";
+    out.push({ name, open, close });
+    from = open;
+  }
+  return out;
+}
+
+/**
+ * FIXTURE-DATE: a recorded answer's end dates, read raw and judged on the real clock. A provider's
+ * answer recorded for the tests carries the dates that were ahead the day it was recorded (a model
+ * listing's `shutdown_date`); the code rightly treats a date the clock has passed as past, so a
+ * test that feeds it the recording raw goes red on the first of those dates with no change to any
+ * code (a recorded listing's `"shutdown_date": "2026-12-11"`, red at 00:00 UTC that day).
+ *
+ * Flagged: a read of a recorded file (`Bun.file(…)`, `readFileSync(…)`, `require(…)`, `import(…)`,
+ * or a static `import … from "….json"`), named in the call, through names bound in the file, or by
+ * the callers of a helper the read is in, whose file holds an end date, where what was read is handed
+ * on whole (inline, from a helper, or a name used as a value) or its end-date field is read by name,
+ * in a file that pins no clock, and with no fixed date or "as of" handed to the calls it goes into.
+ * A name used only for other fields (`listing.data.map((m) => m.id)`) is not flagged.
+ *
+ * `recorded` gives the recorded files under the repository, by file name: read lazily, as most test
+ * files read none.
+ */
+export function fixtureDatesIn(
+  file: string,
+  source: string,
+  recorded: () => Map<string, Recorded[]>,
+): Offence[] {
+  // Most test files name no recorded file that holds an end date: nothing to read here.
+  const mentioned = source.match(
+    /[\w.-]+\.(?:json|jsonc|ya?ml|jsonl|ndjson)\b/g,
+  );
+  if (
+    !mentioned?.some((name) =>
+      recorded()
+        .get(name)
+        ?.some((r) => r.ends.length > 0),
+    )
+  )
+    return [];
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (
+    !new RegExp(FILE_READ.source).test(code) &&
+    !/\bimport\s[^;]*\.(?:json|jsonc|ya?ml|jsonl|ndjson)["']/.test(stripped)
+  )
+    return [];
+
+  const bindings: { name: string; at: number; from: number; end: number }[] =
+    [];
+  for (const m of code.matchAll(ASSIGNMENT)) {
+    const from = (m.index as number) + m[0].length;
+    bindings.push({
+      name: m[1],
+      at: m.index as number,
+      from,
+      end: expressionEnd(code, from),
+    });
+  }
+  for (const m of code.matchAll(
+    /\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\b/g,
+  )) {
+    const open = code.indexOf("(", m.index as number);
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const from = (m.index as number) + m[0].length;
+    bindings.push({ name: m[1], at: m.index as number, from, end: close });
+  }
+  for (const m of code.matchAll(
+    /\bfunction\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]*)?\{/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close >= 0)
+      bindings.push({
+        name: m[1],
+        at: m.index as number,
+        from: open,
+        end: close,
+      });
+  }
+
+  /*
+   * Values only: a function's or a callback's body is not what a name it is bound to holds. Each
+   * value's text, with what the names in it hold, is worked out once.
+   */
+  const values = new Map<string, (typeof bindings)[number][]>();
+  for (const b of bindings)
+    if (
+      !code.startsWith("function", b.at) &&
+      !/=>/.test(code.slice(b.from, b.end))
+    )
+      values.set(b.name, [...(values.get(b.name) ?? []), b]);
+  const held = new Map<(typeof bindings)[number], string>();
+  /** A span's text, with what each name it uses is bound to, a few names deep. */
+  const expand = (from: number, to: number, depth = 0): string => {
+    let out = stripped.slice(from, to);
+    if (depth > 3) return out;
+    const names = new Set(
+      code.slice(from, to).match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [],
+    );
+    for (const name of names)
+      for (const b of values.get(name) ?? []) {
+        if (b.from < to && b.end > from) continue;
+        let text = held.get(b);
+        if (text === undefined) {
+          text = expand(b.from, b.end, depth + 1);
+          held.set(b, text);
+        }
+        out += `\n${text}`;
+      }
+    return out;
+  };
+  /** The recorded files a text names that hold an end date, and those fields. */
+  const endsNamedIn = (text: string) => {
+    const literals = literalsIn(text);
+    const segments = new Set(
+      literals.flatMap((l) => l.split(/[\\/]/)).filter(Boolean),
+    );
+    const out = new Map<string, string[]>();
+    for (const literal of literals) {
+      const name = literal.split(/[\\/]/).pop() ?? "";
+      if (!DATA_FILE.test(name) || out.has(name)) continue;
+      const all = recorded().get(name) ?? [];
+      const near = all.filter((r) =>
+        r.path
+          .split(/[\\/]/)
+          .some((s) => segments.has(s) && !RECORDED_DIRS.has(s) && s !== name),
+      );
+      const ends = (near.length > 0 ? near : all).flatMap((r) => r.ends);
+      if (ends.length > 0) out.set(name, [...new Set(ends)]);
+    }
+    return out;
+  };
+
+  const fixedNames = new Set(
+    bindings
+      .filter((b) => {
+        const text = stripped.slice(b.from, b.end);
+        return (
+          FIXED_DATE.test(text) && !NOW_READ.test(code.slice(b.from, b.end))
+        );
+      })
+      .map((b) => b.name),
+  );
+  /** Handed a fixed date or an "as of" by a call it goes into, a few calls out. */
+  const judgedAsOf = (at: number) =>
+    callsAround(code, at).some(({ name, open, close }) => {
+      if (AS_OF_NAME(name)) return true;
+      const args = stripped.slice(open + 1, close);
+      const blank = code.slice(open + 1, close);
+      return (
+        FIXED_DATE.test(args) ||
+        [...fixedNames].some((n) => word(n).test(blank)) ||
+        [...blank.matchAll(/[A-Za-z_$][\w$]*/g)].some((m) => AS_OF_NAME(m[0]))
+      );
+    });
+
+  /**
+   * Where what a read gave is handed on, or its end-date field read: the positions it is judged
+   * at. Empty when it is only picked apart for other fields.
+   */
+  const usesOf = (name: string, after: number, ends: string[]) => {
+    const at: number[] = [];
+    for (const m of code.slice(after).matchAll(new RegExp(word(name), "g"))) {
+      const p = after + (m.index as number);
+      if (!/^\s*(?:\?\.|\.|\[)/.test(code.slice(p + m[0].length))) at.push(p);
+    }
+    for (const field of ends)
+      for (const m of code.matchAll(
+        new RegExp(`\\.\\s*${field.replace(/[$-]/g, "\\$&")}(?![\\w$])`, "g"),
+      ))
+        at.push(m.index as number);
+    for (const field of ends)
+      for (const m of stripped.matchAll(
+        new RegExp(
+          `\\[\\s*["'\`]${field.replace(/[$-]/g, "\\$&")}["'\`]\\s*\\]`,
+          "g",
+        ),
+      ))
+        at.push(m.index as number);
+    return at;
+  };
+
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const flag = (at: number, end: number, dated: Map<string, string[]>) => {
+    for (const name of dated.keys())
+      found.push({
+        file,
+        line: lineOf(code, at),
+        role: "fixture-date",
+        matcher: name,
+        expression: squash(stripped.slice(at, end)),
+        context: contextAt(contexts, at),
+      });
+  };
+
+  /** The innermost binding around a position, and whether the position is its value or a body in it. */
+  const homeOf = (at: number) => {
+    const home = bindings
+      .filter((b) => b.from <= at && at < b.end)
+      .sort((a, b) => b.from - a.from)[0];
+    if (home === undefined) return { kind: "inline" as const };
+    if (code.startsWith("function", home.at))
+      // Read in the function's own body, or in a callback or a method inside it.
+      return /=>|\)\s*(?::[^{;]*)?\{/.test(code.slice(home.from + 1, at))
+        ? { kind: "inline" as const }
+        : { kind: "helper" as const, home };
+    const before = code.slice(home.from, at);
+    if (
+      /^\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*)?=>/.test(
+        before,
+      )
+    )
+      return { kind: "helper" as const, home };
+    // Inside a callback or a method in the value: neither the value itself nor a helper of ours.
+    if (/=>|\)\s*(?::[^{;]*)?\{/.test(before))
+      return { kind: "inline" as const };
+    return { kind: "value" as const, home };
+  };
+  /** Whether what was read reaches code unjudged: from the value's uses, or at the spot. */
+  const unjudgedAt = (at: number, ends: string[]) => {
+    // Moved with the clock as it is read: `asOfRecording(await Bun.file(…).json())`.
+    if (judgedAsOf(at)) return false;
+    const where = homeOf(at);
+    if (where.kind !== "value") return true;
+    const uses = usesOf(where.home.name, where.home.end, ends);
+    return uses.length > 0 && !uses.every(judgedAsOf);
+  };
+
+  for (const m of code.matchAll(FILE_READ)) {
+    const at = m.index as number;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const where = homeOf(at);
+    const named = endsNamedIn(expand(open + 1, close));
+    const dated = new Map<string, string[]>();
+    if (where.kind === "helper") {
+      // A helper (`const fixture = (name) => Bun.file(FIXTURES + name).json()`): judged where each
+      // caller that names a recorded file puts what it got.
+      for (const call of code.matchAll(
+        new RegExp(`(?<![\\w$.])${where.home.name}\\s*\\(`, "g"),
+      )) {
+        const callAt = call.index as number;
+        if (callAt >= where.home.from && callAt < where.home.end) continue;
+        if (/\bfunction\s*$/.test(code.slice(Math.max(0, callAt - 12), callAt)))
+          continue;
+        const callOpen = callAt + call[0].length - 1;
+        const callClose = closerOf(code, callOpen);
+        if (callClose < 0) continue;
+        const names = new Map([
+          ...named,
+          ...endsNamedIn(expand(callOpen + 1, callClose)),
+        ]);
+        for (const [name, ends] of names)
+          if (unjudgedAt(callAt, ends)) dated.set(name, ends);
+      }
+    } else if (named.size > 0 && unjudgedAt(at, [...named.values()].flat()))
+      for (const [name, ends] of named) dated.set(name, ends);
+    if (dated.size === 0) continue;
+    flag(at, close + 1, dated);
+  }
+
+  for (const m of stripped.matchAll(DATA_IMPORT)) {
+    const at = m.index as number;
+    // An import in the code, not one written inside a string.
+    if (!code.startsWith("import", at)) continue;
+    const dated = endsNamedIn(`"${m[3]}"`);
+    if (dated.size === 0) continue;
+    const end = at + m[0].length;
+    const uses = usesOf(m[1], end, [...dated.values()].flat());
+    if (uses.length === 0 || uses.every(judgedAsOf)) continue;
+    flag(at, end, dated);
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
+/** Whether a condition compares a real clock read: `Date.now() < deadline`, `until > performance.now()`. */
+function comparesClock(condition: string): boolean {
+  // Each operand of a top-level `&&` / `||` on its own, so `Date.now()` in one and `<` in another
+  // (`seen < 3 && started === Date.now()`) is not a comparison of the clock.
+  const operands: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < condition.length; i++) {
+    const c = condition[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      depth === 0 &&
+      (condition.startsWith("&&", i) || condition.startsWith("||", i))
+    ) {
+      operands.push(condition.slice(from, i));
+      from = i + 2;
+      i++;
+    }
+  }
+  operands.push(condition.slice(from));
+  return operands.some((operand) => {
+    let inner = operand.trim().replace(/^!+/, "").trim();
+    while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
+      inner = inner.slice(1, -1).trim();
+    if (
+      inner !== operand.trim() &&
+      (inner.includes("&&") || inner.includes("||"))
+    )
+      return comparesClock(inner);
+    return (
+      CLOCK.test(inner) &&
+      /(?<![<>=!])(?:<=?|>=?)(?![<>])/.test(inner.replace(/=>/g, "  "))
+    );
+  });
+}
+
+/** The statement that starts at `from`: a `{ … }` block, or everything to its `;`. */
+function statementAt(code: string, from: number): [number, number] {
+  let at = from;
+  while (/\s/.test(code[at] ?? "")) at++;
+  if (code[at] === "{") return [at, closerOf(code, at)];
+  return [at, expressionEnd(code, at)];
+}
+
+/**
+ * DEADLINE: a loop bounded by a real-clock deadline of its own. A `while`/`for` whose condition
+ * compares a clock read, or an `if` inside a loop's body that compares one and leaves the loop
+ * (`throw`, `return`, `break`). A file on Bun's fake clock is not read: there the clock is the test's.
+ */
+export function deadlineLoopsIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!CLOCK.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const offence = (at: number, end: number, matcher: string): Offence => ({
+    file,
+    line: lineOf(code, at),
+    role: "deadline",
+    matcher,
+    expression: squash(stripped.slice(at, end + 1)),
+    context: contextAt(contexts, at),
+  });
+
+  const bodies: [number, number][] = [];
+  /** Where each `do { … }` block closes: the `while (…)` after it is its tail, not a loop of its own. */
+  const doCloses = new Set<number>();
+  for (const m of code.matchAll(/\bdo\s*\{/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    bodies.push([open, close]);
+    doCloses.add(close);
+  }
+  for (const m of code.matchAll(/\b(while|for)\s*\(/g)) {
+    const at = m.index as number;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const header = code.slice(open + 1, close);
+    let condition = header;
+    if (m[1] === "for") {
+      const parts: string[] = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < header.length; i++) {
+        const c = header[i];
+        if (OPEN[c]) depth++;
+        else if (c === ")" || c === "]" || c === "}") depth--;
+        else if (c === ";" && depth === 0) {
+          parts.push(header.slice(start, i));
+          start = i + 1;
+        }
+      }
+      parts.push(header.slice(start));
+      // `for (… of …)` and `for (… in …)` have no condition.
+      if (parts.length !== 3) continue;
+      condition = parts[1];
+    }
+    if (comparesClock(condition)) found.push(offence(at, close, m[1]));
+    // A `do { … } while (…)` has its body before the `while`; any other loop, after its header.
+    const before = code.slice(0, at).trimEnd();
+    if (m[1] === "while" && doCloses.has(before.length - 1)) continue;
+    const [bodyFrom, bodyTo] = statementAt(code, close + 1);
+    if (bodyTo > bodyFrom) bodies.push([bodyFrom, bodyTo]);
+  }
+
+  for (const m of code.matchAll(/\bif\s*\(/g)) {
+    const at = m.index as number;
+    if (!bodies.some(([from, to]) => at > from && at < to)) continue;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0 || !comparesClock(code.slice(open + 1, close))) continue;
+    const [thenFrom, thenTo] = statementAt(code, close + 1);
+    const exit = /\b(throw|return|break)\b/.exec(
+      code.slice(thenFrom, thenTo + 1),
+    );
+    if (exit) found.push(offence(at, close, `if…${exit[1]}`));
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -802,6 +1963,9 @@ export function scanTree(root: string, from = root): Offence[] {
       ...crossClocksIn(rel, source),
       ...datedIn(rel, source, importedBeside(file, source)),
       ...aroundNowIn(rel, source),
+      ...sameDayIn(rel, source),
+      ...fixtureDatesIn(rel, source, () => recordedData(from)),
+      ...deadlineLoopsIn(rel, source),
     ];
   });
 }

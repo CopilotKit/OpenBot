@@ -822,12 +822,32 @@ const FILLED: TaskListEntry[] = [
     rank: 2,
     conversationId: "c-appr",
   }),
+  // A run outside any task stopped on an approval card in its conversation. A card's id is opaque.
+  entry({
+    id: "card:c-launch:call_1",
+    kind: "card",
+    title: "Post the launch note to #general",
+    ask: "approval",
+    speed: "now",
+    rank: 3,
+    conversationId: "c-launch",
+  }),
+  // A routine nobody is watching paused at its limit, outside any task, asking whether to keep going.
+  entry({
+    id: "card:c-scan:call_2",
+    kind: "card",
+    title: "Keep going with the competitor scan?",
+    ask: "question",
+    speed: "now",
+    rank: 4,
+    conversationId: "c-scan",
+  }),
   entry({
     id: "question:q1",
     kind: "question",
     title: "Which quarter should the forecast cover?",
     ask: "question",
-    rank: 3,
+    rank: 5,
     conversationId: "c-q1",
   }),
   entry({
@@ -876,13 +896,25 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(rows.map((row) => row.getAttribute("data-entry-kind"))).toEqual([
     "item",
     "approval",
+    "card",
+    "card",
     "question",
     "task",
     "task",
   ]);
   expect(
     rows.map((row) => row.querySelector("[data-slot=badge]")?.textContent),
-  ).toEqual(["Now", "Now", undefined, undefined, undefined]);
+  ).toEqual(["Now", "Now", "Now", "Now", undefined, undefined, undefined]);
+  // What a Bot is stopped on (an approval, a question, a card) is marked as waiting on the person.
+  expect(rows.map((row) => row.hasAttribute("data-stopped"))).toEqual([
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
   // Where the Chief of Staff's item came from: its Bots, by name.
   expect(rows[0]?.textContent).toContain("From Sales");
   // The item's own actions: Work on it, Useful / Not useful, dismiss.
@@ -907,12 +939,28 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
       })
       .getAttribute("href"),
   ).toBe("/channel/c-q1");
+  // So do cards a run is stopped on, in a task or outside one: Review for an approval card, Answer
+  // for any other.
+  expect(
+    view
+      .getByRole("button", {
+        name: "Review: Post the launch note to #general",
+      })
+      .getAttribute("href"),
+  ).toBe("/channel/c-launch");
+  expect(
+    view
+      .getByRole("button", {
+        name: "Answer: Keep going with the competitor scan?",
+      })
+      .getAttribute("href"),
+  ).toBe("/channel/c-scan");
   const headings = [...view.container.querySelectorAll("section h2")].map(
     (heading) => heading.firstChild?.textContent,
   );
   expect(headings).toEqual(["Needs you", "Being handled", "Done"]);
   // Being handled says what the task is on; Done is folded until asked.
-  expect(rows[4]?.textContent).toContain("Waiting on an app");
+  expect(rows[6]?.textContent).toContain("Waiting on an app");
   const show = view.getByRole("button", { name: "Show done tasks" });
   expect(show.getAttribute("aria-expanded")).toBe("false");
   expect(view.queryByText("Book the offsite")).toBeNull();
@@ -920,7 +968,7 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(await view.findByText("Book the offsite")).toBeTruthy();
   // The Tasks tab carries the list's own count, the one the sidebar shows.
   expect(
-    tabs(view).getByRole("img", { name: "4 things need you" }),
+    tabs(view).getByRole("img", { name: "6 things need you" }),
   ).toBeTruthy();
 });
 
@@ -1154,6 +1202,57 @@ test("Schedule: a look OpenBot stopped says it stopped and why under Last look, 
   expect(line.className).not.toContain("text-destructive");
   // Read in full: why it stopped is the point.
   expect(line.className).toContain("line-clamp-none");
+});
+
+/*
+ * FOUND BY THE PAUSE-AND-ASK JOURNEY (12 Dec 2026): a look paused at its limit, waiting on the person,
+ * read "Looking" here, while the Bot's own check-in line read it as waiting. Its state reads running
+ * (a closed list), and `pausedRunId` says it waits; every reader asks the one rule
+ * (shared/paused-look.ts). A server that predates the field sends none: that look reads as running.
+ */
+test("Activity: a look paused at its limit reads as waiting on the person, never as looking", async () => {
+  const running = {
+    state: "running" as const,
+    raised: 0,
+    heldBack: 0,
+    skipReason: null,
+    why: null,
+  };
+  server.looks = [
+    look({
+      id: "run_paused",
+      finishedAt: null,
+      outcome: { ...running, pausedRunId: "paused_1" },
+    }),
+    look({
+      id: "run_looking",
+      finishedAt: null,
+      outcome: { ...running, pausedRunId: null },
+    }),
+    look({ id: "run_older_server", finishedAt: null, outcome: running }),
+  ];
+  const { view } = drawn("/chief-of-staff/settings/activity");
+  await waitFor(() =>
+    expect(view.container.querySelectorAll("[data-row=look-row]").length).toBe(
+      3,
+    ),
+  );
+  const rows = [
+    ...view.container.querySelectorAll<HTMLElement>("[data-row=look-row]"),
+  ];
+  expect(
+    rows.map((row) => ({
+      outcome: row.getAttribute("data-outcome"),
+      waiting: row.getAttribute("data-waiting"),
+      badge: row
+        .querySelector("[data-slot=badge]")
+        ?.getAttribute("data-variant"),
+    })),
+  ).toEqual([
+    { outcome: "running", waiting: "true", badge: "warning" },
+    { outcome: "running", waiting: "false", badge: "in-progress" },
+    { outcome: "running", waiting: "false", badge: "in-progress" },
+  ]);
 });
 
 test("Activity: every look with what woke it, what it read and its cost, and what it held back, with Raise anyway", async () => {

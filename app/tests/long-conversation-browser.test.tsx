@@ -6,6 +6,8 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -193,7 +195,14 @@ async function open(
   theme: (typeof THEMES)[number],
   width: number,
   query: string,
-  { busy = false }: { busy?: boolean } = {},
+  {
+    busy = false,
+    styledFromStart,
+  }: {
+    busy?: boolean;
+    /** The whole stylesheet in the page from its first frame, built for these classes. */
+    styledFromStart?: string[];
+  } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -209,17 +218,19 @@ async function open(
    * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
    * it read page after page. The rest is styled once drawn, as before.
    */
-  const early = query.includes("screen=group")
-    ? await stylesheet(
-        [
-          "src/components/channels/group-chat.tsx",
-          "src/components/channels/conversation-columns.tsx",
-          "tests/long-conversation-browser.fixture.tsx",
-        ].flatMap((file) =>
-          readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
-        ),
-      )
-    : "";
+  const early = styledFromStart
+    ? await stylesheet(styledFromStart)
+    : query.includes("screen=group")
+      ? await stylesheet(
+          [
+            "src/components/channels/group-chat.tsx",
+            "src/components/channels/conversation-columns.tsx",
+            "tests/long-conversation-browser.fixture.tsx",
+          ].flatMap((file) =>
+            readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
+          ),
+        )
+      : "";
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -401,12 +412,13 @@ function offsetOf(page: Page, id: string) {
  * own input, as it does in the app.
  */
 async function toTheTop(page: Page) {
-  const box = await page.locator(VIEWPORT).boundingBox();
+  const box = await steadyBox(page.locator(VIEWPORT));
   if (!box) throw new Error("no transcript");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
     await page.mouse.wheel(0, -2_000);
     await frames(page, 4);
+    // clock: a look for something that may not come, so it stops looking after this long.
     const state = await page
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
@@ -435,23 +447,23 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page
                 .getByText(`Answer ${total - 1}.`, { exact: false })
                 .waitFor();
-              expect(await page.getByText("Question 0:").count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Question 0:").count(),
+              ).toBe(0);
               await shoot(page, `${name}-open`);
 
               // Scrolled to the top of what is held, the older page is asked for, and said so.
               await toTheTop(page);
               await settled(page, VIEWPORT);
               const before = await firstInView(page);
-              await page
-                .locator('[data-older-messages="reading"]')
-                .waitFor({ timeout: 5_000 });
+              await page.locator('[data-older-messages="reading"]').waitFor();
               await shoot(page, `${name}-loading`);
               expect(await page.evaluate(() => window.olderReads)).toBe(1);
 
               // It goes in above: the reader is still on the same message, where it was.
               await page
                 .locator(`[data-message-id="m${total - 101}"]`)
-                .waitFor({ state: "attached", timeout: 10_000 });
+                .waitFor({ state: "attached" });
               await still(page);
               const after = await offsetOf(page, before.id);
               expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
@@ -502,15 +514,15 @@ describe.skipIf(!asked)("a long conversation", () => {
             expect(
               groupReads.filter((read) => read.includes("cursor")),
             ).toEqual([]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
                 .count(),
             ).toBe(0);
 
             // Back to the top with the wheel: the page before is read, and goes in above.
             const view = page.locator("[data-transcript-column]").locator("..");
-            const box = await view.boundingBox();
+            const box = await steadyBox(view);
             if (!box) throw new Error("no view");
             await page.mouse.move(
               box.x + box.width / 2,
@@ -526,21 +538,81 @@ describe.skipIf(!asked)("a long conversation", () => {
               )
                 break;
             }
-            await page
-              .locator('[data-older-messages="reading"]')
-              .waitFor({ timeout: 5_000 });
+            await page.locator('[data-older-messages="reading"]').waitFor();
             await settled(page, "div:has(> [data-transcript-column])");
             const held = `Line ${GROUP_LINES - 100}:`;
             const before = await lineTop(held);
             await shoot(page, `${name}-loading`);
             await page
               .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
-              .waitFor({ state: "attached", timeout: 10_000 });
+              .waitFor({ state: "attached" });
             await still(page);
             expect(
               Math.abs((await lineTop(held)) - before),
             ).toBeLessThanOrEqual(4);
             await shoot(page, `${name}-older`);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * A group with lines a Bot said since the person last read it opens on the first of them, as Slack
+   * and Teams open on the first unread message, when landing at the newest line would put it above
+   * the top of the view (`opening-place.ts`). Opened as its route opens it, marking it read, so the
+   * place comes from what was unread before the mark. The group opened with nothing unread lands at
+   * its newest line (the test above).
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a group with unread lines opens on the first of them, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const query = "screen=group&readThrough=970";
+          /*
+           * Styled from its first frame, as the app is: where it opens is measured against the layout
+           * the person sees, not one the stylesheet changes after the landing. The classes come from a
+           * first opening.
+           */
+          const first = await open(engine, theme, width, query);
+          const classes = await first.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll("[class]")].flatMap((element) => [
+                ...element.classList,
+              ]),
+            ),
+          ]);
+          await first.close();
+          const page = await open(engine, theme, width, query, {
+            styledFromStart: classes,
+          });
+          try {
+            await page
+              .getByText(`Line ${GROUP_LINES - 1}.`, { exact: false })
+              .waitFor();
+            await still(page);
+            const view = "div:has(> [data-transcript-column])";
+            await settled(page, view);
+            await shoot(page, `group-unread-${engine}-${theme}-${width}`);
+            const place = await page.evaluate((selector) => {
+              const scroller = document.querySelector(selector) as HTMLElement;
+              const first = scroller.querySelector(
+                '[data-message-id="line-971"]',
+              );
+              if (!first) throw new Error("no first unread line");
+              return {
+                top:
+                  first.getBoundingClientRect().top -
+                  scroller.getBoundingClientRect().top,
+                fromEnd:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              };
+            }, view);
+            // The first unread line at the top of the view, the newest ones below it.
+            expect(place.top).toBeGreaterThanOrEqual(0);
+            expect(place.top).toBeLessThanOrEqual(80);
+            expect(place.fromEnd).toBeGreaterThan(0);
           } finally {
             await page.close();
           }
@@ -563,7 +635,7 @@ describe.skipIf(!asked)("a long conversation", () => {
           await page.getByRole("button", { name: "Try again" }).click();
           await page
             .locator('[data-message-id="m899"]')
-            .waitFor({ state: "attached", timeout: 10_000 });
+            .waitFor({ state: "attached" });
           expect(await page.evaluate(() => window.olderReads)).toBe(2);
         } finally {
           await page.close();
@@ -591,7 +663,7 @@ describe.skipIf(!asked)("a long conversation", () => {
         });
         try {
           // Back to the top with the wheel, as a person does, until the older page is asked for.
-          const box = await page.locator(COLUMN_VIEW).boundingBox();
+          const box = await steadyBox(page.locator(COLUMN_VIEW));
           if (!box) throw new Error("no view");
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           const reading = page.locator('[data-older-messages="reading"]');
@@ -603,11 +675,11 @@ describe.skipIf(!asked)("a long conversation", () => {
             await page.mouse.wheel(0, -3_000);
             await frames(page, 3);
           }
-          await reading.waitFor({ timeout: 5_000 });
+          await reading.waitFor();
           await settled(page, COLUMN_VIEW);
           const before = await firstLineInView(page);
           // The page lands, and is drawn above.
-          await reading.waitFor({ state: "detached", timeout: 10_000 });
+          await reading.waitFor({ state: "detached" });
           await still(page);
           const after = await lineTop(page, before.text);
           expect(Math.abs(after - before.top)).toBeLessThanOrEqual(4);

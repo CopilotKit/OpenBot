@@ -16,6 +16,7 @@ import {
 } from "./organization-notices-browser";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * While OpenBot moves an organization, or its database is briefly out of reach, the places the sweep
@@ -225,6 +226,7 @@ async function drawn(page: Page, words: string) {
   await style(page);
   // The innermost element that says them, waited for: a menu can still be opening.
   const holder = page.getByText(words, { exact: true }).first();
+  // clock: a look for something that may not come, so it stops looking after this long.
   if (
     !(await holder.waitFor({ timeout: 5_000 }).then(
       () => true,
@@ -325,7 +327,7 @@ async function send(page: Page, where: "conversation" | "bot", words: string) {
 async function openBotChoices(page: Page, words: string) {
   await page.getByRole("button", { name: "Add filter" }).click();
   const bot = page.getByRole("menuitem", { name: "Bot", exact: true });
-  await bot.waitFor({ timeout: 8_000 });
+  await bot.waitFor();
   await style(page);
   await bot.click();
   const said = page
@@ -349,9 +351,10 @@ async function botChoicesOpen(page: Page): Promise<boolean> {
 
 const CALM = { red: false, boxedInRed: false, redIcon: false };
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the chat and the audit log's filters while the organization is moved or out of reach",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const look of LOOKS)
         test(`each says the server's sentence calmly, in ${engine}, ${look.width}, ${look.theme}`, async () => {
@@ -443,7 +446,7 @@ describe.skipIf(!asked)(
                 look,
               );
               seen.auditFilters = {
-                says: (await said.innerText({ timeout: 5_000 })).trim(),
+                says: (await said.innerText()).trim(),
                 drawn: await drawn(page, MOVING),
                 open: await botChoicesOpen(page),
               };
@@ -633,9 +636,10 @@ describe.skipIf(!asked)(
  * stayed too. It goes once the organization answers again (lib/held-ends.ts), and the words sent stay
  * in the box to send again. The Bots panel said it under every Bot; it says it once.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "once the organization answers again after a move",
   () => {
+    endWaitsAfterAll();
     /** Northwind held until `release()`, telling a client to ask again in 2 seconds. */
     function holdBriefly(server: FakeServer) {
       hold(server, MOVING);
@@ -694,6 +698,7 @@ describe.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await stopped
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -733,6 +738,7 @@ describe.skipIf(!asked)(
               await band.waitFor({ timeout: 15_000 });
               const says = (await band.innerText()).trim();
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await band
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -772,6 +778,7 @@ describe.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await said
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(

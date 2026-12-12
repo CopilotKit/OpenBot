@@ -23,6 +23,7 @@
     "@tabler/icons-react-native": "^3.53.0",
     "@tanstack/react-query": "^5.102.2",
     "expo": "~58.1.0",
+    "expo-application": "~58.1.2",
     "expo-blur": "~58.0.6",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
@@ -62,7 +63,8 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/react": "~19.3.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "expo-doctor": "^1.21.8",
-    "typescript": "~6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   }
 }

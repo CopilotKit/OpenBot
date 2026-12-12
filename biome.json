@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
     "includes": [
       "**",
@@ -17,15 +17,38 @@
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json",
       "!app/src/typeset.css",
-      "!.claude/skills/impeccable/scripts"
+      "!.claude/skills/impeccable/scripts",
+      "!**/*.md",
+      "!**/*.yaml",
+      "!**/*.yml"
     ]
   },
+  "plugins": [
+    {
+      "path": "./biome-plugins/key-read-through-pressed-key.grit",
+      "includes": [
+        "app/src/**",
+        "desktop/src/**",
+        "extension/src/**",
+        "mobile/app/**",
+        "mobile/src/**",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space"
   },
   "linter": {
-    "enabled": true
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noUselessLoneBlockStatements": "warn" },
+      "style": { "useTemplate": "warn" }
+    }
   },
   "css": {
     "parser": {
@@ -49,6 +72,62 @@
         "rules": {
           "style": {
             "noNonNullAssertion": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/tests/**", "**/*.test.ts", "**/*.test.tsx", "e2e/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          },
+          "performance": {
+            "useDomNodeTextContent": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["mobile/**", "!mobile/src/api/generated/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": {
+              "level": "on",
+              "options": {
+                "skip": [
+                  "Badge",
+                  "Button",
+                  "Button.Label",
+                  "Description",
+                  "Label",
+                  "ListHeading",
+                  "NativeTabs.Trigger.Label",
+                  "PrimaryButton",
+                  "Quiet",
+                  "TextLink"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/index.html",
+        "app/src/bot-markdown.css",
+        "app/src/styles.css",
+        "desktop/src/setup-layout.css",
+        "desktop/src/setup-page-first.css",
+        "desktop/src/styles.css"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
           }
         }
       }

@@ -25,9 +25,10 @@
  * (main-red-revert.test.ts).
  *
  * Usage: bun scripts/main-red-revert.ts --phase rerun|act [--dry-run]
- * Env: GH_TOKEN, GITHUB_REPOSITORY, RUN_ID, AUTO_MERGE ("true" merges the revert once its checks pass).
+ * Env: GH_TOKEN, GITHUB_REPOSITORY, RUN_ID, AUTO_MERGE ("true" merges the revert once its checks pass),
+ * BOT_PR_TOKEN (the CI App's token, which opens the revert so its checks start).
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { GH } from "./gh";
 
 /** A finished run's conclusions that mean it failed. Cancelled and skipped say nothing. */
@@ -267,8 +268,13 @@ export function issueBody(o: {
 
 // --- GitHub ------------------------------------------------------------------------------------
 
-function run(cmd: string[], input?: string): { ok: boolean; out: string } {
+function run(
+  cmd: string[],
+  input?: string,
+  env?: Record<string, string>,
+): { ok: boolean; out: string } {
   const result = Bun.spawnSync(cmd, {
+    env: env ? { ...process.env, ...env } : undefined,
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
     stderr: "pipe",
@@ -281,14 +287,31 @@ function run(cmd: string[], input?: string): { ok: boolean; out: string } {
   };
 }
 
-/** gh through scripts/gh.sh, which tries a 5xx, a rate limit or a dropped connection again. */
-function gh(args: string[], input?: string): string {
-  const result = run([...GH, ...args], input);
+/** Through scripts/gh.sh, which tries a blip again and waits out a rate limit as GitHub says. */
+function gh(
+  args: string[],
+  input?: string,
+  env?: Record<string, string>,
+): string {
+  const result = run([...GH, ...args], input, env);
   if (result.ok) return result.out;
   throw new Error(`gh ${args.join(" ")} failed: ${result.out}`);
 }
 
 const api = <T>(path: string): T => JSON.parse(gh(["api", path])) as T;
+
+/** The red run, from the workflow_run event that started this (no request), else the API. */
+function redRun(repo: string, runId: string): Run {
+  const path = process.env.GITHUB_EVENT_PATH;
+  if (path && existsSync(path)) {
+    const event = JSON.parse(readFileSync(path, "utf8")) as {
+      workflow_run?: Run;
+    };
+    if (String(event.workflow_run?.id) === runId)
+      return event.workflow_run as Run;
+  }
+  return api<Run>(`${repo}/actions/runs/${runId}`);
+}
 
 function git(args: string[]) {
   const result = run(["git", ...args]);
@@ -315,7 +338,7 @@ async function main() {
     throw new Error("--phase rerun|act is required.");
   const repo = `repos/${repository}`;
 
-  const red = api<Run>(`${repo}/actions/runs/${runId}`);
+  const red = redRun(repo, runId);
   const mainRuns = api<{ workflow_runs: Run[] }>(
     `${repo}/actions/workflows/${red.workflow_id}/runs?branch=main&event=push&per_page=100`,
   ).workflow_runs;
@@ -440,7 +463,15 @@ async function main() {
           ...((commit?.parents.length ?? 1) > 1 ? ["-m", "1"] : []),
           culprit.sha,
         ]);
+        // Pushed and opened with the CI App's token (BOT_PR_TOKEN; the workflow puts it in git's
+        // credentials too): a push or pull request GITHUB_TOKEN makes starts no checks, and a revert
+        // that waits for a person keeps main red.
         git(["push", "--force", "origin", `HEAD:refs/heads/${branch}`]);
+        const botToken = process.env.BOT_PR_TOKEN ?? "";
+        if (!botToken)
+          console.log(
+            "::error::BOT_PR_TOKEN is empty: the revert is opened with GITHUB_TOKEN, so its checks start only when a person closes and reopens it.",
+          );
         const title = pinnedPull
           ? `Revert "${pinnedPull.title}" (#${pinnedPull.number}): main is red`
           : `Revert ${short(culprit.sha)}: main is red`;
@@ -468,6 +499,7 @@ async function main() {
             pr: pinnedPull,
             green: culprit.green,
           }),
+          botToken ? { GH_TOKEN: botToken } : undefined,
         );
         if (process.env.AUTO_MERGE === "true")
           gh([

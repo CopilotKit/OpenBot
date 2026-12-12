@@ -28,6 +28,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists, pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Tasks list's screens outside the Chief of Staff's own Tasks tab, read whole at a phone's width,
@@ -81,6 +82,8 @@ const CHIEF = { id: "cos", name: "Chief of Staff", avatarSeed: null };
 const RENEWAL =
   "Send the Acme renewal to Dana before her Friday board meeting, with the revised seat count";
 const VENUE = "Pick a venue for the twelve-person Seattle offsite next month";
+const FORECAST_QUESTION =
+  "Which quarter should the board forecast cover, Q3 actuals or the Q4 plan?";
 const REFUNDS = "Refund the three duplicate charges on the Fernhill account";
 const DRAFT =
   "Hi Dana, the renewal is attached with the seat count we agreed on Tuesday. Can you sign by Friday so it goes to your board?";
@@ -122,11 +125,21 @@ const LIST: TaskListPage = {
       ],
     }),
     entry({ id: "item:2", title: VENUE, rank: 2 }),
+    // Task 5's run asked the person a question since the brief: the question stands in its place.
+    entry({
+      id: "question:6",
+      kind: "question",
+      ask: "question",
+      title: FORECAST_QUESTION,
+      taskId: "5",
+      conversationId: "conv_forecast",
+      rank: 3,
+    }),
     entry({
       id: "task:4",
       title: REFUNDS,
       state: "being_handled",
-      rank: 3,
+      rank: 4,
       bots: [SUPPORT],
     }),
     // Read since the brief named it: it waits on nobody, on the list as in the brief's card.
@@ -135,10 +148,10 @@ const LIST: TaskListPage = {
       title: "Read the Q4 numbers",
       state: "done",
       doneAt: NOW,
-      rank: 4,
+      rank: 5,
     }),
   ],
-  counts: { needsYou: 2, beingHandled: 1, done: 1, now: 1 },
+  counts: { needsYou: 3, beingHandled: 1, done: 1, now: 1 },
   nextCursor: null,
 };
 
@@ -180,6 +193,15 @@ const BRIEF: MorningBrief = {
       firstStep:
         "Two venues fit twelve: the Hall on the 14th or the Loft on the 15th.",
       current: entry({ id: "item:2", title: VENUE, conversationId: "conv_s" }),
+    },
+    {
+      // Named as a task; its Bot now waits on the person's answer, so the question stands for it.
+      entryId: "task:5",
+      title: "Draft the Q3 forecast for the board",
+      speed: "today",
+      bots: [SALES],
+      firstStep: null,
+      current: LIST.entries.find((one) => one.id === "question:6") ?? null,
     },
     {
       entryId: "item:3",
@@ -380,17 +402,19 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
       for (const theme of themes) {
         const page = await open("/bots", theme, width, (page) =>
           page
-            .getByRole("link", { name: "2 things need you. Open Tasks" })
+            .getByRole("link", { name: "3 things need you. Open Tasks" })
             .waitFor(),
         );
         try {
           const strip = page.getByRole("link", {
-            name: "2 things need you. Open Tasks",
+            name: "3 things need you. Open Tasks",
           });
-          expect(await strip.getAttribute("href")).toBe(
+          await expectSettled(() => strip.getAttribute("href")).toBe(
             "/chief-of-staff/tasks",
           );
-          expect(await strip.getByText("1 now").isVisible()).toBe(true);
+          await expectSettled(() => strip.getByText("1 now").isVisible()).toBe(
+            true,
+          );
           expect(await measured(page)).toEqual({
             sideways: false,
             cut: [],
@@ -411,8 +435,8 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             .locator("[data-slot=item-description] .truncate")
             .count();
           expect(names).toBe(1);
-          const rest = strip.getByText("· and 1 more");
-          expect(await rest.isVisible()).toBe(true);
+          const rest = strip.getByText("· and 2 more");
+          await expectSettled(() => rest.isVisible()).toBe(true);
           expect(
             await rest.evaluate((element) => {
               const rect = element.getBoundingClientRect();
@@ -450,13 +474,13 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .waitFor({ state: "attached" }),
         );
         try {
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("switch", { name: "Morning brief" })
               .getAttribute("aria-checked"),
           ).toBe("true");
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("combobox", { name: "Morning brief time" })
               .isVisible(),
           ).toBe(true);
@@ -496,7 +520,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
            * the window, its words whole (people's zones never move on their own any more).
            */
           const notice = page.locator("[data-slot=time-zone-notice]");
-          expect(await notice.isVisible()).toBe(true);
+          await expectSettled(() => notice.isVisible()).toBe(true);
           expect(
             await outsideOf(
               page,
@@ -528,22 +552,20 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
         );
         try {
           const card = page.locator("[data-slot=morning-brief-card]");
-          expect(
-            await card.getByRole("region", { name: "Needs you" }).isVisible(),
+          await expectSettled(() =>
+            card.getByRole("region", { name: "Needs you" }).isVisible(),
           ).toBe(true);
-          expect(
-            await card
-              .getByRole("region", { name: "Being handled" })
-              .isVisible(),
+          await expectSettled(() =>
+            card.getByRole("region", { name: "Being handled" }).isVisible(),
           ).toBe(true);
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
           // How many more need them than it names, read whole on the line with Open Tasks.
           const more = card.locator("[data-slot=morning-brief-more]");
-          expect(await more.textContent()).toBe("9 more need you");
+          await expectSettled(() => more.textContent()).toBe("8 more need you");
           expect(
             await cut(
               page,
@@ -551,17 +573,30 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             ),
           ).toEqual([]);
           // Done since the brief: under Done, out of the Needs you count, saying so, offering nothing.
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("region", { name: "Needs you" })
               .locator("h3 span")
               .textContent(),
-          ).toBe("2");
+          ).toBe("3");
+          // The task its Bot waits on the person for: under Needs you, saying what it asks now, and
+          // opening where it is answered.
+          const asked = card
+            .getByRole("region", { name: "Needs you" })
+            .locator("[data-entry='task:5']");
+          await expectSettled(() => asked.getAttribute("data-current")).toBe(
+            "question:6",
+          );
+          await expectSettled(() =>
+            asked.getByRole("button", { name: "Open" }).getAttribute("href"),
+          ).toBe("/channel/conv_forecast");
           const done = card
             .getByRole("region", { name: "Done" })
             .locator("[data-entry='item:3']");
-          expect(await done.getAttribute("data-state")).toBe("done");
-          expect(await done.getByRole("button").count()).toBe(0);
+          await expectSettled(() => done.getAttribute("data-state")).toBe(
+            "done",
+          );
+          await expectSettled(() => done.getByRole("button").count()).toBe(0);
           expect(await measured(page)).toEqual({
             sideways: false,
             cut: [],
@@ -602,15 +637,17 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           const card = page.locator("[data-slot=look-card]");
           // What it raised, each as it stands on the list now: one a Bot took on is Being handled.
           const needsYou = card.getByRole("region", { name: "Needs you" });
-          expect(await needsYou.locator("[data-entry]").count()).toBe(2);
-          expect(
-            await card
+          await expectSettled(() =>
+            needsYou.locator("[data-entry]").count(),
+          ).toBe(2);
+          await expectSettled(() =>
+            card
               .getByRole("region", { name: "Being handled" })
               .locator("[data-entry='task:4']")
               .count(),
           ).toBe(1);
-          expect(
-            await card
+          await expectSettled(() =>
+            card
               .getByRole("button", { name: "Open Tasks" })
               .getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");

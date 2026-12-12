@@ -489,10 +489,10 @@
  * a section or a transparent one, and a Card inside another, stay unfilled.
  */
 .a2ui-surface
-[data-a2ui-card="top"]:not(
-  [data-a2ui-card-variant="section"],
-  [data-a2ui-card-variant="transparent"]
-) {
+  [data-a2ui-card="top"]:not(
+    [data-a2ui-card-variant="section"],
+    [data-a2ui-card-variant="transparent"]
+  ) {
   background-color: var(--card);
 }
 
@@ -949,17 +949,17 @@ html[data-native-shell] body {
  * point.
  */
 html[data-native-shell]
-:is(
-  input:not(
-    [type="checkbox"],
-    [type="radio"],
-    [type="range"],
-    [type="color"],
-    [type="file"]
-  ),
-  textarea,
-  select
-) {
+  :is(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="color"],
+      [type="file"]
+    ),
+    textarea,
+    select
+  ) {
   font-size: 1rem;
   text-overflow: ellipsis;
 }

@@ -13,13 +13,14 @@
 # Usage: bash scripts/wait-for-job.sh <job name>
 #   GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT  this run, as Actions sets them
 #   WAIT_FOR_JOB_MINUTES   how long to wait (default 70)
-#   WAIT_FOR_JOB_POLL      seconds between looks (default 30)
+#   WAIT_FOR_JOB_POLL      seconds between looks (default 60: each look is a request of the
+#                          Actions token's hour; scripts/api-polls.ts holds a poll to a minute)
 set -euo pipefail
 
 name="${1:?Usage: wait-for-job.sh <job name>}"
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"
 minutes="${WAIT_FOR_JOB_MINUTES:-70}"
-poll="${WAIT_FOR_JOB_POLL:-30}"
+poll="${WAIT_FOR_JOB_POLL:-60}"
 here="$(cd "$(dirname "$0")" && pwd)"
 deadline=$(($(date +%s) + minutes * 60))
 

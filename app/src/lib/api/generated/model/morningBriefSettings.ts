@@ -10,11 +10,11 @@ export interface MorningBriefSettings {
   /** Whether the Chief of Staff briefs the person each workday. On by default. */
   enabled: boolean;
   /**
-   * The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+   * The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.
    * @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$
    */
   time: string;
-  /** The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs. */
+  /** The IANA time zone the time is read in: the person's own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person's newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization's most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person's zone: the first real zone replaces it at once, and a day already briefed isn't briefed again. */
   timeZone: TimeZoneName;
   /**
    * The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
@@ -23,7 +23,7 @@ export interface MorningBriefSettings {
    */
   weekdays: number[];
   /**
-   * When it next briefs. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff.
+   * When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn't know their time zone yet too, in the zone timeZone names.
    * @nullable
    */
   nextAt: string | null;

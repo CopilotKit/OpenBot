@@ -92,8 +92,11 @@ git show origin/main:api/asyncapi.yaml > /tmp/base-asyncapi.yaml
 bun run api:live:diff /tmp/base-asyncapi.yaml api/asyncapi.yaml
 ```
 
-A change to the spec also has to be served before it merges: CI's `server serves this commit` check
-fails on the pull request until the server serves it ([CONTRIBUTING.md, "Changes the server must
+**Server first.** A new or changed operation lands in three pull requests, in this order: (a) the
+API description alone (the area files, the bundle and the generated clients, no app code that calls
+it); (b) the server change that serves it; (c) the app code that calls it. The required `server
+compatibility` check passes (a), and holds (c), or any app change, until the server serves what its
+code calls ([CONTRIBUTING.md, "Changes the server must
 serve"](../CONTRIBUTING.md#changes-the-server-must-serve)).
 
 CI's `API spec` job runs all of these, and also holds the spec to every release of the last 12
@@ -188,4 +191,6 @@ or a migration runs twice. Fix the change, never the list of releases.
 - [ ] A change to `compatibility.database` is up to date with `main` and carries its
       `.github/database-guard` line.
 - [ ] CI's `API spec` job is green on the exact head.
-- [ ] CI's `server serves this commit` job is green, with the server change paired if it needs one.
+- [ ] Server first: a spec change is its own pull request with no app code that calls it, and app
+      code that calls it waits until the server serves it.
+- [ ] `server compatibility` is green on the exact head.

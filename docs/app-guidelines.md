@@ -247,7 +247,9 @@ Native's, and builds its own only when neither fits. The development build shows
   the web app's settings group them: "You" (General, Notifications, Organization, and the Chief of
   Staff's settings where the server has one) and "Every Bot"
   (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
-  the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
+  the app's stack. Sign out and Delete account are the last rows, in red. Under them, in caption
+  type, which OpenBot the phone is signed in to and which OpenBot Mobile this is (its release and
+  the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
 - **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals

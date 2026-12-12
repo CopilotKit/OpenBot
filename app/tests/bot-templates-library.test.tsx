@@ -8,6 +8,9 @@ import { matchingTemplates } from "@/lib/bot-templates/library";
 import { selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The template library, in a real browser, on the whole app (bot-templates-library.fixture.tsx: the
@@ -164,7 +167,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -298,9 +301,9 @@ async function createFromTemplate(page: Page, id: string) {
   await name.waitFor();
   await style(page);
   // New Bot, filled in from the template, and saying which.
-  expect(await name.inputValue()).toBe(template.name);
-  expect(
-    await page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
+  await expectSettled(() => name.inputValue()).toBe(template.name);
+  await expectSettled(() =>
+    page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
   ).toBe(template.instructions);
   await page
     .getByTestId("new-bot-template")
@@ -316,389 +319,404 @@ async function createFromTemplate(page: Page, id: string) {
 }
 
 for (const engine of engines)
-  describe.skipIf(!asked)(`the template library, in ${engine}`, () => {
-    let browser: Browser;
+  describe.concurrent.skipIf(!asked)(
+    `the template library, in ${engine}`,
+    () => {
+      endWaitsAfterAll();
+      let browser: Browser;
 
-    beforeAll(async () => {
-      const playwright = await import("playwright-core");
-      browser =
-        engine === "chromium"
-          ? // The CI job installs full Chromium without the headless shell.
-            await playwright.chromium.launch({ channel: "chromium" })
-          : await playwright.webkit.launch();
-    });
+      beforeAll(async () => {
+        const playwright = await import("playwright-core");
+        browser =
+          engine === "chromium"
+            ? // The CI job installs full Chromium without the headless shell.
+              await playwright.chromium.launch({ channel: "chromium" })
+            : await playwright.webkit.launch();
+      });
 
-    afterAll(async () => {
-      await browser?.close();
-    }, 30_000);
+      afterAll(async () => {
+        await browser?.close();
+      }, 30_000);
 
-    test("the Templates tab searches and filters its cards, every card opens its details, and Use template makes a Bot with the template's name, instructions and skills, twice; New Bot opens blank with Browse templates", async () => {
-      if (!BI || !PLAN) throw new Error("no templates");
-      const page = await open(browser, "/bots", "light", 1440);
-      try {
-        // Bots has two tabs; Templates is the library.
-        const tab = page.getByRole("tab", { name: "Templates" });
-        await tab.waitFor();
-        await page.getByRole("tab", { name: "Your Bots" }).waitFor();
-        await tab.click();
-        await page.waitForURL(`${ORIGIN}/bots/templates`);
-        await showing(page, ids(BOT_TEMPLATES));
-        await style(page);
-
-        // The search narrows the cards by every word, and says so when nothing matches.
-        const search = page.getByRole("searchbox", {
-          name: "Search templates",
-        });
-        for (const words of ["focus", "meeting", "sales quarter"]) {
-          await search.fill(words);
-          const expected = ids(matchingTemplates(BOT_TEMPLATES, words, null));
-          expect(expected.length).toBeGreaterThan(0);
-          expect(expected.length).toBeLessThan(BOT_TEMPLATES.length);
-          await showing(page, expected);
-        }
-        await search.fill("zebra crossing");
-        await page.getByText("No matches").waitFor();
-        await page
-          .getByText("No template matches “zebra crossing”.", { exact: false })
-          .waitFor();
-        expect(await cards(page)).toEqual([]);
-        await search.fill("");
-        await showing(page, ids(BOT_TEMPLATES));
-
-        // A category narrows them to its own, and pressed again shows them all.
-        const research = page.getByRole("button", { name: "Research" });
-        await research.click();
-        // Wait for the press to land: read straight after the click, it can still be false (the
-        // merge queue saw it twice).
-        await page
-          .locator('button[aria-pressed="true"]', { hasText: "Research" })
-          .waitFor();
-        await showing(
-          page,
-          ids(matchingTemplates(BOT_TEMPLATES, "", "Research")),
-        );
-        await page.waitForURL(/[?&]category=Research(&|$)/);
-        await research.click();
-        await page
-          .locator('button[aria-pressed="false"]', { hasText: "Research" })
-          .waitFor();
-        await showing(page, ids(BOT_TEMPLATES));
-
-        // Every card opens its details, and Back returns to the library.
-        for (const template of BOT_TEMPLATES) {
-          await page.getByTestId(`template-${template.id}`).click();
-          await page.waitForURL(`${ORIGIN}/bots/templates/${template.id}`);
-          const heading = page.getByRole("heading", {
-            level: 1,
-            name: template.name,
-          });
-          await heading.waitFor();
-          for (const text of [
-            template.summary,
-            template.description,
-            template.needs,
-            template.category,
-            ...template.examples,
-            ...template.skills.flatMap((skill) => [
-              skill.title,
-              `/${skill.slug}`,
-            ]),
-          ])
-            await page.getByText(text, { exact: true }).first().waitFor();
-          await page.getByRole("button", { name: "Templates" }).click();
+      test("the Templates tab searches and filters its cards, every card opens its details, and Use template makes a Bot with the template's name, instructions and skills, twice; New Bot opens blank with Browse templates", async () => {
+        if (!BI || !PLAN) throw new Error("no templates");
+        const page = await open(browser, "/bots", "light", 1440);
+        try {
+          // Bots has two tabs; Templates is the library.
+          const tab = page.getByRole("tab", { name: "Templates" });
+          await tab.waitFor();
+          await page.getByRole("tab", { name: "Your Bots" }).waitFor();
+          await tab.click();
+          await page.waitForURL(`${ORIGIN}/bots/templates`);
           await showing(page, ids(BOT_TEMPLATES));
-        }
+          await style(page);
 
-        // Business Intelligence: Use template, then Create.
-        await page.getByTestId("template-business-intelligence").click();
-        const first = await createFromTemplate(page, BI.id);
-        expect(first.made).toContainEqual({
-          method: "POST",
-          path: "/api/v2/organizations/default/bots",
-          body: expect.objectContaining({
-            name: BI.name,
-            roleDescription: BI.instructions,
-          }),
-        });
-        for (const skill of BI.skills) {
+          // The search narrows the cards by every word, and says so when nothing matches.
+          const search = page.getByRole("searchbox", {
+            name: "Search templates",
+          });
+          for (const words of ["focus", "meeting", "sales quarter"]) {
+            await search.fill(words);
+            const expected = ids(matchingTemplates(BOT_TEMPLATES, words, null));
+            expect(expected.length).toBeGreaterThan(0);
+            expect(expected.length).toBeLessThan(BOT_TEMPLATES.length);
+            await showing(page, expected);
+          }
+          await search.fill("zebra crossing");
+          await page.getByText("No matches").waitFor();
+          await page
+            .getByText("No template matches “zebra crossing”.", {
+              exact: false,
+            })
+            .waitFor();
+          expect(await cards(page)).toEqual([]);
+          await search.fill("");
+          await showing(page, ids(BOT_TEMPLATES));
+
+          // A category narrows them to its own, and pressed again shows them all.
+          const research = page.getByRole("button", { name: "Research" });
+          await research.click();
+          // Wait for the press to land: read straight after the click, it can still be false (the
+          // merge queue saw it twice).
+          await page
+            .locator('button[aria-pressed="true"]', { hasText: "Research" })
+            .waitFor();
+          await showing(
+            page,
+            ids(matchingTemplates(BOT_TEMPLATES, "", "Research")),
+          );
+          await page.waitForURL(/[?&]category=Research(&|$)/);
+          await research.click();
+          await page
+            .locator('button[aria-pressed="false"]', { hasText: "Research" })
+            .waitFor();
+          await showing(page, ids(BOT_TEMPLATES));
+
+          // Every card opens its details, and Back returns to the library.
+          for (const template of BOT_TEMPLATES) {
+            await page.getByTestId(`template-${template.id}`).click();
+            await page.waitForURL(`${ORIGIN}/bots/templates/${template.id}`);
+            const heading = page.getByRole("heading", {
+              level: 1,
+              name: template.name,
+            });
+            await heading.waitFor();
+            for (const text of [
+              template.summary,
+              template.description,
+              template.needs,
+              template.category,
+              ...template.examples,
+              ...template.skills.flatMap((skill) => [
+                skill.title,
+                `/${skill.slug}`,
+              ]),
+            ])
+              await page.getByText(text, { exact: true }).first().waitFor();
+            await page.getByRole("button", { name: "Templates" }).click();
+            await showing(page, ids(BOT_TEMPLATES));
+          }
+
+          // Business Intelligence: Use template, then Create.
+          await page.getByTestId("template-business-intelligence").click();
+          const first = await createFromTemplate(page, BI.id);
           expect(first.made).toContainEqual({
-            method: "PUT",
-            path: `/api/v2/organizations/default/skills/${skill.slug}`,
+            method: "POST",
+            path: "/api/v2/organizations/default/bots",
             body: expect.objectContaining({
-              title: skill.title,
-              instructions: skill.instructions,
+              name: BI.name,
+              roleDescription: BI.instructions,
             }),
           });
-        }
-        expect(granted(first.made, first.agentId)).toEqual(
-          BI.skills.map((skill) => skill.slug),
-        );
-
-        // Back to the library, and a second template: Plan My Day, with its two skills.
-        await page.goBack();
-        await page.getByRole("button", { name: "Templates" }).click();
-        await showing(page, ids(BOT_TEMPLATES));
-        await page.getByTestId("template-plan-my-day").click();
-        const second = await createFromTemplate(page, PLAN.id);
-        expect(second.agentId).not.toBe(first.agentId);
-        expect(second.made).toContainEqual({
-          method: "POST",
-          path: "/api/v2/organizations/default/bots",
-          body: expect.objectContaining({
-            name: PLAN.name,
-            roleDescription: PLAN.instructions,
-          }),
-        });
-        expect(granted(second.made, second.agentId).sort()).toEqual(
-          PLAN.skills.map((skill) => skill.slug).sort(),
-        );
-
-        // New Bot from the sidebar's + is blank, and Browse templates goes to the library.
-        await page.goto(`${ORIGIN}/bots`, { waitUntil: "domcontentloaded" });
-        await page.locator('[aria-label="New Bot"]').click();
-        const name = page.getByRole("textbox", { name: "Name" });
-        await name.waitFor();
-        await style(page);
-        expect(await name.inputValue()).toBe("");
-        expect(
-          await page
-            .getByRole("textbox", { name: /^Instructions/ })
-            .inputValue(),
-        ).toBe("");
-        expect(await page.getByTestId("new-bot-template").count()).toBe(0);
-        expect(await page.getByText("Start from a template").count()).toBe(0);
-        await page.getByRole("button", { name: "Browse templates" }).click();
-        await page.waitForURL(`${ORIGIN}/bots/templates`);
-        await showing(page, ids(BOT_TEMPLATES));
-        await page.waitForFunction(
-          () => document.querySelector("[data-slot=sheet-content]") === null,
-        );
-      } finally {
-        await page.close();
-      }
-    }, 180_000);
-
-    /*
-     * From the sidebar to the library is Bots, then Browse templates. And a template's skill whose
-     * slug the organization already uses reaches the Bot under the next free slug, said before and
-     * after Create: on staging, Deep Research came with /check-sources alone where the example
-     * package's /whats-changed was there, while New Bot said both.
-     */
-    test("Browse templates in the Bots panel opens the library, and Deep Research where /whats-changed is taken makes a Bot with /whats-changed-2 and /check-sources", async () => {
-      if (!DEEP_RESEARCH) throw new Error("no template");
-      const page = await open(browser, "/bots", "light", 1440, TAKEN);
-      try {
-        // The panel's own row, above its Bots.
-        const browse = page
-          .locator("[data-slot=bots-templates]")
-          .filter({ hasText: "Browse templates" });
-        await page.locator("[data-slot=bot-row]").first().waitFor();
-        await browse.waitFor();
-        await browse.click();
-        await page.waitForURL(`${ORIGIN}/bots/templates`);
-        await showing(page, ids(BOT_TEMPLATES));
-
-        await page.getByTestId("template-deep-research").click();
-        await page.getByRole("button", { name: "Use template" }).click();
-        // Waited for, not read: the note names the free slug once the skills are read.
-        await page
-          .getByTestId("new-bot-template")
-          .filter({
-            hasText:
-              "It comes with the skills /whats-changed-2, /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
-          })
-          .waitFor();
-
-        await style(page);
-        const before = (await writesOf(page)).length;
-        await page.getByRole("button", { name: "Create Bot" }).click();
-        await page
-          .getByTestId("new-bot-created-skills")
-          .filter({
-            hasText:
-              "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
-          })
-          .waitFor();
-        await page.waitForURL(/\/bots\/agent_\d+$/, { timeout: 15_000 });
-        const agentId = new URL(page.url()).pathname.split("/").pop() ?? "";
-        const made = (await writesOf(page)).slice(before);
-        expect(granted(made, agentId)).toEqual([
-          "whats-changed-2",
-          "check-sources",
-        ]);
-        // The organization's /whats-changed is never written: the template's is saved beside it.
-        expect(
-          made
-            .filter((write) => write.path.includes("/skills/"))
-            .map((write) => `${write.method} ${write.path.split("/").pop()}`),
-        ).toEqual(["PUT whats-changed-2", "PUT check-sources"]);
-      } finally {
-        await page.close();
-      }
-    }, 120_000);
-
-    for (const theme of THEMES)
-      for (const width of WIDTHS) {
-        const at = `${engine}-${theme}-${width}`;
-        test(`the Bots page, the Templates tab, a template's details, New Bot filled in and blank, the Bots panel beside Conversations, New Bot where a skill's slug is taken, and Apps, read whole, in ${theme} at ${width}px`, async () => {
-          if (!BI) throw new Error("no template");
-          /** On a phone the sidebar is a sheet: opened, and on the section asked for. */
-          const sidebarOn = async (page: Page, section: "Bots" | null) => {
-            if (width >= 768) return;
-            await page.getByRole("button", { name: "Show sidebar" }).click();
-            const sheet = page.getByRole("dialog", { name: "Sidebar" });
-            await sheet.waitFor();
-            if (!section) return;
-            // Pressing the section that is already showing would hide its panel, so only another.
-            const heading = sheet
-              .getByRole("heading", {
-                level: 2,
-                name: /^(Conversations|Bots)$/,
-              })
-              .first();
-            await heading.waitFor();
-            if ((await heading.textContent()) !== section)
-              await sheet
-                .getByRole("button", { name: new RegExp(`^${section}`) })
-                .click();
-            await sheet
-              .getByRole("heading", { level: 2, name: section })
-              .waitFor();
-          };
-          const collision = (page: Page) =>
-            page
-              .getByTestId("new-bot-template")
-              .getByText("/whats-changed is taken", { exact: false })
-              .waitFor();
-          const screens: {
-            file: string;
-            path: string;
-            seed?: Seed;
-            ready: (page: Page) => Promise<unknown>;
-          }[] = [
-            {
-              file: "bots-panel",
-              path: "/bots",
-              seed: TAKEN,
-              ready: async (page) => {
-                // On a phone the panel is in the sidebar's sheet, so it is opened before it is read.
-                await sidebarOn(page, "Bots");
-                await page.locator("[data-slot=bot-row]").first().waitFor();
-                await page.locator("[data-slot=bots-templates]").waitFor();
-              },
-            },
-            {
-              file: "conversations-panel",
-              path: "/",
-              seed: TAKEN,
-              ready: async (page) => {
-                await sidebarOn(page, null);
-                await page
-                  .getByRole("heading", { level: 2, name: "Conversations" })
-                  .waitFor();
-              },
-            },
-            {
-              file: "new-bot-collision",
-              path: `/bots/templates/deep-research?new=true`,
-              seed: TAKEN,
-              ready: collision,
-            },
-            {
-              file: "new-bot-created-collision",
-              path: `/bots/templates/deep-research?new=true`,
-              seed: { ...TAKEN, holdGives: true },
-              ready: async (page) => {
-                await collision(page);
-                // Styled first, so the sheet's own overlay lets the press through.
-                await style(page);
-                await page.getByRole("button", { name: "Create Bot" }).click();
-                await page.getByTestId("new-bot-created-skills").waitFor();
-              },
-            },
-            {
-              file: "bots",
-              path: "/bots",
-              ready: (page) =>
-                page.getByRole("tab", { name: "Templates" }).waitFor(),
-            },
-            {
-              file: "templates",
-              path: "/bots/templates",
-              ready: (page) => showing(page, ids(BOT_TEMPLATES)),
-            },
-            {
-              file: "template-details",
-              path: `/bots/templates/${BI.id}`,
-              ready: (page) =>
-                page.getByRole("button", { name: "Use template" }).waitFor(),
-            },
-            {
-              file: "new-bot-filled",
-              path: `/bots/templates/${BI.id}?new=true`,
-              ready: (page) => page.getByTestId("new-bot-template").waitFor(),
-            },
-            {
-              file: "new-bot-blank",
-              path: "/bots?new=true",
-              ready: (page) =>
-                page
-                  .getByRole("button", { name: "Browse templates" })
-                  .waitFor(),
-            },
-            {
-              file: "apps",
-              path: "/connections",
-              ready: (page) =>
-                page.getByText("Notion", { exact: true }).first().waitFor(),
-            },
-            {
-              file: "apps-browse",
-              path: "/connections/browse/composio",
-              ready: (page) =>
-                page.getByText("Linear", { exact: true }).first().waitFor(),
-            },
-          ];
-          for (const screen of screens) {
-            const page = await open(
-              browser,
-              screen.path,
-              theme,
-              width,
-              screen.seed,
-            );
-            try {
-              await screen.ready(page).catch(async (error: unknown) => {
-                // Name what the stand-in server didn't answer: that is nearly always why.
-                const missed = await page.evaluate(
-                  () =>
-                    (window as unknown as { unanswered: string[] }).unanswered,
-                );
-                await shoot(page, `${screen.file}-${at}-never-drew.png`);
-                throw new Error(
-                  `${screen.file} never drew; unanswered: ${missed.join(", ") || "none"}`,
-                  { cause: error },
-                );
-              });
-              await style(page);
-              expect({
-                screen: screen.file,
-                ...(await placed(page)),
-              }).toEqual({ screen: screen.file, sideways: false, inside: [] });
-              if (
-                screen.file.startsWith("new-bot") &&
-                !screen.file.includes("created")
-              ) {
-                // Create Bot is in the sheet's footer, in view however long the form runs.
-                await page
-                  .getByRole("button", { name: "Create Bot" })
-                  .waitFor({ state: "visible" });
-              }
-              await shoot(page, `${screen.file}-${at}.png`);
-            } finally {
-              await page.close();
-            }
+          for (const skill of BI.skills) {
+            expect(first.made).toContainEqual({
+              method: "PUT",
+              path: `/api/v2/organizations/default/skills/${skill.slug}`,
+              body: expect.objectContaining({
+                title: skill.title,
+                instructions: skill.instructions,
+              }),
+            });
           }
-        }, 300_000);
-      }
-  });
+          expect(granted(first.made, first.agentId)).toEqual(
+            BI.skills.map((skill) => skill.slug),
+          );
+
+          // Back to the library, and a second template: Plan My Day, with its two skills.
+          await page.goBack();
+          await page.getByRole("button", { name: "Templates" }).click();
+          await showing(page, ids(BOT_TEMPLATES));
+          await page.getByTestId("template-plan-my-day").click();
+          const second = await createFromTemplate(page, PLAN.id);
+          expect(second.agentId).not.toBe(first.agentId);
+          expect(second.made).toContainEqual({
+            method: "POST",
+            path: "/api/v2/organizations/default/bots",
+            body: expect.objectContaining({
+              name: PLAN.name,
+              roleDescription: PLAN.instructions,
+            }),
+          });
+          expect(granted(second.made, second.agentId).sort()).toEqual(
+            PLAN.skills.map((skill) => skill.slug).sort(),
+          );
+
+          // New Bot from the sidebar's + is blank, and Browse templates goes to the library.
+          await page.goto(`${ORIGIN}/bots`, { waitUntil: "domcontentloaded" });
+          await page.locator('[aria-label="New Bot"]').click();
+          const name = page.getByRole("textbox", { name: "Name" });
+          await name.waitFor();
+          await style(page);
+          await expectSettled(() => name.inputValue()).toBe("");
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
+          ).toBe("");
+          await expectSettled(() =>
+            page.getByTestId("new-bot-template").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText("Start from a template").count(),
+          ).toBe(0);
+          await page.getByRole("button", { name: "Browse templates" }).click();
+          await page.waitForURL(`${ORIGIN}/bots/templates`);
+          await showing(page, ids(BOT_TEMPLATES));
+          await page.waitForFunction(
+            () => document.querySelector("[data-slot=sheet-content]") === null,
+          );
+        } finally {
+          await page.close();
+        }
+      }, 180_000);
+
+      /*
+       * From the sidebar to the library is Bots, then Browse templates. And a template's skill whose
+       * slug the organization already uses reaches the Bot under the next free slug, said before and
+       * after Create: on staging, Deep Research came with /check-sources alone where the example
+       * package's /whats-changed was there, while New Bot said both.
+       */
+      test("Browse templates in the Bots panel opens the library, and Deep Research where /whats-changed is taken makes a Bot with /whats-changed-2 and /check-sources", async () => {
+        if (!DEEP_RESEARCH) throw new Error("no template");
+        const page = await open(browser, "/bots", "light", 1440, TAKEN);
+        try {
+          // The panel's own row, above its Bots.
+          const browse = page
+            .locator("[data-slot=bots-templates]")
+            .filter({ hasText: "Browse templates" });
+          await page.locator("[data-slot=bot-row]").first().waitFor();
+          await browse.waitFor();
+          await browse.click();
+          await page.waitForURL(`${ORIGIN}/bots/templates`);
+          await showing(page, ids(BOT_TEMPLATES));
+
+          await page.getByTestId("template-deep-research").click();
+          await page.getByRole("button", { name: "Use template" }).click();
+          // Waited for, not read: the note names the free slug once the skills are read.
+          await page
+            .getByTestId("new-bot-template")
+            .filter({
+              hasText:
+                "It comes with the skills /whats-changed-2, /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+            })
+            .waitFor();
+
+          await style(page);
+          const before = (await writesOf(page)).length;
+          await page.getByRole("button", { name: "Create Bot" }).click();
+          await page
+            .getByTestId("new-bot-created-skills")
+            .filter({
+              hasText:
+                "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+            })
+            .waitFor();
+          await page.waitForURL(/\/bots\/agent_\d+$/, { timeout: 15_000 });
+          const agentId = new URL(page.url()).pathname.split("/").pop() ?? "";
+          const made = (await writesOf(page)).slice(before);
+          expect(granted(made, agentId)).toEqual([
+            "whats-changed-2",
+            "check-sources",
+          ]);
+          // The organization's /whats-changed is never written: the template's is saved beside it.
+          expect(
+            made
+              .filter((write) => write.path.includes("/skills/"))
+              .map((write) => `${write.method} ${write.path.split("/").pop()}`),
+          ).toEqual(["PUT whats-changed-2", "PUT check-sources"]);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      for (const theme of THEMES)
+        for (const width of WIDTHS) {
+          const at = `${engine}-${theme}-${width}`;
+          test(`the Bots page, the Templates tab, a template's details, New Bot filled in and blank, the Bots panel beside Conversations, New Bot where a skill's slug is taken, and Apps, read whole, in ${theme} at ${width}px`, async () => {
+            if (!BI) throw new Error("no template");
+            /** On a phone the sidebar is a sheet: opened, and on the section asked for. */
+            const sidebarOn = async (page: Page, section: "Bots" | null) => {
+              if (width >= 768) return;
+              await page.getByRole("button", { name: "Show sidebar" }).click();
+              const sheet = page.getByRole("dialog", { name: "Sidebar" });
+              await sheet.waitFor();
+              if (!section) return;
+              // Pressing the section that is already showing would hide its panel, so only another.
+              const heading = sheet
+                .getByRole("heading", {
+                  level: 2,
+                  name: /^(Conversations|Bots)$/,
+                })
+                .first();
+              await heading.waitFor();
+              if ((await heading.textContent()) !== section)
+                await sheet
+                  .getByRole("button", { name: new RegExp(`^${section}`) })
+                  .click();
+              await sheet
+                .getByRole("heading", { level: 2, name: section })
+                .waitFor();
+            };
+            const collision = (page: Page) =>
+              page
+                .getByTestId("new-bot-template")
+                .getByText("/whats-changed is taken", { exact: false })
+                .waitFor();
+            const screens: {
+              file: string;
+              path: string;
+              seed?: Seed;
+              ready: (page: Page) => Promise<unknown>;
+            }[] = [
+              {
+                file: "bots-panel",
+                path: "/bots",
+                seed: TAKEN,
+                ready: async (page) => {
+                  // On a phone the panel is in the sidebar's sheet, so it is opened before it is read.
+                  await sidebarOn(page, "Bots");
+                  await page.locator("[data-slot=bot-row]").first().waitFor();
+                  await page.locator("[data-slot=bots-templates]").waitFor();
+                },
+              },
+              {
+                file: "conversations-panel",
+                path: "/",
+                seed: TAKEN,
+                ready: async (page) => {
+                  await sidebarOn(page, null);
+                  await page
+                    .getByRole("heading", { level: 2, name: "Conversations" })
+                    .waitFor();
+                },
+              },
+              {
+                file: "new-bot-collision",
+                path: `/bots/templates/deep-research?new=true`,
+                seed: TAKEN,
+                ready: collision,
+              },
+              {
+                file: "new-bot-created-collision",
+                path: `/bots/templates/deep-research?new=true`,
+                seed: { ...TAKEN, holdGives: true },
+                ready: async (page) => {
+                  await collision(page);
+                  // Styled first, so the sheet's own overlay lets the press through.
+                  await style(page);
+                  await page
+                    .getByRole("button", { name: "Create Bot" })
+                    .click();
+                  await page.getByTestId("new-bot-created-skills").waitFor();
+                },
+              },
+              {
+                file: "bots",
+                path: "/bots",
+                ready: (page) =>
+                  page.getByRole("tab", { name: "Templates" }).waitFor(),
+              },
+              {
+                file: "templates",
+                path: "/bots/templates",
+                ready: (page) => showing(page, ids(BOT_TEMPLATES)),
+              },
+              {
+                file: "template-details",
+                path: `/bots/templates/${BI.id}`,
+                ready: (page) =>
+                  page.getByRole("button", { name: "Use template" }).waitFor(),
+              },
+              {
+                file: "new-bot-filled",
+                path: `/bots/templates/${BI.id}?new=true`,
+                ready: (page) => page.getByTestId("new-bot-template").waitFor(),
+              },
+              {
+                file: "new-bot-blank",
+                path: "/bots?new=true",
+                ready: (page) =>
+                  page
+                    .getByRole("button", { name: "Browse templates" })
+                    .waitFor(),
+              },
+              {
+                file: "apps",
+                path: "/connections",
+                ready: (page) =>
+                  page.getByText("Notion", { exact: true }).first().waitFor(),
+              },
+              {
+                file: "apps-browse",
+                path: "/connections/browse/composio",
+                ready: (page) =>
+                  page.getByText("Linear", { exact: true }).first().waitFor(),
+              },
+            ];
+            for (const screen of screens) {
+              const page = await open(
+                browser,
+                screen.path,
+                theme,
+                width,
+                screen.seed,
+              );
+              try {
+                await screen.ready(page).catch(async (error: unknown) => {
+                  // Name what the stand-in server didn't answer: that is nearly always why.
+                  const missed = await page.evaluate(
+                    () =>
+                      (window as unknown as { unanswered: string[] })
+                        .unanswered,
+                  );
+                  await shoot(page, `${screen.file}-${at}-never-drew.png`);
+                  throw new Error(
+                    `${screen.file} never drew; unanswered: ${missed.join(", ") || "none"}`,
+                    { cause: error },
+                  );
+                });
+                await style(page);
+                expect({
+                  screen: screen.file,
+                  ...(await placed(page)),
+                }).toEqual({
+                  screen: screen.file,
+                  sideways: false,
+                  inside: [],
+                });
+                if (
+                  screen.file.startsWith("new-bot") &&
+                  !screen.file.includes("created")
+                ) {
+                  // Create Bot is in the sheet's footer, in view however long the form runs.
+                  await page
+                    .getByRole("button", { name: "Create Bot" })
+                    .waitFor({ state: "visible" });
+                }
+                await shoot(page, `${screen.file}-${at}.png`);
+              } finally {
+                await page.close();
+              }
+            }
+          }, 300_000);
+        }
+    },
+  );

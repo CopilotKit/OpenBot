@@ -6,7 +6,7 @@
 // carries its result, held on its own. CopilotKit's events are compared as they would leave the Recorder (masked, and
 // cut to one Intelligence event): for every conversation but the one that hands the agent secrets and the one whose
 // answer is over 16 KiB, that changes nothing.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapturedEvent } from "@openbot/shared/recorder-masking";
 import { finishAgentEvent } from "../src/background/agent/mask";
 import {
@@ -24,6 +24,9 @@ import {
   withoutDuration,
   withoutSeq,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /** Conversations whose CopilotKit events the Recorder's masking or trimming changes (agent-events-masking.test.ts). */
 const CHANGED_ON_THE_WAY_OUT = new Set(["secrets", "long-message"]);

@@ -22,6 +22,9 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -90,7 +93,8 @@ const LONGEST_ROW_LINES: [string, boolean][] = [
   ],
 ];
 
-describe.skipIf(!asked)("the window through a first run", () => {
+describe.concurrent.skipIf(!asked)("the window through a first run", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -167,7 +171,8 @@ describe.skipIf(!asked)("the window through a first run", () => {
  * scrolled. A step's foot is pinned now, its action in view with the step scrolling above it, and
  * the background row is in view in the sidebar's foot.
  */
-describe.skipIf(!asked)("a setup step's foot", () => {
+describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1016, 839],
     [720, 560],
@@ -184,17 +189,17 @@ describe.skipIf(!asked)("a setup step's foot", () => {
       const background = async (page: Page) =>
         inView(
           page,
-          await page
-            .getByRole("listitem", {
+          await steadyBox(
+            page.getByRole("listitem", {
               name: "Preparing OpenBot",
-            })
-            .boundingBox(),
+            }),
+          ),
           "the background row",
         );
       /** The button is in view, and what is at its middle is the button: nothing covers it. */
       const pressable = async (page: Page, name: string) => {
         const button = page.getByRole("button", { name, exact: true });
-        await inView(page, await button.boundingBox(), name);
+        await inView(page, await steadyBox(button), name);
         const covered = await page.evaluate((label) => {
           const found = [...document.querySelectorAll("button")].find(
             (button) => button.textContent?.trim() === label,
@@ -274,17 +279,17 @@ describe.skipIf(!asked)("a setup step's foot", () => {
  * download ended. The foot sat at the sidebar's bottom and grew upward with what the row said. It
  * holds its height now, the row hung from its top, so the row's name stays where it is.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the background row in the sidebar's foot as it changes",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [720, 560],
     ] as const) {
       test(`at ${width}x${height}, Accept and Continue never move, nor the row's name, through every state of the row`, async () => {
         const top = async (page: Page, name: string) =>
-          (await page.getByRole("button", { name, exact: true }).boundingBox())
-            ?.y;
+          (await steadyBox(page.getByRole("button", { name, exact: true })))?.y;
         /** Where the row's name and the foot's top are, and whether its line is whole and in view. */
         const row = (page: Page) =>
           page.evaluate(() => {
@@ -496,7 +501,8 @@ describe.skipIf(!asked)(
  * in the sidebar's foot now, on every step that has it, and never in the step: the page holds the
  * step and nothing else, and the row is in view without a scroll.
  */
-describe.skipIf(!asked)("the background row on every step", () => {
+describe.concurrent.skipIf(!asked)("the background row on every step", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -564,566 +570,596 @@ describe.skipIf(!asked)("the background row on every step", () => {
  * and the text under it moved up. The line holds its tallest height in every state, and before it
  * says anything, so the card's bottom edge stays where it is.
  */
-describe.skipIf(!asked)("the first screen at the window's default size", () => {
-  // The window opens at 1000x800 (tauri.conf.json); a title bar takes some of that. Seen on
-  // Windows: once the first screen listed where OpenBot runs and what this computer needs, the card
-  // showed a scrollbar for a few pixels at that size. Everything on it has to show without one.
-  for (const theme of ["light", "dark"] as const) {
-    test(`at 1000x760 (${theme}), everything on it shows without a scroll, OpenBot for Business's two ways stacked`, async () => {
-      const page = await browser.newPage({
-        viewport: { width: 1000, height: 760 },
-        colorScheme: theme,
-      });
-      const shots = process.env.OPENBOT_APP_SHOTS;
-      try {
-        await open(page);
-        await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-        await page.waitForTimeout(400);
-        // A build without OpenBot Cloud (VITE_OPENBOT_CLOUD_ENABLED unset) offers no Cloud row.
-        expect(await page.getByText("OpenBot Cloud").count()).toBe(0);
-        if (shots)
-          await page.screenshot({ path: `${shots}/welcome-off-${theme}.png` });
-        const shape = await page.evaluate(() => {
-          const card = document.querySelector(
-            "main > .rail + .sheet",
-          ) as HTMLElement;
-          const rail = document.querySelector("main > .rail") as HTMLElement;
-          const group = document.querySelector(".tile-group") as HTMLElement;
-          const [cloud, own] = [
-            ...document.querySelectorAll(".tile-option"),
-          ].map((option) => option.getBoundingClientRect());
-          const marks = [...document.querySelectorAll(".cloud-mark")].map(
-            (mark) => mark.getBoundingClientRect(),
-          );
-          const box = group.getBoundingClientRect();
-          return {
-            // Neither the page nor the sidebar scrolls.
-            overflow: Math.max(
-              card.scrollHeight - card.clientHeight,
-              rail.scrollHeight - rail.clientHeight,
-              document.documentElement.scrollHeight - window.innerHeight,
-            ),
-            // One above the other, the same width, inside the Business row.
-            stacked:
-              !!cloud &&
-              !!own &&
-              own.top >= cloud.bottom &&
-              cloud.width === own.width &&
-              own.right <= box.right &&
-              own.bottom <= box.bottom,
-            // The four clouds' marks on Self-Hosted's own line, inside its row.
-            marks:
-              marks.length === 4 &&
-              !!own &&
-              marks.every(
-                (mark) =>
-                  mark.top >= own.top &&
-                  mark.bottom <= own.bottom &&
-                  mark.right <= own.right &&
-                  mark.top === marks[0]?.top,
-              ),
-            // The artifact's descriptions and real radio controls are visible.
-            descriptions: [
-              ...document.querySelectorAll(".tile-option-summary"),
-            ].every((text) => text.getBoundingClientRect().height > 0),
-            radios: [
-              ...document.querySelectorAll<HTMLElement>(".hosting .tile-input"),
-            ].every(
-              (input) =>
-                getComputedStyle(input).opacity === "1" &&
-                input.getBoundingClientRect().width > 0 &&
-                input.getBoundingClientRect().height > 0,
-            ),
-          };
+describe.concurrent.skipIf(!asked)(
+  "the first screen at the window's default size",
+  () => {
+    endWaitsAfterAll();
+    // The window opens at 1000x800 (tauri.conf.json); a title bar takes some of that. Seen on
+    // Windows: once the first screen listed where OpenBot runs and what this computer needs, the card
+    // showed a scrollbar for a few pixels at that size. Everything on it has to show without one.
+    for (const theme of ["light", "dark"] as const) {
+      test(`at 1000x760 (${theme}), everything on it shows without a scroll, OpenBot for Business's two ways stacked`, async () => {
+        const page = await browser.newPage({
+          viewport: { width: 1000, height: 760 },
+          colorScheme: theme,
         });
-        const { overflow, ...laid } = shape;
-        expect(overflow).toBeLessThanOrEqual(0);
-        expect(laid).toEqual({
-          stacked: true,
-          marks: true,
-          descriptions: true,
-          radios: true,
-        });
-        // And connecting to a company's own OpenBot, by the link under the rows: the address and Connect.
-        await page.getByRole("button", { name: "Connect to it" }).click();
-        await page
-          .getByLabel("Your company's OpenBot address", { exact: true })
-          .waitFor();
-        await page.waitForTimeout(400);
-        expect(
-          await page.evaluate(() => {
-            const card = document.querySelector("main > .sheet") as HTMLElement;
-            return card.scrollHeight - card.clientHeight;
-          }),
-        ).toBeLessThanOrEqual(0);
-        expect(
-          await page.getByRole("button", { name: "Connect" }).count(),
-        ).toBe(1);
-      } finally {
-        await page.close();
-      }
-    });
-
-    /*
-     * A build with OpenBot Cloud on: OpenBot Cloud and OpenBot for Business as the sidebar's two
-     * rows, Cloud picked with its sign-in in the page, and OpenBot (Self-Contained) a line in the
-     * sidebar's foot. All of it fits, and so does Self-Contained opened, with Install, and the
-     * address.
-     */
-    test(`at 1000x760 (${theme}), a build with OpenBot Cloud on offers all three hosting choices and keeps the selected page in view`, async () => {
-      const page = await browser.newPage({
-        viewport: { width: 1000, height: 760 },
-        colorScheme: theme,
-      });
-      const shots = process.env.OPENBOT_APP_SHOTS;
-      try {
-        await routeCalendar(page);
-        await open(page, "", cloudBuilt);
-        await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-        await page
-          .getByRole("button", { name: "Sign in to OpenBot Cloud" })
-          .waitFor();
-        // Measured in the window's own face, at rest: a line set in the fallback, before Inter
-        // has loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
-        await settled(page);
-        const shape = await page.evaluate(() => {
-          const rail = document.querySelector("main > .rail") as HTMLElement;
-          const sheet = document.querySelector(
-            "main > .rail + .sheet",
-          ) as HTMLElement;
-          const rows = [
-            ...rail.querySelectorAll("fieldset.picker.hosting > .tile"),
-          ];
-          const boxes = rows.map((row) => row.getBoundingClientRect());
-          const business = rail.querySelector(
-            ".tile.with-marks",
-          ) as HTMLElement;
-          const box = business.getBoundingClientRect();
-          const marks = [...business.querySelectorAll(".cloud-mark")].map(
-            (mark) => mark.getBoundingClientRect(),
-          );
-          return {
-            // Neither the page nor the sidebar scrolls.
-            overflow: Math.max(
-              sheet.scrollHeight - sheet.clientHeight,
-              rail.scrollHeight - rail.clientHeight,
-              document.documentElement.scrollHeight - window.innerHeight,
-            ),
-            // Each cloud's own mark, drawn: an empty tile is a mark that didn't load.
-            drawn: [
-              ...business.querySelectorAll<HTMLImageElement>(".cloud-mark img"),
-            ].map((image) => [
-              image.dataset.mark,
-              image.complete && image.naturalWidth > 0,
-            ]),
-            // Cloud and Business, in that order, one above the other in the sidebar, the same
-            // width, Cloud picked.
-            rows: rows.map(
-              (row) => row.querySelector(".tile-name")?.textContent ?? "",
-            ),
-            stacked: boxes.every(
-              (row, at) =>
-                row.width === boxes[0]?.width &&
-                (at === 0 || row.top >= (boxes[at - 1]?.bottom ?? 0)),
-            ),
-            picked: rail.querySelector(".tile.chosen .tile-name")?.textContent,
-            // Cloud's sign-in is the page, under its own name.
-            page: sheet.querySelector(".choice-head h2")?.textContent,
-            signIn: [...sheet.querySelectorAll("button")].some(
-              (button) => button.textContent === "Sign in to OpenBot Cloud",
-            ),
-            localChoice:
-              rows[2]?.querySelector<HTMLInputElement>("input")?.value ===
-              "this-computer",
-            // The four clouds' marks inside OpenBot for Business's row, on one line.
-            marks:
-              marks.length === 4 &&
-              marks.every(
-                (mark) =>
-                  mark.top >= box.top &&
-                  mark.bottom <= box.bottom &&
-                  mark.right <= box.right &&
-                  mark.top === marks[0]?.top,
-              ),
-            // No row's name or line is cut.
-            whole: [
-              ...rail.querySelectorAll(
-                "fieldset.picker.hosting .tile-name, fieldset.picker.hosting .tile-summary",
-              ),
-            ].every((text) => text.scrollWidth <= text.clientWidth),
-          };
-        });
-        const { overflow, ...laid } = shape;
-        expect(overflow).toBeLessThanOrEqual(0);
-        expect(laid).toEqual({
-          drawn: [
-            ["aws", true],
-            ["azure", true],
-            ["google-cloud", true],
-            ["kubernetes", true],
-          ],
-          rows: [
-            "OpenBot Cloud",
-            "OpenBot for Business",
-            "OpenBot (Self-Contained)",
-          ],
-          stacked: true,
-          picked: "OpenBot Cloud",
-          page: "OpenBot Cloud",
-          signIn: true,
-          localChoice: true,
-          marks: true,
-          whole: true,
-        });
-        if (shots) {
-          await page.screenshot({ path: `${shots}/welcome-on-${theme}.png` });
-        }
-        /*
-         * OpenBot for Business picked: its page, the way it runs, Book a demo and what it adds, all
-         * of it inside the page with no scrollbar. Book a demo opens the booking step, its heading
-         * at the top and focused, and the calendar held to the room left, still with no scrollbar.
-         */
-        await page.getByText("Your own cloud or on-prem. Book a demo.").click();
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .waitFor();
-        await page.waitForTimeout(200);
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/welcome-on-business-${theme}.png`,
-          });
-        const business = await page.evaluate(() => {
-          const card = document.querySelector("main > .sheet") as HTMLElement;
-          const view = card.getBoundingClientRect();
-          const book = [...card.querySelectorAll("button")]
-            .find((button) => button.textContent === "Book a demo")
-            ?.getBoundingClientRect();
-          const more = card
-            .querySelector(".business-all")
-            ?.getBoundingClientRect();
-          return {
-            overflow: card.scrollHeight - card.clientHeight <= 0,
-            book: !!book && book.bottom <= view.bottom,
-            more: !!more && more.bottom <= view.bottom,
-            marks: card.querySelectorAll(".cloud-mark").length,
-            calendar: !!card.querySelector('iframe[title="Booking calendar"]'),
-          };
-        });
-        // Wider artifact radio rows leave a narrower detail column. Features may scroll;
-        // the primary booking action stays visible and all feature copy remains present.
-        expect(business.book).toBe(true);
-        expect(business.marks).toBe(4);
-        expect(business.calendar).toBe(false);
-        expect(
-          await page.getByText("And tons more…", { exact: true }).count(),
-        ).toBe(1);
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
-        await page
-          .locator(
-            '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
-          )
-          .waitFor();
-        await page.waitForTimeout(200);
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/welcome-on-business-booker-${theme}.png`,
-          });
-        const booker = await page.evaluate(() => {
-          const card = document.querySelector(
-            "main > .rail + .sheet",
-          ) as HTMLElement;
-          const rail = document.querySelector("main > .rail") as HTMLElement;
-          const view = card.getBoundingClientRect();
-          const frame = document
-            .querySelector('iframe[title="Booking calendar"]')
-            ?.getBoundingClientRect();
-          const heading = document
-            .querySelector("#book-a-demo-title")
-            ?.getBoundingClientRect();
-          return {
-            page: document.documentElement.scrollHeight <= window.innerHeight,
-            overflow: card.scrollHeight - card.clientHeight <= 0,
-            sideways: card.scrollWidth - card.clientWidth <= 0,
-            focused: document.activeElement?.id === "book-a-demo-title",
-            heading: !!heading && heading.top >= view.top,
-            // The calendar fills its reserved surface below the heading.
-            calendar:
-              !!frame &&
-              !!heading &&
-              frame.top >= heading.bottom &&
-              frame.bottom <= view.bottom &&
-              frame.height > 400,
-            features: !!document.querySelector(".business-features"),
-            // The sidebar never scrolls: only the page does, when anything does.
-            railScrolls: rail.scrollHeight > rail.clientHeight + 1,
-          };
-        });
-        expect(booker).toEqual({
-          page: true,
-          overflow: true,
-          sideways: true,
-          focused: true,
-          heading: true,
-          calendar: true,
-          features: false,
-          railScrolls: false,
-        });
-        // Back: the features again.
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.locator(".business-features").waitFor();
-        expect(
-          await page.locator('iframe[title="Booking calendar"]').count(),
-        ).toBe(0);
-        // Self-Contained opened at the foot: what this computer needs and Install, still without a
-        // scrollbar.
-        await page
-          .getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ })
-          .click();
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .waitFor();
-        await page.waitForTimeout(200);
-        expect(
-          await page.evaluate(() => {
-            const card = document.querySelector("main > .sheet") as HTMLElement;
-            return card.scrollHeight - card.clientHeight;
-          }),
-        ).toBeLessThanOrEqual(0);
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/welcome-on-self-contained-${theme}.png`,
-          });
-        // Connect to it: the address and Connect, still without a scrollbar.
-        await page.getByRole("button", { name: "Connect to it" }).click();
-        await page
-          .getByLabel("Your company's OpenBot address", { exact: true })
-          .waitFor();
-        // The pointer off the card, as a person's is once they type: nothing shows hovered.
-        await page.mouse.move(2, 2);
-        await page.waitForTimeout(200);
-        expect(
-          await page.evaluate(() => {
-            const card = document.querySelector("main > .sheet") as HTMLElement;
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        try {
+          await open(page);
+          await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+          await page.waitForTimeout(400);
+          // A build without OpenBot Cloud (VITE_OPENBOT_CLOUD_ENABLED unset) offers no Cloud row.
+          await expectSettled(() =>
+            page.getByText("OpenBot Cloud").count(),
+          ).toBe(0);
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/welcome-off-${theme}.png`,
+            });
+          const shape = await page.evaluate(() => {
+            const card = document.querySelector(
+              "main > .rail + .sheet",
+            ) as HTMLElement;
+            const rail = document.querySelector("main > .rail") as HTMLElement;
+            const group = document.querySelector(".tile-group") as HTMLElement;
+            const [cloud, own] = [
+              ...document.querySelectorAll(".tile-option"),
+            ].map((option) => option.getBoundingClientRect());
+            const marks = [...document.querySelectorAll(".cloud-mark")].map(
+              (mark) => mark.getBoundingClientRect(),
+            );
+            const box = group.getBoundingClientRect();
             return {
-              overflow: card.scrollHeight - card.clientHeight <= 0,
-              // Nothing looks picked: no row, and no shaded Self-Contained.
-              chosen: document.querySelectorAll(".chosen").length,
+              // Neither the page nor the sidebar scrolls.
+              overflow: Math.max(
+                card.scrollHeight - card.clientHeight,
+                rail.scrollHeight - rail.clientHeight,
+                document.documentElement.scrollHeight - window.innerHeight,
+              ),
+              // One above the other, the same width, inside the Business row.
+              stacked:
+                !!cloud &&
+                !!own &&
+                own.top >= cloud.bottom &&
+                cloud.width === own.width &&
+                own.right <= box.right &&
+                own.bottom <= box.bottom,
+              // The four clouds' marks on Self-Hosted's own line, inside its row.
+              marks:
+                marks.length === 4 &&
+                !!own &&
+                marks.every(
+                  (mark) =>
+                    mark.top >= own.top &&
+                    mark.bottom <= own.bottom &&
+                    mark.right <= own.right &&
+                    mark.top === marks[0]?.top,
+                ),
+              // The artifact's descriptions and real radio controls are visible.
+              descriptions: [
+                ...document.querySelectorAll(".tile-option-summary"),
+              ].every((text) => text.getBoundingClientRect().height > 0),
+              radios: [
+                ...document.querySelectorAll<HTMLElement>(
+                  ".hosting .tile-input",
+                ),
+              ].every(
+                (input) =>
+                  getComputedStyle(input).opacity === "1" &&
+                  input.getBoundingClientRect().width > 0 &&
+                  input.getBoundingClientRect().height > 0,
+              ),
             };
-          }),
-        ).toEqual({ overflow: true, chosen: 0 });
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/welcome-on-connect-${theme}.png`,
           });
-      } finally {
-        await page.close();
-      }
-    });
-  }
-
-  /*
-   * OpenBot for Business books a call: either of its two ways to run, picked, is its own page, what
-   * that way means, Book a demo and what it adds, where it used to show an address field. All of it
-   * fits the window at 1000x760, the default size less a title bar, and the booking step does too:
-   * the calendar fills a reserved surface below its heading. At the
-   * window's least size, 720x560, the body may scroll while Back remains in its footer.
-   */
-  for (const [width, height] of [
-    [1000, 760],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, OpenBot for Business shows each way's page and books a demo as its own step, and no address field`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      const roomy = width === 1000;
-      try {
-        await routeCalendar(page);
-        await open(page);
-        await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-        const pick = async (way: "own-cloud" | "cloud") => {
+          const { overflow, ...laid } = shape;
+          expect(overflow).toBeLessThanOrEqual(0);
+          expect(laid).toEqual({
+            stacked: true,
+            marks: true,
+            descriptions: true,
+            radios: true,
+          });
+          // And connecting to a company's own OpenBot, by the link under the rows: the address and Connect.
+          await page.getByRole("button", { name: "Connect to it" }).click();
           await page
-            .locator(`label:has(input[value="business-${way}"])`)
-            .click();
-          await page.locator(".tile-option.chosen").waitFor();
+            .getByLabel("Your company's OpenBot address", { exact: true })
+            .waitFor();
+          await page.waitForTimeout(400);
+          expect(
+            await page.evaluate(() => {
+              const card = document.querySelector(
+                "main > .sheet",
+              ) as HTMLElement;
+              return card.scrollHeight - card.clientHeight;
+            }),
+          ).toBeLessThanOrEqual(0);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Connect" }).count(),
+          ).toBe(1);
+        } finally {
+          await page.close();
+        }
+      });
+
+      /*
+       * A build with OpenBot Cloud on: OpenBot Cloud and OpenBot for Business as the sidebar's two
+       * rows, Cloud picked with its sign-in in the page, and OpenBot (Self-Contained) a line in the
+       * sidebar's foot. All of it fits, and so does Self-Contained opened, with Install, and the
+       * address.
+       */
+      test(`at 1000x760 (${theme}), a build with OpenBot Cloud on offers all three hosting choices and keeps the selected page in view`, async () => {
+        const page = await browser.newPage({
+          viewport: { width: 1000, height: 760 },
+          colorScheme: theme,
+        });
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        try {
+          await routeCalendar(page);
+          await open(page, "", cloudBuilt);
+          await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+          await page
+            .getByRole("button", { name: "Sign in to OpenBot Cloud" })
+            .waitFor();
+          // Measured in the window's own face, at rest: a line set in the fallback, before Inter
+          // has loaded, can wrap where Inter's doesn't, and the card's entrance moves every box.
           await settled(page);
-        };
-        const shape = () =>
-          page.evaluate(() => {
+          const shape = await page.evaluate(() => {
+            const rail = document.querySelector("main > .rail") as HTMLElement;
+            const sheet = document.querySelector(
+              "main > .rail + .sheet",
+            ) as HTMLElement;
+            const rows = [
+              ...rail.querySelectorAll("fieldset.picker.hosting > .tile"),
+            ];
+            const boxes = rows.map((row) => row.getBoundingClientRect());
+            const business = rail.querySelector(
+              ".tile.with-marks",
+            ) as HTMLElement;
+            const box = business.getBoundingClientRect();
+            const marks = [...business.querySelectorAll(".cloud-mark")].map(
+              (mark) => mark.getBoundingClientRect(),
+            );
+            return {
+              // Neither the page nor the sidebar scrolls.
+              overflow: Math.max(
+                sheet.scrollHeight - sheet.clientHeight,
+                rail.scrollHeight - rail.clientHeight,
+                document.documentElement.scrollHeight - window.innerHeight,
+              ),
+              // Each cloud's own mark, drawn: an empty tile is a mark that didn't load.
+              drawn: [
+                ...business.querySelectorAll<HTMLImageElement>(
+                  ".cloud-mark img",
+                ),
+              ].map((image) => [
+                image.dataset.mark,
+                image.complete && image.naturalWidth > 0,
+              ]),
+              // Cloud and Business, in that order, one above the other in the sidebar, the same
+              // width, Cloud picked.
+              rows: rows.map(
+                (row) => row.querySelector(".tile-name")?.textContent ?? "",
+              ),
+              stacked: boxes.every(
+                (row, at) =>
+                  row.width === boxes[0]?.width &&
+                  (at === 0 || row.top >= (boxes[at - 1]?.bottom ?? 0)),
+              ),
+              picked: rail.querySelector(".tile.chosen .tile-name")
+                ?.textContent,
+              // Cloud's sign-in is the page, under its own name.
+              page: sheet.querySelector(".choice-head h2")?.textContent,
+              signIn: [...sheet.querySelectorAll("button")].some(
+                (button) => button.textContent === "Sign in to OpenBot Cloud",
+              ),
+              localChoice:
+                rows[2]?.querySelector<HTMLInputElement>("input")?.value ===
+                "this-computer",
+              // The four clouds' marks inside OpenBot for Business's row, on one line.
+              marks:
+                marks.length === 4 &&
+                marks.every(
+                  (mark) =>
+                    mark.top >= box.top &&
+                    mark.bottom <= box.bottom &&
+                    mark.right <= box.right &&
+                    mark.top === marks[0]?.top,
+                ),
+              // No row's name or line is cut.
+              whole: [
+                ...rail.querySelectorAll(
+                  "fieldset.picker.hosting .tile-name, fieldset.picker.hosting .tile-summary",
+                ),
+              ].every((text) => text.scrollWidth <= text.clientWidth),
+            };
+          });
+          const { overflow, ...laid } = shape;
+          expect(overflow).toBeLessThanOrEqual(0);
+          expect(laid).toEqual({
+            drawn: [
+              ["aws", true],
+              ["azure", true],
+              ["google-cloud", true],
+              ["kubernetes", true],
+            ],
+            rows: [
+              "OpenBot Cloud",
+              "OpenBot for Business",
+              "OpenBot (Self-Contained)",
+            ],
+            stacked: true,
+            picked: "OpenBot Cloud",
+            page: "OpenBot Cloud",
+            signIn: true,
+            localChoice: true,
+            marks: true,
+            whole: true,
+          });
+          if (shots) {
+            await page.screenshot({ path: `${shots}/welcome-on-${theme}.png` });
+          }
+          /*
+           * OpenBot for Business picked: its page, the way it runs, Book a demo and what it adds, all
+           * of it inside the page with no scrollbar. Book a demo opens the booking step, its heading
+           * at the top and focused, and the calendar held to the room left, still with no scrollbar.
+           */
+          await page
+            .getByText("Your own cloud or on-prem. Book a demo.")
+            .click();
+          await page
+            .getByRole("button", { name: "Book a demo", exact: true })
+            .waitFor();
+          await page.waitForTimeout(200);
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/welcome-on-business-${theme}.png`,
+            });
+          const business = await page.evaluate(() => {
             const card = document.querySelector("main > .sheet") as HTMLElement;
             const view = card.getBoundingClientRect();
             const book = [...card.querySelectorAll("button")]
               .find((button) => button.textContent === "Book a demo")
               ?.getBoundingClientRect();
-            const wider = [...card.querySelectorAll("*")].filter(
-              (element) =>
-                element.getBoundingClientRect().right > view.right + 0.5,
-            );
+            const more = card
+              .querySelector(".business-all")
+              ?.getBoundingClientRect();
+            return {
+              overflow: card.scrollHeight - card.clientHeight <= 0,
+              book: !!book && book.bottom <= view.bottom,
+              more: !!more && more.bottom <= view.bottom,
+              marks: card.querySelectorAll(".cloud-mark").length,
+              calendar: !!card.querySelector(
+                'iframe[title="Booking calendar"]',
+              ),
+            };
+          });
+          // Wider artifact radio rows leave a narrower detail column. Features may scroll;
+          // the primary booking action stays visible and all feature copy remains present.
+          expect(business.book).toBe(true);
+          expect(business.marks).toBe(4);
+          expect(business.calendar).toBe(false);
+          await expectSettled(() =>
+            page.getByText("And tons more…", { exact: true }).count(),
+          ).toBe(1);
+          await page
+            .getByRole("button", { name: "Book a demo", exact: true })
+            .click();
+          await page
+            .locator(
+              '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
+            )
+            .waitFor();
+          await page.waitForTimeout(200);
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/welcome-on-business-booker-${theme}.png`,
+            });
+          const booker = await page.evaluate(() => {
+            const card = document.querySelector(
+              "main > .rail + .sheet",
+            ) as HTMLElement;
+            const rail = document.querySelector("main > .rail") as HTMLElement;
+            const view = card.getBoundingClientRect();
+            const frame = document
+              .querySelector('iframe[title="Booking calendar"]')
+              ?.getBoundingClientRect();
+            const heading = document
+              .querySelector("#book-a-demo-title")
+              ?.getBoundingClientRect();
+            return {
+              page: document.documentElement.scrollHeight <= window.innerHeight,
+              overflow: card.scrollHeight - card.clientHeight <= 0,
+              sideways: card.scrollWidth - card.clientWidth <= 0,
+              focused: document.activeElement?.id === "book-a-demo-title",
+              heading: !!heading && heading.top >= view.top,
+              // The calendar fills its reserved surface below the heading.
+              calendar:
+                !!frame &&
+                !!heading &&
+                frame.top >= heading.bottom &&
+                frame.bottom <= view.bottom &&
+                frame.height > 400,
+              features: !!document.querySelector(".business-features"),
+              // The sidebar never scrolls: only the page does, when anything does.
+              railScrolls: rail.scrollHeight > rail.clientHeight + 1,
+            };
+          });
+          expect(booker).toEqual({
+            page: true,
+            overflow: true,
+            sideways: true,
+            focused: true,
+            heading: true,
+            calendar: true,
+            features: false,
+            railScrolls: false,
+          });
+          // Back: the features again.
+          await page.getByRole("button", { name: "Back", exact: true }).click();
+          await page.locator(".business-features").waitFor();
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
+          ).toBe(0);
+          // Self-Contained opened at the foot: what this computer needs and Install, still without a
+          // scrollbar.
+          await page
+            .getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ })
+            .click();
+          await page
+            .getByRole("button", { name: "Install", exact: true })
+            .waitFor();
+          await page.waitForTimeout(200);
+          expect(
+            await page.evaluate(() => {
+              const card = document.querySelector(
+                "main > .sheet",
+              ) as HTMLElement;
+              return card.scrollHeight - card.clientHeight;
+            }),
+          ).toBeLessThanOrEqual(0);
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/welcome-on-self-contained-${theme}.png`,
+            });
+          // Connect to it: the address and Connect, still without a scrollbar.
+          await page.getByRole("button", { name: "Connect to it" }).click();
+          await page
+            .getByLabel("Your company's OpenBot address", { exact: true })
+            .waitFor();
+          // The pointer off the card, as a person's is once they type: nothing shows hovered.
+          await page.mouse.move(2, 2);
+          await page.waitForTimeout(200);
+          expect(
+            await page.evaluate(() => {
+              const card = document.querySelector(
+                "main > .sheet",
+              ) as HTMLElement;
+              return {
+                overflow: card.scrollHeight - card.clientHeight <= 0,
+                // Nothing looks picked: no row, and no shaded Self-Contained.
+                chosen: document.querySelectorAll(".chosen").length,
+              };
+            }),
+          ).toEqual({ overflow: true, chosen: 0 });
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/welcome-on-connect-${theme}.png`,
+            });
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
+    /*
+     * OpenBot for Business books a call: either of its two ways to run, picked, is its own page, what
+     * that way means, Book a demo and what it adds, where it used to show an address field. All of it
+     * fits the window at 1000x760, the default size less a title bar, and the booking step does too:
+     * the calendar fills a reserved surface below its heading. At the
+     * window's least size, 720x560, the body may scroll while Back remains in its footer.
+     */
+    for (const [width, height] of [
+      [1000, 760],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, OpenBot for Business shows each way's page and books a demo as its own step, and no address field`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
+        const roomy = width === 1000;
+        try {
+          await routeCalendar(page);
+          await open(page);
+          await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+          const pick = async (way: "own-cloud" | "cloud") => {
+            await page
+              .locator(`label:has(input[value="business-${way}"])`)
+              .click();
+            await page.locator(".tile-option.chosen").waitFor();
+            await settled(page);
+          };
+          const shape = () =>
+            page.evaluate(() => {
+              const card = document.querySelector(
+                "main > .sheet",
+              ) as HTMLElement;
+              const view = card.getBoundingClientRect();
+              const book = [...card.querySelectorAll("button")]
+                .find((button) => button.textContent === "Book a demo")
+                ?.getBoundingClientRect();
+              const wider = [...card.querySelectorAll("*")].filter(
+                (element) =>
+                  element.getBoundingClientRect().right > view.right + 0.5,
+              );
+              return {
+                page:
+                  document.documentElement.scrollHeight <= window.innerHeight,
+                cardScrolls: card.scrollHeight > card.clientHeight + 1,
+                sideways: card.scrollWidth - card.clientWidth,
+                wider: wider.map((element) => element.className),
+                book: !!book && book.bottom <= view.bottom,
+                marks: card.querySelectorAll(".cloud-mark").length,
+                way: card.querySelector("#business-way")?.textContent,
+                rows: card.querySelectorAll(".business-row").length,
+                // From the rows' top hairline to the full list's last line, and whether that is in view.
+                ...(() => {
+                  const rows = card
+                    .querySelector(".business-features")
+                    ?.getBoundingClientRect();
+                  const all = card
+                    .querySelector(".business-all")
+                    ?.getBoundingClientRect();
+                  return {
+                    features:
+                      rows && all ? Math.round(all.bottom - rows.top) : 0,
+                    inView: !!all && all.bottom <= view.bottom,
+                  };
+                })(),
+              };
+            });
+          await pick("own-cloud");
+          const selfHosted = await shape();
+          await pick("cloud");
+          const cloud = await shape();
+          for (const [seen, way, marks] of [
+            [
+              selfHosted,
+              "Run it in your own VPC on AWS, Azure or GCP, or on-prem.",
+              4,
+            ],
+            [cloud, "We run OpenBot for you on OpenBot Cloud.", 0],
+          ] as const) {
+            expect(seen.page).toBe(true);
+            if (!roomy) expect(seen.cardScrolls).toBe(true);
+            expect(seen.sideways).toBeLessThanOrEqual(0);
+            expect(seen.wider).toEqual([]);
+            expect(seen.book).toBe(true);
+            expect(seen.way).toBe(way);
+            expect(seen.marks).toBe(marks);
+            expect(seen.rows).toBe(3);
+          }
+          // The artifact's wider radio column gives the feature copy a narrower, scrollable pane.
+          // Its primary action remains immediately reachable, and the last feature stays reachable.
+          await page.evaluate(() =>
+            document
+              .querySelector(".business-all")
+              ?.lastElementChild?.scrollIntoView({ block: "nearest" }),
+          );
+          expect(
+            await page.evaluate(() => {
+              const last = document
+                .querySelector(".business-all")
+                ?.lastElementChild?.getBoundingClientRect();
+              const card = document
+                .querySelector("main > .sheet")!
+                .getBoundingClientRect();
+              return (
+                !!last && last.top >= card.top && last.bottom <= card.bottom
+              );
+            }),
+          ).toBe(true);
+          await expectSettled(() =>
+            page
+              .getByLabel("Your company's OpenBot address", { exact: true })
+              .count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Connect", exact: true }).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText("A full audit trail, with export").count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
+          ).toBe(0);
+          // The booking step.
+          await page
+            .getByRole("button", { name: "Book a demo", exact: true })
+            .click();
+          await page
+            .locator(
+              '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
+            )
+            .waitFor();
+          await settled(page);
+          const booking = await page.evaluate(() => {
+            const card = document.querySelector("main > .sheet") as HTMLElement;
+            const frame = document.querySelector(
+              'iframe[title="Booking calendar"]',
+            ) as HTMLElement;
             return {
               page: document.documentElement.scrollHeight <= window.innerHeight,
               cardScrolls: card.scrollHeight > card.clientHeight + 1,
               sideways: card.scrollWidth - card.clientWidth,
-              wider: wider.map((element) => element.className),
-              book: !!book && book.bottom <= view.bottom,
-              marks: card.querySelectorAll(".cloud-mark").length,
-              way: card.querySelector("#business-way")?.textContent,
-              rows: card.querySelectorAll(".business-row").length,
-              // From the rows' top hairline to the full list's last line, and whether that is in view.
-              ...(() => {
-                const rows = card
-                  .querySelector(".business-features")
-                  ?.getBoundingClientRect();
-                const all = card
-                  .querySelector(".business-all")
-                  ?.getBoundingClientRect();
-                return {
-                  features: rows && all ? Math.round(all.bottom - rows.top) : 0,
-                  inView: !!all && all.bottom <= view.bottom,
-                };
-              })(),
+              frame: frame.getBoundingClientRect().height,
+              focused: document.activeElement?.id === "book-a-demo-title",
             };
           });
-        await pick("own-cloud");
-        const selfHosted = await shape();
-        await pick("cloud");
-        const cloud = await shape();
-        for (const [seen, way, marks] of [
-          [
-            selfHosted,
-            "Run it in your own VPC on AWS, Azure or GCP, or on-prem.",
-            4,
-          ],
-          [cloud, "We run OpenBot for you on OpenBot Cloud.", 0],
-        ] as const) {
-          expect(seen.page).toBe(true);
-          if (!roomy) expect(seen.cardScrolls).toBe(true);
-          expect(seen.sideways).toBeLessThanOrEqual(0);
-          expect(seen.wider).toEqual([]);
-          expect(seen.book).toBe(true);
-          expect(seen.way).toBe(way);
-          expect(seen.marks).toBe(marks);
-          expect(seen.rows).toBe(3);
-        }
-        // The artifact's wider radio column gives the feature copy a narrower, scrollable pane.
-        // Its primary action remains immediately reachable, and the last feature stays reachable.
-        await page.evaluate(() =>
-          document
-            .querySelector(".business-all")
-            ?.lastElementChild?.scrollIntoView({ block: "nearest" }),
-        );
-        expect(
-          await page.evaluate(() => {
-            const last = document
-              .querySelector(".business-all")
-              ?.lastElementChild?.getBoundingClientRect();
-            const card = document
-              .querySelector("main > .sheet")!
-              .getBoundingClientRect();
-            return !!last && last.top >= card.top && last.bottom <= card.bottom;
-          }),
-        ).toBe(true);
-        expect(
+          expect(booking.page).toBe(true);
+          expect(booking.sideways).toBeLessThanOrEqual(0);
+          expect(booking.focused).toBe(true);
+          // The full reported frame is scaled into the remaining height; no outer scroll.
+          expect(booking.cardScrolls).toBe(false);
+          expect(booking.frame).toBeGreaterThan(roomy ? 400 : 220);
+          expect(booking.frame).toBeLessThan(height);
+          // Back to the features, and the way to connect is still under the rows.
+          await page.getByRole("button", { name: "Back", exact: true }).click();
+          await page.locator(".business-features").waitFor();
+          await page.getByRole("button", { name: "Connect to it" }).click();
           await page
             .getByLabel("Your company's OpenBot address", { exact: true })
-            .count(),
-        ).toBe(0);
-        expect(
-          await page
-            .getByRole("button", { name: "Connect", exact: true })
-            .count(),
-        ).toBe(0);
-        expect(
-          await page.getByText("A full audit trail, with export").count(),
-        ).toBe(1);
-        expect(
-          await page.locator('iframe[title="Booking calendar"]').count(),
-        ).toBe(0);
-        // The booking step.
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
-        await page
-          .locator(
-            '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
-          )
-          .waitFor();
-        await settled(page);
-        const booking = await page.evaluate(() => {
-          const card = document.querySelector("main > .sheet") as HTMLElement;
-          const frame = document.querySelector(
-            'iframe[title="Booking calendar"]',
-          ) as HTMLElement;
-          return {
-            page: document.documentElement.scrollHeight <= window.innerHeight,
-            cardScrolls: card.scrollHeight > card.clientHeight + 1,
-            sideways: card.scrollWidth - card.clientWidth,
-            frame: frame.getBoundingClientRect().height,
-            focused: document.activeElement?.id === "book-a-demo-title",
-          };
-        });
-        expect(booking.page).toBe(true);
-        expect(booking.sideways).toBeLessThanOrEqual(0);
-        expect(booking.focused).toBe(true);
-        // The full reported frame is scaled into the remaining height; no outer scroll.
-        expect(booking.cardScrolls).toBe(false);
-        expect(booking.frame).toBeGreaterThan(roomy ? 400 : 220);
-        expect(booking.frame).toBeLessThan(height);
-        // Back to the features, and the way to connect is still under the rows.
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.locator(".business-features").waitFor();
-        await page.getByRole("button", { name: "Connect to it" }).click();
-        await page
-          .getByLabel("Your company's OpenBot address", { exact: true })
-          .waitFor();
-        expect(
-          await page.locator('iframe[title="Booking calendar"]').count(),
-        ).toBe(0);
-      } finally {
-        await page.close();
-      }
-    });
-  }
-});
-
-describe.skipIf(!asked)("approved layout: Cloud hosting narrow", () => {
-  for (const colorScheme of ["light", "dark"] as const)
-    test(`720x560 ${colorScheme}: all three choices, local install, connect and calendar stay reachable`, async () => {
-      const page = await browser.newPage({
-        viewport: { width: 720, height: 560 },
-        colorScheme,
+            .waitFor();
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
+          ).toBe(0);
+        } finally {
+          await page.close();
+        }
       });
-      const check = async (selector: string) => {
-        const seen = await page.evaluate((selector) => {
-          const action = document.querySelector<HTMLElement>(selector)!;
-          action.scrollIntoView({ block: "nearest" });
-          action.focus();
-          const r = action.getBoundingClientRect(),
-            hit = document.elementFromPoint(
-              r.x + r.width / 2,
-              r.y + r.height / 2,
-            );
-          const rail = document.querySelector<HTMLElement>("main > .rail")!;
-          return {
-            page: document.documentElement.scrollHeight <= innerHeight,
-            sideways: document.documentElement.scrollWidth <= innerWidth,
-            rail: rail.scrollHeight <= rail.clientHeight + 1,
-            action: r.top >= 0 && r.bottom <= innerHeight,
-            hit: !!hit && action.contains(hit),
-          };
-        }, selector);
-        expect(seen).toEqual({
-          page: true,
-          sideways: true,
-          rail: true,
-          action: true,
-          hit: true,
+    }
+  },
+);
+
+describe.concurrent.skipIf(!asked)(
+  "approved layout: Cloud hosting narrow",
+  () => {
+    endWaitsAfterAll();
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`720x560 ${colorScheme}: all three choices, local install, connect and calendar stay reachable`, async () => {
+        const page = await browser.newPage({
+          viewport: { width: 720, height: 560 },
+          colorScheme,
         });
-      };
-      try {
-        await routeCalendar(page);
-        // Settling the startup animation does not mean the saved connection has answered.
-        // Hold it until that state is drawn, as on a busy native shell.
-        await page.addInitScript(`
+        const check = async (selector: string) => {
+          const seen = await page.evaluate((selector) => {
+            const action = document.querySelector<HTMLElement>(selector)!;
+            action.scrollIntoView({ block: "nearest" });
+            action.focus();
+            const r = action.getBoundingClientRect(),
+              hit = document.elementFromPoint(
+                r.x + r.width / 2,
+                r.y + r.height / 2,
+              );
+            const rail = document.querySelector<HTMLElement>("main > .rail")!;
+            return {
+              page: document.documentElement.scrollHeight <= innerHeight,
+              sideways: document.documentElement.scrollWidth <= innerWidth,
+              rail: rail.scrollHeight <= rail.clientHeight + 1,
+              action: r.top >= 0 && r.bottom <= innerHeight,
+              hit: !!hit && action.contains(hit),
+            };
+          }, selector);
+          expect(seen).toEqual({
+            page: true,
+            sideways: true,
+            rail: true,
+            action: true,
+            hit: true,
+          });
+        };
+        try {
+          await routeCalendar(page);
+          // Settling the startup animation does not mean the saved connection has answered.
+          // Hold it until that state is drawn, as on a busy native shell.
+          await page.addInitScript(`
           let control;
           Object.defineProperty(globalThis, "__workbench", {
             configurable: true,
@@ -1134,296 +1170,318 @@ describe.skipIf(!asked)("approved layout: Cloud hosting narrow", () => {
             },
           });
         `);
-        await open(page, "", cloudBuilt);
-        await page
-          .getByText("Checking your saved setup…", { exact: true })
-          .waitFor();
-        await settled(page);
-        expect(await page.locator(".hosting input").count()).toBe(0);
-        await page.evaluate(() =>
-          globalThis.__workbench!.setAnswer("connection", {
-            mode: "value",
-            value: null,
-          }),
-        );
-        await page
-          .getByRole("heading", { name: "Set up OpenBot", exact: true })
-          .waitFor();
-        await page.getByRole("radio", { name: /^OpenBot Cloud/ }).waitFor();
-        await settled(page);
-        expect(
+          await open(page, "", cloudBuilt);
+          await page
+            .getByText("Checking your saved setup…", { exact: true })
+            .waitFor();
+          await settled(page);
+          await expectSettled(() =>
+            page.locator(".hosting input").count(),
+          ).toBe(0);
           await page.evaluate(() =>
-            [
-              ...document.querySelectorAll<HTMLInputElement>(".hosting input"),
-            ].map((x) => x.value),
-          ),
-        ).toEqual(["cloud", "business", "this-computer"]);
-        await check(".cloud-sign-in button");
-        await page
-          .getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ })
-          .click();
-        await check(".welcome .row button");
-        await page.getByRole("button", { name: "Connect to it" }).click();
-        await page
-          .getByLabel("Your company's OpenBot address", { exact: true })
-          .waitFor();
-        await check(".connect-to-openbot input");
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page
-          .getByRole("radio", { name: /^OpenBot for Business/ })
-          .click();
-        await page
-          .getByRole("button", { name: "Book a demo", exact: true })
-          .click();
-        await page.locator('iframe[title="Booking calendar"]').waitFor();
-        await check(".booking-back");
-        expect(
-          await page.evaluate(() => {
-            const frame = document
-              .querySelector<HTMLIFrameElement>(
-                'iframe[title="Booking calendar"]',
-              )!
-              .getBoundingClientRect();
-            return (
-              frame.top >= 0 &&
-              frame.bottom <= innerHeight &&
-              frame.height > 180
-            );
-          }),
-        ).toBe(true);
-      } finally {
-        await page.close();
-      }
-    }, 30000);
-});
+            globalThis.__workbench!.setAnswer("connection", {
+              mode: "value",
+              value: null,
+            }),
+          );
+          await page
+            .getByRole("heading", { name: "Set up OpenBot", exact: true })
+            .waitFor();
+          await page.getByRole("radio", { name: /^OpenBot Cloud/ }).waitFor();
+          await settled(page);
+          expect(
+            await page.evaluate(() =>
+              [
+                ...document.querySelectorAll<HTMLInputElement>(
+                  ".hosting input",
+                ),
+              ].map((x) => x.value),
+            ),
+          ).toEqual(["cloud", "business", "this-computer"]);
+          await check(".cloud-sign-in button");
+          await page
+            .getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ })
+            .click();
+          await check(".welcome .row button");
+          await page.getByRole("button", { name: "Connect to it" }).click();
+          await page
+            .getByLabel("Your company's OpenBot address", { exact: true })
+            .waitFor();
+          await check(".connect-to-openbot input");
+          await page.getByRole("button", { name: "Back", exact: true }).click();
+          await page
+            .getByRole("radio", { name: /^OpenBot for Business/ })
+            .click();
+          await page
+            .getByRole("button", { name: "Book a demo", exact: true })
+            .click();
+          await page.locator('iframe[title="Booking calendar"]').waitFor();
+          await check(".booking-back");
+          expect(
+            await page.evaluate(() => {
+              const frame = document
+                .querySelector<HTMLIFrameElement>(
+                  'iframe[title="Booking calendar"]',
+                )!
+                .getBoundingClientRect();
+              return (
+                frame.top >= 0 &&
+                frame.bottom <= innerHeight &&
+                frame.height > 180
+              );
+            }),
+          ).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 30000);
+  },
+);
 
-describe.skipIf(!asked)("the first screen while its downloads run", () => {
-  const platforms = [
-    {
-      platform: "macos",
-      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-    },
-    { platform: "linux", userAgent: "Mozilla/5.0 (X11; Linux x86_64)" },
-  ];
-  const sizes = [
-    [1000, 800],
-    [1000, 760],
-    [720, 560],
-  ] as const;
-  const windows = sizes.flatMap(([width, height]) =>
-    platforms.map((platform) => ({ width, height, ...platform })),
-  );
-  for (const { width, height, platform, userAgent } of windows) {
-    for (const colorScheme of ["light", "dark"] as const)
-      test(`at ${width}x${height}, downloads stay in the sidebar foot and Install holds its place (${platform}, ${colorScheme})`, async () => {
-        const page = await browser.newPage({
-          viewport: { width, height },
-          colorScheme,
-          userAgent,
-        });
+describe.concurrent.skipIf(!asked)(
+  "the first screen while its downloads run",
+  () => {
+    endWaitsAfterAll();
+    const platforms = [
+      {
+        platform: "macos",
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+      },
+      { platform: "linux", userAgent: "Mozilla/5.0 (X11; Linux x86_64)" },
+    ];
+    const sizes = [
+      [1000, 800],
+      [1000, 760],
+      [720, 560],
+    ] as const;
+    const windows = sizes.flatMap(([width, height]) =>
+      platforms.map((platform) => ({ width, height, ...platform })),
+    );
+    for (const { width, height, platform, userAgent } of windows) {
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`at ${width}x${height}, downloads stay in the sidebar foot and Install holds its place (${platform}, ${colorScheme})`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
+            userAgent,
+          });
+          try {
+            await open(page);
+            await page
+              .getByRole("heading", { name: "Set up OpenBot" })
+              .waitFor();
+            await page.waitForTimeout(400);
+            // The card's bottom edge: nothing under the line moves, and the card does not shrink.
+            const usage = async () => {
+              return page.evaluate(() => {
+                const sheet = document.querySelector(
+                  "main > .rail + .sheet",
+                ) as HTMLElement;
+                const foot = document.querySelector(
+                  ".rail-foot",
+                ) as HTMLElement;
+                const download = foot.querySelector(
+                  ".early-downloads",
+                ) as HTMLElement;
+                const button = [...sheet.querySelectorAll("button")].find(
+                  (button) => button.textContent === "Install",
+                );
+                const children = [...foot.children].filter(
+                  (child) => child.getBoundingClientRect().height > 0,
+                );
+                const boxes = children.map((child) =>
+                  child.getBoundingClientRect(),
+                );
+                return {
+                  sheetBottom: Math.round(sheet.getBoundingClientRect().bottom),
+                  installTop: Math.round(
+                    button?.getBoundingClientRect().top ?? -1,
+                  ),
+                  inFoot: Boolean(download),
+                  inSheet: Boolean(sheet.querySelector(".early-downloads")),
+                  overlap: boxes.some(
+                    (box, index) =>
+                      index > 0 && box.top < boxes[index - 1]!.bottom - 1,
+                  ),
+                  cut: download.scrollWidth > download.clientWidth,
+                  footBottom: foot.getBoundingClientRect().bottom,
+                  pageHeight: document.documentElement.scrollHeight,
+                };
+              });
+            };
+            const say = async (payload: Record<string, unknown>) => {
+              await page.evaluate((sent) => {
+                (
+                  globalThis as unknown as {
+                    __fake: { emit: (name: string, payload: unknown) => void };
+                  }
+                ).__fake.emit("setup:downloads", sent);
+              }, payload);
+              await page.waitForTimeout(300);
+            };
+            const GB = 1_000_000_000;
+            const seen: Array<[string, Awaited<ReturnType<typeof usage>>]> = [
+              ["nothing yet", await usage()],
+            ];
+            for (const [state, payload] of [
+              ["starting", { state: "downloading", bytes: 0 }],
+              [
+                "downloading",
+                {
+                  state: "downloading",
+                  bytes: 0.15 * GB,
+                  size: 0.31 * GB,
+                  bytesPerSecond: 9_000_000,
+                },
+              ],
+              ["done", { state: "done", bytes: 0.31 * GB, size: 0.31 * GB }],
+              ["failed", { state: "failed", bytes: 0.2 * GB, size: 0.31 * GB }],
+              [
+                "short of disk",
+                {
+                  state: "short",
+                  bytes: 0,
+                  free: 14.6 * GB,
+                  needed: 44.3 * GB,
+                  moveTo: "F:",
+                },
+              ],
+            ] as const) {
+              await say(payload);
+              seen.push([state, await usage()]);
+              if (state === "downloading" && process.env.OPENBOT_APP_SHOTS)
+                await page.screenshot({
+                  path: `${process.env.OPENBOT_APP_SHOTS}/welcome-download-${width}x${height}-${platform}-${colorScheme}.png`,
+                });
+            }
+            const first = seen[0]?.[1];
+            expect(first?.installTop).toBeGreaterThan(0);
+            for (const [state, current] of seen) {
+              expect(current.sheetBottom).toBe(first?.sheetBottom);
+              expect(current.installTop).toBe(first?.installTop);
+              expect(current.inFoot).toBe(true);
+              expect(current.inSheet).toBe(false);
+              expect(current.overlap).toBe(false);
+              expect(current.cut).toBe(false);
+              // A short disk adds its move action and warning; the sidebar scrolls to read them.
+              if (state !== "short of disk")
+                expect(current.footBottom).toBeLessThanOrEqual(height);
+              expect(current.pageHeight).toBeLessThanOrEqual(height);
+            }
+            const move = page.getByRole("button", {
+              name: "Move OpenBot's storage to F:",
+            });
+            await page.evaluate(() => {
+              const button = [
+                ...document.querySelectorAll(".rail-foot button"),
+              ].find((button) =>
+                button.textContent?.includes("Move OpenBot's storage"),
+              );
+              button?.scrollIntoView({ block: "center" });
+            });
+            const moveBox = await steadyBox(move);
+            expect(moveBox).not.toBeNull();
+            if (moveBox) {
+              expect(moveBox.x).toBeGreaterThanOrEqual(0);
+              expect(moveBox.y).toBeGreaterThanOrEqual(0);
+              expect(moveBox.y + moveBox.height).toBeLessThanOrEqual(height);
+              const railBox = await steadyBox(page.locator("main > .rail"));
+              expect(moveBox.x + moveBox.width).toBeLessThanOrEqual(
+                (railBox?.x ?? 0) + (railBox?.width ?? 0),
+              );
+            }
+            if (process.env.OPENBOT_APP_SHOTS)
+              await page.screenshot({
+                path: `${process.env.OPENBOT_APP_SHOTS}/welcome-move-${width}x${height}-${platform}-${colorScheme}.png`,
+              });
+            await move.click();
+            await page
+              .getByText(
+                "OpenBot's storage is on F: now. OpenBot checks the free space again.",
+              )
+              .waitFor();
+          } finally {
+            await page.close();
+          }
+        }, 30_000);
+    }
+  },
+);
+
+describe.concurrent.skipIf(!asked)(
+  "the AI step while OpenBot installs behind it",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, the form does not move and the page does not grow as the download comes and goes`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
         try {
           await open(page);
-          await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-          await page.waitForTimeout(400);
-          // The card's bottom edge: nothing under the line moves, and the card does not shrink.
-          const usage = async () => {
-            return page.evaluate(() => {
-              const sheet = document.querySelector(
-                "main > .rail + .sheet",
-              ) as HTMLElement;
-              const foot = document.querySelector(".rail-foot") as HTMLElement;
-              const download = foot.querySelector(
-                ".early-downloads",
-              ) as HTMLElement;
-              const button = [...sheet.querySelectorAll("button")].find(
-                (button) => button.textContent === "Install",
-              );
-              const children = [...foot.children].filter(
-                (child) => child.getBoundingClientRect().height > 0,
-              );
-              const boxes = children.map((child) =>
-                child.getBoundingClientRect(),
-              );
-              return {
-                sheetBottom: Math.round(sheet.getBoundingClientRect().bottom),
-                installTop: Math.round(
-                  button?.getBoundingClientRect().top ?? -1,
-                ),
-                inFoot: Boolean(download),
-                inSheet: Boolean(sheet.querySelector(".early-downloads")),
-                overlap: boxes.some(
-                  (box, index) =>
-                    index > 0 && box.top < boxes[index - 1]!.bottom - 1,
-                ),
-                cut: download.scrollWidth > download.clientWidth,
-                footBottom: foot.getBoundingClientRect().bottom,
-                pageHeight: document.documentElement.scrollHeight,
-              };
-            });
-          };
-          const say = async (payload: Record<string, unknown>) => {
-            await page.evaluate((sent) => {
-              (
-                globalThis as unknown as {
-                  __fake: { emit: (name: string, payload: unknown) => void };
-                }
-              ).__fake.emit("setup:downloads", sent);
-            }, payload);
-            await page.waitForTimeout(300);
-          };
-          const GB = 1_000_000_000;
-          const seen: Array<[string, Awaited<ReturnType<typeof usage>>]> = [
-            ["nothing yet", await usage()],
-          ];
-          for (const [state, payload] of [
-            ["starting", { state: "downloading", bytes: 0 }],
-            [
-              "downloading",
-              {
-                state: "downloading",
-                bytes: 0.15 * GB,
-                size: 0.31 * GB,
-                bytesPerSecond: 9_000_000,
-              },
-            ],
-            ["done", { state: "done", bytes: 0.31 * GB, size: 0.31 * GB }],
-            ["failed", { state: "failed", bytes: 0.2 * GB, size: 0.31 * GB }],
-            [
-              "short of disk",
-              {
-                state: "short",
-                bytes: 0,
-                free: 14.6 * GB,
-                needed: 44.3 * GB,
-                moveTo: "F:",
-              },
-            ],
-          ] as const) {
-            await say(payload);
-            seen.push([state, await usage()]);
-            if (state === "downloading" && process.env.OPENBOT_APP_SHOTS)
-              await page.screenshot({
-                path: `${process.env.OPENBOT_APP_SHOTS}/welcome-download-${width}x${height}-${platform}-${colorScheme}.png`,
-              });
-          }
-          const first = seen[0]?.[1];
-          expect(first?.installTop).toBeGreaterThan(0);
-          for (const [state, current] of seen) {
-            expect(current.sheetBottom).toBe(first?.sheetBottom);
-            expect(current.installTop).toBe(first?.installTop);
-            expect(current.inFoot).toBe(true);
-            expect(current.inSheet).toBe(false);
-            expect(current.overlap).toBe(false);
-            expect(current.cut).toBe(false);
-            // A short disk adds its move action and warning; the sidebar scrolls to read them.
-            if (state !== "short of disk")
-              expect(current.footBottom).toBeLessThanOrEqual(height);
-            expect(current.pageHeight).toBeLessThanOrEqual(height);
-          }
-          const move = page.getByRole("button", {
-            name: "Move OpenBot's storage to F:",
-          });
-          await page.evaluate(() => {
-            const button = [
-              ...document.querySelectorAll(".rail-foot button"),
-            ].find((button) =>
-              button.textContent?.includes("Move OpenBot's storage"),
-            );
-            button?.scrollIntoView({ block: "center" });
-          });
-          const moveBox = await move.boundingBox();
-          expect(moveBox).not.toBeNull();
-          if (moveBox) {
-            expect(moveBox.x).toBeGreaterThanOrEqual(0);
-            expect(moveBox.y).toBeGreaterThanOrEqual(0);
-            expect(moveBox.y + moveBox.height).toBeLessThanOrEqual(height);
-            const railBox = await page.locator("main > .rail").boundingBox();
-            expect(moveBox.x + moveBox.width).toBeLessThanOrEqual(
-              (railBox?.x ?? 0) + (railBox?.width ?? 0),
-            );
-          }
-          if (process.env.OPENBOT_APP_SHOTS)
-            await page.screenshot({
-              path: `${process.env.OPENBOT_APP_SHOTS}/welcome-move-${width}x${height}-${platform}-${colorScheme}.png`,
-            });
-          await move.click();
           await page
-            .getByText(
-              "OpenBot's storage is on F: now. OpenBot checks the free space again.",
-            )
+            .getByRole("button", { name: "Install", exact: true })
+            .click();
+          await page
+            .getByRole("heading", { name: "Connect your AI" })
             .waitFor();
+          await page.getByText("Any OpenAI-compatible endpoint").click();
+          await page.getByLabel("Base URL", { exact: true }).waitFor();
+          // The entrance animation settles before anything is measured.
+          await page.waitForTimeout(600);
+          const before = await measure(page);
+          expect(before.field).toBeGreaterThan(0);
+
+          // The rest of OpenBot starts downloading, while the person types in the form.
+          await page.evaluate(() => {
+            (
+              globalThis as unknown as { __fake: { download: unknown } }
+            ).__fake.download = { done: 400_000_000, total: 1_600_000_000 };
+          });
+          await page.getByText("400.0 MB of 1.6 GB").waitFor();
+          expect(await measure(page)).toEqual(before);
+
+          // The download ends.
+          await page.evaluate(() => {
+            (
+              globalThis as unknown as { __fake: { download: unknown } }
+            ).__fake.download = null;
+          });
+          await page
+            .getByText("400.0 MB of 1.6 GB")
+            .waitFor({ state: "hidden" });
+          expect(await measure(page)).toEqual(before);
+
+          // Everything is installed, and the row says so.
+          await page.evaluate(() =>
+            (
+              globalThis as unknown as { __fake: { finishSetUp: () => void } }
+            ).__fake.finishSetUp(),
+          );
+          await page.getByText("OpenBot is installed").waitFor();
+          expect(await measure(page)).toEqual(before);
         } finally {
           await page.close();
         }
       }, 30_000);
-  }
-});
-
-describe.skipIf(!asked)("the AI step while OpenBot installs behind it", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, the form does not move and the page does not grow as the download comes and goes`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      try {
-        await open(page);
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
-        await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
-        await page.getByText("Any OpenAI-compatible endpoint").click();
-        await page.getByLabel("Base URL", { exact: true }).waitFor();
-        // The entrance animation settles before anything is measured.
-        await page.waitForTimeout(600);
-        const before = await measure(page);
-        expect(before.field).toBeGreaterThan(0);
-
-        // The rest of OpenBot starts downloading, while the person types in the form.
-        await page.evaluate(() => {
-          (
-            globalThis as unknown as { __fake: { download: unknown } }
-          ).__fake.download = { done: 400_000_000, total: 1_600_000_000 };
-        });
-        await page.getByText("400.0 MB of 1.6 GB").waitFor();
-        expect(await measure(page)).toEqual(before);
-
-        // The download ends.
-        await page.evaluate(() => {
-          (
-            globalThis as unknown as { __fake: { download: unknown } }
-          ).__fake.download = null;
-        });
-        await page.getByText("400.0 MB of 1.6 GB").waitFor({ state: "hidden" });
-        expect(await measure(page)).toEqual(before);
-
-        // Everything is installed, and the row says so.
-        await page.evaluate(() =>
-          (
-            globalThis as unknown as { __fake: { finishSetUp: () => void } }
-          ).__fake.finishSetUp(),
-        );
-        await page.getByText("OpenBot is installed").waitFor();
-        expect(await measure(page)).toEqual(before);
-      } finally {
-        await page.close();
-      }
-    }, 30_000);
-  }
-});
+    }
+  },
+);
 
 /** Where the step's heading and its first row are: what a person is reading. */
 async function anchors(page: Page) {
-  const heading = await page
-    // Only the Start that updates OpenBot (`#start`) asks.
-    .getByRole("heading", { name: "Updating OpenBot" })
-    .boundingBox();
-  const first = await page
-    .getByRole("listitem", { name: "Setting up OpenBot" })
-    .boundingBox();
-  const journey = await page.locator(".journey").boundingBox();
-  const bar = await page.locator(".journey progress").boundingBox();
-  const time = await page.locator(".journey-time").boundingBox();
+  const heading = await steadyBox(
+    page
+      // Only the Start that updates OpenBot (`#start`) asks.
+      .getByRole("heading", { name: "Updating OpenBot" }),
+  );
+  const first = await steadyBox(
+    page.getByRole("listitem", { name: "Setting up OpenBot" }),
+  );
+  const journey = await steadyBox(page.locator(".journey"));
+  const bar = await steadyBox(page.locator(".journey progress"));
+  const time = await steadyBox(page.locator(".journey-time"));
   expect(first).not.toBeNull();
   expect(journey).not.toBeNull();
   expect(bar).not.toBeNull();
@@ -1444,83 +1502,91 @@ async function anchors(page: Page) {
  * the Start journey's: its download's measure sits on the journey's time line, so neither the
  * heading nor the rows move as it comes and goes.
  */
-describe.skipIf(!asked)("the Start screen while OpenBot updates", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, nothing on screen moves as the update and its download come and go`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      try {
-        await open(page, "#start");
-        await page.locator(".cannot-cancel").waitFor();
-        await page.locator(".journey").waitFor();
-        await page.waitForTimeout(600);
-        const before = await anchors(page);
-        expect(before.heading).toBeGreaterThan(0);
-        const said = page.locator(".journey-said");
-        const time = page.locator(".journey-time");
+describe.concurrent.skipIf(!asked)(
+  "the Start screen while OpenBot updates",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, nothing on screen moves as the update and its download come and go`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
+        try {
+          await open(page, "#start");
+          await page.locator(".cannot-cancel").waitFor();
+          await page.locator(".journey").waitFor();
+          await page.waitForTimeout(600);
+          const before = await anchors(page);
+          expect(before.heading).toBeGreaterThan(0);
+          const said = page.locator(".journey-said");
+          const time = page.locator(".journey-time");
 
-        const emit = (payload: Record<string, unknown>) =>
-          page.evaluate(
-            (sent) =>
-              (
-                globalThis as unknown as {
-                  __fake: { emit: (name: string, payload: unknown) => void };
-                }
-              ).__fake.emit("setup:progress", sent),
-            payload,
+          const emit = (payload: Record<string, unknown>) =>
+            page.evaluate(
+              (sent) =>
+                (
+                  globalThis as unknown as {
+                    __fake: { emit: (name: string, payload: unknown) => void };
+                  }
+                ).__fake.emit("setup:progress", sent),
+              payload,
+            );
+          // The update begins: the journey says so.
+          await emit({
+            step: "release",
+            ok: true,
+            running: true,
+            detail: "Downloading the update.",
+          });
+          await page
+            .locator(".journey-said", { hasText: "Downloading the update" })
+            .waitFor();
+          expect(await anchors(page)).toEqual(before);
+          const lines = await steadyBox(time);
+          // Its download, measured on the journey's time line, and one bar on the screen.
+          await emit({
+            step: "images",
+            ok: true,
+            running: true,
+            detail: "Downloading local software.",
+            downloads: {
+              done: 1,
+              total: 5,
+              bytes: 100_000_000,
+              size: 944_200_000,
+            },
+          });
+          await page
+            .getByText("100.0 MB of 944.2 MB", { exact: false })
+            .waitFor();
+          expect(await anchors(page)).toEqual(before);
+          expect((await steadyBox(time))?.height).toBe(lines?.height);
+          await expectSettled(() => page.getByRole("progressbar").count()).toBe(
+            1,
           );
-        // The update begins: the journey says so.
-        await emit({
-          step: "release",
-          ok: true,
-          running: true,
-          detail: "Downloading the update.",
-        });
-        await page
-          .locator(".journey-said", { hasText: "Downloading the update" })
-          .waitFor();
-        expect(await anchors(page)).toEqual(before);
-        const lines = await time.boundingBox();
-        // Its download, measured on the journey's time line, and one bar on the screen.
-        await emit({
-          step: "images",
-          ok: true,
-          running: true,
-          detail: "Downloading local software.",
-          downloads: {
-            done: 1,
-            total: 5,
-            bytes: 100_000_000,
-            size: 944_200_000,
-          },
-        });
-        await page
-          .getByText("100.0 MB of 944.2 MB", { exact: false })
-          .waitFor();
-        expect(await anchors(page)).toEqual(before);
-        expect((await time.boundingBox())?.height).toBe(lines?.height);
-        expect(await page.getByRole("progressbar").count()).toBe(1);
-        // The download ends, and its measure goes.
-        await emit({
-          step: "images",
-          ok: true,
-          running: false,
-          detail: "Local software is downloaded (5/5).",
-        });
-        await page
-          .getByText("100.0 MB of 944.2 MB", { exact: false })
-          .waitFor({ state: "hidden" });
-        expect(await anchors(page)).toEqual(before);
-        // Its download done, the update is on to installing what it downloaded.
-        expect(await said.textContent()).toBe("Installing the update");
-      } finally {
-        await page.close();
-      }
-    }, 30_000);
-  }
-});
+          // The download ends, and its measure goes.
+          await emit({
+            step: "images",
+            ok: true,
+            running: false,
+            detail: "Local software is downloaded (5/5).",
+          });
+          await page
+            .getByText("100.0 MB of 944.2 MB", { exact: false })
+            .waitFor({ state: "hidden" });
+          expect(await anchors(page)).toEqual(before);
+          // Its download done, the update is on to installing what it downloaded.
+          await expectSettled(() => said.textContent()).toBe(
+            "Installing the update",
+          );
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+  },
+);
 
 /*
  * David's decision for 1.0.2: on a Mac whose own Podman OpenBot can't use, the account step says
@@ -1528,100 +1594,109 @@ describe.skipIf(!asked)("the Start screen while OpenBot updates", () => {
  * background row are all in the window at the setup window's sizes, without the page growing.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each size for a look.
  */
-describe.skipIf(!asked)("the offer to pause the person's Podman", () => {
-  for (const [width, height] of [
-    [1016, 839],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, the offer and its button are in the window`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      try {
-        await open(page, "#pause-podman");
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
-        await page
-          .getByRole("heading", { name: "Setting up this computer" })
-          .waitFor();
-        const card = page.getByRole("region", {
-          name: "OpenBot needs its own Podman",
-        });
-        await card.waitFor();
-        await page.waitForTimeout(400);
-        const button = page.getByRole("button", { name: "Pause my Podman" });
-        const box = await button.boundingBox();
-        const behind = page.getByRole("listitem", {
-          name: "Preparing OpenBot",
-        });
-        const foot = await page
-          .locator(".account-layout .setup-body")
-          .boundingBox();
-        expect(box).not.toBeNull();
-        expect(foot).not.toBeNull();
-        if (box && foot) {
-          // In the window, and inside the account step's scrollable body: seen at 720x560, cut in half.
-          expect(box.y).toBeGreaterThanOrEqual(0);
-          expect(box.y + box.height).toBeLessThanOrEqual(foot.y + foot.height);
-          expect(box.x + box.width).toBeLessThanOrEqual(width);
-        }
-        expect(await behind.textContent()).toContain(
-          "Waiting for you to pause your Podman.",
-        );
-        expect(
-          await page.evaluate(() => ({
-            page: document.documentElement.scrollHeight,
-            window: window.innerHeight,
-          })),
-        ).toEqual({ page: height, window: height });
-        const shots = process.env.OPENBOT_APP_SHOTS;
-        if (shots)
-          await page.screenshot({
-            path: `${shots}/pause-podman-${width}x${height}.png`,
+describe.concurrent.skipIf(!asked)(
+  "the offer to pause the person's Podman",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1016, 839],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, the offer and its button are in the window`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
+        try {
+          await open(page, "#pause-podman");
+          await page
+            .getByRole("button", { name: "Install", exact: true })
+            .click();
+          await page
+            .getByRole("heading", { name: "Setting up this computer" })
+            .waitFor();
+          const card = page.getByRole("region", {
+            name: "OpenBot needs its own Podman",
           });
-        expect(
-          await page.evaluate(() => {
-            const button = [
-              ...document.querySelectorAll<HTMLButtonElement>("button"),
-            ].find(
-              (button) => button.textContent?.trim() === "Pause my Podman",
-            )!;
-            button.focus();
-            const b = button.getBoundingClientRect();
-            const hit = document.elementFromPoint(
-              b.x + b.width / 2,
-              b.y + b.height / 2,
+          await card.waitFor();
+          await page.waitForTimeout(400);
+          const button = page.getByRole("button", { name: "Pause my Podman" });
+          const box = await steadyBox(button);
+          const behind = page.getByRole("listitem", {
+            name: "Preparing OpenBot",
+          });
+          const foot = await steadyBox(
+            page.locator(".account-layout .setup-body"),
+          );
+          expect(box).not.toBeNull();
+          expect(foot).not.toBeNull();
+          if (box && foot) {
+            // In the window, and inside the account step's scrollable body: seen at 720x560, cut in half.
+            expect(box.y).toBeGreaterThanOrEqual(0);
+            expect(box.y + box.height).toBeLessThanOrEqual(
+              foot.y + foot.height,
             );
-            return (
-              document.activeElement === button && !!hit && button.contains(hit)
-            );
-          }),
-        ).toBe(true);
-        if (width === 720) await page.keyboard.press("Enter");
-        else await button.click();
-        expect(
-          await page.evaluate(() =>
-            (
-              globalThis as unknown as { __fake: { calls: string[] } }
-            ).__fake.calls.filter((call) => call === "allow_pause_podman"),
-          ),
-        ).toEqual(["allow_pause_podman"]);
-      } finally {
-        await page.close();
-      }
-    }, 30_000);
-  }
-});
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+          }
+          await expectSettled(() => behind.textContent()).toContain(
+            "Waiting for you to pause your Podman.",
+          );
+          expect(
+            await page.evaluate(() => ({
+              page: document.documentElement.scrollHeight,
+              window: window.innerHeight,
+            })),
+          ).toEqual({ page: height, window: height });
+          const shots = process.env.OPENBOT_APP_SHOTS;
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/pause-podman-${width}x${height}.png`,
+            });
+          expect(
+            await page.evaluate(() => {
+              const button = [
+                ...document.querySelectorAll<HTMLButtonElement>("button"),
+              ].find(
+                (button) => button.textContent?.trim() === "Pause my Podman",
+              )!;
+              button.focus();
+              const b = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                b.x + b.width / 2,
+                b.y + b.height / 2,
+              );
+              return (
+                document.activeElement === button &&
+                !!hit &&
+                button.contains(hit)
+              );
+            }),
+          ).toBe(true);
+          if (width === 720) await page.keyboard.press("Enter");
+          else await button.click();
+          expect(
+            await page.evaluate(() =>
+              (
+                globalThis as unknown as { __fake: { calls: string[] } }
+              ).__fake.calls.filter((call) => call === "allow_pause_podman"),
+            ),
+          ).toEqual(["allow_pause_podman"]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+  },
+);
 
-describe.skipIf(!asked)("restored provider focus", () => {
+describe.concurrent.skipIf(!asked)("restored provider focus", () => {
+  endWaitsAfterAll();
   test("at 720x560, Change and Escape reveal the whole previous provider and reselection reveals the form start", async () => {
     const page = await browser.newPage({
       viewport: { width: 720, height: 560 },
     });
     try {
       await toTheAiStep(page);
-      const heading = await page
-        .getByRole("heading", { name: "Connect your AI" })
-        .boundingBox();
+      const heading = await steadyBox(
+        page.getByRole("heading", { name: "Connect your AI" }),
+      );
       await page.getByText("Any OpenAI-compatible endpoint").click();
       await page.getByLabel("Base URL", { exact: true }).waitFor();
       for (const key of ["Enter", "Escape", "Enter", "Escape"]) {
@@ -1668,9 +1743,9 @@ describe.skipIf(!asked)("restored provider focus", () => {
           overflow: false,
         });
         expect(
-          await page
-            .getByRole("heading", { name: "Connect your AI" })
-            .boundingBox(),
+          await steadyBox(
+            page.getByRole("heading", { name: "Connect your AI" }),
+          ),
         ).toEqual(heading);
         // Space activates the restored radio without a pointer scrolling it for us.
         await page.keyboard.press("Space");
@@ -1692,9 +1767,9 @@ describe.skipIf(!asked)("restored provider focus", () => {
           }),
         ).toEqual({ atStart: true, firstFieldWhole: true });
         expect(
-          await page
-            .getByRole("heading", { name: "Connect your AI" })
-            .boundingBox(),
+          await steadyBox(
+            page.getByRole("heading", { name: "Connect your AI" }),
+          ),
         ).toEqual(heading);
       }
     } finally {
@@ -1731,105 +1806,111 @@ const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
  * scrolling just the body's bottom padding is harmless. The rest come after Show more, and scroll
  * into view the same way.
  */
-describe.skipIf(!asked)("Connect your AI with every provider", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [1000, 600],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, the authentication body is the one scroll area, and every provider is in view or plainly scrolls into view`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      try {
-        await toTheAiStep(page);
-        const look = () =>
-          page.evaluate(() => {
-            const sheet = document.querySelector(
-              "main > .sheet",
-            ) as HTMLElement;
-            const foot = sheet.querySelector(".step-footer") as HTMLElement;
-            const top = sheet.getBoundingClientRect().top;
-            const footTop = foot.getBoundingClientRect().top;
-            const scrolling = [...document.querySelectorAll("*")]
-              .filter((element) => {
-                const { overflowY } = getComputedStyle(element);
-                return (
-                  /auto|scroll/.test(overflowY) &&
-                  element.scrollHeight > element.clientHeight + 1
+describe.concurrent.skipIf(!asked)(
+  "Connect your AI with every provider",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [1000, 600],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, the authentication body is the one scroll area, and every provider is in view or plainly scrolls into view`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
+        try {
+          await toTheAiStep(page);
+          const look = () =>
+            page.evaluate(() => {
+              const sheet = document.querySelector(
+                "main > .sheet",
+              ) as HTMLElement;
+              const foot = sheet.querySelector(".step-footer") as HTMLElement;
+              const top = sheet.getBoundingClientRect().top;
+              const footTop = foot.getBoundingClientRect().top;
+              const scrolling = [...document.querySelectorAll("*")]
+                .filter((element) => {
+                  const { overflowY } = getComputedStyle(element);
+                  return (
+                    /auto|scroll/.test(overflowY) &&
+                    element.scrollHeight > element.clientHeight + 1
+                  );
+                })
+                .map((element) => element.className);
+              const body = sheet.querySelector<HTMLElement>(".setup-body")!;
+              const tiles = [
+                ...sheet.querySelectorAll("fieldset.providers .tile"),
+              ].map((tile) => {
+                const box = tile.getBoundingClientRect();
+                const at = document.elementFromPoint(
+                  box.left + box.width / 2,
+                  box.top + box.height / 2,
                 );
-              })
-              .map((element) => element.className);
-            const body = sheet.querySelector<HTMLElement>(".setup-body")!;
-            const tiles = [
-              ...sheet.querySelectorAll("fieldset.providers .tile"),
-            ].map((tile) => {
-              const box = tile.getBoundingClientRect();
-              const at = document.elementFromPoint(
-                box.left + box.width / 2,
-                box.top + box.height / 2,
-              );
+                return {
+                  name: tile.querySelector(".tile-name")?.textContent ?? "",
+                  // Whole, above the foot, and nothing over it.
+                  shown:
+                    box.top >= top - 1 &&
+                    box.bottom <= footTop + 1 &&
+                    Boolean(at && tile.contains(at)),
+                };
+              });
               return {
-                name: tile.querySelector(".tile-name")?.textContent ?? "",
-                // Whole, above the foot, and nothing over it.
-                shown:
-                  box.top >= top - 1 &&
-                  box.bottom <= footTop + 1 &&
-                  Boolean(at && tile.contains(at)),
+                scrolling,
+                goesOn:
+                  body.scrollHeight - body.scrollTop > body.clientHeight + 1,
+                tiles,
               };
             });
-            return {
-              scrolling,
-              goesOn:
-                body.scrollHeight - body.scrollTop > body.clientHeight + 1,
-              tiles,
-            };
+          const first = await look();
+          expect(first.tiles.map((tile) => tile.name)).toEqual(PROVIDERS_FIRST);
+          if (height >= 800) {
+            // The flexible body may scroll its bottom padding; the six first still show whole.
+            expect(first.tiles).toEqual(
+              PROVIDERS_FIRST.map((name) => ({ name, shown: true })),
+            );
+            expect(first.scrolling.every((name) => name === "setup-body")).toBe(
+              true,
+            );
+          }
+          // Show more adds the rest after the six. From the top of the list, a wheel over it scrolls
+          // the body, and brings every provider into view.
+          await page
+            .getByRole("button", { name: "Show more", exact: true })
+            .click();
+          await settled(page);
+          await page.evaluate(() => {
+            document.querySelector<HTMLElement>(
+              ".provider-layout .setup-body",
+            )!.scrollTop = 0;
           });
-        const first = await look();
-        expect(first.tiles.map((tile) => tile.name)).toEqual(PROVIDERS_FIRST);
-        if (height >= 800) {
-          // The flexible body may scroll its bottom padding; the six first still show whole.
-          expect(first.tiles).toEqual(
-            PROVIDERS_FIRST.map((name) => ({ name, shown: true })),
-          );
-          expect(first.scrolling.every((name) => name === "setup-body")).toBe(
+          await settled(page);
+          let now = await look();
+          expect(now.tiles.map((tile) => tile.name)).toEqual(PROVIDERS);
+          expect(now.scrolling.every((name) => name === "setup-body")).toBe(
             true,
           );
+          const seen = new Set(
+            now.tiles.filter((tile) => tile.shown).map((tile) => tile.name),
+          );
+          await page.mouse.move(width / 2, height / 3);
+          for (let turn = 0; turn < 16 && now.goesOn; turn += 1) {
+            await page.mouse.wheel(0, 90);
+            await page.waitForTimeout(150);
+            now = await look();
+            for (const tile of now.tiles) if (tile.shown) seen.add(tile.name);
+            expect(now.scrolling).toEqual(["setup-body"]);
+          }
+          expect([...seen].sort()).toEqual([...PROVIDERS].sort());
+          // At the end of the body, the last provider is whole and no further content remains.
+          expect(now.goesOn).toBe(false);
+          expect(now.tiles[now.tiles.length - 1]?.shown).toBe(true);
+        } finally {
+          await page.close();
         }
-        // Show more adds the rest after the six. From the top of the list, a wheel over it scrolls
-        // the body, and brings every provider into view.
-        await page
-          .getByRole("button", { name: "Show more", exact: true })
-          .click();
-        await settled(page);
-        await page.evaluate(() => {
-          document.querySelector<HTMLElement>(
-            ".provider-layout .setup-body",
-          )!.scrollTop = 0;
-        });
-        await settled(page);
-        let now = await look();
-        expect(now.tiles.map((tile) => tile.name)).toEqual(PROVIDERS);
-        expect(now.scrolling.every((name) => name === "setup-body")).toBe(true);
-        const seen = new Set(
-          now.tiles.filter((tile) => tile.shown).map((tile) => tile.name),
-        );
-        await page.mouse.move(width / 2, height / 3);
-        for (let turn = 0; turn < 16 && now.goesOn; turn += 1) {
-          await page.mouse.wheel(0, 90);
-          await page.waitForTimeout(150);
-          now = await look();
-          for (const tile of now.tiles) if (tile.shown) seen.add(tile.name);
-          expect(now.scrolling).toEqual(["setup-body"]);
-        }
-        expect([...seen].sort()).toEqual([...PROVIDERS].sort());
-        // At the end of the body, the last provider is whole and no further content remains.
-        expect(now.goesOn).toBe(false);
-        expect(now.tiles[now.tiles.length - 1]?.shown).toBe(true);
-      } finally {
-        await page.close();
-      }
-    }, 30_000);
-  }
-});
+      }, 30_000);
+    }
+  },
+);
 
 /*
  * David's decision of 2026-12-09: "Connect your AI" lists OpenAI, Anthropic, Google Gemini, xAI,
@@ -1840,9 +1921,10 @@ describe.skipIf(!asked)("Connect your AI with every provider", () => {
  * `OPENBOT_APP_ENGINE=webkit` too, the engine the Mac window draws with.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each state.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "Connect your AI: the six first, then Show more",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     for (const [width, height] of [
       [1000, 800],
@@ -1971,11 +2053,11 @@ describe.skipIf(!asked)(
               .waitFor();
             await settled(page);
             await shot("openrouter");
-            expect(
-              await page.getByLabel("Base URL", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Base URL", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("link", { name: "Get an OpenRouter API key" })
                 .count(),
             ).toBe(1);
@@ -2001,8 +2083,8 @@ describe.skipIf(!asked)(
                   document.querySelector<HTMLInputElement>("#model")?.value,
               })),
             ).toEqual({ address: "http://localhost:4000/v1", model: "" });
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByLabel("LiteLLM API key, if it needs one", { exact: true })
                 .count(),
             ).toBe(1);
@@ -2031,14 +2113,14 @@ describe.skipIf(!asked)(
               .fill("ABSK-synthetic-bedrock-key");
             await settled(page);
             await shot("bedrock");
-            expect(
-              await page.getByLabel("Base URL", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Base URL", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Model name", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByLabel("Model name", { exact: true }).count(),
             ).toBe(0);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("link", { name: "Get an Amazon Bedrock API key" })
                 .count(),
             ).toBe(1);
@@ -2063,7 +2145,8 @@ describe.skipIf(!asked)(
  * from Sign in with ChatGPT is, and the step names the Bot it runs on.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
-describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
+describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const) {
     test(`an earlier version's ChatGPT sign-in is asked for again, with one press (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -2086,18 +2169,16 @@ describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
           .waitFor({ state: "visible" });
         // One press: the sign-in itself. Nothing offers the saved one, and nothing says it will be
         // checked at Start.
-        expect(
-          await page
-            .getByRole("button", { name: "Sign in with OpenAI" })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Sign in with OpenAI" }).count(),
         ).toBe(1);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("button", { name: "Use a saved ChatGPT sign-in" })
             .count(),
         ).toBe(0);
-        expect(
-          await page.getByText("will be checked when you start").count(),
+        await expectSettled(() =>
+          page.getByText("will be checked when you start").count(),
         ).toBe(0);
       } finally {
         await page.close();
@@ -2117,8 +2198,8 @@ describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
             path: `${shots}/chatgpt-saved-sign-in-${colorScheme}.png`,
           });
         await page.getByText("Your Bot will use OpenAI Agents SDK.").waitFor();
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByText("ChatGPT's sign-in has changed", { exact: false })
             .count(),
         ).toBe(0);
@@ -2144,9 +2225,10 @@ describe.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
  * with it there. Run with `OPENBOT_APP_ENGINE=webkit` too, the engine the Mac window draws with: CI
  * does. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each tab, light and dark.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "Connect your AI: the key field and the tab row",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const KEY = `sk-ant-api03-${"x".repeat(96)}`;
     const FAILED =
@@ -2208,7 +2290,7 @@ describe.skipIf(!asked)(
           };
           const row = async () => {
             await settled(page);
-            return page.locator(".chosen-provider > .segmented").boundingBox();
+            return steadyBox(page.locator(".chosen-provider > .segmented"));
           };
           try {
             await toAnthropic(page);
@@ -2423,9 +2505,10 @@ describe.skipIf(!asked)(
  * "Step 3 of 4 · 4m 18s elapsed" badge. Its name is whole now, the badge on a line of its own, and
  * the row fits the height the sidebar's foot holds in every state, the foot where it was.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the background row's name beside minutes of install",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [1000, 800],
@@ -2495,9 +2578,10 @@ describe.skipIf(!asked)(
  * take room, the row and the step's providers must stay where they were. At1000x700 the
  * catalogue scrolls while the selected authentication panel fits, exercising scrollbar removal.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "with scrollbars that take room, as Windows draws them",
   () => {
+    endWaitsAfterAll();
     test("at 1000x700, the background row and the providers hold still as the page's scrollbar comes and goes", async () => {
       // Its own browser for the scrollbars, launched once and never closed (see sharedChromium).
       const drawn = await sharedChromium(
@@ -2584,113 +2668,16 @@ describe.skipIf(!asked)(
  * choice sits in its own footer now and holds its place for the whole step.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the step's first and last moments at each size.
  */
-describe.skipIf(!asked)("Finishing setup's usage data choice", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const) {
-    test(`at ${width}x${height}, holds its place from the step's first row to its last, and unticks where it was`, async () => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      try {
-        await toTheAiStep(page);
-        await page.getByText("Anthropic", { exact: true }).click();
-        await page
-          .getByRole("tab", { name: "Use an API key", exact: true })
-          .click();
-        await page
-          .getByLabel("Anthropic API key", { exact: true })
-          .fill("a-key-for-this-test");
-        await page
-          .getByRole("button", { name: "Continue", exact: true })
-          .click();
-        await page.getByRole("heading", { name: "Finishing setup" }).waitFor();
-        const box = page.getByRole("checkbox");
-        await box.waitFor();
-        // The entrance animation settles before anything is measured.
-        await page.waitForTimeout(600);
-        /** Where the checkbox is in the window, and whether a click at its middle reaches it. */
-        const where = async () => {
-          const at = await box.boundingBox();
-          const reached = await page.evaluate(() => {
-            const found = document.querySelector(
-              '.usage-choice input[type="checkbox"]',
-            ) as HTMLInputElement;
-            const rect = found.getBoundingClientRect();
-            return (
-              document.elementFromPoint(
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-              ) === found
-            );
-          });
-          return { x: at?.x, y: at?.y, reached };
-        };
-        const rows = () =>
-          page.locator(".finishing-layout .steps > .step").count();
-        const shots = process.env.OPENBOT_APP_SHOTS;
-        const keep = async (moment: string) => {
-          if (shots)
-            await page.screenshot({
-              path: `${shots}/finishing-setup-${moment}-${width}x${height}.png`,
-            });
-        };
-
-        // The step's first moment: one current journey, setting up, and the choice already there to click.
-        await page.locator(".journey").waitFor();
-        const first = await where();
-        expect(await rows()).toBe(0);
-        expect(first.y).toBeGreaterThan(0);
-        expect(first.reached).toBe(true);
-        await keep("first-row");
-
-        // Setting up ends, and the rest of the rows arrive one after another.
-        await page.evaluate(() =>
-          (
-            globalThis as unknown as { __fake: { finishSetUp: () => void } }
-          ).__fake.finishSetUp(),
-        );
-        await page.locator(".cannot-cancel").waitFor();
-        await page.waitForTimeout(600);
-        expect(await rows()).toBe(3);
-        await keep("last-row");
-        expect(await where()).toEqual(first);
-
-        // A click where the box was at the step's first moment unticks it.
-        await page.mouse.click((first.x ?? 0) + 6, (first.y ?? 0) + 6);
-        await page.waitForTimeout(200);
-        expect(
-          await page.evaluate(() =>
-            (
-              globalThis as unknown as { __fake: { calls: string[] } }
-            ).__fake.calls.filter(
-              (call) => call === "plugin:openbot-desktop|set_usage_data",
-            ),
-          ),
-        ).toEqual(["plugin:openbot-desktop|set_usage_data"]);
-      } finally {
-        await page.close();
-      }
-    }, 40_000);
-  }
-});
-
-/*
- * Seen on a clean Mac's first install: Finishing setup, with its usage-data checkbox, was on screen
- * for about 10 seconds before OpenBot opened by itself, too short to read the choice or untick it.
- * Once OpenBot is up it stays now, saying OpenBot is ready, with Open OpenBot under the choice, in
- * view at both window sizes, light and dark. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of it.
- */
-describe.skipIf(!asked)("Finishing setup once OpenBot is ready", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const)
-    for (const colorScheme of ["light", "dark"] as const)
-      test(`at ${width}x${height} (${colorScheme}), waits for Open OpenBot under the choice, which an untick before it keeps`, async () => {
-        const page = await browser.newPage({
-          viewport: { width, height },
-          colorScheme,
-        });
+describe.concurrent.skipIf(!asked)(
+  "Finishing setup's usage data choice",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const) {
+      test(`at ${width}x${height}, holds its place from the step's first row to its last, and unticks where it was`, async () => {
+        const page = await browser.newPage({ viewport: { width, height } });
         try {
           await toTheAiStep(page);
           await page.getByText("Anthropic", { exact: true }).click();
@@ -2706,83 +2693,194 @@ describe.skipIf(!asked)("Finishing setup once OpenBot is ready", () => {
           await page
             .getByRole("heading", { name: "Finishing setup" })
             .waitFor();
+          const box = page.getByRole("checkbox");
+          await box.waitFor();
+          // The entrance animation settles before anything is measured.
+          await page.waitForTimeout(600);
+          /** Where the checkbox is in the window, and whether a click at its middle reaches it. */
+          const where = async () => {
+            const at = await steadyBox(box);
+            const reached = await page.evaluate(() => {
+              const found = document.querySelector(
+                '.usage-choice input[type="checkbox"]',
+              ) as HTMLInputElement;
+              const rect = found.getBoundingClientRect();
+              return (
+                document.elementFromPoint(
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                ) === found
+              );
+            });
+            return { x: at?.x, y: at?.y, reached };
+          };
+          const rows = () =>
+            page.locator(".finishing-layout .steps > .step").count();
+          const shots = process.env.OPENBOT_APP_SHOTS;
+          const keep = async (moment: string) => {
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/finishing-setup-${moment}-${width}x${height}.png`,
+              });
+          };
+
+          // The step's first moment: one current journey, setting up, and the choice already there to click.
+          await page.locator(".journey").waitFor();
+          const first = await where();
+          expect(await rows()).toBe(0);
+          expect(first.y).toBeGreaterThan(0);
+          expect(first.reached).toBe(true);
+          await keep("first-row");
+
+          // Setting up ends, and the rest of the rows arrive one after another.
           await page.evaluate(() =>
             (
               globalThis as unknown as { __fake: { finishSetUp: () => void } }
             ).__fake.finishSetUp(),
           );
           await page.locator(".cannot-cancel").waitFor();
-          const working = await page.locator(".lede").textContent();
-          expect(working).toBe(
-            "OpenBot is setting up on this computer. This can take a few minutes.",
-          );
-          await settled(page);
-          const before = await page.getByRole("checkbox").boundingBox();
-          // OpenBot comes up: the screen stays, and says so.
-          await page.evaluate(() =>
-            (
-              globalThis as unknown as { __fake: { finishStart: () => void } }
-            ).__fake.finishStart(),
-          );
-          const open = page.getByRole("button", {
-            name: "Open OpenBot",
-            exact: true,
-          });
-          await open.waitFor();
-          await settled(page);
-          await page.waitForTimeout(400);
-          const shots = process.env.OPENBOT_APP_SHOTS;
-          if (shots)
-            await page.screenshot({
-              path: `${shots}/finishing-setup-ready-${width}x${height}-${colorScheme}-${process.env.OPENBOT_APP_ENGINE ?? "chromium"}.png`,
-            });
-          const calls = () =>
-            page.evaluate(
-              () =>
-                (globalThis as unknown as { __fake: { calls: string[] } })
-                  .__fake.calls,
-            );
-          expect(await calls()).not.toContain("show_openbot");
-          expect(await page.locator(".lede").textContent()).toBe(
-            "OpenBot is ready on this computer.",
-          );
-          expect(await page.locator(".cannot-cancel").count()).toBe(0);
-          expect(await page.locator(".step-spinner").count()).toBe(0);
-          // The choice, then the button, both in the window as it is, nothing to scroll to.
-          const box = await page.getByRole("checkbox").boundingBox();
-          const button = await open.boundingBox();
-          expect(box).not.toBeNull();
-          expect(button).not.toBeNull();
-          // The button arriving never moves the choice a click may be aimed at.
-          expect(box).toEqual(before);
-          expect(button?.y ?? 0).toBeGreaterThan(box?.y ?? 0);
-          expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(
-            height,
-          );
-          expect(
-            await page.evaluate(
-              () =>
-                document.documentElement.scrollWidth <=
-                document.documentElement.clientWidth,
-            ),
-          ).toBe(true);
+          await page.waitForTimeout(600);
+          expect(await rows()).toBe(3);
+          await keep("last-row");
+          expect(await where()).toEqual(first);
 
-          // Untick, then Open OpenBot: the untick is saved before OpenBot opens.
-          await page.getByRole("checkbox").click();
+          // A click where the box was at the step's first moment unticks it.
+          await page.mouse.click((first.x ?? 0) + 6, (first.y ?? 0) + 6);
           await page.waitForTimeout(200);
-          await open.click();
-          await page.waitForTimeout(400);
-          const made = await calls();
-          const untick = made.lastIndexOf(
-            "plugin:openbot-desktop|set_usage_data",
-          );
-          expect(untick).toBeGreaterThan(-1);
-          expect(made.indexOf("show_openbot")).toBeGreaterThan(untick);
+          expect(
+            await page.evaluate(() =>
+              (
+                globalThis as unknown as { __fake: { calls: string[] } }
+              ).__fake.calls.filter(
+                (call) => call === "plugin:openbot-desktop|set_usage_data",
+              ),
+            ),
+          ).toEqual(["plugin:openbot-desktop|set_usage_data"]);
         } finally {
           await page.close();
         }
       }, 40_000);
-});
+    }
+  },
+);
+
+/*
+ * Seen on a clean Mac's first install: Finishing setup, with its usage-data checkbox, was on screen
+ * for about 10 seconds before OpenBot opened by itself, too short to read the choice or untick it.
+ * Once OpenBot is up it stays now, saying OpenBot is ready, with Open OpenBot under the choice, in
+ * view at both window sizes, light and dark. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of it.
+ */
+describe.concurrent.skipIf(!asked)(
+  "Finishing setup once OpenBot is ready",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const)
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`at ${width}x${height} (${colorScheme}), waits for Open OpenBot under the choice, which an untick before it keeps`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
+          });
+          try {
+            await toTheAiStep(page);
+            await page.getByText("Anthropic", { exact: true }).click();
+            await page
+              .getByRole("tab", { name: "Use an API key", exact: true })
+              .click();
+            await page
+              .getByLabel("Anthropic API key", { exact: true })
+              .fill("a-key-for-this-test");
+            await page
+              .getByRole("button", { name: "Continue", exact: true })
+              .click();
+            await page
+              .getByRole("heading", { name: "Finishing setup" })
+              .waitFor();
+            await page.evaluate(() =>
+              (
+                globalThis as unknown as { __fake: { finishSetUp: () => void } }
+              ).__fake.finishSetUp(),
+            );
+            await page.locator(".cannot-cancel").waitFor();
+            const working = await page.locator(".lede").textContent();
+            expect(working).toBe(
+              "OpenBot is setting up on this computer. This can take a few minutes.",
+            );
+            await settled(page);
+            const before = await steadyBox(page.getByRole("checkbox"));
+            // OpenBot comes up: the screen stays, and says so.
+            await page.evaluate(() =>
+              (
+                globalThis as unknown as { __fake: { finishStart: () => void } }
+              ).__fake.finishStart(),
+            );
+            const open = page.getByRole("button", {
+              name: "Open OpenBot",
+              exact: true,
+            });
+            await open.waitFor();
+            await settled(page);
+            await page.waitForTimeout(400);
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/finishing-setup-ready-${width}x${height}-${colorScheme}-${process.env.OPENBOT_APP_ENGINE ?? "chromium"}.png`,
+              });
+            const calls = () =>
+              page.evaluate(
+                () =>
+                  (globalThis as unknown as { __fake: { calls: string[] } })
+                    .__fake.calls,
+              );
+            expect(await calls()).not.toContain("show_openbot");
+            await expectSettled(() => page.locator(".lede").textContent()).toBe(
+              "OpenBot is ready on this computer.",
+            );
+            await expectSettled(() =>
+              page.locator(".cannot-cancel").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.locator(".step-spinner").count(),
+            ).toBe(0);
+            // The choice, then the button, both in the window as it is, nothing to scroll to.
+            const box = await steadyBox(page.getByRole("checkbox"));
+            const button = await steadyBox(open);
+            expect(box).not.toBeNull();
+            expect(button).not.toBeNull();
+            // The button arriving never moves the choice a click may be aimed at.
+            expect(box).toEqual(before);
+            expect(button?.y ?? 0).toBeGreaterThan(box?.y ?? 0);
+            expect(
+              (button?.y ?? 0) + (button?.height ?? 0),
+            ).toBeLessThanOrEqual(height);
+            expect(
+              await page.evaluate(
+                () =>
+                  document.documentElement.scrollWidth <=
+                  document.documentElement.clientWidth,
+              ),
+            ).toBe(true);
+
+            // Untick, then Open OpenBot: the untick is saved before OpenBot opens.
+            await page.getByRole("checkbox").click();
+            await page.waitForTimeout(200);
+            await open.click();
+            await page.waitForTimeout(400);
+            const made = await calls();
+            const untick = made.lastIndexOf(
+              "plugin:openbot-desktop|set_usage_data",
+            );
+            expect(untick).toBeGreaterThan(-1);
+            expect(made.indexOf("show_openbot")).toBeGreaterThan(untick);
+          } finally {
+            await page.close();
+          }
+        }, 40_000);
+  },
+);
 
 /*
  * Seen on a Mac's first install: on Finishing setup, "Connecting OpenBot" stopped with "Setup
@@ -2790,7 +2888,8 @@ describe.skipIf(!asked)("Finishing setup once OpenBot is ready", () => {
  * card had nothing below it but Retry. The logs it names are in the card now, and in view.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the stopped card.
  */
-describe.skipIf(!asked)("Finishing setup when a step stops", () => {
+describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
+  endWaitsAfterAll();
   test("offers the logs its sentence names, in view", async () => {
     const page = await browser.newPage({
       viewport: { width: 1000, height: 800 },
@@ -2823,18 +2922,16 @@ describe.skipIf(!asked)("Finishing setup when a step stops", () => {
         .textContent();
       expect(connect).toContain("copy the logs below");
       const copy = page.getByRole("button", { name: "Copy logs", exact: true });
-      expect(await copy.count()).toBe(1);
-      expect(
-        await page
+      await expectSettled(() => copy.count()).toBe(1);
+      await expectSettled(() =>
+        page
           .getByRole("button", { name: "Save to a file", exact: true })
           .count(),
       ).toBe(1);
       // In the window as it opens, under the row that names it: nothing to scroll to.
       const [row, button] = await Promise.all([
-        page
-          .getByRole("listitem", { name: "Connecting OpenBot" })
-          .boundingBox(),
-        copy.boundingBox(),
+        steadyBox(page.getByRole("listitem", { name: "Connecting OpenBot" })),
+        steadyBox(copy),
       ]);
       expect(button).not.toBeNull();
       expect(button?.y ?? 0).toBeGreaterThan(row?.y ?? 0);
@@ -2853,96 +2950,101 @@ describe.skipIf(!asked)("Finishing setup when a step stops", () => {
  * why; the logs are offered once. For OpenBot's own update, and for the back end's, which the window
  * runs first. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
-describe.skipIf(!asked)("an update this computer has no room for", () => {
-  const cases = [
-    {
-      hash: "#update-short",
-      said: "This computer has 7.4 GB of free space on drive C:, and OpenBot needs about 13 GB to update. Free up some space, then Retry.",
-    },
-    {
-      hash: "#backend-short",
-      said: "This Mac has 8.2 GB of free space, and OpenBot needs about 13 GB to update. Free up some space, then Retry.",
-    },
-  ];
-  for (const { hash, said } of cases)
-    for (const colorScheme of ["light", "dark"] as const)
-      test(`says what it needs first, with Retry beside it (${hash.slice(1)}, ${colorScheme})`, async () => {
-        const page = await browser.newPage({
-          viewport: { width: 1000, height: 800 },
-          colorScheme,
-        });
-        try {
-          await open(page, hash);
-          // Stopped, whatever it is headed.
-          await page
-            .getByRole("button", { name: "Retry", exact: true })
-            .waitFor();
-          await page.waitForTimeout(600);
-          const shots = process.env.OPENBOT_APP_SHOTS;
-          if (shots)
-            await page.screenshot({
-              path: `${shots}/no-room-${hash.slice(1)}-${colorScheme}-${process.env.OPENBOT_APP_ENGINE ?? "chromium"}.png`,
+describe.concurrent.skipIf(!asked)(
+  "an update this computer has no room for",
+  () => {
+    endWaitsAfterAll();
+    const cases = [
+      {
+        hash: "#update-short",
+        said: "This computer has 7.4 GB of free space on drive C:, and OpenBot needs about 13 GB to update. Free up some space, then Retry.",
+      },
+      {
+        hash: "#backend-short",
+        said: "This Mac has 8.2 GB of free space, and OpenBot needs about 13 GB to update. Free up some space, then Retry.",
+      },
+    ];
+    for (const { hash, said } of cases)
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`says what it needs first, with Retry beside it (${hash.slice(1)}, ${colorScheme})`, async () => {
+          const page = await browser.newPage({
+            viewport: { width: 1000, height: 800 },
+            colorScheme,
+          });
+          try {
+            await open(page, hash);
+            // Stopped, whatever it is headed.
+            await page
+              .getByRole("button", { name: "Retry", exact: true })
+              .waitFor();
+            await page.waitForTimeout(600);
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/no-room-${hash.slice(1)}-${colorScheme}-${process.env.OPENBOT_APP_ENGINE ?? "chromium"}.png`,
+              });
+            const seen = await page.evaluate(() => {
+              const box = (element: Element | null | undefined) => {
+                const rect = element?.getBoundingClientRect();
+                return rect ? { top: rect.top, bottom: rect.bottom } : null;
+              };
+              const lede = document.querySelector("main .lede");
+              const retry = [
+                ...document.querySelectorAll("main button"),
+              ].filter((button) => button.textContent === "Retry");
+              // The page, not the sidebar, whose stages name the failed one without its reason.
+              const failed = [
+                ...document.querySelectorAll("main > .sheet li"),
+              ].filter((row) => row.textContent?.includes("Failed"));
+              const named = (label: string) =>
+                [...document.querySelectorAll("main button")].filter(
+                  (button) => button.textContent === label,
+                ).length;
+              const ledeBox = box(lede);
+              const retryBox = box(retry[0]);
+              const rowsBox = box(document.querySelector("main > .sheet li"));
+              const text = document.querySelector("main")?.textContent ?? "";
+              return {
+                heading: document.querySelector("main h1")?.textContent,
+                lede: lede?.textContent,
+                retries: retry.length,
+                // Retry under the sentence and above the rows, in the window as it opens.
+                retryUnderSentence:
+                  (retryBox?.top ?? 0) > (ledeBox?.bottom ?? 0),
+                retryAboveRows: (retryBox?.bottom ?? 0) < (rowsBox?.top ?? 0),
+                retryInView: (retryBox?.bottom ?? 900) <= 800,
+                failedRows: failed.length,
+                failedRowSaysWhy: failed.some((row) =>
+                  row.textContent?.includes("Not enough free space to update."),
+                ),
+                saysDidNotStart: text.includes("did not start"),
+                saysDidNotFinish: text.includes("That didn’t finish"),
+                saysReadyToReopen: text.includes("ready to reopen"),
+                copyLogs: named("Copy logs"),
+                saveToAFile: named("Save to a file"),
+              };
             });
-          const seen = await page.evaluate(() => {
-            const box = (element: Element | null | undefined) => {
-              const rect = element?.getBoundingClientRect();
-              return rect ? { top: rect.top, bottom: rect.bottom } : null;
-            };
-            const lede = document.querySelector("main .lede");
-            const retry = [...document.querySelectorAll("main button")].filter(
-              (button) => button.textContent === "Retry",
-            );
-            // The page, not the sidebar, whose stages name the failed one without its reason.
-            const failed = [
-              ...document.querySelectorAll("main > .sheet li"),
-            ].filter((row) => row.textContent?.includes("Failed"));
-            const named = (label: string) =>
-              [...document.querySelectorAll("main button")].filter(
-                (button) => button.textContent === label,
-              ).length;
-            const ledeBox = box(lede);
-            const retryBox = box(retry[0]);
-            const rowsBox = box(document.querySelector("main > .sheet li"));
-            const text = document.querySelector("main")?.textContent ?? "";
-            return {
-              heading: document.querySelector("main h1")?.textContent,
-              lede: lede?.textContent,
-              retries: retry.length,
-              // Retry under the sentence and above the rows, in the window as it opens.
-              retryUnderSentence: (retryBox?.top ?? 0) > (ledeBox?.bottom ?? 0),
-              retryAboveRows: (retryBox?.bottom ?? 0) < (rowsBox?.top ?? 0),
-              retryInView: (retryBox?.bottom ?? 900) <= 800,
-              failedRows: failed.length,
-              failedRowSaysWhy: failed.some((row) =>
-                row.textContent?.includes("Not enough free space to update."),
-              ),
-              saysDidNotStart: text.includes("did not start"),
-              saysDidNotFinish: text.includes("That didn’t finish"),
-              saysReadyToReopen: text.includes("ready to reopen"),
-              copyLogs: named("Copy logs"),
-              saveToAFile: named("Save to a file"),
-            };
-          });
-          expect(seen).toEqual({
-            heading: "OpenBot needs more free space to update",
-            lede: said,
-            retries: 1,
-            retryUnderSentence: true,
-            retryAboveRows: true,
-            retryInView: true,
-            failedRows: 1,
-            failedRowSaysWhy: true,
-            saysDidNotStart: false,
-            saysDidNotFinish: false,
-            saysReadyToReopen: false,
-            copyLogs: 1,
-            saveToAFile: 1,
-          });
-        } finally {
-          await page.close();
-        }
-      }, 40_000);
-});
+            expect(seen).toEqual({
+              heading: "OpenBot needs more free space to update",
+              lede: said,
+              retries: 1,
+              retryUnderSentence: true,
+              retryAboveRows: true,
+              retryInView: true,
+              failedRows: 1,
+              failedRowSaysWhy: true,
+              saysDidNotStart: false,
+              saysDidNotFinish: false,
+              saysReadyToReopen: false,
+              copyLogs: 1,
+              saveToAFile: 1,
+            });
+          } finally {
+            await page.close();
+          }
+        }, 40_000);
+  },
+);
 
 /*
  * An image list something outside OpenBot deleted. Start used to say "This version of OpenBot does
@@ -2952,7 +3054,8 @@ describe.skipIf(!asked)("an update this computer has no room for", () => {
  * fails: the window is on Installing OpenBot with the download row failed and Retry installation,
  * and says nothing about the Bot. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot, light and dark.
  */
-describe.skipIf(!asked)("a Start whose image list is gone", () => {
+describe.concurrent.skipIf(!asked)("a Start whose image list is gone", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`installs again by itself, and offline says the download failed, not the Bot (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -3014,7 +3117,8 @@ async function toStart(page: Page) {
   await page.waitForTimeout(600);
 }
 
-describe.skipIf(!asked)("the Start screen's words and card", () => {
+describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
+  endWaitsAfterAll();
   /*
    * Seen on Windows G: "Starting OpenBot" said "This usually takes a minute or two" over a card
    * that said "About 3 minutes left", and the start took four. The card's time comes from how long
@@ -3239,15 +3343,15 @@ describe.skipIf(!asked)("the Start screen's words and card", () => {
     });
     try {
       await toStart(page);
-      expect(await page.getByRole("button", { name: "Cancel" }).count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Cancel" }).count(),
+      ).toBe(0);
       const note = page.locator(".cannot-cancel");
       // This Start updates OpenBot (`upgrade_due` answers a move), so it is said as the update.
-      expect(await note.textContent()).toBe(
+      await expectSettled(() => note.textContent()).toBe(
         "You can't cancel this last step. Stopping it partway could leave the update half done.",
       );
-      expect((await note.boundingBox())?.height).toBe(40);
+      expect((await steadyBox(note))?.height).toBe(40);
       // OpenBot updating itself, as on Windows G.
       await emitProgress(page, {
         step: "release",
@@ -3258,7 +3362,7 @@ describe.skipIf(!asked)("the Start screen's words and card", () => {
       await page
         .locator(".cannot-cancel", { hasText: "the update half done" })
         .waitFor();
-      expect((await note.boundingBox())?.height).toBe(40);
+      expect((await steadyBox(note))?.height).toBe(40);
     } finally {
       await page.close();
     }
@@ -3278,240 +3382,248 @@ describe.skipIf(!asked)("the Start screen's words and card", () => {
  */
 
 /** The update screen as a person sees it: its words, and where the progress and the note sit. */
-describe.skipIf(!asked)("approved layout: shutdown Progress rail", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const)
-    for (const colorScheme of ["light", "dark"] as const)
-      test(`${width}x${height} ${colorScheme}: native stages, optional cleanup and failure stay reachable`, async () => {
-        const page = await browser.newPage({
-          viewport: { width, height },
-          colorScheme,
-        });
-        type QuitRow = {
-          step: string;
-          ok: boolean;
-          running: boolean;
-          detail: string;
-        };
-        let seq = 0;
-        const emit = async (steps: QuitRow[]) => {
-          await page.evaluate(
-            ({ seq, steps }) =>
-              globalThis.__workbench!.emit("quit:progress", { seq, steps }),
-            { seq: ++seq, steps },
-          );
-          await page
-            .getByRole("heading", {
-              name: "Shutting down OpenBot",
-              exact: true,
-            })
-            .waitFor();
-          await settled(page);
-        };
-        const done = (step: string): QuitRow => ({
-          step,
-          ok: true,
-          running: false,
-          detail: "",
-        });
-        const current = (step: string): QuitRow => ({
-          step,
-          ok: true,
-          running: true,
-          detail: "Waiting for this shutdown operation to finish.",
-        });
-        let headingTop: number | undefined,
-          footerTop: number | undefined,
-          fraction = 0;
-        const check = async (operation: string, count: number) => {
-          const seen = await page.evaluate(() => {
-            const sheet = document.querySelector<HTMLElement>(".quit-layout")!;
-            const rail =
-              document.querySelector<HTMLElement>("main > .quit-rail")!;
-            const current = sheet.querySelector<HTMLElement>(".quit-current")!;
-            const body = sheet.querySelector<HTMLElement>(".setup-body")!;
-            const footer = sheet.querySelector<HTMLElement>(".setup-footer")!;
-            const r = rail.getBoundingClientRect(),
-              c = current.getBoundingClientRect(),
-              b = body.getBoundingClientRect(),
-              f = footer.getBoundingClientRect();
-            const active = rail.querySelector<HTMLElement>(
-              ".step:has(.mark.active)",
-            );
-            const detail = active?.querySelector<HTMLElement>(".detail");
-            return {
-              pageFits:
-                document.documentElement.scrollHeight <= innerHeight &&
-                document.documentElement.scrollWidth <= innerWidth,
-              horizontal: [sheet, rail, current, body].some(
-                (el) => el.scrollWidth > el.clientWidth + 1,
-              ),
-              columns:
-                r.right <= c.left && r.left >= 0 && c.right <= innerWidth,
-              insetPanel:
-                sheet.getBoundingClientRect().top >= 9 &&
-                sheet.getBoundingClientRect().right <= innerWidth - 9 &&
-                getComputedStyle(sheet).borderTopWidth === "1px" &&
-                Number.parseFloat(getComputedStyle(sheet).borderRadius) > 0,
-              footerFits: b.bottom <= f.top + 1 && f.bottom <= innerHeight,
-              headingTop: rail.querySelector("h1")!.getBoundingClientRect().top,
-              footerTop: f.top,
-              stages: rail.querySelectorAll(".step").length,
-              operation: current.querySelector(".journey-said")?.textContent,
-              bars: sheet.querySelectorAll("progress").length,
-              fraction: Number(
-                sheet.querySelector("progress")?.getAttribute("value"),
-              ),
-              spinners: sheet.querySelectorAll(".step-spinner").length,
-              railSpinners: rail.querySelectorAll(".step-spinner").length,
-              buttons: sheet.querySelectorAll("button").length,
-              activeDetailVisible: !!detail && detail.offsetHeight > 0,
-              explanation: footer.textContent,
-            };
+describe.concurrent.skipIf(!asked)(
+  "approved layout: shutdown Progress rail",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const)
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`${width}x${height} ${colorScheme}: native stages, optional cleanup and failure stay reachable`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
           });
-          expect(seen.pageFits).toBe(true);
-          expect(seen.horizontal).toBe(false);
-          expect(seen.columns).toBe(true);
-          expect(seen.insetPanel).toBe(true);
-          expect(seen.footerFits).toBe(true);
-          if (headingTop === undefined) headingTop = seen.headingTop;
-          else expect(seen.headingTop).toBe(headingTop);
-          if (footerTop === undefined) footerTop = seen.footerTop;
-          else expect(seen.footerTop).toBe(footerTop);
-          expect(seen.stages).toBe(count);
-          expect(seen.operation).toBe(operation);
-          expect(seen.bars).toBe(1);
-          expect(seen.fraction).toBeGreaterThanOrEqual(fraction);
-          fraction = seen.fraction;
-          expect(seen.spinners).toBe(1);
-          expect(seen.railSpinners).toBe(0);
-          expect(seen.buttons).toBe(0);
-          expect(seen.activeDetailVisible).toBe(false);
-          expect(seen.explanation).toBe(
-            "OpenBot is stopping everything it runs on this computer. Then it closes.",
-          );
-        };
-        try {
-          await open(page);
-          await page
-            .getByRole("heading", { name: "Set up OpenBot", exact: true })
-            .waitFor();
-          await emit([current("finish-update")]);
-          await check("Finishing the update so nothing is left half done", 1);
-          expect(
+          type QuitRow = {
+            step: string;
+            ok: boolean;
+            running: boolean;
+            detail: string;
+          };
+          let seq = 0;
+          const emit = async (steps: QuitRow[]) => {
+            await page.evaluate(
+              ({ seq, steps }) =>
+                globalThis.__workbench!.emit("quit:progress", { seq, steps }),
+              { seq: ++seq, steps },
+            );
             await page
-              .getByText("Starting your Podman again", { exact: true })
-              .count(),
-          ).toBe(0);
-          expect(
-            await page
-              .getByText("Stopping the software OpenBot runs on", {
+              .getByRole("heading", {
+                name: "Shutting down OpenBot",
                 exact: true,
               })
-              .count(),
-          ).toBe(0);
-          await emit([done("finish-update"), current("stop-openbot")]);
-          await check("Closing OpenBot's apps", 2);
-          await emit([
-            done("finish-update"),
-            done("stop-openbot"),
-            current("stop-intelligence"),
-          ]);
-          await check("Closing OpenBot's services", 3);
-          await emit([
-            done("finish-update"),
-            done("stop-openbot"),
-            done("stop-intelligence"),
-            current("stop-engine"),
-          ]);
-          await check("Stopping the software OpenBot runs on", 4);
-          await emit([
-            done("finish-update"),
-            done("stop-openbot"),
-            done("stop-intelligence"),
-            done("stop-engine"),
-            current("start-your-podman"),
-          ]);
-          await check("Starting your Podman again", 5);
-          // A stale native packet must not replace the newest phase.
-          await page.evaluate(() =>
-            globalThis.__workbench!.emit("quit:progress", {
-              seq: 1,
-              steps: [],
-            }),
-          );
-          await check("Starting your Podman again", 5);
-          if (process.env.OPENBOT_APP_SHOTS)
-            await page.screenshot({
-              path: `${process.env.OPENBOT_APP_SHOTS}/shutdown-rail-${width}x${height}-${colorScheme}.png`,
+              .waitFor();
+            await settled(page);
+          };
+          const done = (step: string): QuitRow => ({
+            step,
+            ok: true,
+            running: false,
+            detail: "",
+          });
+          const current = (step: string): QuitRow => ({
+            step,
+            ok: true,
+            running: true,
+            detail: "Waiting for this shutdown operation to finish.",
+          });
+          let headingTop: number | undefined,
+            footerTop: number | undefined,
+            fraction = 0;
+          const check = async (operation: string, count: number) => {
+            const seen = await page.evaluate(() => {
+              const sheet =
+                document.querySelector<HTMLElement>(".quit-layout")!;
+              const rail =
+                document.querySelector<HTMLElement>("main > .quit-rail")!;
+              const current =
+                sheet.querySelector<HTMLElement>(".quit-current")!;
+              const body = sheet.querySelector<HTMLElement>(".setup-body")!;
+              const footer = sheet.querySelector<HTMLElement>(".setup-footer")!;
+              const r = rail.getBoundingClientRect(),
+                c = current.getBoundingClientRect(),
+                b = body.getBoundingClientRect(),
+                f = footer.getBoundingClientRect();
+              const active = rail.querySelector<HTMLElement>(
+                ".step:has(.mark.active)",
+              );
+              const detail = active?.querySelector<HTMLElement>(".detail");
+              return {
+                pageFits:
+                  document.documentElement.scrollHeight <= innerHeight &&
+                  document.documentElement.scrollWidth <= innerWidth,
+                horizontal: [sheet, rail, current, body].some(
+                  (el) => el.scrollWidth > el.clientWidth + 1,
+                ),
+                columns:
+                  r.right <= c.left && r.left >= 0 && c.right <= innerWidth,
+                insetPanel:
+                  sheet.getBoundingClientRect().top >= 9 &&
+                  sheet.getBoundingClientRect().right <= innerWidth - 9 &&
+                  getComputedStyle(sheet).borderTopWidth === "1px" &&
+                  Number.parseFloat(getComputedStyle(sheet).borderRadius) > 0,
+                footerFits: b.bottom <= f.top + 1 && f.bottom <= innerHeight,
+                headingTop: rail.querySelector("h1")!.getBoundingClientRect()
+                  .top,
+                footerTop: f.top,
+                stages: rail.querySelectorAll(".step").length,
+                operation: current.querySelector(".journey-said")?.textContent,
+                bars: sheet.querySelectorAll("progress").length,
+                fraction: Number(
+                  sheet.querySelector("progress")?.getAttribute("value"),
+                ),
+                spinners: sheet.querySelectorAll(".step-spinner").length,
+                railSpinners: rail.querySelectorAll(".step-spinner").length,
+                buttons: sheet.querySelectorAll("button").length,
+                activeDetailVisible: !!detail && detail.offsetHeight > 0,
+                explanation: footer.textContent,
+              };
             });
-          const failureDetail =
-            "Your Podman did not start again. Its machine still needs attention. ".repeat(
-              12,
+            expect(seen.pageFits).toBe(true);
+            expect(seen.horizontal).toBe(false);
+            expect(seen.columns).toBe(true);
+            expect(seen.insetPanel).toBe(true);
+            expect(seen.footerFits).toBe(true);
+            if (headingTop === undefined) headingTop = seen.headingTop;
+            else expect(seen.headingTop).toBe(headingTop);
+            if (footerTop === undefined) footerTop = seen.footerTop;
+            else expect(seen.footerTop).toBe(footerTop);
+            expect(seen.stages).toBe(count);
+            expect(seen.operation).toBe(operation);
+            expect(seen.bars).toBe(1);
+            expect(seen.fraction).toBeGreaterThanOrEqual(fraction);
+            fraction = seen.fraction;
+            expect(seen.spinners).toBe(1);
+            expect(seen.railSpinners).toBe(0);
+            expect(seen.buttons).toBe(0);
+            expect(seen.activeDetailVisible).toBe(false);
+            expect(seen.explanation).toBe(
+              "OpenBot is stopping everything it runs on this computer. Then it closes.",
             );
-          await emit([
-            done("finish-update"),
-            done("stop-openbot"),
-            done("stop-intelligence"),
-            done("stop-engine"),
-            {
-              step: "start-your-podman",
-              ok: false,
-              running: false,
-              detail: failureDetail,
-            },
-          ]);
-          expect(
-            await page.getByRole("region", { name: "How far along" }).count(),
-          ).toBe(0);
-          expect(
+          };
+          try {
+            await open(page);
             await page
-              .getByText(
-                "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
-                { exact: true },
-              )
-              .count(),
-          ).toBe(1);
-          const failed = await page.evaluate(() => {
-            const sheet = document.querySelector<HTMLElement>(".quit-layout")!;
-            const rail =
-              document.querySelector<HTMLElement>("main > .quit-rail")!;
-            const detail = rail.querySelector<HTMLElement>(
-              ".step:has(.mark.bad) .detail",
-            )!;
-            detail.scrollIntoView({ block: "end" });
-            const d = detail.getBoundingClientRect(),
-              r = rail.getBoundingClientRect();
-            return {
-              detail: detail.textContent,
-              visible: detail.offsetHeight > 0,
-              reachable: d.bottom <= r.bottom + 1,
-              spinners: sheet.querySelectorAll(".step-spinner").length,
-              buttons: sheet.querySelectorAll("button").length,
-              fits:
-                document.documentElement.scrollHeight <= innerHeight &&
-                document.documentElement.scrollWidth <= innerWidth,
-            };
-          });
-          expect(failed).toEqual({
-            detail: failureDetail,
-            visible: true,
-            reachable: true,
-            spinners: 0,
-            buttons: 0,
-            fits: true,
-          });
-          if (process.env.OPENBOT_APP_SHOTS)
-            await page.screenshot({
-              path: `${process.env.OPENBOT_APP_SHOTS}/shutdown-rail-${width}x${height}-${colorScheme}-failure.png`,
+              .getByRole("heading", { name: "Set up OpenBot", exact: true })
+              .waitFor();
+            await emit([current("finish-update")]);
+            await check("Finishing the update so nothing is left half done", 1);
+            await expectSettled(() =>
+              page
+                .getByText("Starting your Podman again", { exact: true })
+                .count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByText("Stopping the software OpenBot runs on", {
+                  exact: true,
+                })
+                .count(),
+            ).toBe(0);
+            await emit([done("finish-update"), current("stop-openbot")]);
+            await check("Closing OpenBot's apps", 2);
+            await emit([
+              done("finish-update"),
+              done("stop-openbot"),
+              current("stop-intelligence"),
+            ]);
+            await check("Closing OpenBot's services", 3);
+            await emit([
+              done("finish-update"),
+              done("stop-openbot"),
+              done("stop-intelligence"),
+              current("stop-engine"),
+            ]);
+            await check("Stopping the software OpenBot runs on", 4);
+            await emit([
+              done("finish-update"),
+              done("stop-openbot"),
+              done("stop-intelligence"),
+              done("stop-engine"),
+              current("start-your-podman"),
+            ]);
+            await check("Starting your Podman again", 5);
+            // A stale native packet must not replace the newest phase.
+            await page.evaluate(() =>
+              globalThis.__workbench!.emit("quit:progress", {
+                seq: 1,
+                steps: [],
+              }),
+            );
+            await check("Starting your Podman again", 5);
+            if (process.env.OPENBOT_APP_SHOTS)
+              await page.screenshot({
+                path: `${process.env.OPENBOT_APP_SHOTS}/shutdown-rail-${width}x${height}-${colorScheme}.png`,
+              });
+            const failureDetail =
+              "Your Podman did not start again. Its machine still needs attention. ".repeat(
+                12,
+              );
+            await emit([
+              done("finish-update"),
+              done("stop-openbot"),
+              done("stop-intelligence"),
+              done("stop-engine"),
+              {
+                step: "start-your-podman",
+                ok: false,
+                running: false,
+                detail: failureDetail,
+              },
+            ]);
+            await expectSettled(() =>
+              page.getByRole("region", { name: "How far along" }).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
+                .getByText(
+                  "Part of it couldn't be stopped. OpenBot will tell you what happened the next time it opens.",
+                  { exact: true },
+                )
+                .count(),
+            ).toBe(1);
+            const failed = await page.evaluate(() => {
+              const sheet =
+                document.querySelector<HTMLElement>(".quit-layout")!;
+              const rail =
+                document.querySelector<HTMLElement>("main > .quit-rail")!;
+              const detail = rail.querySelector<HTMLElement>(
+                ".step:has(.mark.bad) .detail",
+              )!;
+              detail.scrollIntoView({ block: "end" });
+              const d = detail.getBoundingClientRect(),
+                r = rail.getBoundingClientRect();
+              return {
+                detail: detail.textContent,
+                visible: detail.offsetHeight > 0,
+                reachable: d.bottom <= r.bottom + 1,
+                spinners: sheet.querySelectorAll(".step-spinner").length,
+                buttons: sheet.querySelectorAll("button").length,
+                fits:
+                  document.documentElement.scrollHeight <= innerHeight &&
+                  document.documentElement.scrollWidth <= innerWidth,
+              };
             });
-        } finally {
-          await page.close();
-        }
-      }, 30000);
-});
+            expect(failed).toEqual({
+              detail: failureDetail,
+              visible: true,
+              reachable: true,
+              spinners: 0,
+              buttons: 0,
+              fits: true,
+            });
+            if (process.env.OPENBOT_APP_SHOTS)
+              await page.screenshot({
+                path: `${process.env.OPENBOT_APP_SHOTS}/shutdown-rail-${width}x${height}-${colorScheme}-failure.png`,
+              });
+          } finally {
+            await page.close();
+          }
+        }, 30000);
+  },
+);
 
 function updateScreen(page: Page) {
   return page.evaluate(() => {
@@ -3561,113 +3673,120 @@ function updateScreen(page: Page) {
   });
 }
 
-describe.skipIf(!asked)("approved layout: update Progress rail", () => {
-  for (const [width, height] of [
-    [1000, 800],
-    [720, 560],
-  ] as const)
-    for (const colorScheme of ["light", "dark"] as const)
-      test(`${width}x${height} ${colorScheme}: real stages, one operation and data reassurance fit`, async () => {
-        const page = await browser.newPage({
-          viewport: { width, height },
-          colorScheme,
-        });
-        try {
-          await toStart(page);
-          await emitProgress(page, {
-            step: "release",
-            ok: true,
-            running: true,
-            detail: "Downloading the update.",
+describe.concurrent.skipIf(!asked)(
+  "approved layout: update Progress rail",
+  () => {
+    endWaitsAfterAll();
+    for (const [width, height] of [
+      [1000, 800],
+      [720, 560],
+    ] as const)
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`${width}x${height} ${colorScheme}: real stages, one operation and data reassurance fit`, async () => {
+          const page = await browser.newPage({
+            viewport: { width, height },
+            colorScheme,
           });
-          await page
-            .locator(".journey-said", { hasText: "Downloading the update" })
-            .waitFor();
-          const seen = await updateScreen(page);
-          expect(seen.heading).toBe("Updating OpenBot");
-          expect(seen.insetPanel).toBe(true);
-          expect(seen.sidebars).toBe(1);
-          expect(seen.pageHeadings).toBe(1);
-          expect(seen.rightHeadings).toBe(0);
-          expect(seen.railBox!.right).toBeLessThanOrEqual(
-            seen.currentBox!.left,
-          );
-          expect(seen.promo).toBe(0);
-          expect(seen.bars).toBe(1);
-          expect(seen.sideways).toBe(false);
-          expect(seen.overflow).toBe(false);
-          expect(seen.reassuranceCopy).toContain(
-            "Your Bots, sign-ins and data stay as they are.",
-          );
-          expect(seen.safety).toContain("You can't cancel this last step");
-          expect(seen.stages.map((row) => row.name)).toEqual([
-            "Setting up OpenBot",
-            "Connecting OpenBot",
-            "Getting OpenBot ready",
-            "Opening OpenBot",
-          ]);
-          const stages = seen.stages.map((row) => row.box!);
-          expect(
-            stages.every((row) => Math.abs(row.left - stages[0].left) < 1),
-          ).toBe(true);
-          expect(
-            stages.every(
-              (row, i) => i === 0 || row.top >= stages[i - 1].bottom,
-            ),
-          ).toBe(true);
-          expect(seen.spinners).toBe(1);
-          expect(seen.timing).toMatch(/left.*so far/);
-          expect(seen.operation!.top).toBeGreaterThanOrEqual(seen.bodyBox!.top);
-          expect(seen.reassurance!.bottom).toBeLessThanOrEqual(
-            seen.bodyBox!.bottom + 1,
-          );
-          await emitProgress(page, {
-            step: "images",
-            ok: true,
-            running: true,
-            detail: "Downloading local software.",
-            downloads: {
-              done: 2,
-              total: 5,
-              bytes: 600_000_000,
-              size: 1_200_000_000,
-            },
-          });
-          const downloading = await updateScreen(page);
-          expect(downloading.bytes).toContain("600.0 MB of 1.2 GB");
-          expect(downloading.timing).not.toMatch(/MB|GB/);
-          await emitProgress(page, {
-            step: "images",
-            ok: true,
-            running: false,
-            detail: "Downloaded.",
-          });
-          await emitProgress(page, {
-            step: "engine",
-            ok: true,
-            running: true,
-            elsewhere: true,
-            detail: DOCKER_STARTING,
-          });
-          await page.locator(".journey.handing-off").waitFor();
-          const handoff = await updateScreen(page);
-          expect(handoff.headingBox).toEqual(seen.headingBox);
-          expect(handoff.reassurance!.bottom).toBeLessThanOrEqual(
-            handoff.bodyBox!.bottom + 1,
-          );
-          if (process.env.OPENBOT_APP_SHOTS)
-            await page.screenshot({
-              path: `${process.env.OPENBOT_APP_SHOTS}/update-progress-rail-${width}x${height}-${colorScheme}.png`,
+          try {
+            await toStart(page);
+            await emitProgress(page, {
+              step: "release",
+              ok: true,
+              running: true,
+              detail: "Downloading the update.",
             });
-        } finally {
-          await page.close();
-        }
-      }, 30000);
-});
+            await page
+              .locator(".journey-said", { hasText: "Downloading the update" })
+              .waitFor();
+            const seen = await updateScreen(page);
+            expect(seen.heading).toBe("Updating OpenBot");
+            expect(seen.insetPanel).toBe(true);
+            expect(seen.sidebars).toBe(1);
+            expect(seen.pageHeadings).toBe(1);
+            expect(seen.rightHeadings).toBe(0);
+            expect(seen.railBox!.right).toBeLessThanOrEqual(
+              seen.currentBox!.left,
+            );
+            expect(seen.promo).toBe(0);
+            expect(seen.bars).toBe(1);
+            expect(seen.sideways).toBe(false);
+            expect(seen.overflow).toBe(false);
+            expect(seen.reassuranceCopy).toContain(
+              "Your Bots, sign-ins and data stay as they are.",
+            );
+            expect(seen.safety).toContain("You can't cancel this last step");
+            expect(seen.stages.map((row) => row.name)).toEqual([
+              "Setting up OpenBot",
+              "Connecting OpenBot",
+              "Getting OpenBot ready",
+              "Opening OpenBot",
+            ]);
+            const stages = seen.stages.map((row) => row.box!);
+            expect(
+              stages.every((row) => Math.abs(row.left - stages[0].left) < 1),
+            ).toBe(true);
+            expect(
+              stages.every(
+                (row, i) => i === 0 || row.top >= stages[i - 1].bottom,
+              ),
+            ).toBe(true);
+            expect(seen.spinners).toBe(1);
+            expect(seen.timing).toMatch(/left.*so far/);
+            expect(seen.operation!.top).toBeGreaterThanOrEqual(
+              seen.bodyBox!.top,
+            );
+            expect(seen.reassurance!.bottom).toBeLessThanOrEqual(
+              seen.bodyBox!.bottom + 1,
+            );
+            await emitProgress(page, {
+              step: "images",
+              ok: true,
+              running: true,
+              detail: "Downloading local software.",
+              downloads: {
+                done: 2,
+                total: 5,
+                bytes: 600_000_000,
+                size: 1_200_000_000,
+              },
+            });
+            const downloading = await updateScreen(page);
+            expect(downloading.bytes).toContain("600.0 MB of 1.2 GB");
+            expect(downloading.timing).not.toMatch(/MB|GB/);
+            await emitProgress(page, {
+              step: "images",
+              ok: true,
+              running: false,
+              detail: "Downloaded.",
+            });
+            await emitProgress(page, {
+              step: "engine",
+              ok: true,
+              running: true,
+              elsewhere: true,
+              detail: DOCKER_STARTING,
+            });
+            await page.locator(".journey.handing-off").waitFor();
+            const handoff = await updateScreen(page);
+            expect(handoff.headingBox).toEqual(seen.headingBox);
+            expect(handoff.reassurance!.bottom).toBeLessThanOrEqual(
+              handoff.bodyBox!.bottom + 1,
+            );
+            if (process.env.OPENBOT_APP_SHOTS)
+              await page.screenshot({
+                path: `${process.env.OPENBOT_APP_SHOTS}/update-progress-rail-${width}x${height}-${colorScheme}.png`,
+              });
+          } finally {
+            await page.close();
+          }
+        }, 30000);
+  },
+);
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the account step for a person already signed in",
   () => {
+    endWaitsAfterAll();
     /*
      * Seen on Windows G: for two seconds before the license agreement, a signed-in person saw the
      * signed-out pitch ("It requires a free license key", "does NOT send traffic data") over
@@ -3739,7 +3858,8 @@ describe.skipIf(!asked)(
  * button, as far under its heading, at the same left edge. In the window's own size, light and dark.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the window, stopped and running.
  */
-describe.skipIf(!asked)("the Status window after Stop", () => {
+describe.concurrent.skipIf(!asked)("the Status window after Stop", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`the App row offers Start as the services row does (${colorScheme})`, async () => {
       const shots = process.env.OPENBOT_APP_SHOTS;
@@ -3804,9 +3924,10 @@ describe.skipIf(!asked)("the Status window after Stop", () => {
  * screenshot is taken before anything is asserted, so a run against the earlier window keeps its
  * look too. `OPENBOT_APP_SHOTS=<folder>` keeps them, light and dark.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the Status window through an update and a start",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const shoot = (page: Page, name: string, colorScheme: string) =>
@@ -3926,7 +4047,8 @@ describe.skipIf(!asked)(
  * on the setup window's own failure box, with Reload and the logs, readable in light and dark.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
-describe.skipIf(!asked)("a screen that fails to draw", () => {
+describe.concurrent.skipIf(!asked)("a screen that fails to draw", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`shows OpenBot hit a problem, never the bare ground (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -4018,7 +4140,8 @@ function bundledPolicy(): { text: string; directives: Map<string, string[]> } {
  * at the window's smallest, the notice and its button are whole and in view.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
-describe.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
+describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     for (const [width, height] of [
       [1000, 760],
@@ -4044,14 +4167,14 @@ describe.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
           await notice.waitFor();
           await page.waitForTimeout(300);
           await shot("notice");
-          expect(await notice.textContent()).toContain(
+          await expectSettled(() => notice.textContent()).toContain(
             "Add a Gemini API key to keep your Bots running on Gemini.",
           );
           const add = page.getByRole("button", {
             name: "Add a Gemini API key",
             exact: true,
           });
-          const box = await add.boundingBox();
+          const box = await steadyBox(add);
           expect(box).not.toBeNull();
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -4064,11 +4187,9 @@ describe.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
             .waitFor();
           await page.waitForTimeout(300);
           await shot("key");
-          expect(await notice.count()).toBe(0);
-          expect(
-            await page
-              .getByRole("tab", { name: "Sign in", exact: true })
-              .count(),
+          await expectSettled(() => notice.count()).toBe(0);
+          await expectSettled(() =>
+            page.getByRole("tab", { name: "Sign in", exact: true }).count(),
           ).toBe(0);
         } finally {
           await page.close();
@@ -4076,7 +4197,8 @@ describe.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
       });
 });
 
-describe("the bundled window's Content Security Policy", () => {
+describe.concurrent("the bundled window's Content Security Policy", () => {
+  endWaitsAfterAll();
   test("loads only the window's own files, its images, the IPC and the booking calendar", () => {
     const { directives } = bundledPolicy();
     expect(directives.get("default-src")).toEqual(["'self'"]);
@@ -4107,90 +4229,95 @@ describe("the bundled window's Content Security Policy", () => {
  * The window served with that policy, as the shell serves it, collecting every violation the page
  * reports. A screen that needs something the policy refuses shows here as a violation.
  */
-describe.skipIf(!asked)("the window under its Content Security Policy", () => {
-  const RECORD_VIOLATIONS = `
+describe.concurrent.skipIf(!asked)(
+  "the window under its Content Security Policy",
+  () => {
+    endWaitsAfterAll();
+    const RECORD_VIOLATIONS = `
     globalThis.__violations = [];
     document.addEventListener("securitypolicyviolation", (event) => {
       globalThis.__violations.push(event.violatedDirective + " " + event.blockedURI);
     });
   `;
-  const violations = (page: Page) =>
-    page.evaluate(
-      () => (globalThis as { __violations?: string[] }).__violations ?? [],
-    );
-
-  test("the first screen and OpenBot for Business's booking calendar draw with nothing refused", async () => {
-    const { text } = bundledPolicy();
-    const page = await browser.newPage({
-      viewport: { width: 1000, height: 800 },
-    });
-    try {
-      await page.addInitScript(RECORD_VIOLATIONS);
-      await routeCalendar(page);
-      // An app's icon, as the move to OpenBot Cloud shows one from the app directory.
-      await page.route("https://icons.openbot.test/**", (route) =>
-        route.fulfill({
-          contentType: "image/svg+xml",
-          body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
-        }),
+    const violations = (page: Page) =>
+      page.evaluate(
+        () => (globalThis as { __violations?: string[] }).__violations ?? [],
       );
-      await open(page, "", built, { "Content-Security-Policy": text });
-      await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-      await page
-        .locator('label:has(input[value="business-own-cloud"])')
-        .click();
-      await page.locator(".tile-option.chosen").waitFor();
-      await page.locator('label:has(input[value="business-cloud"])').click();
-      await page
-        .getByRole("button", { name: "Book a demo", exact: true })
-        .click();
-      await page
-        .locator(
-          '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
-        )
-        .waitFor();
-      const icon = await page.evaluate(
-        () =>
-          new Promise<boolean>((resolve) => {
-            const image = new Image();
-            image.onload = () => resolve(true);
-            image.onerror = () => resolve(false);
-            image.src = "https://icons.openbot.test/gmail.svg";
-          }),
-      );
-      expect(icon).toBe(true);
-      expect(await violations(page)).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
 
-  test("a script put into the page is refused", async () => {
-    const { text } = bundledPolicy();
-    const page = await browser.newPage({
-      viewport: { width: 1000, height: 800 },
-    });
-    try {
-      await page.addInitScript(RECORD_VIOLATIONS);
-      await open(page, "", built, { "Content-Security-Policy": text });
-      await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
-      const ran = await page.evaluate(() => {
-        const script = document.createElement("script");
-        script.textContent = "globalThis.__injected = true;";
-        document.head.append(script);
-        return (globalThis as { __injected?: boolean }).__injected === true;
+    test("the first screen and OpenBot for Business's booking calendar draw with nothing refused", async () => {
+      const { text } = bundledPolicy();
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 800 },
       });
-      expect(ran).toBe(false);
-      await page.waitForTimeout(100);
-      expect(await violations(page)).toContain("script-src-elem inline");
-    } finally {
-      await page.close();
-    }
-  });
-});
+      try {
+        await page.addInitScript(RECORD_VIOLATIONS);
+        await routeCalendar(page);
+        // An app's icon, as the move to OpenBot Cloud shows one from the app directory.
+        await page.route("https://icons.openbot.test/**", (route) =>
+          route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+          }),
+        );
+        await open(page, "", built, { "Content-Security-Policy": text });
+        await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+        await page
+          .locator('label:has(input[value="business-own-cloud"])')
+          .click();
+        await page.locator(".tile-option.chosen").waitFor();
+        await page.locator('label:has(input[value="business-cloud"])').click();
+        await page
+          .getByRole("button", { name: "Book a demo", exact: true })
+          .click();
+        await page
+          .locator(
+            '.booking-calendar[data-ready] iframe[title="Booking calendar"]',
+          )
+          .waitFor();
+        const icon = await page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const image = new Image();
+              image.onload = () => resolve(true);
+              image.onerror = () => resolve(false);
+              image.src = "https://icons.openbot.test/gmail.svg";
+            }),
+        );
+        expect(icon).toBe(true);
+        expect(await violations(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test("a script put into the page is refused", async () => {
+      const { text } = bundledPolicy();
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 800 },
+      });
+      try {
+        await page.addInitScript(RECORD_VIOLATIONS);
+        await open(page, "", built, { "Content-Security-Policy": text });
+        await page.getByRole("heading", { name: "Set up OpenBot" }).waitFor();
+        const ran = await page.evaluate(() => {
+          const script = document.createElement("script");
+          script.textContent = "globalThis.__injected = true;";
+          document.head.append(script);
+          return (globalThis as { __injected?: boolean }).__injected === true;
+        });
+        expect(ran).toBe(false);
+        await page.waitForTimeout(100);
+        expect(await violations(page)).toContain("script-src-elem inline");
+      } finally {
+        await page.close();
+      }
+    });
+  },
+);
 
 /** Hold both startup phases so a one-frame legacy card cannot hide between them. */
-describe.skipIf(!asked)("Cloud startup panel", () => {
+describe.concurrent.skipIf(!asked)("Cloud startup panel", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],

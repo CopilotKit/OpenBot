@@ -2,6 +2,7 @@ import { expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MODEL_LOCK, replacementOf } from "../shared/model-lock";
 import { retiredByProvider } from "./model-compat";
 import {
   alertLine,
@@ -12,13 +13,19 @@ import {
   classifyXai,
   defaultsIn,
   failing,
+  parseDeprecationTables,
   parseGoogleDeprecations,
   type Report,
   type Row,
+  readDefaults,
+  readSchedule,
+  recordedSource,
   renderReport,
   retiredModels,
+  run,
   SOURCE_DEFAULTS,
   shippedModels,
+  uncheckedDefaults,
   warning,
 } from "./model-lifecycle";
 
@@ -279,4 +286,282 @@ test("each source file named for defaults still holds one", () => {
       file,
       found: true,
     });
+});
+
+/*
+ * OpenAI's and Anthropic's deprecations pages as each served its Markdown form on 2026-12-11, whole:
+ * the day OpenAI shut down gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 and o3-pro.
+ */
+const DEC_11 = Date.parse("2026-12-11T12:00:00Z");
+const openaiPage = parseDeprecationTables(
+  readFileSync(join(FIXTURES, "openai-deprecations.md"), "utf8"),
+);
+const anthropicPage = parseDeprecationTables(
+  readFileSync(join(FIXTURES, "anthropic-deprecations.md"), "utf8"),
+);
+
+test("OpenAI's deprecations page: every model row, its date and the replacement OpenAI names", () => {
+  const row = (id: string) => openaiPage.find((entry) => entry.id === id);
+  expect(openaiPage.length).toBeGreaterThan(100);
+  expect(row("gpt-5-mini")).toMatchObject({
+    shutdown: "2026-12-11",
+    replacement: "`gpt-6.1-terra`",
+  });
+  expect(row("gpt-5-mini-2025-08-07")?.replacement).toBe("`gpt-6.1-terra`");
+  expect(row("gpt-5")?.replacement).toBe("`gpt-6.2-sol`");
+  expect(row("gpt-5-nano")?.replacement).toBe("`gpt-6-luna`");
+  expect(row("o3")?.replacement).toBe("`gpt-6.2-sol`");
+  expect(row("o3-pro")?.replacement).toContain("`gpt-6.2-sol`");
+  expect(row("gpt-4o-2024-11-20")).toMatchObject({ shutdown: "2027-01-14" });
+  expect(row("gpt-5.1")).toMatchObject({ shutdown: "2027-04-01" });
+  // Past shutdowns, from the second table.
+  expect(row("o1")).toMatchObject({ shutdown: "2026-10-23" });
+  // An endpoint is not a model.
+  expect(row("/v1/edits")).toBeUndefined();
+  expect(openaiPage.every((entry) => !entry.id.startsWith("/"))).toBe(true);
+});
+
+test("Anthropic's deprecations page: each retired model, its date and its replacement", () => {
+  const row = (id: string) => anthropicPage.find((entry) => entry.id === id);
+  expect(row("claude-sonnet-4-5-20250929")).toMatchObject({
+    shutdown: "2026-11-30",
+    replacement: "`claude-sonnet-5-5`",
+  });
+  expect(row("claude-opus-4-5-20251101")).toMatchObject({
+    shutdown: "2027-01-22",
+    replacement: "`claude-opus-5-5`",
+  });
+  // The model status table names no replacement, so active models are not rows.
+  expect(row("claude-opus-5-5")).toBeUndefined();
+});
+
+test("a retired model's verdict names the provider's replacement, and the lock is told it", () => {
+  // Shut down today: OpenAI's list no longer has it; the page says when and what instead.
+  const gone = classifyOpenAI({ data: [] }, "gpt-5-mini", DEC_11, openaiPage);
+  expect(gone).toMatchObject({ status: "retired", date: "2026-12-11" });
+  expect(replacementOf(gone.said)).toBe("gpt-6.1-terra");
+  // Still listed with its date: the replacement is added to the catalogue's words.
+  const dated = classifyOpenAI(openai, "o3", NOW, openaiPage);
+  expect(dated.status).toBe("deprecated");
+  expect(replacementOf(dated.said)).toBe("gpt-6.2-sol");
+  // A bare alias the catalogue dates the same day as a snapshot the page lists reads that row.
+  expect(
+    replacementOf(classifyOpenAI(openai, "gpt-4o-mini", NOW, openaiPage).said),
+  ).toBe("gpt-6-luna");
+  // An active model is untouched.
+  expect(classifyOpenAI(openai, "gpt-5.5", NOW, openaiPage)).toEqual(
+    classifyOpenAI(openai, "gpt-5.5", NOW),
+  );
+
+  // Anthropic drops a retired model from its list; the page says it retired, and what replaces it.
+  const sonnet = classifyAnthropic(
+    anthropic,
+    "claude-sonnet-4-5",
+    NOW,
+    anthropicPage,
+  );
+  expect(sonnet).toMatchObject({ status: "retired", date: "2026-11-30" });
+  expect(replacementOf(sonnet.said)).toBe("claude-sonnet-5-5");
+  const opus = classifyAnthropic(
+    anthropic,
+    "claude-opus-4-5-20251101",
+    NOW,
+    anthropicPage,
+  );
+  expect(opus.status).toBe("closed");
+  expect(replacementOf(opus.said)).toBe("claude-opus-5-5");
+
+  const retired = retiredModels({
+    rows: [
+      {
+        provider: "openai",
+        id: "gpt-5-mini",
+        where: ["model lock: agent-adk"],
+        isDefault: false,
+        ...gone,
+      },
+    ],
+  });
+  const reason = retired.openai?.["gpt-5-mini"] ?? "";
+  expect(retiredByProvider(reason)).toBe(true);
+  expect(replacementOf(reason)).toBe("gpt-6.1-terra");
+});
+
+test("replacementOf reads the replacement from every refused reason the lock holds", () => {
+  const expected: Record<string, string> = {
+    "gpt-5": "gpt-6.2-sol",
+    "gpt-5-mini": "gpt-6.1-terra",
+    "gpt-5-nano": "gpt-6-luna",
+    "gpt-5-pro": "gpt-6.2-sol",
+    o3: "gpt-6.2-sol",
+    "o3-pro": "gpt-6.2-sol",
+    "claude-opus-4-5-20251101": "claude-opus-5-5",
+    // The lifecycle check's words from Google's page, and Google's own 404.
+    "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-3.8-flash",
+    "gemini-4-argon": "gemini-4-carbon",
+  };
+  const engine = MODEL_LOCK.engines["agent-adk"]?.providers;
+  for (const [id, replacement] of Object.entries(expected)) {
+    const reason =
+      engine?.openai?.refused[id] ??
+      engine?.anthropic?.refused[id] ??
+      engine?.google?.refused[id] ??
+      "";
+    expect({ id, replacement: replacementOf(reason) }).toEqual({
+      id,
+      replacement,
+    });
+  }
+  // A provider that names none.
+  expect(
+    replacementOf(
+      "shutdown: Sep 24, 2026; replacement: No one-to-one replacement",
+    ),
+  ).toBeUndefined();
+  expect(replacementOf("Error code: 429 - rate limited")).toBeUndefined();
+});
+
+test("--defaults: another repository's hard-coded IDs are checked as defaults", () => {
+  const dir = mkdtempSync(join(tmpdir(), "model-lifecycle-"));
+  const file = join(dir, "defaults.json");
+  const bad = join(dir, "bad.json");
+  writeFileSync(
+    file,
+    JSON.stringify([
+      { model: "openai/gpt-5-mini", where: "server/sign-in.ts: fallback" },
+      { model: "gemini-3.8-flash", where: "server/seed.ts: demo Bot" },
+      { model: "openrouter/some-router-name", where: "server/gateway.ts" },
+    ]),
+  );
+  writeFileSync(bad, JSON.stringify({ model: "gpt-5.5" }));
+  try {
+    const defaults = readDefaults(file);
+    const shipped = shippedModels(ROOT, [], defaults);
+    const mini = shipped.find(
+      (one) => one.provider === "openai" && one.id === "gpt-5-mini",
+    );
+    expect(mini).toMatchObject({
+      isDefault: true,
+      where: ["server/sign-in.ts: fallback"],
+    });
+    expect(
+      shipped.find((one) => one.id === "gemini-3.8-flash")?.where,
+    ).toContain("server/seed.ts: demo Bot");
+    // A gateway's own name has no provider catalogue here: listed as not checked, not dropped silently.
+    expect(uncheckedDefaults(defaults).map((one) => one.model)).toEqual([
+      "openrouter/some-router-name",
+    ]);
+    // A default with any shutdown date fails the check, before the provider's 404.
+    if (!mini) throw new Error("gpt-5-mini was not shipped");
+    expect(
+      failing({
+        ...mini,
+        ...classifyOpenAI(openai, "gpt-5-mini", NOW, openaiPage),
+      }),
+    ).toBe(true);
+    expect(() => readDefaults(bad)).toThrow("expected a JSON array");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a deprecations page that can't be read, or no longer parses, is an error: the check is not blind", async () => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) =>
+      new URL(request.url).pathname === "/moved"
+        ? new Response("<html><body>Deprecations</body></html>", {
+            headers: { "content-type": "text/html" },
+          })
+        : new Response("not found", { status: 404 }),
+  });
+  try {
+    const errors: string[] = [];
+    const base = `http://127.0.0.1:${server.port}`;
+    expect(
+      await readSchedule(
+        "OpenAI's page",
+        `${base}/moved`,
+        parseDeprecationTables,
+        errors,
+      ),
+    ).toEqual([]);
+    expect(
+      await readSchedule(
+        "OpenAI's page",
+        `${base}/gone`,
+        parseDeprecationTables,
+        errors,
+      ),
+    ).toEqual([]);
+    expect(errors).toHaveLength(2);
+    expect(alertLine({ checkedAt: "", rows: [], notes: [], errors })).toContain(
+      "Could not read",
+    );
+  } finally {
+    await server.stop(true);
+  }
+});
+
+/*
+ * With no key and no recording (the backend's hard-coded-models check, another checkout), the three
+ * public deprecations pages still flag every shipped ID with a shutdown date: OpenAI's 2027-01-14
+ * shutdown of gpt-4o was caught this way. The pages are the real ones (2026-12-10/11), served on
+ * loopback in place of the providers' addresses.
+ */
+test("keyless: every --defaults ID with a shutdown on a deprecations page is flagged, by name, date and where", async () => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const name = new URL(request.url).pathname.slice(1);
+      return new Response(readFileSync(join(FIXTURES, name), "utf8"));
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const defaults = [
+      { model: "openai/gpt-4o", where: "server/sign-in.ts: fallback" },
+      {
+        model: "anthropic/claude-opus-4-5-20251101",
+        where: "server/seed.ts: demo Bot",
+      },
+      {
+        model: "google/gemini-3.1-flash-lite",
+        where: "server/summary.ts: model",
+      },
+    ];
+    const report = await run({
+      source: recordedSource({ recordedAt: "never" }),
+      now: DEC_11,
+      defaults,
+      pages: {
+        openai: `${base}/openai-deprecations.md`,
+        anthropic: `${base}/anthropic-deprecations.md`,
+        google: `${base}/google-deprecations.md`,
+      },
+    });
+    expect(report.errors).toEqual([]);
+    for (const { model, where } of defaults) {
+      const id = model.split("/")[1];
+      const row = report.rows.find(
+        (one) => one.id === id && one.where.includes(where),
+      );
+      expect(row?.status, id).toBe("deprecated");
+      expect(row?.date, id).toMatch(/^2027-/);
+      expect(row && failing(row), id).toBe(true);
+    }
+    expect(
+      report.rows.find((one) => one.id === "gpt-4o" && one.isDefault)?.date,
+    ).toBe("2027-01-14");
+    // Each provider says it was checked on its page alone, not silently skipped.
+    expect(
+      report.notes.filter((note) => note.includes("deprecations page only")),
+    ).toHaveLength(3);
+  } finally {
+    await server.stop(true);
+  }
 });

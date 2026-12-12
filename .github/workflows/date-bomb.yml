@@ -33,6 +33,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The tests set aside (the open flaky-test issues), read once for the whole run with one request and
+  # handed to every leg, whose steps hold no token, as CI's `changes` does
+  # (.github/actions/flaky-tests-list). A read that fails sets aside what the last good read did, with
+  # a warning, and never fails this job.
+  set-aside:
+    name: the tests set aside
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5 # as CI's `changes`, which reads the same list; usually under half a minute
+    permissions:
+      issues: read
+    outputs:
+      flaky_tests: ${{ steps.flaky.outputs.list }}
+    steps:
+      - id: flaky
+        uses: $/.github/actions/flaky-tests-list
+
   # The suite, as CI's `tests` shards run it, at each offset; and, 7 days ahead, with every test
   # started at a moment around midnight UTC (scripts/date-bomb-time-of-day.ts). A run moved by whole
   # days keeps the time of day it runs at, so a test that only fails near midnight needs these:
@@ -41,10 +58,14 @@ jobs:
   # 2026: scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts has its shape).
   tests:
     name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
+    needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
     # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
     runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
-    timeout-minutes: 25 # a CI shard is usually about 4 minutes
+    # A CI shard is usually about 4 minutes. A time-of-day leg runs its tests one process at a time
+    # (scripts/test-ci-lanes.ts, laneSchedule), since each test file puts back the one clock they share:
+    # about 8 minutes of tests, from scripts/test-timings.json.
+    timeout-minutes: 40
     permissions:
       contents: read
     strategy:
@@ -63,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/5
@@ -72,6 +93,12 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, as `set-aside` read them for the run, as in CI's `tests` shards
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and is still named in
+      # this leg's result, but does not fail the leg.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.set-aside.outputs.flaky_tests }}
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.when.days }}
@@ -82,8 +109,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           at=()
-          if [ -n "$AT" ]; then at=(--at "$AT"); fi
-          bun "$DATE_BOMB" run --days "$DAYS" "${at[@]}" --label "tests (shard $SHARD of 5)" --limit 18 \
+          limit=18
+          if [ -n "$AT" ]; then at=(--at "$AT"); limit=32; fi
+          bun "$DATE_BOMB" run --days "$DAYS" "${at[@]}" --label "tests (shard $SHARD of 5)" --limit "$limit" \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- bun run test:ci
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -93,9 +121,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, read from there so
-  # it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
-  # moved for the test runner, the server it starts and the browser.
+  # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, found from the tree
+  # by the same scripts/browser-files.ts so it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
+  # moved for the test runner, the server it starts and the browser. Prepared and run as that job
+  # is: the same `bun run` steps before it and the same bun test limits (scripts/date-bomb.test.ts
+  # holds them equal). Without the app's build and CI's concurrency, its list failed on a missing
+  # print page and on pages that never loaded, not on any date (run 48932816638).
   browser:
     name: app (real browser, +${{ matrix.days }} days)
     if: github.repository == 'CopilotKit/OpenBot'
@@ -108,16 +139,19 @@ jobs:
       matrix:
         days: [7, 30]
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      TEST_TIMEOUT_MS: "15000"
+      TEST_CONCURRENCY: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
+      - run: bun run --cwd app build
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.days }}
@@ -138,7 +172,8 @@ jobs:
         env:
           DAYS: ${{ matrix.days }}
         run: |
-          mapfile -t files < <(bun scripts/date-bomb.ts files .github/workflows/ci.yml app-browser)
+          mapfile -t files < <(bun scripts/browser-files.ts app-browser)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser"; exit 1; }
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun "$DATE_BOMB" run --days "$DAYS" --label "app (real browser)" --limit 20 \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- \
@@ -148,7 +183,7 @@ jobs:
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
               --env-file "$DATE_BOMB_ENV_FILE" --env OPENBOT_APP_BROWSER=1 \
               "$PLAYWRIGHT_IMAGE" \
-              bun test --parallel --retry=1 "${files[@]}"
+              bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

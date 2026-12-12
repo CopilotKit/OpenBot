@@ -13,11 +13,21 @@ import { SidebarInset } from "@/components/ui/sidebar";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
 import { adminGate } from "@/lib/auth/admin-gate";
+import { learningOfferedQueryOptions } from "@/lib/learning/queries";
+import { loadFirstScreen } from "@/lib/route-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/admin")({
   // Admin is for an admin of the organization the person works in (lib/auth/admin-gate.ts).
   beforeLoad: ({ context }) => adminGate(context.queryClient),
+  /*
+   * Whether the organization has Learning, warmed with the first page: the sidebar and the overview
+   * leave Automatic learning out where it hasn't, and it would otherwise come and go.
+   */
+  loader: ({ context }) =>
+    context.queryClient
+      ? loadFirstScreen(context.queryClient, [learningOfferedQueryOptions()])
+      : undefined,
   component: RouteComponent,
 });
 

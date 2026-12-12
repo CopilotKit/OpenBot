@@ -1,7 +1,7 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { RECORDER_COLLECTS_SHORT } from "@openbot/shared/recorder-disclosure";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   AddressBar,
   ClearBrowserDialog,
@@ -49,8 +49,11 @@ import {
   stopBotBrowserRecordingMutationOptions,
 } from "@/lib/bot-browser/mutations";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useOffersBotBrowserLogs } from "@/lib/deployment/queries";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+import { DevToolsButton, DevToolsPanel } from "./bot-browser-dev-tools";
 
 /*
  * A BOT'S BROWSER, WORKED BY A PERSON (`shared/bot-browser.ts`): the bar above the Bot's screen, with Record at its
@@ -106,6 +109,9 @@ export function BotBrowserBar({
   );
   const clear = useMutation(clearBotBrowserMutationOptions(queryClient, botId));
   const clearing = useClearBrowserData(clear);
+  // Developer tools: offered where the server keeps the browser's log, open until the person closes them.
+  const offersDevTools = useOffersBotBrowserLogs();
+  const [devTools, setDevTools] = useState(false);
   const ids = useId();
   const active = state?.tabs.find((tab) => tab.active);
   const newTab = useOpenedTab(active?.id);
@@ -185,6 +191,14 @@ export function BotBrowserBar({
                 // Only for the person holding the wheel, so the browser is never wiped under the Bot. Open or closed:
                 // its data is there either way, and a running recording of theirs is ended by the clear itself.
                 clear={{ disabled: !state.mine, ask: clearing.ask }}
+                end={
+                  offersDevTools ? (
+                    <DevToolsButton
+                      onToggle={() => setDevTools((open) => !open)}
+                      open={devTools}
+                    />
+                  ) : undefined
+                }
               />
             }
           />
@@ -192,6 +206,14 @@ export function BotBrowserBar({
           <div className={NOTICE}>{notice}</div>
         ) : null}
         {children}
+        {/* Under the Bot's screen, as a browser docks its developer tools under the page. */}
+        {state && offersDevTools && devTools ? (
+          <DevToolsPanel
+            botId={botId}
+            onClose={() => setDevTools(false)}
+            tabId={state.open ? active?.id : undefined}
+          />
+        ) : null}
       </TabPanel>
       {/* Over the Bot's screen, which is a dialog itself. */}
       <ClearBrowserDialog
@@ -356,6 +378,7 @@ function BotToolbar({
   notice?: ReactNode;
 }) {
   const language = narrationLanguage();
+  const learning = useLearningOffered();
   const listening =
     state.recordingIsMine && state.recorder?.phase === "recording";
   const choice = useNarrationChoice();
@@ -385,8 +408,11 @@ function BotToolbar({
         {address}
         {/* Record and Take control work without the wheel: above the layer that offers it (computer-view.tsx). */}
         <div className="relative z-20 ml-auto flex items-center gap-2 py-1.5 pl-2">
-          {/* Where the Bots share one computer, so another Bot could read the person's Recorder connection. */}
-          {state.recordRefused ? (
+          {/*
+            Recording teaches Learning: where the organization has no Learning there is no Record at all. Where the
+            Bots share one computer, so another Bot could read the person's Recorder connection, it is refused.
+          */}
+          {!learning ? null : state.recordRefused ? (
             <RecordRefused reason={state.recordRefused} />
           ) : recording.theirs ? (
             <span className="text-muted-foreground text-sm">

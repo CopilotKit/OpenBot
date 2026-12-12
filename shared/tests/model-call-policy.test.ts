@@ -1,0 +1,397 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import cases from "../fixtures/model-call-routes.json";
+import refusals from "../fixtures/model-refusals.json";
+import {
+  CONTEXT_ROOM,
+  carriedReasoning,
+  MODEL_CALL_ROUTES,
+  ROUTE_IDS,
+  familyOf,
+  marksApply,
+  minCacheableTokens,
+  modelFamily,
+  priceCliff,
+  refusalInAnswer,
+  refusalInError,
+  routeFor,
+  withoutCarriedReasoning,
+} from "../model-call-policy";
+
+/*
+ * A MODEL THAT DECLINED, IN EVERY PROVIDER'S WORDS (fixtures/model-refusals.json, which the Python
+ * reader is held to as well). FOUND ON STAGING, 12 DEC 2026 (PX-51): a ChatGPT plan's 400 "your prompt
+ * was flagged as potentially violating our usage policy" was read as a malformed request, never
+ * tried again, and the person was told the run was interrupted.
+ */
+describe("a provider's refusal, read from the table", () => {
+  test.each(refusals.errors.map((one) => [one.name, one] as const))(
+    "error: %s",
+    (_name, one) => {
+      const found = refusalInError(one.status ?? undefined, one.body);
+      expect(found?.category ?? null).toBe(one.expect);
+      expect(found !== undefined).toBe(one.expect !== null);
+    },
+  );
+  test.each(refusals.answers.map((one) => [one.name, one] as const))(
+    "answer: %s",
+    (_name, one) => {
+      const found = refusalInAnswer(one.answer);
+      const refused =
+        "refused" in one ? (one.refused as boolean) : one.expect !== null;
+      expect(found !== undefined).toBe(refused);
+      expect(found?.category ?? null).toBe(one.expect);
+      if ("explanation" in one)
+        expect(found?.explanation).toBe(one.explanation as string);
+    },
+  );
+  /*
+   * The tries a refusal allows before it stands are the table's: OpenAI's flagged 400 is sent again as
+   * it was, then once without the reasoning carried from earlier steps, on OpenAI and the ChatGPT plan
+   * (which extends it). A refusal with no tries named stands at once.
+   */
+  test("OpenAI's flagged prompt is tried again as sent, then without carried reasoning", () => {
+    const px51 = refusals.errors.find((one) =>
+      one.name.startsWith("px51, OpenAI's error JSON"),
+    );
+    if (!px51) throw new Error("no px51 case in the fixture");
+    for (const route of [undefined, MODEL_CALL_ROUTES["chatgpt-plan"]])
+      expect(refusalInError(400, px51.body, route)?.retry).toEqual([
+        "as_sent",
+        "without_reasoning",
+      ]);
+    const anthropic = refusals.errors.find((one) =>
+      one.name.startsWith("Anthropic's output content filter"),
+    );
+    expect(
+      refusalInError(undefined, anthropic?.body ?? "")?.retry,
+    ).toBeUndefined();
+  });
+  test("a request without the reasoning carried from earlier steps keeps everything else, in order", () => {
+    const body = {
+      model: "gpt-6.1-sol",
+      store: false,
+      include: ["reasoning.encrypted_content"],
+      input: [
+        { role: "user", content: "Draft the update." },
+        { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "x" },
+        { type: "function_call", call_id: "call_1", name: "search" },
+        { type: "function_call_output", call_id: "call_1", output: "found" },
+        { type: "reasoning", id: "rs_2", summary: [], encrypted_content: "y" },
+        { type: "message", role: "assistant", content: [] },
+      ],
+    };
+    const { body: alone, removed } = withoutCarriedReasoning(body);
+    expect(removed).toBe(2);
+    expect(alone).toEqual({
+      ...body,
+      input: [body.input[0], body.input[2], body.input[3], body.input[5]],
+    });
+    expect(withoutCarriedReasoning({ messages: [] })).toEqual({
+      body: { messages: [] },
+      removed: 0,
+    });
+  });
+  test("a reasoning item sent twice in one request is counted as a repeat, a clean request as none", () => {
+    const item = { type: "reasoning", id: "rs_1", encrypted_content: "x" };
+    const call = { type: "function_call", call_id: "call_1", name: "search" };
+    expect(carriedReasoning({ input: [item, call] })).toEqual({
+      items: 1,
+      duplicates: 0,
+    });
+    // The 12 Dec double-send: the step's reasoning put back again before its call.
+    expect(carriedReasoning({ input: [item, { ...item }, call] })).toEqual({
+      items: 2,
+      duplicates: 1,
+    });
+    // The same encrypted content under another id is the same reasoning.
+    expect(
+      carriedReasoning({ input: [item, { ...item, id: "rs_9" }] }).duplicates,
+    ).toBe(1);
+    expect(carriedReasoning({ messages: [] })).toEqual({
+      items: 0,
+      duplicates: 0,
+    });
+  });
+});
+
+// Each wrong-file case starts a fresh process.
+setDefaultTimeout(15_000);
+
+type Case = {
+  name: string;
+  sign_in?: string;
+  base_url?: string;
+  provider?: string;
+  model?: string;
+  route: string;
+  min_cacheable_tokens?: number;
+  price_cliff_tokens?: number;
+  marks_apply?: boolean;
+  family_cache?: string;
+};
+
+const SHARED = join(import.meta.dir, "..");
+
+describe("the route a real call takes", () => {
+  for (const c of cases.cases as Case[]) {
+    test(c.name, () => {
+      const route = routeFor({
+        signIn: c.sign_in,
+        baseUrl: c.base_url,
+        provider: c.provider,
+        model: c.model,
+      });
+      expect(route.id).toBe(c.route as (typeof ROUTE_IDS)[number]);
+      if (c.min_cacheable_tokens !== undefined)
+        expect(minCacheableTokens(route, c.model)).toBe(c.min_cacheable_tokens);
+      if (c.price_cliff_tokens !== undefined)
+        expect(priceCliff(route, c.model)?.above_input_tokens).toBe(
+          c.price_cliff_tokens,
+        );
+      if (c.marks_apply !== undefined)
+        expect(marksApply(route, c.model)).toBe(c.marks_apply);
+      if (c.family_cache !== undefined)
+        expect(modelFamily(route, c.model)?.cache).toBe(
+          c.family_cache as "cachePoint" | "automatic" | "none",
+        );
+    });
+  }
+});
+
+describe("what every route says, once its extends are merged", () => {
+  test("a route that extends another keeps what it does not say and replaces what it does", () => {
+    const plan = MODEL_CALL_ROUTES["chatgpt-plan"];
+    const api = MODEL_CALL_ROUTES["openai-api"];
+    // Kept from the OpenAI API row.
+    expect(plan.wire).toBe("openai.responses");
+    expect(plan.cache.key_field).toBe("prompt_cache_key");
+    expect(plan.reasoning).toEqual(api.reasoning);
+    // Its own: the headers the plan routes its cache by, and no hosted tool search.
+    expect(plan.cache.session_headers).toEqual([
+      "session-id",
+      "thread-id",
+      "x-client-request-id",
+    ]);
+    expect(plan.tools.on_demand).toBe("additional_tools_item");
+    expect(plan.tools.defer_field).toBeNull();
+    // An explicit null replaces: no speed tier on a plan.
+    expect(plan.speed_tier).toBeNull();
+  });
+
+  test("Claude on Bedrock is the Anthropic row except where Bedrock differs", () => {
+    const bedrock = MODEL_CALL_ROUTES["bedrock-claude"];
+    const anthropic = MODEL_CALL_ROUTES["anthropic-api"];
+    expect(bedrock.reasoning).toEqual(anthropic.reasoning);
+    expect(bedrock.tools).toEqual(anthropic.tools);
+    expect(bedrock.wire).toBe("bedrock.invoke_anthropic");
+    // Live on 12 Dec 2026: Bedrock takes a request-wide mark and caches from it, as Anthropic does.
+    expect(bedrock.cache.marks?.automatic_top_level).toBe(true);
+    expect(bedrock.cache.marks?.automatic_top_level_verified).toBe(true);
+    expect(bedrock.betas_accepted_verified).toBe(true);
+    expect(bedrock.betas_in).toBe("body.anthropic_beta");
+    expect(bedrock.always_send_max_tokens).toBe(true);
+    // Bedrock takes tool search under its own name, and only the betas it lists.
+    expect(bedrock.betas_accepted?.["advanced-tool-use-2025-11-20"]).toBe(
+      "tool-search-tool-2025-10-19",
+    );
+    // Probed live on 12 Dec 2026: taken, so sent as they came; an unprobed beta is dropped.
+    expect(bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"]).toBe(
+      "interleaved-thinking-2025-05-14",
+    );
+    expect(bedrock.betas_accepted?.["claude-code-20250219"]).toBe(
+      "claude-code-20250219",
+    );
+    expect(bedrock.betas_accepted?.["files-api-2025-04-14"]).toBeUndefined();
+    expect(anthropic.betas_accepted).toBeUndefined();
+  });
+
+  test("Gemini on generateContent loads found tools through a call, with no explicit cache", () => {
+    const gemini = MODEL_CALL_ROUTES["gemini-api"];
+    expect(gemini.wire).toBe("gemini.generate_content");
+    expect(gemini.tools.on_demand).toBe("call_found_tool");
+    expect(gemini.cache.explicit_cache).toBeNull();
+    expect(gemini.reasoning.pin_per_conversation).toBe("thinking_level");
+  });
+
+  test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
+    expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
+  });
+
+  test("every route that caches by explicit marks says where they go, four at most", () => {
+    for (const id of ROUTE_IDS) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      if (cache.mode !== "explicit_marks") continue;
+      expect(cache.marks).not.toBeNull();
+      expect(cache.marks?.max).toBeGreaterThan(0);
+      expect(cache.marks?.max).toBeLessThanOrEqual(4);
+      expect(cache.marks?.places.length).toBe(cache.marks?.max);
+    }
+  });
+
+  test("Anthropic's four marks are the tools, the system prompt, the step before and the moving end", () => {
+    expect(MODEL_CALL_ROUTES["anthropic-api"].cache.marks?.places).toEqual([
+      "tools",
+      "system",
+      "previous_step",
+      "moving_end",
+    ]);
+  });
+
+  test("a hint a strict endpoint may refuse is marked so, only off the providers' own addresses", () => {
+    for (const id of ROUTE_IDS) {
+      const route = MODEL_CALL_ROUTES[id];
+      const own = route.hosts.length > 0 || route.sign_in !== undefined;
+      if (own) expect(route.cache.key_refusable).toBe(false);
+    }
+    expect(MODEL_CALL_ROUTES["openai-compatible"].cache.key_refusable).toBe(
+      true,
+    );
+  });
+
+  test("every row cites where its facts came from", () => {
+    for (const id of ROUTE_IDS)
+      expect(MODEL_CALL_ROUTES[id].sources.length).toBeGreaterThan(0);
+  });
+
+  test("the context room keeps the newest results whole and the rest as a short preview", () => {
+    expect(CONTEXT_ROOM.keep_recent_results).toBeGreaterThanOrEqual(3);
+    expect(CONTEXT_ROOM.keep_recent_results).toBeLessThanOrEqual(5);
+    expect(CONTEXT_ROOM.preview_chars).toBe(200);
+    expect(CONTEXT_ROOM.hold_boundary).toBe(true);
+    expect(CONTEXT_ROOM.low_share).toBe(0.6);
+    expect(CONTEXT_ROOM.clear_at_least_tokens).toBe(20000);
+  });
+});
+
+describe("the model family behind an address", () => {
+  test("a router's namespace, a Bedrock profile and a Vertex path all name their family", () => {
+    expect(familyOf("anthropic/claude-sonnet-5.5")).toBe("claude");
+    expect(familyOf("global.anthropic.claude-opus-5-5-v1:0")).toBe("claude");
+    expect(familyOf("publishers/google/models/gemini-3.8-flash")).toBe(
+      "gemini",
+    );
+    expect(familyOf("x-ai/grok-4.7")).toBe("grok");
+    expect(familyOf("openai/gpt-6.1-sol")).toBe("gpt");
+  });
+
+  test("a model of no family named is none, never a guess", () => {
+    expect(familyOf("llama3.3")).toBeUndefined();
+    expect(familyOf("deepseek-v4")).toBeUndefined();
+    expect(familyOf("")).toBeUndefined();
+    expect(familyOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("a wrong file stops the process at startup with the key it got wrong", () => {
+  type EditableRoute = {
+    extends?: string;
+    wire?: string;
+    hosts?: string[];
+    cache: { marks: unknown };
+  };
+  type EditableFile = { routes: Record<string, EditableRoute> };
+
+  /** One row of the copy, to change. */
+  function row(file: EditableFile, id: string): EditableRoute {
+    const found = file.routes[id];
+    if (!found) throw new Error(`no ${id} row in the file`);
+    return found;
+  }
+
+  /** Loads the module beside a changed copy of the file, in its own process. */
+  function loadWith(change: (file: EditableFile) => void): {
+    code: number;
+    said: string;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "model-call-policy-"));
+    copyFileSync(
+      join(SHARED, "model-call-policy.ts"),
+      join(dir, "model-call-policy.ts"),
+    );
+    const file = JSON.parse(
+      readFileSync(join(SHARED, "model-call-policy.json"), "utf8"),
+    );
+    change(file);
+    writeFileSync(join(dir, "model-call-policy.json"), JSON.stringify(file));
+    const run = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "-e",
+        `await import(${JSON.stringify(join(dir, "model-call-policy.ts"))})`,
+      ],
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    return { code: run.exitCode, said: run.stderr.toString() };
+  }
+
+  test("the file as it is loads", () => {
+    expect(loadWith(() => {}).code).toBe(0);
+  });
+
+  test("a route nobody has heard of", () => {
+    const { code, said } = loadWith((file) => {
+      file.routes.mystery = row(file, "openai-compatible");
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes has a mystery row");
+  });
+
+  test("an extends that names no route", () => {
+    const { code, said } = loadWith((file) => {
+      row(file, "claude-plan").extends = "anthropic";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.claude-plan.extends names no route");
+  });
+
+  test("a wire nobody speaks", () => {
+    const { code, said } = loadWith((file) => {
+      row(file, "xai-api").wire = "grpc";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("routes.xai-api.wire must be one of");
+  });
+
+  test("explicit marks with nowhere to put them", () => {
+    const { code, said } = loadWith((file) => {
+      row(file, "anthropic-api").cache.marks = null;
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.anthropic-api.cache.marks must say where the marks go",
+    );
+  });
+
+  test("a try after a refusal that nobody has heard of", () => {
+    const { code, said } = loadWith((file) => {
+      const openai = file.routes["openai-api"] as unknown as {
+        refusals: { errors: { retry?: string[] }[] };
+      };
+      const first = openai.refusals.errors[0];
+      if (first) first.retry = ["as_sent", "louder"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.openai-api.refusals.errors[0].retry must list",
+    );
+  });
+
+  test("a host pattern that is not one", () => {
+    const { code, said } = loadWith((file) => {
+      row(file, "openai-api").hosts = ["(api.openai.com"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.openai-api.hosts[0] is not a regular expression",
+    );
+  });
+});

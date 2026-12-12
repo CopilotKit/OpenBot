@@ -27,6 +27,7 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -51,6 +52,7 @@ import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
+import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 
@@ -69,6 +71,9 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  */
 /** How near the top, in pixels, the reader gets before the older page of lines is read. */
 export const OLDER_LINES_MARGIN_PX = 800;
+
+/** Where a line a group opens on sits under the top of the view: the lines' own top padding (`py-6`). */
+const LINE_INSET_PX = 24;
 
 export function GroupChat({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
@@ -206,9 +211,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
     )
       readOlderRef.current();
   }, [oldestId, olderLines.isPending]);
+  /*
+   * OPENED ON THE FIRST LINE A BOT SAID SINCE THE PERSON LAST READ IT, when landing at the bottom
+   * would cut that line's start off (`opening-place.ts`), as Slack and Teams open on the first unread
+   * message. A group keeps a time on each line, so this is the first unread line itself. Held there
+   * until the person moves, and not followed down while they read on.
+   */
+  const openedUnread = useOpenedUnread(channelId);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const releaseRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => releaseRef.current?.(), []);
   useLayoutEffect(() => {
     const element = viewportRef.current;
     if (element === null || lastKey === "0:") return;
+    const opening = !landed.current;
     if (
       shouldFollowGroup({
         landed: landed.current,
@@ -220,7 +237,21 @@ export function GroupChat({ channelId }: { channelId: string }) {
       landed.current = true;
       atBottom.current = true;
     }
-  }, [lastKey, newestIsMine]);
+    if (!opening) return;
+    const { unseen, readAt } = openedUnread();
+    const first = unseen ? firstUnreadLine(messagesRef.current, readAt) : null;
+    if (first === null) return;
+    releaseRef.current = openOnRow(first, element, () => {
+      const row = rowIn(element, first);
+      if (row === null) return false;
+      element.scrollTop +=
+        row.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        LINE_INSET_PX;
+      atBottom.current = false;
+      return true;
+    });
+  }, [lastKey, newestIsMine, openedUnread]);
 
   if (group.isPending)
     return (

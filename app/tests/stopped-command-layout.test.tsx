@@ -10,6 +10,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A command the person stopped reads as stopped, not running, then and after the conversation is
@@ -427,7 +428,7 @@ async function expectStopped(page: Page) {
   expect(text).toContain(COMMAND);
   expect(text).toContain("Not completed");
   expect(text).not.toContain("Running");
-  expect(await card.locator(".tool-line-running").count()).toBe(0);
+  await expectSettled(() => card.locator(".tool-line-running").count()).toBe(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth,
@@ -470,9 +471,9 @@ describe.skipIf(!asked)("a command the person stopped", () => {
               .locator('[data-slot="worked-for"][data-running] summary')
               .first();
             await turnLine.waitFor({ timeout: 30_000 });
-            expect(await turnLine.locator(".tool-line-running").count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              turnLine.locator(".tool-line-running").count(),
+            ).toBe(1);
             await shoot(page, name("running"));
 
             const stop = page.getByRole("button", { name: "Stop the Bot" });

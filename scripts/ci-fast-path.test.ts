@@ -24,10 +24,13 @@ import {
   buildTestGraph,
   entryModules,
   readTsconfig,
+  testHarness,
   undeclaredComputedReads,
 } from "./ci-affected";
 import {
+  BUNFIGS,
   CI_RULES,
+  CI_TEST_ENTRIES,
   type Deps,
   decide,
   isBunTest,
@@ -77,6 +80,7 @@ const mentions = (paths: string[]) =>
         .filter((file) => file && isBunTest(file));
 
 let graph: ReturnType<typeof buildTestGraph> | undefined;
+let harness: Set<string> | undefined;
 /** This checkout's graph, as `changes` builds it, once for every test here. */
 const realGraph = () => {
   graph ??= buildTestGraph(
@@ -133,6 +137,7 @@ function pullRequest(
     read,
     releaseViolations: () => [],
     graph: () => options.graph ?? realGraph(),
+    harness: () => (harness ??= testHarness(ROOT, BUNFIGS, CI_TEST_ENTRIES)),
   };
   const pr: PullRequest = {
     labels: options.labels ?? [],
@@ -186,15 +191,51 @@ describe("a pull request's fast path, on real pull requests' files", () => {
     expect(decision.tests).toContain("tests/compose.test.ts");
   });
 
-  test("#2867, another workflow: the tests that read every workflow", () => {
+  test("#2867, another workflow: everything, as every change to .github/ does", () => {
     const decision = pullRequest([".github/workflows/mobile-update.yml"]);
+    expect(whole(decision)).toEqual({
+      suite: true,
+      app_browser: true,
+      app_browser_webkit: true,
+      startup: true,
+    });
+    expect(decision.run.partial).toBe(false);
+  });
+
+  test("a shared lib under app/src/lib: the tests in other packages that import it, and nothing unrelated", () => {
+    // A Skill's form schema: the app's own test imports it, and so does the API spec's test, in
+    // api/, by a relative import out of its package.
+    const decision = pullRequest(["app/src/lib/skills/form.ts"]);
     expect(decision.run.suite).toBe(false);
-    for (const test of [
-      "scripts/action-pins.test.ts",
-      "scripts/workflow-concurrency.test.ts",
+    expect(decision.tests).toContain("api/openapi-components.test.ts");
+    expect(decision.tests).toContain("app/tests/skill-form.test.ts");
+    // Tests that import nothing it reaches stay out, in its package and in others.
+    for (const unrelated of [
+      "shared/tests/context-window.test.ts",
+      "mobile/tests/turn-origin-line.test.ts",
+      "tests/compose.test.ts",
+      "scripts/python-locks.test.ts",
     ]) {
-      expect(decision.tests).toContain(test);
+      expect(decision.tests).not.toContain(unrelated);
     }
+    // A small fraction of the suite, not most of it.
+    expect(decision.tests.length).toBeLessThan(
+      listed("*.test.ts", "*.test.tsx").filter(isBunTest).length / 4,
+    );
+  });
+
+  test("a module whose doc comment names another file reaches only what imports it", () => {
+    // FOUND REPLAYING #3510 and #3522 (11 December 2026): app/src/lib/trusted-types.ts says in a
+    // comment that `main.tsx` imports it first. Read as a path, every module the app loads reached
+    // 940 of 1,685 test files through it, and a one-file change to the app ran the whole suite.
+    const graph = realGraph();
+    const reached = graph.testsReaching("app/src/lib/routines/events.ts");
+    expect(reached.length).toBeLessThan(400);
+    expect(reached).toEqual(
+      expect.arrayContaining(
+        graph.testsReachingByImports("app/src/lib/routines/events.ts"),
+      ),
+    );
   });
 
   test("the phone app, as #3235 changed it: its own tests, and its screens no test here reads add none", () => {
@@ -264,6 +305,13 @@ describe("what runs each job whole", () => {
     ["bunfig.toml"],
     ["tests/support/network-guard.ts"],
     ["scripts/ci-affected.ts"],
+    // The pins: what the release ships.
+    ["release-policy.json"],
+    ["backend-images.env"],
+    // Any workflow, not only ci.yml.
+    [".github/workflows/release.yml"],
+    // A module the app's preload imports: it runs before every test file.
+    ["app/src/lib/organizations/current.ts"],
   ])("%s, shared infrastructure, beside a change that would narrow", (path) => {
     const decision = pullRequest([path, "docker-compose.yml"]);
     expect(whole(decision)).toEqual({
@@ -274,23 +322,46 @@ describe("what runs each job whole", () => {
     });
   });
 
-  test("shared infrastructure main took on since the job last passed, though the pull request's own diff is small", () => {
-    // FOUND ON CI (#3375's first real run, 10 December 2026): a pull request changing one workflow
-    // ran 50 files while main carried a package.json change no suite had passed on yet, merged as a
-    // CI-only change. The fast path read only the pull request's own diff.
-    const decision = pullRequest([".github/workflows/mobile-update.yml"], {
+  test("what main took on without the suite passing on it yet is main's to run, not the pull request's", () => {
+    // Presubmit is the pull request's own diff, as Google's TAP runs it: main's push runs everything
+    // on each commit, and a red main is reverted (main-red-revert.yml). Before (#3375, 10 December
+    // 2026) the fast path added main's untested changes, and one CI-only package.json change on main
+    // ran the whole suite on every pull request opened before main's own run of it finished.
+    const decision = pullRequest(["docker-compose.yml"], {
       mainSince: ["package.json", "scripts/ci-of-ci.ts"],
     });
-    expect(whole(decision)).toEqual({
+    expect(decision.run.suite).toBe(false);
+    expect(decision.tests).toContain("tests/compose.test.ts");
+    // The same change in the pull request's own diff runs everything.
+    expect(whole(pullRequest(["docker-compose.yml", "package.json"]))).toEqual({
       suite: true,
       app_browser: true,
       app_browser_webkit: true,
       startup: true,
     });
-    // Without it, the same pull request narrows.
-    expect(pullRequest([".github/workflows/mobile-update.yml"]).run.suite).toBe(
-      false,
+  });
+
+  test("a changed real-browser test still runs in a browser when the fast path turns off the jobs that would have run it", () => {
+    // FOUND ON #3661 (11 December 2026): a pull request that only added a real-browser test, opened
+    // while main's workflow change had not passed yet. The browser jobs ran for main's change, so
+    // the new test was left to them; the fast path then turned them off for the pull request's own
+    // diff, which reaches no module, and the test ran only outside a browser, skipped.
+    const decision = pullRequest(
+      [
+        // A file of the Chromium list, and one of the Chromium and WebKit list.
+        "app/tests/checkbox-contrast.test.tsx",
+        "app/tests/a2ui-canvas.test.tsx",
+      ],
+      { mainSince: [".github/workflows/ci.yml"] },
     );
+    expect(decision.run.app_browser).toBe(false);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toEqual([
+      "app/tests/a2ui-canvas.test.tsx",
+      "app/tests/checkbox-contrast.test.tsx",
+    ]);
+    expect(decision.webkitTests).toContain("app/tests/a2ui-canvas.test.tsx");
+    expect(decision.run.partial).toBe(true);
   });
 
   test("a removed test: the suite's count is held to its floor again", () => {
@@ -301,7 +372,7 @@ describe("what runs each job whole", () => {
     expect(decision.run.suite).toBe(true);
   });
 
-  test("a module the app loads that no test reaches: each job whole", () => {
+  test("a module the app loads that no test reaches: the jobs that load the whole app run whole", () => {
     // Every module of this app is reached by the tests that list app/src today, so the rule is
     // held on this checkout's graph with one module no test reaches.
     // Built, so this file does not name it and so reach it.
@@ -316,8 +387,12 @@ describe("what runs each job whole", () => {
           path === unreached || realGraph().reachesEntry(path),
       },
     });
-    expect(decision.run.suite).toBe(true);
+    // No suite test imports or names it: the suite runs what the other change reaches.
+    expect(decision.run.suite).toBe(false);
+    expect(decision.tests).toContain("tests/compose.test.ts");
     expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.run.startup).toBe(true);
   });
 
   test("a module half the suite imports: over the standard runner's budget, each job whole", () => {

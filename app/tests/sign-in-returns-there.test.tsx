@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -13,6 +19,10 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Signing in brings a person back to the page they opened, not to home.
@@ -627,9 +637,9 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             await home(page);
             await page.locator("[data-app-ask]").waitFor();
             await shoot(page, `sign-in-lands-${way}-long-ask-${engine}`);
-            expect(await page.locator("[data-app-ask]").textContent()).toBe(
-              ask,
-            );
+            await expectSettled(() =>
+              page.locator("[data-app-ask]").textContent(),
+            ).toBe(ask);
             expect(new URL(page.url()).searchParams.get("ask")).toBe(ask);
             expect(new URL(page.url()).searchParams.has("openbot-return")).toBe(
               false,

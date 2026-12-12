@@ -16,7 +16,10 @@
  * .github/ci-budgets.json, well under its `timeout-minutes` (which fails the job), and every
  * workflow has one for the whole run. After a run on main, where timings are steady, each job's
  * median over its last five such runs is held to its budget: one slow run moves
- * that median by nothing, a job that has crept moves it over. The last runs' times live in the
+ * that median by nothing, a job that has crept moves it over. Only runs held to what the budget holds
+ * them to today count: a run whose own commit predates the last change to the budget's entry, or to
+ * the job it covers (for the whole run, any job's shape), is left out, and with fewer than three
+ * runs since, that budget says nothing yet (scripts/ci-budget.ts, counted). The last runs' times live in the
  * workflow's `CI budget record` issue, which each run adds its own to, so a run reads only its own
  * jobs (the Actions token has 1,000 API requests an hour for the whole repository). A job or a run
  * over budget opens a `ci-budget` issue, until it is back under, when its issue is closed. The whole
@@ -46,8 +49,13 @@
  *
  * Runs from forks are left alone: their logs are not ours to turn into issue titles.
  *
+ * IN A SWEEP'S TICK (CI_WATCH_TICK, scripts/ci-tick.ts): the run's jobs come from the tick's
+ * GraphQL read up front (`--prefetch <file>`), save where the whole run's time is taken (REST's
+ * `created_at` leaves the queue out of it); each label's issues are listed once a tick; the record,
+ * each issue's comments and a pull request's comment are written once, as the tick ends (`--flush`).
+ *
  * Env: GITHUB_REPOSITORY, GITHUB_EVENT_PATH (a workflow_run event) and GH_TOKEN (actions: read,
- * issues: write). `--dry-run` says what it would file and files nothing. `--run <id>` reads that
+ * issues: write, and pull-requests: write where `report` comments on a pull request). `--dry-run` says what it would file and files nothing. `--run <id>` reads that
  * run instead of the event's. `--tree <dir>` reads the run's own workflow files and budgets from
  * there, for the job count of a pull request's run.
  */
@@ -70,15 +78,27 @@ import {
   type Run,
   readBudgets,
   readLedger,
+  readTree,
   readWindow,
+  runLevel,
   started,
+  type Tree,
   timed,
   total,
+  treeAt,
   WINDOW,
   warm,
   watchedBudgets,
   writeLedger,
 } from "./ci-budget";
+import {
+  type PrefetchRun,
+  prefetch,
+  prefetched,
+  readTick,
+  tickDir,
+  writeTick,
+} from "./ci-tick";
 import { fetchWithRetry } from "./fetch-retry";
 import { GH } from "./gh";
 
@@ -89,6 +109,7 @@ export {
   type Job,
   jobKey,
   type Run,
+  runLevel,
   wildcard,
 } from "./ci-budget";
 
@@ -218,11 +239,18 @@ export function quiet(text: string, max = 200): string {
  */
 export class ApiError extends Error {}
 
+/** `gh api`, through scripts/gh.sh beside this file: GitHub's rate limits, and a caller's reserve. */
 function gh(args: string[], input?: string): string {
+  // Through scripts/gh.sh. A rate limit stops the watch green at once (below) rather than holding a
+  // runner for GitHub's reset, unless the caller says how long it may wait.
   const result = Bun.spawnSync([...GH, "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
     stderr: "pipe",
+    env: {
+      ...process.env,
+      GH_RATE_LIMIT_MAX_WAIT: process.env.GH_RATE_LIMIT_MAX_WAIT ?? "0",
+    },
   });
   if (result.exitCode !== 0) {
     throw new ApiError(
@@ -287,21 +315,63 @@ export function keeperOf(issues: Issue[], title: string): Issue | undefined {
     .sort((a, b) => a.number - b.number)[0];
 }
 
-/** Every issue with this label, open or closed (or only the open ones), every page of them. */
+const labelledFile = (label: string, state: string) =>
+  `issues/${label}-${state}.json`;
+
+/**
+ * Every issue with this label, open or closed (or only the open ones), every page of them. In a
+ * sweep's tick (scripts/ci-tick.ts), listed once a tick and kept current by `remember`.
+ */
 function labelled(
   repository: string,
   label: string,
   state: "all" | "open" = "all",
 ): Issue[] {
-  return json<Issue[][]>([
+  const kept = readTick<Issue[]>(labelledFile(label, state));
+  if (kept) return kept;
+  const listed = json<Issue[][]>([
     "--paginate",
     "--slurp",
     `repos/${repository}/issues?labels=${label}&state=${state}&per_page=100`,
   ]).flat();
+  writeTick(labelledFile(label, state), listed);
+  return listed;
 }
 
-/** Adds the comment to an issue, reopening it when it was closed. */
-function commentOn(repository: string, issue: Issue, comment: string) {
+/** An issue as this run left it, in the tick's lists of its label, so the next run reads it so. */
+function remember(label: string, issue: Issue): void {
+  if (!tickDir()) return;
+  for (const state of ["all", "open"] as const) {
+    const kept = readTick<Issue[]>(labelledFile(label, state));
+    if (!kept) continue;
+    const others = kept.filter((one) => one.number !== issue.number);
+    writeTick(
+      labelledFile(label, state),
+      state === "open" && issue.state !== "open" ? others : [...others, issue],
+    );
+  }
+}
+
+/** What a tick puts off to its end (`--flush`): comments by issue, records' bodies, pull requests'. */
+type Pending = {
+  comments: Record<string, string[]>;
+  records: Record<string, string>;
+  pulls: Record<string, string>;
+};
+const PENDING = "pending.json";
+const pending = (): Pending =>
+  readTick<Pending>(PENDING) ?? { comments: {}, records: {}, pulls: {} };
+
+/**
+ * Adds the comment to an issue, reopening it when it was closed. In a sweep's tick, the comment is
+ * posted at the tick's end with the tick's others on the same issue, as one (`flush`).
+ */
+function commentOn(
+  repository: string,
+  issue: Issue,
+  comment: string,
+  label?: string,
+) {
   if (issue.state === "closed") {
     gh([
       `repos/${repository}/issues/${issue.number}`,
@@ -310,6 +380,16 @@ function commentOn(repository: string, issue: Issue, comment: string) {
       "-f",
       "state=open",
     ]);
+    if (label) remember(label, { ...issue, state: "open" });
+  }
+  if (tickDir()) {
+    const later = pending();
+    later.comments[issue.number] = [
+      ...(later.comments[issue.number] ?? []),
+      comment,
+    ];
+    writeTick(PENDING, later);
+    return;
   }
   gh([
     `repos/${repository}/issues/${issue.number}/comments`,
@@ -346,6 +426,9 @@ function upsertIssue(
       "-f",
       `labels[]=${label}`,
     ]);
+    remember(label, { number: created.number, title, state: "open" });
+    // A sweep reads one run at a time, one sweep at a time: nothing else opens it meanwhile.
+    if (tickDir()) return `opened #${created.number}: ${title}`;
     // Watched runs end close together, and each is watched by its own run of this script, so two
     // can both find no issue and both open one. The newer closes itself into the older.
     const keeper = keeperOf(labelled(repository, label), title);
@@ -371,18 +454,18 @@ function upsertIssue(
     }
     return `opened #${created.number}: ${title}`;
   }
-  commentOn(repository, found, comment);
+  commentOn(repository, found, comment, label);
   return `${found.state === "closed" ? "reopened" : "commented on"} #${found.number}: ${title}`;
 }
 
 const FLAKY_BODY =
-  "A test that failed and then passed on the same commit, with no change to the code. Each comment below is one time it happened, with the run and the job. Fix the cause and close this; it reopens if the test fails that way again.";
+  "A test that failed and then passed on the same commit, with no change to the code. Each comment below is a time it happened, with the run and the job (one sweep's times in one comment). Fix the cause and close this; it reopens if the test fails that way again.";
 const FLAKY_JOB_BODY =
-  "A job that failed and then passed on the same commit, with no change to the code, and whose log names no failing test: a runner, a download or a service the job waits on. Each comment below is one time it happened, with the errors from its log.";
+  "A job that failed and then passed on the same commit, with no change to the code, and whose log names no failing test: a runner, a download or a service the job waits on. Each comment below is a time it happened, with the errors from its log (one sweep's times in one comment).";
 const BUDGET_BODY =
   "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. A whole run over its minutes or its runner minutes (time waiting for a runner left out; a pull request's pushes held to their own median) fails the CI sweep (`ci budget` where CI watch runs on its own) until it is back under; a job over its own budget is a warning. CI watch closes this once it is back under. Make it fast again, or raise the budget in a pull request that says why.";
 const COUNT_BODY =
-  "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs`, `matrix legs` and `release legs`): a matrix known only once the run starts gave it more legs than its cap, or a release matrix more legs than the releases in the run's window. Each comment below is one run that did. Start fewer, or raise the cap in a pull request that says why.";
+  "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs`, `matrix legs` and `release legs`): a matrix known only once the run starts gave it more legs than its cap, or a release matrix more legs than the releases in the run's window. Each comment below is a run that did (one sweep's runs in one comment). Start fewer, or raise the cap in a pull request that says why.";
 
 /** Marks CI watch's comment on a pull request, so a later run updates it rather than adding one. */
 const PR_COMMENT_MARK = "<!-- ci-watch: job count -->";
@@ -447,37 +530,48 @@ function commentOnPullRequest(
   return numbers
     .map((number) => {
       if (dryRun) return `would comment on pull request #${number}`;
-      const comments = json<{ id: number; body?: string }[][]>([
-        "--paginate",
-        "--slurp",
-        `repos/${repository}/issues/${number}/comments?per_page=100`,
-      ]).flat();
-      const mine = comments.find((c) => c.body?.startsWith(PR_COMMENT_MARK));
-      if (mine) {
-        gh([
-          `repos/${repository}/issues/comments/${mine.id}`,
-          "--method",
-          "PATCH",
-          "-f",
-          `body=${body}`,
-        ]);
-        return `updated the comment on pull request #${number}`;
+      // In a sweep's tick, the pull request's comment says its newest run's count, once, at the end.
+      if (tickDir()) {
+        const later = pending();
+        later.pulls[number] = body;
+        writeTick(PENDING, later);
+        return `will comment on pull request #${number} as the sweep ends`;
       }
-      gh([
-        `repos/${repository}/issues/${number}/comments`,
-        "--method",
-        "POST",
-        "-f",
-        `body=${body}`,
-      ]);
-      return `commented on pull request #${number}`;
+      return pullRequestComment(repository, number, body);
     })
     .join("; ");
 }
 
-/** Whether a ledger key is the whole run's (its minutes or its runner minutes), not one job's. */
-export function runLevel(key: string): boolean {
-  return key.startsWith("(whole run") || key.startsWith("(runner minutes");
+/** Writes CI watch's one comment on a pull request: updates it, or adds it the first time. */
+function pullRequestComment(
+  repository: string,
+  number: number,
+  body: string,
+): string {
+  const comments = json<{ id: number; body?: string }[][]>([
+    "--paginate",
+    "--slurp",
+    `repos/${repository}/issues/${number}/comments?per_page=100`,
+  ]).flat();
+  const mine = comments.find((c) => c.body?.startsWith(PR_COMMENT_MARK));
+  if (mine) {
+    gh([
+      `repos/${repository}/issues/comments/${mine.id}`,
+      "--method",
+      "PATCH",
+      "-f",
+      `body=${body}`,
+    ]);
+    return `updated the comment on pull request #${number}`;
+  }
+  gh([
+    `repos/${repository}/issues/${number}/comments`,
+    "--method",
+    "POST",
+    "-f",
+    `body=${body}`,
+  ]);
+  return `commented on pull request #${number}`;
 }
 
 /** One line for the `ci budget` check: each run-level median over its budget. */
@@ -532,6 +626,13 @@ export function budgetsWithLimits(root: string): BudgetFile | undefined {
   return file.limits && typeof file.limits === "object" ? file : undefined;
 }
 
+/** The run's own .github, where the caller handed it over: `--tree <dir>`. */
+function treeArgumentDir(): string | undefined {
+  const at = process.argv.indexOf("--tree");
+  const dir = at > 0 ? process.argv[at + 1] : undefined;
+  return dir && existsSync(dir) ? dir : undefined;
+}
+
 /** At most this many stale issues closed in one run, two requests each. */
 const CLOSES_PER_RUN = 5;
 
@@ -558,7 +659,87 @@ function closeIssue(
     "-f",
     "state_reason=completed",
   ]);
+  remember("ci-budget", { ...issue, state: "closed" });
   return `closed #${issue.number}: ${issue.title}`;
+}
+
+/**
+ * A sweep's tick, read up front (`--prefetch <file>`, a JSON list of scripts/ci-tick.ts's
+ * PrefetchRun): every run's jobs, and the notes of those asked, in GraphQL queries of many runs.
+ */
+function prefetchMain(file: string): void {
+  const runs = JSON.parse(readFileSync(file, "utf8")) as PrefetchRun[];
+  const { queries, runs: held } = prefetch(runs, (query, ids) => {
+    const answer = JSON.parse(
+      gh(
+        ["graphql", "--input", "-"],
+        JSON.stringify({ query, variables: { ids } }),
+      ),
+    ) as { data?: { nodes: never[] } };
+    if (!answer.data) throw new ApiError("GraphQL answered no data.");
+    return answer.data;
+  });
+  console.log(
+    `Read up front in ${queries} GraphQL quer${queries === 1 ? "y" : "ies"}: the jobs of ${held} of ${runs.length} run(s).`,
+  );
+}
+
+/**
+ * The end of a sweep's tick (`--flush`): what its runs put off, written once each. Every issue's
+ * comments as one, each workflow's record once, each pull request's job-count comment once. A
+ * request GitHub refuses is said and the rest still written.
+ */
+function flushMain(dryRun: boolean): void {
+  const repository = process.env.GITHUB_REPOSITORY ?? "";
+  const later = pending();
+  const said: string[] = [];
+  const attempt = (what: string, write: () => string | undefined) => {
+    try {
+      const line = write();
+      if (line) said.push(line);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      console.log(
+        `::warning title=CI watch::${quiet(`${what} not written: ${error.message}`, 400)}`,
+      );
+    }
+  };
+  for (const [number, body] of Object.entries(later.records))
+    attempt(`The record #${number}`, () => {
+      if (dryRun) return `would update the record #${number}`;
+      gh([
+        `repos/${repository}/issues/${number}`,
+        "--method",
+        "PATCH",
+        "-f",
+        `body=${body}`,
+      ]);
+      return `updated the record #${number}`;
+    });
+  for (const [number, comments] of Object.entries(later.comments))
+    attempt(`The comment on #${number}`, () => {
+      if (dryRun) return `would comment on #${number}`;
+      gh([
+        `repos/${repository}/issues/${number}/comments`,
+        "--method",
+        "POST",
+        "-f",
+        `body=${comments.join("\n\n")}`,
+      ]);
+      return `commented on #${number} (${comments.length} run(s))`;
+    });
+  for (const [number, body] of Object.entries(later.pulls))
+    attempt(`The comment on pull request #${number}`, () =>
+      dryRun
+        ? `would comment on pull request #${number}`
+        : pullRequestComment(repository, Number(number), body),
+    );
+  writeTick(PENDING, { comments: {}, records: {}, pulls: {} });
+  console.log(
+    said.length
+      ? `As the sweep ends: ${said.join("; ")}.`
+      : "As the sweep ends: nothing put off to write.",
+  );
 }
 
 async function main() {
@@ -568,17 +749,28 @@ async function main() {
     console.error("GITHUB_REPOSITORY is not set.");
     process.exit(2);
   }
+  // A sweep's tick (scripts/ci-tick.ts): its runs read up front, or what they put off, written.
+  const prefetchArgument = process.argv.indexOf("--prefetch");
+  if (prefetchArgument > 0) {
+    prefetchMain(process.argv[prefetchArgument + 1] ?? "");
+    return;
+  }
+  if (process.argv.includes("--flush")) {
+    flushMain(dryRun);
+    return;
+  }
   const runArgument = process.argv.indexOf("--run");
-  const run: Run =
+  const event =
     runArgument > 0
-      ? json<Run>([
-          `repos/${repository}/actions/runs/${process.argv[runArgument + 1]}`,
-        ])
-      : (
-          JSON.parse(
-            readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
-          ) as { workflow_run: Run }
-        ).workflow_run;
+      ? undefined
+      : (JSON.parse(
+          readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"),
+        ) as { workflow_run: Run; earlier_failed_runs?: Run[] });
+  const run: Run = event
+    ? event.workflow_run
+    : json<Run>([
+        `repos/${repository}/actions/runs/${process.argv[runArgument + 1]}`,
+      ]);
   const summary: string[] = [
     `### ${run.name} run ${run.id}, attempt ${run.run_attempt}`,
   ];
@@ -589,11 +781,28 @@ async function main() {
   let failed = false;
   /** The whole run over its minutes or its runner minutes, by its median: fails `ci budget`. */
   const overRun: Measured[] = [];
+  /** Whether this run's workflow was measured against its budgets, so its verdict is current. */
+  let measuredBudgets = false;
 
   if (run.head_repository && run.head_repository.full_name !== repository) {
     say("A run from a fork: left alone.");
   } else {
-    const jobs = jobsOf(repository, run.id);
+    const file = readBudgets(ROOT);
+    const budgets = watchedBudgets(file);
+    const held = budgets[run.name];
+    /** Whether this run's times go in the record: a timed run of a workflow held to them. */
+    const recorded =
+      held !== undefined &&
+      timed(run) &&
+      (run.event !== "pull_request" || held["pull requests"] !== undefined);
+    // The run's jobs as the sweep's tick read them up front (scripts/ci-tick.ts), unless the whole
+    // run's time is taken from them: that leaves each job's wait for a runner out, from its
+    // `created_at`, which GraphQL's check runs do not have. Then, and outside a tick, by REST.
+    const wholeRun =
+      recorded && run.conclusion === "success" && run.run_attempt === 1;
+    const jobs =
+      (wholeRun ? undefined : prefetched(run.id, run.run_attempt)?.jobs) ??
+      jobsOf(repository, run.id);
     const latest = run.run_attempt;
     const where = `[run ${run.id}, attempt ${latest}](${run.html_url}/attempts/${latest}) on ${run.event === "pull_request" ? "a pull request" : run.head_branch}, commit ${run.head_sha.slice(0, 10)}`;
 
@@ -601,16 +810,22 @@ async function main() {
     // not the code.
     if (run.conclusion === "success") {
       const flaky = flakyInRun(jobs, latest);
-      const earlierRuns = json<{ workflow_runs: Run[] }>([
-        `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
-      ]).workflow_runs.filter(
-        (r) => r.id !== run.id && r.created_at < run.created_at,
-      );
+      // The CI sweep hands over the failed runs of this commit it already listed
+      // (`earlier_failed_runs`, scripts/ci-sweep.ts); a `workflow_run` event, or --run, has none.
+      const earlierRuns = (
+        event?.earlier_failed_runs ??
+        json<{ workflow_runs: Run[] }>([
+          `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
+        ]).workflow_runs
+      ).filter((r) => r.id !== run.id && r.created_at < run.created_at);
       const current = jobs.filter((j) => j.run_attempt === latest);
       flaky.push(
         ...flakyAcrossRuns(
           current,
-          earlierRuns.map((r) => jobsOf(repository, r.id)),
+          earlierRuns.map(
+            (r) =>
+              prefetched(r.id, r.run_attempt)?.jobs ?? jobsOf(repository, r.id),
+          ),
         ).filter((j) => !flaky.some((f) => f.name === j.name)),
       );
       for (const job of flaky) {
@@ -647,29 +862,48 @@ async function main() {
       if (!flaky.length) say("No job failed and then passed on this commit.");
     }
 
-    const file = readBudgets(ROOT);
-    const budgets = watchedBudgets(file);
-
     // Times, on a timed run: each job's median over its recent steady runs, and the whole run's
     // minutes and runner minutes over its recent runs of the same kind (main, pull
     // requests), from the workflow's record issue with this run added. Requests: the open ci-budget
     // issues, the record's update, and only when something changes, an issue opened or a few closed.
     // A pull request's run only where its workflow holds pull requests to a budget: each costs two
     // requests more (the open ci-budget issues, the record's update).
-    const held = budgets[run.name];
-    if (
-      held &&
-      timed(run) &&
-      (run.event !== "pull_request" || held["pull requests"] !== undefined)
-    ) {
+    if (recorded) {
+      // What this run was held to, from its own commit's .github (a pull request's, as the sweep
+      // hands it over; else fetched by commit, as data), and what main holds it to today. Each
+      // budget counts only the runs held to what it holds them to now: never a run from before its
+      // last change, or its job's (scripts/ci-budget.ts counted). On 11 December 2026 #3545 halved
+      // the test shards and lowered their budget from 7 to 3, and the sweep failed on the four runs
+      // from before it (6.3 to 6.9 minutes a shard) while the first run after took 2.1.
+      const ownRoot = treeArgumentDir() ?? treeAt(ROOT, run.head_sha);
+      const own: Tree | undefined = ownRoot ? readTree(ownRoot) : undefined;
+      if (!own)
+        say(
+          `Commit ${run.head_sha.slice(0, 10)}'s .github could not be read: this run's times are not counted.`,
+        );
+      const current = readTree(ROOT);
       const open = labelled(repository, "ci-budget", "open");
       const recordTitle = `CI budget record: ${run.name}`;
       const record = keeperOf(open, recordTitle);
-      const ledger: Ledger = fold(readLedger(record?.body), run, jobs);
-      const measured = measureLedger(run.name, ledger, budgets);
+      const ledger: Ledger = fold(
+        readLedger(record?.body),
+        run,
+        jobs,
+        own,
+        current,
+      );
+      const measured = measureLedger(run.name, ledger, budgets, current);
+      measuredBudgets = true;
       const body = recordBody(ledger, measured, budgets[run.name]);
       if (dryRun) say(`would update the record: ${recordTitle}`);
-      else if (record)
+      else if (record && tickDir()) {
+        // In a sweep's tick, written once at its end with every run it read (`--flush`); the next
+        // run of the tick folds itself into this one's.
+        const later = pending();
+        later.records[record.number] = body;
+        writeTick(PENDING, later);
+        remember("ci-budget", { ...record, body });
+      } else if (record)
         gh([
           `repos/${repository}/issues/${record.number}`,
           "--method",
@@ -677,8 +911,8 @@ async function main() {
           "-f",
           `body=${body}`,
         ]);
-      else
-        gh([
+      else {
+        const created = json<Issue>([
           `repos/${repository}/issues`,
           "--method",
           "POST",
@@ -689,6 +923,13 @@ async function main() {
           "-f",
           "labels[]=ci-budget",
         ]);
+        remember("ci-budget", {
+          number: created.number,
+          title: recordTitle,
+          state: "open",
+          body,
+        });
+      }
       const recordLink = record
         ? ` Every job's recent times: #${record.number}.`
         : "";
@@ -752,21 +993,37 @@ async function main() {
       }
       if (!over.length)
         say(
-          `Every job and the whole run within budget, over their last ${WINDOW} runs on main.`,
+          `Every job and the whole run within budget, over their last ${WINDOW} runs since their budget or their job last changed.`,
         );
     }
 
     // The job count, on a pull request's run: no more than its workflow files allow a push.
     if (run.event === "pull_request") {
-      const treeArgument = process.argv.indexOf("--tree");
-      const tree =
-        treeArgument > 0 && existsSync(process.argv[treeArgument + 1] ?? "")
-          ? (process.argv[treeArgument + 1] as string)
-          : ROOT;
+      const tree = treeArgumentDir() ?? ROOT;
       const treeBudgets = budgetsWithLimits(tree);
-      const { window, note } = treeBudgets
-        ? await runWindow(repository, jobs, treeBudgets)
-        : {};
+      const ran = started(jobs);
+      // The window job's log is read only when it could change the verdict: a run that started no
+      // more jobs than its files allow with no release leg at all is within whatever its window
+      // says (a release matrix counts min(releases, ceiling) legs, never fewer than none).
+      const fewest = treeBudgets
+        ? total(
+            pullRequestJobs(
+              join(tree, ".github/workflows"),
+              repository,
+              treeBudgets,
+              Object.fromEntries(
+                Object.values(
+                  treeBudgets.limits["release legs"]?.matrices ?? {},
+                ).map((output) => [output, 0]),
+              ),
+            ),
+            run.name,
+          )
+        : 0;
+      const { window, note } =
+        treeBudgets && !(ran <= fewest)
+          ? await runWindow(repository, jobs, treeBudgets)
+          : {};
       if (note) say(note);
       const count = treeBudgets
         ? pullRequestJobs(
@@ -777,7 +1034,6 @@ async function main() {
           )
         : undefined;
       const most = count ? total(count, run.name) : 0;
-      const ran = started(jobs);
       if (!count) {
         say(
           "This pull request's branch has no budget limits in its .github/ci-budgets.json (it predates them), so its job count is not checked.",
@@ -819,14 +1075,13 @@ async function main() {
       }
     }
   }
-  if (overRun.length) {
-    const verdict = overRunText(run.name, overRun);
-    say(verdict);
-    // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
-    // `ci budget` job (.github/actions/ci-watch).
-    if (process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
-  }
+  // Read by the CI sweep, which fails with it (scripts/ci-sweep.ts), and by another repository's
+  // `ci budget` job (.github/actions/ci-watch). Empty once measured and within budget, so a sweep
+  // that read an earlier run over budget and then this one takes this one's word: the newest.
+  const verdict = overRun.length ? overRunText(run.name, overRun) : "";
+  if (verdict) say(verdict);
+  if ((verdict || measuredBudgets) && process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `over_budget=${verdict}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join("\n")}\n`);
   }

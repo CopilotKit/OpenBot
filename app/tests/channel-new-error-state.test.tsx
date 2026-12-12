@@ -18,7 +18,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as NewBotSheetModule from "@/components/agents/new-bot-sheet";
 import * as SidebarToggleModule from "@/components/layout/sidebar-toggle";
@@ -367,9 +373,22 @@ test("/channel/new keeps a usable hidden detail when a background refetch fails"
   await expectMessageComposerDisabled(view, false);
 });
 
+/**
+ * Opens To: as a person does from the keyboard: in the field, then the down arrow. A bare
+ * `fireEvent.keyDown` on a field nothing had focused opened it only after an earlier test had put
+ * user-event's handling on the page's document, so these passed only in the order they were written.
+ */
+async function openToFromTheKeyboard(view: ReturnType<typeof render>) {
+  const input = await view.findByRole("combobox");
+  const user = userEvent.setup({ document });
+  act(() => input.focus());
+  await user.keyboard("{ArrowDown}");
+  return input;
+}
+
 test("New Bot is a fixed action outside the auto-highlighted recipient options", async () => {
   const view = renderChannelNew(queryClientWithAgents(SEVERAL_BOTS));
-  fireEvent.keyDown(await view.findByRole("combobox"), { key: "ArrowDown" });
+  await openToFromTheKeyboard(view);
   const create = await view.findByRole("button", {
     name: "New Bot Create a new Bot",
   });
@@ -392,8 +411,7 @@ test("creating a Bot preserves existing recipients and selects the created Bot",
     agent({ id: "created-bot", name: "Created Bot" }),
   );
   const view = renderChannelNew(query, "/channel/new?agent=general-assistant");
-  const input = await view.findByRole("combobox");
-  fireEvent.keyDown(input, { key: "ArrowDown" });
+  await openToFromTheKeyboard(view);
   fireEvent.click(
     await view.findByRole("button", { name: "New Bot Create a new Bot" }),
   );
@@ -679,7 +697,7 @@ test("+ with only one Bot opens To: empty, and the Bot picked there is the one E
     );
     await expectFreshNewConversation(view);
 
-    fireEvent.keyDown(view.getByRole("combobox"), { key: "ArrowDown" });
+    await openToFromTheKeyboard(view);
     fireEvent.click(
       await view.findByRole("option", {
         hidden: true,

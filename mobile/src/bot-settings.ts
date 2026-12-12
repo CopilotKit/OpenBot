@@ -145,17 +145,38 @@ export type BotPatch = Partial<
 >;
 
 /**
- * The whole request for changing part of a Bot. The API takes the name, title, description and
- * visibility every time, so the ones not changing go as they are stored. The address, isolation,
- * instructions and default model go only when they change: absent, each is left as it is, and a key
+ * The request for changing part of a Bot: only what changed. Every field it leaves out keeps its value
+ * on the server, so a save never writes back a field as this screen last read it, over a change made
+ * since in the web app or on another phone (a lost update). Every major API's partial update works
+ * this way (Google AIP-134, Microsoft Graph, GitHub, Notion, Stripe).
+ *
+ * `partial` is the server's `partialBotChanges`. A server older than it takes the name, title,
+ * description and visibility every time, so there the ones not changing go as they are stored. A key
  * is never sent, so the one set stays.
  */
-export function botUpdate(bot: Bot, patch: BotPatch = {}): UpdateBotRequest {
+export function botUpdate(
+  bot: Bot,
+  patch: BotPatch = {},
+  partial = false,
+): UpdateBotRequest {
   return {
-    name: patch.name ?? bot.name,
-    title: patch.title ?? bot.title,
-    roleDescription: patch.roleDescription ?? bot.roleDescription,
-    visibility: patch.visibility ?? bot.visibility,
+    ...(partial
+      ? {
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.roleDescription !== undefined
+            ? { roleDescription: patch.roleDescription }
+            : {}),
+          ...(patch.visibility !== undefined
+            ? { visibility: patch.visibility }
+            : {}),
+        }
+      : {
+          name: patch.name ?? bot.name,
+          title: patch.title ?? bot.title,
+          roleDescription: patch.roleDescription ?? bot.roleDescription,
+          visibility: patch.visibility ?? bot.visibility,
+        }),
     ...(patch.endpoint !== undefined ? { endpoint: patch.endpoint } : {}),
     ...(patch.isolated !== undefined ? { isolated: patch.isolated } : {}),
     ...(patch.instructions !== undefined
@@ -174,6 +195,19 @@ export function botUpdate(bot: Bot, patch: BotPatch = {}): UpdateBotRequest {
 export function setupRequest(
   bot: Bot,
   draft: SetupDraft,
+  {
+    opened = setupDraftOf(bot),
+    partial = false,
+  }: {
+    /**
+     * The form as it opened. A field is changed when it differs from this, not from the Bot as it
+     * was read since: a field nobody typed in, which the Bot read again shows changed elsewhere, is
+     * not this person's change and is never sent back.
+     */
+    opened?: SetupDraft;
+    /** The server's `partialBotChanges`: see `botUpdate`. */
+    partial?: boolean;
+  } = {},
 ): { errors: SetupErrors; request: UpdateBotRequest | null } {
   const errors = checkSetup(draft);
   if (Object.keys(errors).length > 0) return { errors, request: null };
@@ -181,26 +215,32 @@ export function setupRequest(
   const name = draft.name.trim();
   const title = draft.title.trim();
   const roleDescription = draft.roleDescription.trim();
-  if (name !== bot.name) patch.name = name;
-  if (title !== bot.title) patch.title = title;
-  if (roleDescription !== bot.roleDescription)
+  if (name !== opened.name) patch.name = name;
+  if (title !== opened.title) patch.title = title;
+  if (roleDescription !== opened.roleDescription)
     patch.roleDescription = roleDescription;
   if (draft.instructions !== undefined) {
     const instructions = draft.instructions.trim();
-    if (instructions !== bot.instructions) patch.instructions = instructions;
+    if (instructions !== opened.instructions) patch.instructions = instructions;
   }
   if (draft.endpoint !== undefined) {
     const endpoint = draft.endpoint.trim();
-    if (endpoint !== bot.endpoint) patch.endpoint = endpoint;
+    if (endpoint !== (opened.endpoint ?? bot.endpoint))
+      patch.endpoint = endpoint;
   }
   if (Object.keys(patch).length === 0) return { errors, request: null };
-  return { errors, request: botUpdate(bot, patch) };
+  return { errors, request: botUpdate(bot, patch, partial) };
 }
 
 /* Isolated: whether it has a computer of its own. */
 
 /** What this OpenBot offers, from its `deployment` answer. */
-export type Offers = { isolatedBots: boolean; hostedSignIn?: boolean };
+export type Offers = {
+  isolatedBots: boolean;
+  hostedSignIn?: boolean;
+  /** Whether a change to a Bot may name only what changes (`partialBotChanges`): see `botUpdate`. */
+  partialBotChanges?: boolean;
+};
 
 const ISOLATED_EXPLAINED =
   "Runs in its own computer. Nothing it does can reach your other Bots' files or logins. Costs more to run.";

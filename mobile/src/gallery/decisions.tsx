@@ -1,7 +1,7 @@
 /**
- * The questions a Bot asks with a card (askApproval, askChoice, askForm), drawn read-only: what it
- * asked, the answers it offered, and what was answered when the conversation says. A run started from
- * the phone never asks one of these (it asks for an approval instead), so the phone only shows them.
+ * The questions a Bot asks with a card (askApproval, askChoice, askForm), and a paused run's (`openbot_run_paused`),
+ * drawn read-only: what it asked, the answers it offered, and what was answered when the conversation says. A run
+ * started from the phone never asks one of these (it asks for an approval instead), so the phone only shows them.
  */
 import { View } from "react-native";
 import { BotMarkdown } from "../components/bot-markdown";
@@ -9,6 +9,15 @@ import { cn } from "../components/cn";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
 import { IconCheck, IconClock } from "../icons";
+import {
+  isPauseVerdict,
+  PAUSE_ANSWERED,
+  PAUSE_ANSWERS,
+  PAUSE_HEADINGS,
+  PAUSE_ORDER,
+  PAUSE_REPEATED_LABEL,
+  pausedAfter,
+} from "../run-paused";
 import { type Answer, byPosition } from "./drawn";
 import { GalleryFrame, list, plain, Quiet, record, str } from "./frame";
 
@@ -148,6 +157,80 @@ export function ApprovalCard({ args, arriving, answer, asked }: DecisionArgs) {
                 ? `Answered: ${decided.note ?? "something else"}.`
                 : undefined
         }
+      />
+    </GalleryFrame>
+  );
+}
+
+/**
+ * A run nobody was watching, paused at its limit to ask whether to go on (`openbot_run_paused`): the
+ * web app's card, drawn as the phone draws a Bot's approval. Its heading is what the progress check
+ * found, under it how far the run got, then the summary and what it found or kept doing, the two
+ * answers, and what was answered, whichever app it was answered in.
+ */
+export function RunPausedCard({ args, arriving, answer, asked }: DecisionArgs) {
+  const verdict = isPauseVerdict(args.verdict) ? args.verdict : undefined;
+  if (!verdict)
+    return arriving ? (
+      <Preparing title="Pausing…" what="Checking how far it got…" />
+    ) : null;
+  const steps = typeof args.steps === "number" ? args.steps : undefined;
+  const summary = str(args.summary);
+  const found = verdict === "found" ? str(args.found)?.trim() : undefined;
+  const repeated =
+    verdict === "looping" ? str(args.repeated)?.trim() : undefined;
+  const choice =
+    answer?.kind === "choice" &&
+    (answer.choice === "keep_going" || answer.choice === "stop")
+      ? answer.choice
+      : undefined;
+  return (
+    <GalleryFrame
+      title={PAUSE_HEADINGS[verdict]}
+      caption={
+        steps === undefined
+          ? undefined
+          : pausedAfter({
+              steps,
+              reason:
+                args.reason === "cost_limit" ? "cost_limit" : "step_limit",
+            })
+      }
+    >
+      {/* At the approval card's size: its summary is a Bot's markdown, and so is what this one found. */}
+      {summary ? <BotMarkdown text={summary} /> : null}
+      {found ? (
+        <View
+          accessibilityLabel="What it found"
+          className="mt-3 rounded-lg bg-fill px-3 py-2"
+        >
+          <BotMarkdown text={found} />
+        </View>
+      ) : null}
+      {repeated ? (
+        <View className="mt-3 gap-0.5 rounded-lg bg-fill px-3 py-2">
+          <Text variant="caption" tone="muted">
+            {PAUSE_REPEATED_LABEL}
+          </Text>
+          <Text selectable className="text-sm leading-5">
+            {repeated}
+          </Text>
+        </View>
+      ) : null}
+      <View className="mt-3 gap-2">
+        {PAUSE_ORDER[verdict].map((option) => (
+          <Offered
+            key={option}
+            label={PAUSE_ANSWERS[option].label}
+            description={PAUSE_ANSWERS[option].description}
+            picked={choice === option}
+          />
+        ))}
+      </View>
+      <Outcome
+        // Over with nothing chosen (the person wrote instead): not answered, as the reply stopped before it was.
+        asked={choice || asked === "waiting" ? asked : "stopped"}
+        said={choice ? `${PAUSE_ANSWERED[choice]}.` : undefined}
       />
     </GalleryFrame>
   );

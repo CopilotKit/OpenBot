@@ -7,7 +7,7 @@
  * Env: FAKE_GH_WORLD (a JSON file: { runs: Recorded[], issues: Issue-with-labels[], fail?: true })
  * and FAKE_GH_LOG (the file each request is appended to, one JSON array of arguments per line).
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 type World = {
   runs: { run: { id: number }; jobs: unknown[] }[];
@@ -26,6 +26,64 @@ if (world.fail) {
     "gh: API rate limit exceeded for installation ID 1. (HTTP 403)",
   );
   process.exit(1);
+}
+
+// `gh api graphql --input -`: the query of a sweep's tick (scripts/ci-tick.ts), answered as GitHub's
+// GraphQL API answers it: each check suite by its node id (a run's `check_suite_node_id`), its check
+// runs with no `created_at` and no attempt of their own, conclusions upper-cased. An id GitHub cannot
+// resolve is an error, which `gh` reports on stderr with exit 1.
+if (args[0] === "graphql") {
+  const { query, variables } = JSON.parse(await Bun.stdin.text()) as {
+    query: string;
+    variables: { ids: string[] };
+  };
+  type FakeJob = {
+    id: number;
+    name: string;
+    conclusion: string | null;
+    started_at: string | null;
+    completed_at: string | null;
+    annotations?: { title: string | null; message: string }[];
+  };
+  const nodes = variables.ids.map((id) => {
+    const found = world.runs.find(
+      (r) =>
+        (r.run as { check_suite_node_id?: string }).check_suite_node_id === id,
+    );
+    if (!found) {
+      console.error(
+        `gh: Could not resolve to a node with the global id of '${id}'.`,
+      );
+      process.exit(1);
+    }
+    const jobs = found.jobs as FakeJob[];
+    return {
+      id,
+      checkRuns: {
+        totalCount: jobs.length,
+        pageInfo: { hasNextPage: jobs.length > 100 },
+        nodes: jobs.slice(0, 100).map((job) =>
+          query.includes("annotations")
+            ? {
+                databaseId: job.id,
+                name: job.name,
+                annotations: { nodes: (job.annotations ?? []).slice(0, 50) },
+              }
+            : {
+                databaseId: job.id,
+                name: job.name,
+                conclusion: job.conclusion
+                  ? job.conclusion.toUpperCase()
+                  : null,
+                startedAt: job.started_at,
+                completedAt: job.completed_at,
+              },
+        ),
+      },
+    };
+  });
+  console.log(JSON.stringify({ data: { nodes } }));
+  process.exit(0);
 }
 
 const path = args.find((a) => a.startsWith("repos/")) ?? "";
@@ -78,8 +136,46 @@ if (method === "GET") {
     // --paginate --slurp: one array per page.
     answer(args.includes("--slurp") ? [issues] : issues);
   }
+} else if (method === "PATCH" && /\/issues\/\d+$/.test(url.pathname)) {
+  // As GitHub does: the issue keeps what it was given (its body, its state), for the next request.
+  const number = Number(/(\d+)$/.exec(url.pathname)?.[1]);
+  const issue = world.issues.find((i) => i.number === number) as
+    | Record<string, unknown>
+    | undefined;
+  if (issue) {
+    for (let i = 0; i < args.length; i++)
+      if (args[i] === "-f" || args[i] === "--raw-field") {
+        const [key, ...value] = (args[i + 1] ?? "").split("=");
+        if (key) issue[key] = value.join("=");
+      }
+    writeFileSync(process.env.FAKE_GH_WORLD ?? "", JSON.stringify(world));
+  }
+  answer({});
 } else if (method === "POST" && url.pathname.endsWith("/issues")) {
-  answer({ number: 90_000, title: "", state: "open" });
+  // As GitHub does: a new number each time, and the issue is there for the next request.
+  const fields: Record<string, string> = {};
+  const labels: string[] = [];
+  for (let i = 0; i < args.length; i++)
+    if (args[i] === "-f" || args[i] === "--raw-field") {
+      const [key, ...value] = (args[i + 1] ?? "").split("=");
+      if (key === "labels[]") labels.push(value.join("="));
+      else if (key) fields[key] = value.join("=");
+    }
+  const created = {
+    number: 90_000 + world.issues.length,
+    title: fields.title ?? "",
+    state: "open",
+    body: fields.body,
+    labels,
+  };
+  world.issues.push(created);
+  writeFileSync(process.env.FAKE_GH_WORLD ?? "", JSON.stringify(world));
+  answer({
+    number: created.number,
+    title: created.title,
+    state: created.state,
+    body: created.body,
+  });
 } else {
   answer({});
 }

@@ -3,8 +3,9 @@ description: >-
   Reads the tests set aside (the open flaky-test issues the flaky tests watch marked) once for the
   whole run, with one request (scripts/flaky-tests.ts quarantine), and hands them on as the `list`
   output, for each test job's flaky-tests-quarantine step: the test jobs hold no token for them. A
-  read that fails, a rate limit included, sets nothing aside with a warning and never fails the job.
-  The job needs `issues: read`.
+  read that fails, a rate limit included, sets aside what the last good read did (kept in the
+  Actions cache, which spends none of the token's API requests), or nothing when there is none, with
+  a warning, and never fails the job. The job needs `issues: read`.
 
 # Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): used as
 # `<owner>/<repo>/.github/actions/flaky-tests-list@<sha>` it runs the script beside it, from its own
@@ -26,8 +27,16 @@ runs:
   steps:
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
-        bun-version: 1.4.3
+        bun-version: 1.4.5
         no-cache: true
+    # The last good read, for a run whose own read fails: a spent API quota must not make every known
+    # flaky test fail the run. A new key each run, so each good read is saved; the newest restores
+    # (a pull request's run also reads its base branch's).
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/flaky-tests-quarantine-last.json
+        key: flaky-tests-quarantine-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: flaky-tests-quarantine-
     - id: read
       name: The tests set aside
       shell: bash
@@ -37,5 +46,6 @@ runs:
         SCRIPT: ${{ github.action_path }}/../../../scripts/flaky-tests.ts
       run: |
         list="$RUNNER_TEMP/flaky-tests-quarantine.json"
-        bun "$SCRIPT" quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
+        bun "$SCRIPT" quarantine "$list" --last "$RUNNER_TEMP/flaky-tests-quarantine-last.json" \
+          || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
         echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"

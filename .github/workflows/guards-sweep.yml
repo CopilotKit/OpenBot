@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Run the guards again where they can have changed
         env:
@@ -55,6 +55,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
           ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.all }}
+          # The sweep waits out a rate limit itself, against its own reserve, so scripts/gh.sh hands
+          # each refusal straight back (exit 75 and a warning) rather than waiting inside a call.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
         run: |
           set -euo pipefail
           all=()

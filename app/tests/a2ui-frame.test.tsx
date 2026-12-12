@@ -155,7 +155,7 @@ async function open(
   await page
     .locator("[data-generative-ui-chat-surface] .a2ui-surface [data-a2ui-std]")
     .first()
-    .waitFor({ timeout: 8000 });
+    .waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -238,7 +238,7 @@ describe.skipIf(!asked)("the frame around an interface a Bot draws", () => {
         { surface: "section", bordered: ["frame"], inset: 13, padding: "12px" },
       ]);
       // The budget is the whole interface, drawn: the total adds the three amounts.
-      await page.getByText("Total $430").waitFor({ timeout: 4000 });
+      await page.getByText("Total $430").waitFor();
     } finally {
       await page.close();
     }

@@ -410,15 +410,21 @@ describe("the shell's fields", () => {
     join(import.meta.dir, "..", "src", "styles.css"),
     "utf8",
   );
+  /*
+   * The stylesheet with its line breaks and indents taken out, so a rule is found by what it says
+   * and not by how the formatter laid its selector out (Biome 2.6 indents a broken selector, 2.5
+   * did not, and this test failed on that alone).
+   */
+  const flat = styles.replace(/\s+/g, " ");
   const rule = (selector: string) => {
-    const at = styles.indexOf(selector);
+    const at = flat.indexOf(selector);
     expect(at).toBeGreaterThan(-1);
-    return styles.slice(at, styles.indexOf("}", at));
+    return flat.slice(at, flat.indexOf("}", at));
   };
 
   // iOS zooms the page into any field under 16px when it is focused.
   test("every field a person types in is 16px, so iOS does not zoom in on it", () => {
-    const fields = rule("html[data-native-shell]\n:is(\n  input:not(");
+    const fields = rule("html[data-native-shell] :is( input:not(");
     expect(fields).toContain("textarea");
     expect(fields).toContain("font-size: 1rem;");
   });

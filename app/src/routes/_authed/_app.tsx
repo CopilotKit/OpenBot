@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { NativeShellFrame } from "@/components/layout/native-shell-frame";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
@@ -96,6 +97,7 @@ function AppFrame() {
         <MovedAppsBanner />
         <MovedBotKeysBanner />
         <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <PageArrival>

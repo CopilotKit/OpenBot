@@ -15,7 +15,9 @@ import {
   type Ledger,
   type Recorded,
   readLedger,
+  readTree,
   runMinutes,
+  type Tree,
   writeLedger,
 } from "./ci-budget";
 
@@ -51,6 +53,21 @@ const onMain = (recorded: Recorded[]): Recorded[] =>
   }));
 const mainRuns = onMain(runs("merge-queue-runs.json"));
 const pullRequests = runs("pull-request-runs.json");
+/**
+ * This repository's .github, which these runs are taken as held to: each run is handed over with it
+ * (`--tree`), and the record's runs are stamped with it.
+ */
+const current = readTree(ROOT);
+/**
+ * A ledger of these runs, oldest folded first, as CI watch kept it while main held them to `own`:
+ * each stamped with it, and counted then.
+ */
+const ledgerOf = (earlier: Recorded[], own: Tree = current): Ledger =>
+  [...earlier]
+    .reverse()
+    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs, own, own), {
+      jobs: {},
+    });
 
 const dir = mkdtempSync(join(tmpdir(), "ci-watch-requests-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -68,46 +85,133 @@ type Issue = {
   labels: string[];
 };
 
-/** Runs CI watch on one run, as the workflow_run event hands it over; its requests and its exit. */
-function watch(
-  watched: Recorded,
-  world: { issues?: Issue[]; fail?: boolean; earlier?: Recorded[] } = {},
-  args: string[] = [],
-) {
-  const name = `${watched.run.id}-${Math.random().toString(36).slice(2)}`;
-  const worldFile = join(dir, `${name}.world.json`);
-  const log = join(dir, `${name}.log`);
-  const event = join(dir, `${name}.event.json`);
-  writeFileSync(
-    worldFile,
-    JSON.stringify({
-      runs: [watched, ...(world.earlier ?? [])],
-      issues: world.issues ?? [],
-      fail: world.fail,
-    }),
-  );
+/** A sweep's tick (scripts/ci-tick.ts): what its processes share, and the world they all see. */
+type Tick = { dir: string; world: string };
+
+/** A run as the Actions listing gives it, with its check suite's GraphQL id. */
+const suited = (recorded: Recorded): Recorded => ({
+  ...recorded,
+  run: {
+    ...recorded.run,
+    check_suite_node_id: `CS_${recorded.run.id}`,
+  } as Recorded["run"],
+});
+
+/** A new tick over these runs and issues, as a sweep starts one. */
+function startTick(recorded: Recorded[], issues: Issue[]): Tick {
+  const tickDir = mkdtempSync(join(dir, "tick-"));
+  const world = join(tickDir, "..", `${tickDir.split("/").at(-1)}.world.json`);
+  writeFileSync(world, JSON.stringify({ runs: recorded.map(suited), issues }));
+  return { dir: tickDir, world };
+}
+
+/** `ci-watch.ts --prefetch` or `--flush` in the tick, as the sweep runs them: their requests. */
+function tickStep(tick: Tick, args: string[]): string[][] {
+  const log = join(dir, `step-${Math.random().toString(36).slice(2)}.log`);
   writeFileSync(log, "");
-  const output = join(dir, `${name}.output`);
-  writeFileSync(output, "");
-  writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
   const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
     cwd: ROOT,
     env: {
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,
       GITHUB_REPOSITORY: REPOSITORY,
-      GITHUB_EVENT_PATH: event,
       GITHUB_STEP_SUMMARY: "",
-      GITHUB_OUTPUT: output,
-      FAKE_GH_WORLD: worldFile,
+      FAKE_GH_WORLD: tick.world,
       FAKE_GH_LOG: log,
-      // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
-      // held to scripts/ci-downloads.test.ts.
       GH_ATTEMPTS: "1",
+      CI_WATCH_TICK: tick.dir,
     },
     stdout: "pipe",
     stderr: "pipe",
   });
+  expect(result.exitCode).toBe(0);
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as string[]);
+}
+
+/** Reads the tick's runs up front, as the sweep does before handing any over. */
+function prefetchTick(tick: Tick, recorded: Recorded[]): string[][] {
+  const file = join(tick.dir, "..", `${tick.dir.split("/").at(-1)}.runs.json`);
+  writeFileSync(
+    file,
+    JSON.stringify(
+      recorded.map(({ run }) => ({
+        id: run.id,
+        run_attempt: run.run_attempt,
+        check_suite_node_id: `CS_${run.id}`,
+      })),
+    ),
+  );
+  return tickStep(tick, ["--prefetch", file]);
+}
+
+/** A request to GitHub's REST API (anything but `gh api graphql`). */
+const rest = (requests: string[][]) =>
+  requests.filter((r) => r[0] !== "graphql");
+
+/** Runs CI watch on one run, as the workflow_run event hands it over; its requests and its exit. */
+function watch(
+  watched: Recorded,
+  world: {
+    issues?: Issue[];
+    fail?: boolean;
+    earlier?: Recorded[];
+    /** The earlier failed runs of its commit as the sweep hands them over, already listed. */
+    handed?: unknown[];
+    /** A sweep's tick (scripts/ci-tick.ts): its directory, and the world it shares. */
+    tick?: Tick;
+  } = {},
+  args: string[] = [],
+) {
+  const name = `${watched.run.id}-${Math.random().toString(36).slice(2)}`;
+  const worldFile = world.tick?.world ?? join(dir, `${name}.world.json`);
+  const log = join(dir, `${name}.log`);
+  const event = join(dir, `${name}.event.json`);
+  if (!world.tick)
+    writeFileSync(
+      worldFile,
+      JSON.stringify({
+        runs: [watched, ...(world.earlier ?? [])],
+        issues: world.issues ?? [],
+        fail: world.fail,
+      }),
+    );
+  writeFileSync(log, "");
+  const output = join(dir, `${name}.output`);
+  writeFileSync(output, "");
+  writeFileSync(
+    event,
+    JSON.stringify({
+      workflow_run: watched.run,
+      ...(world.handed ? { earlier_failed_runs: world.handed } : {}),
+    }),
+  );
+  // The run's own .github, as the sweep hands it over: this repository's, unless a test gives one.
+  const tree = args.includes("--tree") ? [] : ["--tree", ROOT];
+  const result = Bun.spawnSync(
+    ["bun", "scripts/ci-watch.ts", ...args, ...tree],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_EVENT_PATH: event,
+        GITHUB_STEP_SUMMARY: "",
+        GITHUB_OUTPUT: output,
+        FAKE_GH_WORLD: worldFile,
+        FAKE_GH_LOG: log,
+        // The fake answers the same every time, so scripts/gh.sh tries once here; its retries are
+        // held to scripts/ci-downloads.test.ts.
+        GH_ATTEMPTS: "1",
+        CI_WATCH_TICK: world.tick?.dir ?? "",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const requests = readFileSync(log, "utf8")
     .split("\n")
     .filter(Boolean)
@@ -123,9 +227,7 @@ function watch(
 }
 
 const [newest, ...older] = mainRuns as [Recorded, ...Recorded[]];
-const ledger: Ledger = [...older]
-  .reverse()
-  .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
+const ledger: Ledger = ledgerOf(older);
 const record: Issue = {
   number: 3001,
   title: "CI budget record: CI",
@@ -146,10 +248,27 @@ const setupWindow: Issue = {
   labels: ["ci-budget"],
 };
 
-/** The issues of the jobs these runs have over budget, already open. */
+/**
+ * The issues of the jobs these runs have over budget, already open. The test shards among them:
+ * these runs are from before each shard ran its files side by side, at about 6 minutes a shard
+ * against today's budget of 3. The browser jobs too: these runs are from before a long browser
+ * file ran its tests side by side (#3587), at about 6 minutes against today's 4.
+ */
 const overIssues: Issue[] = [
   webkit,
   setupWindow,
+  {
+    number: 3004,
+    title: "CI over budget: CI / app (real browser)",
+    state: "open",
+    labels: ["ci-budget"],
+  },
+  {
+    number: 3003,
+    title: "CI over budget: CI / tests (shard N of N)",
+    state: "open",
+    labels: ["ci-budget"],
+  },
   {
     number: 3002,
     title: "CI over budget: CI / (whole run on main)",
@@ -165,11 +284,11 @@ const overIssues: Issue[] = [
 const withQueue = onMain(runs("merge-queue-runs-with-queue.json"));
 
 /** A record issue holding these runs' times, oldest folded first. */
-function recordOf(earlier: Recorded[]): Issue {
-  const held = [...earlier]
-    .reverse()
-    .reduce<Ledger>((so, { run, jobs }) => fold(so, run, jobs), { jobs: {} });
-  return { ...record, body: `The record.\n\n${writeLedger(held)}` };
+function recordOf(earlier: Recorded[], own: Tree = current): Issue {
+  return {
+    ...record,
+    body: `The record.\n\n${writeLedger(ledgerOf(earlier, own))}`,
+  };
 }
 
 describe("the ci budget check, after a run on main", () => {
@@ -190,6 +309,53 @@ describe("the ci budget check, after a run on main", () => {
     expect(out).toContain("still over, #3002");
   });
 
+  test("does not judge a budget by the runs from before its last change", () => {
+    // The same runs, but the four older ones were held to a whole-run budget of 20 that has since
+    // come down to 12, as #3545 lowered the test shards' from 7 to 3 on 11 December 2026 and the
+    // sweep failed on the runs from before it. One run since the change: nothing to say yet.
+    const before: Tree = structuredClone(current);
+    (before.file?.workflows.CI as { run: number }).run = 20;
+    const { exit, outputs, out, requests } = watch(newest, {
+      issues: [recordOf(older, before), ...overIssues],
+    });
+    expect(outputs).toBe("over_budget=\n");
+    expect(exit).toBe(0);
+    expect(out).not.toContain("still over, #3002");
+    // The older runs leave the record: they will never count against this budget again.
+    const body =
+      requests
+        .find((r) => r.includes(`repos/${REPOSITORY}/issues/3001`))
+        ?.find((a) => a.startsWith("body=")) ?? "";
+    const kept = readLedger(body).jobs["(whole run on main)"] ?? [];
+    expect(kept.map((s) => s.run)).toEqual([newest.run.id]);
+    // Two more green runs since, and the median is taken over those three alone: 14.9, 13.4 and
+    // 16.4 minutes, still over 12, and the check fails on them.
+    const green = older.filter(
+      ({ run }) => run.conclusion === "success" && run.run_attempt === 1,
+    );
+    const after = green.slice(0, 2);
+    const since = watch(newest, {
+      issues: [
+        {
+          ...record,
+          body: `The record.\n\n${writeLedger(
+            [...after].reverse().reduce<Ledger>(
+              (so, { run, jobs }) => fold(so, run, jobs, current, current),
+              ledgerOf(
+                older.filter((r) => !after.includes(r)),
+                before,
+              ),
+            ),
+          )}`,
+        },
+        ...overIssues,
+      ],
+    });
+    expect(since.outputs).toContain(
+      "whole run on main median 14.9 over 3 runs, budget 12",
+    );
+  });
+
   test("a job over its own budget is a warning, not a failed check", () => {
     const { outputs, out } = watch(newest, { issues: [record, ...overIssues] });
     expect(out).toContain(
@@ -205,7 +371,8 @@ describe("the ci budget check, after a run on main", () => {
     const { exit, outputs, out } = watch(latest, {
       issues: [recordOf(before)],
     });
-    expect(outputs).toBe("");
+    // Measured and within budget: an empty verdict, which a sweep takes over an earlier run's.
+    expect(outputs).toBe("over_budget=\n");
     expect(out).not.toContain("whole run on main)");
     expect(exit).toBe(0);
   });
@@ -263,6 +430,55 @@ describe("a run on main", () => {
     expect(exit).toBe(0);
   });
 
+  // The sweep hands every run it watches over with the failed runs it already listed, so a watch
+  // from the sweep does not list its commit's failed runs again: on 10 Dec 2026 that read, once for
+  // every run in every tick, helped spend the token's 1,000 requests an hour. Run on its own (a
+  // workflow_run event, `--run`), it still reads them. .github/api-budgets.json holds both.
+  test("from the sweep, with its commit's failed runs handed over, a run costs one request fewer", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    const alone = watch(newest, { issues: [record, ...overIssues] });
+    const swept = watch(newest, {
+      issues: [record, ...overIssues],
+      handed: [],
+    });
+    expect(alone.requests.length).toBeLessThanOrEqual(
+      budgets["ci-watch per run"]?.rest ?? -1,
+    );
+    expect(swept.requests.length).toBeLessThanOrEqual(
+      budgets["ci-watch per run, from the sweep"]?.rest ?? -1,
+    );
+    expect(swept.requests.length).toBe(alone.requests.length - 1);
+    expect(
+      swept.requests.some((r) => r.some((a) => a.includes("status=failure"))),
+    ).toBe(false);
+    expect(swept.exit).toBe(0);
+  });
+
+  test("a failed run the sweep handed over is a flake source, as the one it would have read", () => {
+    // A failed earlier run of the same commit: what the watch would have listed is what it is given.
+    const failed = {
+      ...newest.run,
+      id: newest.run.id - 1,
+      conclusion: "failure",
+    };
+    const alone = watch(newest, {
+      issues: [record, ...overIssues],
+      earlier: [{ run: failed, jobs: newest.jobs } as unknown as Recorded],
+    });
+    const swept = watch(newest, {
+      issues: [record, ...overIssues],
+      earlier: [{ run: failed, jobs: newest.jobs } as unknown as Recorded],
+      handed: [failed],
+    });
+    const read = (r: ReturnType<typeof watch>) =>
+      r.requests.filter((q) =>
+        q.some((a) => a.includes(`/runs/${failed.id}/jobs`)),
+      ).length;
+    expect(read(swept)).toBe(read(alone));
+  });
+
   test("a record from the merge queue's days drops the queue's whole-run times, which would never move again", () => {
     // The record as CI watch kept it while the queue ran: the same times, its whole-run keys named
     // for the queue. Over budget there (a median of 14.9 against 12), they would have failed every
@@ -317,9 +533,9 @@ describe("a run on main", () => {
 
   test("a job newly over budget costs three requests, once: its issue is opened", () => {
     const { requests } = watch(newest, { issues: [record] });
-    // Three jobs newly over: for each, the ci-budget issues (to reopen one closed), the new issue,
-    // and the check for one opened at the same moment.
-    expect(requests).toHaveLength(4 + 3 * 3);
+    // Every job these runs have over budget is newly over: for each, the ci-budget issues (to
+    // reopen one closed), the new issue, and the check for one opened at the same moment.
+    expect(requests).toHaveLength(4 + overIssues.length * 3);
   });
 });
 
@@ -371,4 +587,138 @@ test("when GitHub refuses (a rate limit), CI watch warns and stops green", () =>
   expect(out).toContain("::warning title=CI watch stopped::");
   expect(out).toContain("rate limit");
   expect(requests).toHaveLength(1);
+});
+
+// 12 Dec 2026: one tick of the backend's sweep read 138 runs at about 3.3 REST requests each (each
+// run's jobs, the open ci-budget issues, the record's update, a window job's log), and the token's
+// 5,000 an hour ran out twice that night. In a sweep's tick (scripts/ci-tick.ts) every run's jobs
+// are read up front in one GraphQL query of many runs, the open issues once, and each workflow's
+// record written once at the tick's end, with the same runs in it as run by run.
+describe("in a sweep's tick", () => {
+  const budgets = JSON.parse(
+    readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+  ) as Record<string, { rest: number; graphql: number }>;
+  const limit = (key: string) => {
+    const line = budgets[key];
+    if (!line) throw new Error(`.github/api-budgets.json has no "${key}".`);
+    return line;
+  };
+
+  test("each run's jobs come from the tick's one query; the record is written once, holding what run by run would", () => {
+    // Eight of main's runs as one tick reads them, oldest first: five green, a failure and two
+    // cancelled, with each job's `created_at` (when it began to wait for a runner).
+    const oldestFirst = [...withQueue].reverse();
+    const start = recordOf([]);
+    const tick = startTick(withQueue, [start]);
+    const ahead = prefetchTick(tick, withQueue);
+    const upFront = limit(
+      "ci-watch per tick, reading every run up front, per 50 runs",
+    );
+    expect(rest(ahead)).toHaveLength(upFront.rest);
+    expect(ahead.filter((r) => r[0] === "graphql")).toHaveLength(
+      upFront.graphql,
+    );
+
+    const watched = oldestFirst.map((recorded) =>
+      watch(recorded, { tick, handed: [] }),
+    );
+    for (const [i, result] of watched.entries()) {
+      const { run } = oldestFirst[i] as Recorded;
+      expect({ run: run.id, exit: result.exit }).toEqual({
+        run: run.id,
+        exit: 0,
+      });
+      // Its jobs by REST only where the whole run's time is taken: their queue is left out of it,
+      // and only REST says when each job began to wait (`created_at`).
+      const own = rest(result.requests).filter((r) =>
+        r.some((a) => a.includes(`/runs/${run.id}/jobs`)),
+      );
+      const wholeRun = run.conclusion === "success";
+      expect({ run: run.id, jobs: own.length }).toEqual({
+        run: run.id,
+        jobs: wholeRun ? 1 : 0,
+      });
+      // Nothing put off is written before the tick's end: the record, and comments.
+      expect({
+        run: run.id,
+        written: rest(result.requests).filter(
+          (r) =>
+            r.includes(`repos/${REPOSITORY}/issues/3001`) ||
+            r.some((a) => a.endsWith("/comments")),
+        ),
+      }).toEqual({ run: run.id, written: [] });
+      expect(
+        limit(
+          wholeRun
+            ? "ci-watch per run, in a sweep's tick, taking the whole run's time"
+            : "ci-watch per run, in a sweep's tick",
+        ).rest,
+      ).toBeGreaterThanOrEqual(own.length);
+    }
+
+    // Each label's issues listed once in the tick (the open ones, and all of them for an issue to
+    // open or reopen), however many runs read them.
+    const all = watched.flatMap((r) => rest(r.requests));
+    const lists = all.filter((r) =>
+      r.some((a) => a.includes("issues?labels=")),
+    );
+    expect(new Set(lists.map((r) => r.join(" "))).size).toBe(lists.length);
+    // What the tick's runs found over budget opens its issue, once each.
+    const opened = all.filter(
+      (r) => r.includes(`repos/${REPOSITORY}/issues`) && r.includes("POST"),
+    );
+    expect(
+      new Set(opened.map((r) => r.find((a) => a.startsWith("title=")))).size,
+    ).toBe(opened.length);
+
+    const flushed = tickStep(tick, ["--flush"]);
+    const updates = flushed.filter((r) =>
+      r.includes(`repos/${REPOSITORY}/issues/3001`),
+    );
+    expect(updates).toHaveLength(1);
+    // The tick's shared reads and writes: the issue lists and the record, once.
+    expect(lists.length + rest(flushed).length).toBeLessThanOrEqual(
+      limit("ci-watch per tick, the issue lists and each workflow's record")
+        .rest,
+    );
+    // The same ledger as eight runs each read and written on their own, from REST's jobs.
+    const body = updates[0]?.find((a) => a.startsWith("body=")) ?? "";
+    const runByRun = oldestFirst.reduce<Ledger>(
+      (so, { run, jobs }) => fold(so, run, jobs, current, current),
+      readLedger(start.body),
+    );
+    expect(readLedger(body)).toEqual(runByRun);
+    // And the newest run's verdict is the one run by run gives: within budget.
+    expect(watched.at(-1)?.outputs).toBe("over_budget=\n");
+    // Eight runs: five green runs' jobs, the issue lists, the record, and each issue opened, where
+    // run by run took 3 each and every issue list again.
+    const jobReads = all.filter((r) =>
+      r.some((a) => /\/runs\/\d+\/jobs/.test(a)),
+    );
+    expect(jobReads).toHaveLength(5);
+    expect(all.length + rest(flushed).length).toBe(
+      jobReads.length + lists.length + opened.length + rest(flushed).length,
+    );
+  });
+
+  test("a run the query could not read is read by REST, as before", () => {
+    // A run whose check suite GitHub does not resolve: the query fails for its batch, and CI watch
+    // reads that run's jobs itself.
+    const failed = withQueue.find(
+      (r) => r.run.conclusion === "failure",
+    ) as Recorded;
+    const tick = startTick([], [recordOf([])]);
+    const world = JSON.parse(readFileSync(tick.world, "utf8"));
+    world.runs = [failed];
+    writeFileSync(tick.world, JSON.stringify(world));
+    const ahead = prefetchTick(tick, [failed]);
+    expect(ahead.filter((r) => r[0] === "graphql")).toHaveLength(1);
+    const result = watch(failed, { tick, handed: [] });
+    expect(result.exit).toBe(0);
+    expect(
+      result.requests.some((r) =>
+        r.some((a) => a.includes(`/runs/${failed.run.id}/jobs`)),
+      ),
+    ).toBe(true);
+  });
 });

@@ -2,7 +2,7 @@
 
 Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where you set each part for one Bot, every Bot or everyone. Then the root [README](../README.md), and these references:
 
-- [Using OpenBot](using-openbot.md): Home, writing to a Bot while it works, signing a Bot in to a site and signing it out, Back and the keyboard shortcuts, reporting a bug, saving code changes to GitHub, importing from another assistant, and deleting your account.
+- [Using OpenBot](using-openbot.md): Home, writing to a Bot while it works, signing a Bot in to a site and signing it out, a Windows computer that's asleep and waking it, Back and the keyboard shortcuts, reporting a bug, saving code changes to GitHub, importing from another assistant, and deleting your account.
 - [Proactivity and the Chief of Staff](proactivity.md): Bots that tell you when something needs you, and one Bot that hears from all of them and brings you what needs you: a morning brief at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. What your Bots looked at, and how many looks a day.
 
 - [Architecture](architecture.md): services, ports, browser governance, computers, components, plugins, knowledge, and security boundaries.
@@ -26,7 +26,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
   - [Google Drive](plugins/google-drive.md)
   - [Notion](plugins/notion.md)
   - [MCP servers added by URL](plugins/mcp-by-url.md)
-- [Deployment](deployment.md): the container, what is in the image, minimum sizes, and the platform notes.
+- [Deployment](deployment.md): the container, what is in the image, minimum sizes, updating to a newer release with Helm or Docker Compose, and the platform notes.
 - Kubernetes: the Helm charts published with each release, `openbot-bundle` (OpenBot and Intelligence together, on one PostgreSQL server) and `openbot` (OpenBot alone, pointed at an Intelligence that already runs), plus the optional `openbot-agent`, installed beside either to let CopilotKit run your upgrades. Each chart's guide (`helm show readme`) covers what a cluster needs before it and the values that differ per cloud. From the release after v1.1.2, both connect a team install to CopilotKit's management service by default; see [CopilotKit management on Kubernetes](managed-upgrades.md).
 - [Releasing](releasing.md): how a release is proposed, reviewed and published.
 - [Releases and upstream integration](upstream-upgrades.md): integrating upstream into customer source, kept separate from deploying an accepted release.

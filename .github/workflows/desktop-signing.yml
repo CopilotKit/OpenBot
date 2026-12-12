@@ -98,7 +98,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - id: tree
         name: Did the regressions pass on this tree
@@ -129,8 +129,8 @@ jobs:
       - name: Check the runner image's tools
         shell: bash
         run: bash scripts/check-runner-tools.sh bash
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # The start check, which costs no API request outside CI: CI's own start stops the pull
+      # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
@@ -142,7 +142,7 @@ jobs:
       # Updater regressions (no Apple access) and the main test suite; this checks the wiring here.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
@@ -223,7 +223,7 @@ jobs:
       # behind. The same rule as Desktop macOS signing.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
@@ -382,6 +382,14 @@ jobs:
       # Whether it signed: a pinned candidate or beta carries no updater.
       signed: ${{ steps.updater.outputs.signed }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -407,7 +415,7 @@ jobs:
       - if: steps.updater.outputs.signed == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
           no-cache: true
       # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
       - if: steps.updater.outputs.signed == 'true'

@@ -6,6 +6,7 @@ import {
 } from "./artifacts-screens.harness";
 import { ownBrowsersAsked } from "./browser-engines";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * The artifact screens hold their layout, part 1 of the files the cases are dealt over
@@ -19,7 +20,11 @@ import { test } from "./renderer-crash";
 const asked = ownBrowsersAsked();
 withArtifactsBrowser(asked);
 
-describe.skipIf(!asked)("the artifact screens hold their layout", () => {
-  for (const layout of layoutPart(1))
-    test(layout.name, () => holdsItsLayout(layout), 60_000);
-});
+describe.concurrent.skipIf(!asked)(
+  "the artifact screens hold their layout",
+  () => {
+    endWaitsAfterAll();
+    for (const layout of layoutPart(1))
+      test(layout.name, () => holdsItsLayout(layout), 60_000);
+  },
+);

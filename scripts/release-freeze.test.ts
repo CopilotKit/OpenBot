@@ -192,6 +192,22 @@ describe("the check's answer", () => {
         "v1.2.17",
       ),
     ).toEqual([]);
+    // A bot's pull request: its pull_request run waits for approval and never ran, newer than the
+    // dispatched run that gave it its check (by hand). The dispatch is re-run.
+    expect(
+      stale(
+        pulls,
+        [
+          run(ciOnly, "success", 6),
+          {
+            ...run(ciOnly, "action_required", 7),
+            created_at: "2099-01-01T00:00:00Z",
+          },
+        ],
+        REPO,
+        "v1.2.17",
+      ).map((s) => s.run.id),
+    ).toEqual([6]);
   });
 });
 
@@ -610,7 +626,10 @@ describe("the release PR merges the moment what it publishes is there", () => {
     const waits = (head_ref: string, head = REPO) =>
       evaluateWith(String(wait.if), {
         github: {
+          event_name: "pull_request",
           head_ref,
+          // A pull request's run is on its merge ref, never on the branch itself.
+          ref_name: "3536/merge",
           repository: REPO,
           event: { pull_request: { head: { repo: { full_name: head } } } },
         },
@@ -619,6 +638,20 @@ describe("the release PR merges the moment what it publishes is there", () => {
     expect(waits("release/publish/v1.2.18", "someone/fork")).toBe(false);
     expect(waits("ci/a-change")).toBe(false);
     expect(waits("main-images/v1.2.17")).toBe(false);
+    // A check dispatched by hand on a release branch has no head_ref and no pull_request in the
+    // event. It waits too.
+    const dispatched = (ref_name: string) =>
+      evaluateWith(String(wait.if), {
+        github: {
+          event_name: "workflow_dispatch",
+          head_ref: "",
+          ref_name,
+          repository: REPO,
+          event: { inputs: { pull_request: "3536" } },
+        },
+      });
+    expect(dispatched("release/publish/v1.2.18")).toBe(true);
+    expect(dispatched("main-images/v1.2.18")).toBe(false);
     // It waits inside the job's time limit, and the sweep takes over after.
     const seconds = Number(/--wait (\d+)/.exec(wait.run ?? "")?.[1]);
     expect(seconds).toBeGreaterThan(0);
@@ -694,6 +727,19 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.onEvent(fork);
     expect(gh.here("check", String(fork.number)).status).toBe(1);
     expect(gh.rest()).toEqual([]);
+    gh.done();
+  });
+
+  // The schedule runs the sweep all day, so what it costs with nothing to change is held to
+  // .github/api-budgets.json, as every sweep's is.
+  test("a sweep with nothing to change stays within its request budget", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number }>;
+    const gh = github();
+    expect(gh.here("sweep").status).toBe(0);
+    const budget = budgets["release-freeze sweep, nothing to change"]?.rest;
+    expect(gh.rest().length).toBeLessThanOrEqual(budget ?? -1);
     gh.done();
   });
 
@@ -928,5 +974,41 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
     expect(
       (job.steps ?? []).map((step) => step.run ?? "").join("\n"),
     ).toContain('bun scripts/release-freeze.ts check "$PULL"');
+  });
+
+  // FOUND ON 11 Dec 2026: a pull request's check kept failing after the fix was on main,
+  // reruns included, because each run used the pull request's merge ref, and a re-run replays its
+  // event's commit. The check reads its rule from main at run time, so a fix on main reaches every
+  // open pull request at its next run, and it never checks out or runs the pull request's code.
+  test("the check runs main's rule at run time, and never checks out or runs the pull request's code", () => {
+    const job = workflow("release-freeze-check.yml").jobs.check as Job;
+    const steps = (job.steps ?? []) as (Step & {
+      with?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+    })[];
+    const checkouts = steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.ref).toBe("main");
+      expect(checkout.with?.repository).toBeUndefined();
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
+    // No step fetches the pull request's tree another way; what it reads of the pull request is
+    // data, through the API.
+    const text = JSON.stringify(steps);
+    for (const pattern of [
+      /gh pr checkout/,
+      /git (fetch|checkout|switch|worktree)/,
+      /refs\/pull\//,
+      /head\.ref\b/,
+    ])
+      expect(text).not.toMatch(pattern);
+    const wait = steps.find((step) =>
+      (step.run ?? "").includes("release-images.ts published"),
+    );
+    expect(wait?.run).toContain("contents/backend-images.env?ref=$HEAD_SHA");
+    expect(wait?.run).not.toMatch(/(^|[\s"(])backend-images\.env(\s|$)/);
   });
 });

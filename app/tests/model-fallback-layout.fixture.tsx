@@ -6,7 +6,7 @@ import {
   EventType,
   type RunAgentInput,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable } from "rxjs";
@@ -14,6 +14,7 @@ import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation whose model declined a turn and another model answered it, as a page of its own for
@@ -21,12 +22,23 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
  * transcript, and a real AG-UI agent read by `useModelFallbacks`, as the conversation screen reads
  * it. The run is sent whole, as a reload's replay sends it.
  *
- * `?theme=dark` draws it in the dark theme.
+ * `?theme=dark` draws it in the dark theme. `?case=retired` draws a run on a model its provider
+ * retired, moved to the named successor for the rest of the conversation, as the server sends it.
  */
 setCurrentOrganization("default");
-if (new URLSearchParams(location.search).get("theme") === "dark") {
+const search = new URLSearchParams(location.search);
+if (search.get("theme") === "dark") {
   document.documentElement.classList.add("dark");
 }
+const SWITCH =
+  search.get("case") === "retired"
+    ? {
+        from: "gpt-5-mini",
+        to: "gpt-6.1-terra",
+        category: "retired",
+        forConversation: true,
+      }
+    : { from: "claude-opus-5-5", to: "claude-opus-4-8", category: "cyber" };
 
 class SwitchedBot extends AbstractAgent {
   constructor() {
@@ -50,11 +62,7 @@ class SwitchedBot extends AbstractAgent {
       {
         type: EventType.CUSTOM,
         name: "openbot.model-fallback",
-        value: {
-          from: "claude-opus-5-5",
-          to: "claude-opus-4-8",
-          category: "cyber",
-        },
+        value: SWITCH,
       },
       {
         type: EventType.TEXT_MESSAGE_START,
@@ -78,7 +86,7 @@ class SwitchedBot extends AbstractAgent {
 }
 
 const bot = new SwitchedBot();
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 
