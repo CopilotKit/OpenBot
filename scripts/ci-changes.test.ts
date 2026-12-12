@@ -3152,7 +3152,7 @@ describe("the rules name the jobs the workflows run", () => {
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
     // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
     // every outside pull request that touched the app. There it runs two at a time with more time
-    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    // per test; on the larger runners it runs one file per two cores and 30 minutes.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
@@ -3173,7 +3173,9 @@ describe("the rules name the jobs the workflows run", () => {
     // scripts/runner-class.test.ts's).
     expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
     expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
-    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    // One file per two of the runner's cores, whatever its size, as browserParallel
+    // (scripts/ci-run-tests.ts): a fixed eight on 8 cores timed tests out.
+    expect(job?.env?.TEST_WORKERS).toBeUndefined();
     // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
     // (scripts/browser-test-timeout.ts).
     expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");
@@ -3183,6 +3185,7 @@ describe("the rules name the jobs the workflows run", () => {
     const list = (job?.steps ?? [])
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain("TEST_WORKERS=$(( $(nproc) / 2 ))");
     expect(list).toContain(
       'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );

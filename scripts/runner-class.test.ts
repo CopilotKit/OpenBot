@@ -79,6 +79,8 @@ type Job = {
     matrix?: Record<string, unknown> | string;
     "max-parallel"?: number | string;
   };
+  env?: Record<string, unknown>;
+  steps?: { run?: string }[];
 };
 type Workflow = {
   on?: string | string[] | Record<string, Record<string, unknown> | null>;
@@ -489,6 +491,78 @@ describe("a job on more than 4 cores is listed with what was measured", () => {
     );
     expect(most).toBe(16);
     expect(most).toBeGreaterThan(SIZES.jobs["ci.yml:test"].cores);
+  });
+});
+
+/**
+ * A test list's files at once follow the cores of the runner it lands on. The WebKit list was tuned
+ * on 16 cores as eight files (two on a fork's 4), written as a fixed eight; moved to 8 cores it ran a
+ * browser page per core and timed a template-library test out twice in a row (December 2026). So a
+ * `bun test --parallel=` count is worked out from `nproc` where it runs, as browserParallel
+ * (scripts/ci-run-tests.ts), and a process's tests at once, fixed in the job, stay at four: what one
+ * file of the larger runners' lists runs.
+ */
+const MOST_AT_ONCE = 4;
+function fixedCounts(run: string, env: Record<string, unknown> = {}) {
+  const problems: string[] = [];
+  if (/--parallel=["']?\d/.test(run)) problems.push("a fixed --parallel count");
+  const workers = /--parallel="?\$\{?(\w+)/.exec(run)?.[1];
+  if (workers && !run.includes(`${workers}=$(( $(nproc) / 2 ))`))
+    problems.push(`--parallel's ${workers} is not worked out from nproc`);
+  const fixed = /--max-concurrency=["']?(\d+)/.exec(run)?.[1];
+  if (fixed && Number(fixed) > MOST_AT_ONCE)
+    problems.push(`--max-concurrency=${fixed}`);
+  const name = /--max-concurrency="?\$\{?(\w+)/.exec(run)?.[1];
+  if (name && !run.includes(`${name}=$(( $(nproc)`)) {
+    const value = String(env[name] ?? "");
+    const numbers = /^\d+$/.test(value)
+      ? [Number(value)]
+      : [...value.matchAll(/'(\d+)'/g)].map((match) => Number(match[1]));
+    if (!numbers.length)
+      problems.push(`${name} is neither a number nor nproc's`);
+    else if (Math.max(...numbers) > MOST_AT_ONCE)
+      problems.push(`${name} allows ${Math.max(...numbers)} at once`);
+  }
+  return problems;
+}
+
+describe("a test list's files at once follow its runner's cores", () => {
+  const lists = allJobs.flatMap(([file, id, job]) =>
+    (job.steps ?? []).flatMap((step) =>
+      step.run && /\bbun test --parallel\b/.test(step.run)
+        ? [[`${file}:${id}`, step.run, job.env] as const]
+        : [],
+    ),
+  );
+
+  test("the lists are found", () => {
+    const found: string[] = lists.map(([key]) => key);
+    for (const expected of [
+      "ci.yml:app-browser",
+      "ci.yml:app-browser-webkit",
+      "ci.yml:app-browser-desktop",
+    ])
+      expect(found).toContain(expected);
+  });
+
+  test.each(lists)("%s", (_, run, env) => {
+    expect(fixedCounts(run, env)).toEqual([]);
+  });
+
+  test("the guard sees the fixed counts that oversubscribed a smaller runner", () => {
+    expect(
+      fixedCounts('bun test --parallel="$TEST_WORKERS" --max-concurrency=4', {
+        TEST_WORKERS: `\${{ github.event_name == 'pull_request' && '2' || '8' }}`,
+      }),
+    ).toEqual(["--parallel's TEST_WORKERS is not worked out from nproc"]);
+    expect(
+      fixedCounts('bun test --parallel --max-concurrency="$TEST_CONCURRENCY"', {
+        TEST_CONCURRENCY: `\${{ github.event_name == 'pull_request' && '2' || '8' }}`,
+      }),
+    ).toEqual(["TEST_CONCURRENCY allows 8 at once"]);
+    expect(fixedCounts("bun test --parallel=8 a.test.ts")).toEqual([
+      "a fixed --parallel count",
+    ]);
   });
 });
 

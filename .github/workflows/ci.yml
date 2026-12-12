@@ -825,7 +825,6 @@ jobs:
       actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
-      TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
@@ -849,9 +848,13 @@ jobs:
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
       # Found from the tree (scripts/browser-files.ts): every app test that chooses its engines.
+      # One file per two of the runner's cores, as scripts/ci-run-tests.ts's browserParallel: eight
+      # on 16 cores, two on a fork's 4. A fixed eight on 8 cores ran a browser page per core and
+      # timed a template-library test out twice in a row.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-webkit"; exit 1; }
+          TEST_WORKERS=$(( $(nproc) / 2 ))
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
@@ -911,10 +914,6 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
-      # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
-      # eight of a file's tests at a time (two on a fork's 4 cores). One after another, each file
-      # took over three minutes.
-      TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -935,9 +934,13 @@ jobs:
       # Found from the tree, as in the jobs above, so scripts/ci-changes.ts can tell this job covers
       # the file and a change to it does not run it a second time in `tests (changed files)`. Paths
       # from desktop/. Under scripts/flaky-tests.ts, as the lists above.
+      # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`: one
+      # of a file's tests at a time per two of the runner's cores (eight on 16, two on a fork's 4).
+      # One after another, each file took over three minutes.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-desktop"; exit 1; }
+          TEST_CONCURRENCY=$(( $(nproc) / 2 ))
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
