@@ -492,15 +492,19 @@ describe.skipIf(!asked)("how a turn ended, said once under it", () => {
               });
               await notices.first().waitFor({ timeout: 15_000 });
               await expectSettled(() => notices.count()).toBe(1);
-              expect(await notices.first().getAttribute("data-ending")).toBe(
-                ending === "left" ? "declined" : ending,
-              );
+              await expectSettled(() =>
+                notices.first().getAttribute("data-ending"),
+              ).toBe(ending === "left" ? "declined" : ending);
               await expectSettled(() =>
                 notices.first().getByRole(said.role).count(),
               ).toBe(1);
               // Never said as the Bot being interrupted, and never said twice.
-              expect(await page.getByText(TURN_INTERRUPTED).count()).toBe(0);
-              expect(await page.getByTestId("approval-left").count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText(TURN_INTERRUPTED).count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page.getByTestId("approval-left").count(),
+              ).toBe(0);
               // Nothing drawn wider than the window.
               expect(
                 await page.evaluate(
