@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -59,12 +59,54 @@ const stored = readableTurns(
 declare global {
   interface Window {
     olderReads: number;
+    /** With `?notice=1`: show or take away the notice under the transcript. */
+    showNotice: (shown: boolean) => void;
   }
 }
 window.olderReads = 0;
+window.showNotice = () => {};
+
+/*
+ * `?notice=1`: a notice line under the transcript, as the conversation's column draws one above its
+ * box (a history notice, a model notice): shown as it opens, and taken away or put back by the test.
+ */
+const withNotice = search.get("notice") === "1";
+
+function Notice() {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    window.showNotice = setShown;
+  }, []);
+  // Its height inline, so it is the same before the stylesheet goes in and after.
+  return shown ? (
+    <p role="status" style={{ height: 27, margin: 0 }}>
+      Couldn’t load voice calls. Try again in a moment.
+    </p>
+  ) : null;
+}
+
+/*
+ * `?opening=late`: the conversation opens as one whose store is slow does. Its history placeholder
+ * comes down with nothing read yet (the opening's read gave up at its deadline), and the newest page
+ * arrives a moment later, from the read after it.
+ */
+const late = search.get("opening") === "late";
+const LATE_MS = 400;
 
 function Conversation() {
-  const [held, setHeld] = useState<Message[]>(() => stored.slice(-PAGE));
+  const [held, setHeld] = useState<Message[]>(() =>
+    late ? [] : stored.slice(-PAGE),
+  );
+  const [restoring, setRestoring] = useState(late);
+  useEffect(() => {
+    if (!late) return;
+    const placeholderDown = setTimeout(() => setRestoring(false), LATE_MS);
+    const pageIn = setTimeout(() => setHeld(stored.slice(-PAGE)), 2 * LATE_MS);
+    return () => {
+      clearTimeout(placeholderDown);
+      clearTimeout(pageIn);
+    };
+  }, []);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
   const more = held.length < stored.length;
@@ -89,13 +131,22 @@ function Conversation() {
       });
     }, delay);
   };
-  return (
+  const transcript = (
     <ChatTranscript
       busy={false}
       messages={held}
-      restoring={false}
-      {...(more ? { older: { reading, failed, load } } : {})}
+      restoring={restoring}
+      {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />
+  );
+  // As the conversation lays it out: the transcript takes what the column under it leaves.
+  return withNotice ? (
+    <>
+      <div className="flex min-h-0 flex-1">{transcript}</div>
+      <Notice />
+    </>
+  ) : (
+    transcript
   );
 }
 

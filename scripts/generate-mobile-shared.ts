@@ -30,6 +30,8 @@
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
+ * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
+ *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
@@ -52,6 +54,7 @@ export const COPIED = [
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
+  "outside-steps.ts",
 ] as const;
 
 /** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
