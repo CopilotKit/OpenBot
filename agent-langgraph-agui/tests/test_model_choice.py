@@ -1,36 +1,38 @@
 """The model a run answers on: the server's choice, or one the deployment's credential offers.
 
 Every check goes through the production AG-UI endpoint and is made on what reaches the provider:
-the request body at its HTTP boundary. Providers on another host are answered by replacing the
-send of the HTTP client their SDK uses (`httpx2` for OpenAI and Anthropic, `httpx` for the
-harness's own read of the plan's listing); providers that take a base URL get a real local server.
+the request at its HTTP boundary. Every model answer comes from aimock (`model_answers.py`).
+Providers that take a base URL are pointed at it; providers whose address the client pins
+(OpenAI's own API, the ChatGPT plan's Codex backend) reach it from the send of the HTTP client
+their SDK uses (`httpx2`), path kept, and the URL the client addressed is what a test asserts on.
 
-The Codex backend fake follows openai/codex: the listing is `ModelsResponse` with `ModelInfo` rows
+The Codex backend's listing, which is not a model's answer, is answered at `httpx`'s send (the
+harness's own read of it) and follows openai/codex: `ModelsResponse` with `ModelInfo` rows
 (`codex-rs/protocol/src/openai_models.rs`, with the fields of the `parses_models_response` fixture
-in `codex-rs/codex-api/src/endpoint/models.rs`), and answers are Responses API events.
+in `codex-rs/codex-api/src/endpoint/models.rs`).
 """
 
 import json
 import sys
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from threading import Thread
 from uuid import uuid4
 
 import httpx
-import httpx2
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
-from harness_contract import fake_provider
-from src import main
-from test_provider_boundaries import (
-    _install_loopback_socket_guard,
-    _write_synthetic_chatgpt_store,
+from model_answers import (
+    any_request,
+    answering,
+    at_base_url,
+    reach_pinned_hosts,
+    verbatim,
 )
+from src import main
+from test_provider_boundaries import _write_synthetic_chatgpt_store
 
 TOKEN = "synthetic-server-token"
 
@@ -106,56 +108,70 @@ PLAN_LISTING = [
 ]
 
 
-def responses_events(model, text):
-    """A streamed Responses API answer, as the Codex backend and OpenAI send one."""
-    item = {
-        "id": "msg-proof",
-        "type": "message",
-        "role": "assistant",
-        "status": "completed",
-        "content": [{"type": "output_text", "text": text, "annotations": []}],
-    }
-    response = {
-        "id": "resp-proof",
-        "object": "response",
-        "created_at": 0,
-        "model": model,
-        "status": "completed",
-        "output": [item],
-        "parallel_tool_calls": False,
-        "tool_choice": "auto",
-        "tools": [],
-        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-    }
-    events = [
-        {"type": "response.created", "response": {**response, "status": "in_progress", "output": []}},
-        {"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": []}},
-        {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg-proof", "delta": text},
-        {"type": "response.output_item.done", "output_index": 0, "item": item},
-        {"type": "response.completed", "response": response},
-    ]
-    return "".join(
-        f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
-        for index, event in enumerate(events)
-    ).encode()
-
-
 class CodexBackend:
-    """`chatgpt.com/backend-api/codex`: the plan's listing and its answers, recorded."""
+    """`chatgpt.com/backend-api/codex`: the plan's listing, and its answers from aimock.
+
+    The listing (`/models`) is answered here, as the backend lists it: it is not a model's answer.
+    Every answer comes from aimock, which the plan's requests reach from the HTTP client's send
+    with their path kept (`reach_pinned_hosts`). aimock starts at the first answer, with what the
+    test has set by then.
+    """
 
     def __init__(self, models):
         self.models = models
         self.listing_status = 200
         self.listings = []
-        self.answers = []
         # The real backend refuses a model the plan does not offer; a test turns that on.
         self.refuse_unlisted = False
-        # A refusal sent inside the streamed answer instead of as an HTTP status; a test sets it.
+        # A refusal sent inside the streamed answer instead of as an HTTP status: a function of
+        # the model, giving the Responses events the backend streams. A test sets it.
         self.stream_refusal = None
+        self._stack = ExitStack()
+        self._backend = None
+
+    def _answering(self):
+        if self._backend is None:
+            self._backend = self._stack.enter_context(answering(self._fixtures()))
+        return self._backend
+
+    def _fixtures(self):
+        listed = {row["slug"] for row in self.models if row["visibility"] == "list"}
+        fixtures = []
+        for model in sorted({row["slug"] for row in self.models} | {"gpt-5.5"}):
+            if self.refuse_unlisted and model not in listed:
+                detail = (
+                    f"The '{model}' model is not supported when using Codex with a ChatGPT account."
+                )
+                answers = verbatim(400, {"detail": detail})
+            elif self.stream_refusal:
+                answers = [
+                    {
+                        "response": {
+                            "raw": {"wire": "openai-responses", "events": self.stream_refusal(model)}
+                        }
+                    }
+                ]
+            else:
+                answers = [{"response": {"content": f"answered on {model}"}}]
+            fixtures += [{**answer, "match": {"model": model}} for answer in answers]
+        return fixtures
+
+    @property
+    def answers(self):
+        """Each request the plan's answers were asked with: its body and headers as sent."""
+        if self._backend is None:
+            return []
+        assert set(self._backend.targeted) == {"https://chatgpt.com/backend-api/codex/responses"}
+        return [
+            {"body": request["body"], "headers": request["headers"]}
+            for request in self._backend.requests
+        ]
+
+    def close(self):
+        self._stack.close()
 
     def install(self, monkeypatch):
         listing_send = httpx.AsyncClient.send
-        answer_send = httpx2.AsyncClient.send
 
         async def listing(client, request, **kwargs):
             if request.url.host != "chatgpt.com":
@@ -169,38 +185,8 @@ class CodexBackend:
                 return httpx.Response(self.listing_status, json={"detail": "unavailable"}, request=request)
             return httpx.Response(200, json={"models": self.models}, request=request)
 
-        async def answer(client, request, **kwargs):
-            if request.url.host != "chatgpt.com":
-                return await answer_send(client, request, **kwargs)
-            assert request.url.path == "/backend-api/codex/responses"
-            body = json.loads(request.content)
-            self.answers.append({"body": body, "headers": dict(request.headers)})
-            listed = {row["slug"] for row in self.models if row["visibility"] == "list"}
-            if self.refuse_unlisted and body["model"] not in listed:
-                return httpx2.Response(
-                    400,
-                    json={
-                        "detail": f"The '{body['model']}' model is not supported when using "
-                        "Codex with a ChatGPT account."
-                    },
-                    request=request,
-                )
-            if self.stream_refusal:
-                return httpx2.Response(
-                    200,
-                    content=self.stream_refusal(body["model"]),
-                    headers={"content-type": "text/event-stream"},
-                    request=request,
-                )
-            return httpx2.Response(
-                200,
-                content=responses_events(body["model"], f"answered on {body['model']}"),
-                headers={"content-type": "text/event-stream"},
-                request=request,
-            )
-
         monkeypatch.setattr(httpx.AsyncClient, "send", listing)
-        monkeypatch.setattr(httpx2.AsyncClient, "send", answer)
+        reach_pinned_hosts(monkeypatch, self._answering)
         return self
 
 
@@ -211,7 +197,9 @@ def plan(monkeypatch, tmp_path):
     _write_synthetic_chatgpt_store(auth_file)
     monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
     monkeypatch.setenv("BOT_MODEL", "gpt-5.5")
-    return CodexBackend(PLAN_LISTING).install(monkeypatch)
+    backend = CodexBackend(PLAN_LISTING).install(monkeypatch)
+    yield backend
+    backend.close()
 
 
 def run_body(*, model=None, tools=(), content="Say hello.", send_once=None):
@@ -257,6 +245,11 @@ def finished(events):
     return events
 
 
+def said(events):
+    """The words the run streamed to the person."""
+    return "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
+
+
 async def get(path, token=TOKEN):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=main.app), base_url="http://harness"
@@ -276,7 +269,7 @@ async def test_a_plan_answers_on_a_model_it_lists_when_the_configured_one_is_not
     assert [answer["body"]["model"] for answer in plan.answers] == ["gpt-5.6-sol"], (
         "the first listed model in Codex's priority order, never one the plan does not list"
     )
-    assert "answered on gpt-5.6-sol" in json.dumps(events)
+    assert said(events) == "answered on gpt-5.6-sol"
 
 
 @pytest.mark.asyncio
@@ -370,24 +363,11 @@ SCHEMA_REFUSAL = (
 
 
 def schema_refused_in_stream(model):
-    created = {
-        "id": "resp-proof",
-        "object": "response",
-        "created_at": 0,
-        "model": model,
-        "status": "in_progress",
-        "output": [],
-        "parallel_tool_calls": False,
-        "tool_choice": "auto",
-        "tools": [],
-    }
-    events = [
-        ("response.created", {"type": "response.created", "response": created, "sequence_number": 0}),
-        ("error", {"type": "error", "error": {"message": SCHEMA_REFUSAL}, "sequence_number": 1}),
-    ]
-    return "".join(
-        f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events
-    ).encode()
+    """The backend's refusal inside its stream: an `error` server-sent event in a 200 answer, the
+    event the SDK raises `APIError` for, served by aimock exactly as written (a refusal, as
+    `verbatim` serves one with a status; no answer is built here). The `response.created` the
+    backend sends before it carries nothing the client reads, so it is left out."""
+    return [{"type": "error", "error": {"message": SCHEMA_REFUSAL}, "sequence_number": 0}]
 
 
 @pytest.mark.asyncio
@@ -532,37 +512,18 @@ async def test_models_says_so_when_the_listing_cannot_be_read(plan):
 
 
 @contextmanager
-def openai_capture(monkeypatch):
-    """OpenAI's own API at api.openai.com, answering Chat Completions and Responses."""
+def openai_api(monkeypatch):
+    """OpenAI's own API, which the client addresses at api.openai.com, answered by aimock (Chat
+    Completions and Responses). Yields a list, filled once the block ends, of each request's
+    `{"url", "body"}`: the URL the client addressed and the body as sent."""
     captured = []
-
-    async def send(client, request, **kwargs):
-        body = json.loads(request.content)
-        captured.append({"url": str(request.url), "body": body})
-        if request.url.path == "/v1/responses":
-            return httpx2.Response(
-                200,
-                content=responses_events(body["model"], "openai proof"),
-                headers={"content-type": "text/event-stream"},
-                request=request,
-            )
-        chunk = {
-            "id": "chatcmpl-proof",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "openai proof"}, "finish_reason": None}],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return httpx2.Response(
-            200,
-            content=f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(done)}\n\ndata: [DONE]\n\n".encode(),
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
-
-    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
-    yield captured
+    with answering(any_request("openai proof")) as openai:
+        reach_pinned_hosts(monkeypatch, openai)
+        yield captured
+    captured += [
+        {"url": url, "body": request["body"]}
+        for url, request in zip(openai.targeted, openai.requests, strict=True)
+    ]
 
 
 @pytest.mark.asyncio
@@ -571,11 +532,12 @@ async def test_openai_takes_a_responses_model_on_the_responses_api_with_its_effo
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     choice = {"model": "gpt-6.1-terra", **({"reasoningEffort": effort} if effort else {})}
-    with openai_capture(monkeypatch) as captured:
-        finished(await run(run_body(model=choice, tools=["lookup"])))
+    with openai_api(monkeypatch) as captured:
+        events = finished(await run(run_body(model=choice, tools=["lookup"])))
 
     [request] = captured
     assert request["url"] == "https://api.openai.com/v1/responses"
+    assert said(events) == "openai proof"
     assert request["body"]["model"] == "gpt-6.1-terra"
     assert [tool["name"] for tool in request["body"]["tools"]] == ["lookup"]
     assert request["body"].get("reasoning") == ({"effort": effort} if effort else None)
@@ -589,11 +551,12 @@ async def test_openai_takes_a_chat_completions_model_with_reasoning_effort(monke
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     # gpt-5.2 takes function tools and an effort on Chat Completions (OpenAI, 2026-11-17).
     choice = {"model": "gpt-5.2", **({"reasoningEffort": effort} if effort else {})}
-    with openai_capture(monkeypatch) as captured:
-        finished(await run(run_body(model=choice)))
+    with openai_api(monkeypatch) as captured:
+        events = finished(await run(run_body(model=choice)))
 
     [request] = captured
     assert request["url"] == "https://api.openai.com/v1/chat/completions"
+    assert said(events) == "openai proof"
     assert request["body"]["model"] == "gpt-5.2"
     assert request["body"].get("reasoning_effort") == effort
     assert "reasoning" not in request["body"]
@@ -603,7 +566,7 @@ async def test_openai_takes_a_chat_completions_model_with_reasoning_effort(monke
 @pytest.mark.parametrize("effort", ["high", None])
 async def test_a_compatible_endpoint_gets_reasoning_effort_on_chat_completions(monkeypatch, effort):
     choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
-    with fake_provider() as (base, bodies):
+    with at_base_url() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-compatible-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
         monkeypatch.setenv("BOT_MODEL", "configured-model")
@@ -627,7 +590,7 @@ async def test_a_responses_model_behind_a_base_url_is_called_on_the_responses_ap
     # not supported for gpt-5.6-terra in /v1/chat/completions." The person read "Your model
     # provider is having problems right now." gpt-5.5 with an effort is refused the same way.
     choice = {"model": model, **({"reasoningEffort": effort} if effort else {})}
-    with fake_provider() as (base, bodies):
+    with at_base_url() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-proxied-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
         monkeypatch.setenv("BOT_PROVIDER", "openai")
@@ -643,7 +606,7 @@ async def test_a_responses_model_behind_a_base_url_is_called_on_the_responses_ap
 
 @pytest.mark.asyncio
 async def test_an_operator_who_chose_chat_completions_keeps_it_behind_a_base_url(monkeypatch):
-    with fake_provider() as (base, bodies):
+    with at_base_url() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-proxied-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
         monkeypatch.setenv("BOT_PROVIDER", "openai")
@@ -658,7 +621,7 @@ async def test_an_operator_who_chose_chat_completions_keeps_it_behind_a_base_url
 @pytest.mark.parametrize("effort", ["xhigh", "low", None])
 async def test_anthropic_gets_output_config_effort(monkeypatch, effort):
     choice = {"model": "claude-opus-5-5", **({"reasoningEffort": effort} if effort else {})}
-    with fake_provider() as (base, bodies):
+    with at_base_url() as (base, bodies):
         monkeypatch.setenv("BOT_PROVIDER", "anthropic")
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-synthetic")
         monkeypatch.setenv("ANTHROPIC_BASE_URL", base)
@@ -672,104 +635,74 @@ async def test_anthropic_gets_output_config_effort(monkeypatch, effort):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effort", ["low", None])
 async def test_google_gets_its_thinking_level(monkeypatch, effort):
-    _install_loopback_socket_guard()
-    captured = []
-    chunk = {
-        "candidates": [
-            {"content": {"parts": [{"text": "google proof"}], "role": "model"}, "finishReason": "STOP", "index": 0}
-        ],
-        "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2},
-        "modelVersion": "gemini-3.1-pro-preview",
-    }
-
-    class Gemini(BaseHTTPRequestHandler):
-        def do_POST(self):
-            captured.append(
-                {"path": self.path, "body": json.loads(self.rfile.read(int(self.headers["Content-Length"])))}
-            )
-            streamed = ":streamGenerateContent" in self.path
-            reply = (f"data: {json.dumps(chunk)}\r\n\r\n" if streamed else json.dumps(chunk)).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream" if streamed else "application/json")
-            self.send_header("Content-Length", str(len(reply)))
-            self.end_headers()
-            self.wfile.write(reply)
-
-        def log_message(self, *_args):
-            return
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Gemini)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    monkeypatch.setenv("BOT_PROVIDER", "google")
-    monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
-    monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
     choice = {"model": "gemini-3.1-pro-preview", **({"reasoningEffort": effort} if effort else {})}
-    try:
-        finished(await run(run_body(model=choice)))
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    with answering(any_request("google proof")) as google:
+        monkeypatch.setenv("BOT_PROVIDER", "google")
+        monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
+        monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", google.url)
+        events = finished(await run(run_body(model=choice)))
 
-    [request] = captured
+    [request] = google.requests
     assert "/models/gemini-3.1-pro-preview:" in request["path"]
+    # The request as the client sent it: the thread it asked about is there.
+    assert request["body"]["contents"][-1]["parts"] == [{"text": "Say hello."}]
     thinking = request["body"].get("generationConfig", {}).get("thinkingConfig")
     if effort is None:
         assert thinking is None
     else:
         # The proto field, which the API reads under either spelling; SDK releases differ.
         assert thinking in ({"thinkingLevel": "LOW"}, {"thinking_level": "LOW"})
+    # A Gemini step's words reach the thread in the snapshot.
+    [*_, snapshot] = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"]
+    assert snapshot["messages"][-1]["content"] == "google proof"
 
 
 # A run the server retries itself is asked once. Any other run is asked again by this engine, and
 # never by the client's own retries as well (model_retries.py).
 
+RATE_LIMITED = (
+    429,
+    {
+        "error": {
+            "message": "Rate limit reached for requests per min.",
+            "type": "rate_limit_error",
+            "code": "rate_limit_exceeded",
+        }
+    },
+    # So the client's own retries, where it makes them, do not wait.
+    {"retry-after-ms": "1", "retry-after": "0"},
+)
+
 
 @contextmanager
-def rate_limited(monkeypatch, client=httpx2.AsyncClient):
-    """A provider that answers every call with a rate limit, counting the calls it was sent."""
-    calls = []
-
-    async def send(_client, request, **kwargs):
-        calls.append(str(request.url))
-        return client_response(request)
-
-    def client_response(request):
-        return httpx2.Response(
-            429,
-            json={
-                "error": {
-                    "message": "Rate limit reached for requests per min.",
-                    "type": "rate_limit_error",
-                    "code": "rate_limit_exceeded",
-                }
-            },
-            # So the client's own retries, where it makes them, do not wait.
-            headers={"retry-after-ms": "1", "retry-after": "0"},
-            request=request,
-        )
-
-    monkeypatch.setattr(client, "send", send)
-    yield calls
+def rate_limited(monkeypatch):
+    """The provider's own API, which the client addresses at its pinned host, answering every call
+    with a rate limit (aimock). Yields what it was sent (`Provider`)."""
+    every_call = [{**answer, "match": {}} for answer in verbatim(*RATE_LIMITED)]
+    with answering(every_call) as limited:
+        reach_pinned_hosts(monkeypatch, limited)
+        yield limited
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("provider", "key", "model"),
+    ("provider", "key", "model", "host"),
     [
-        ("openai", "OPENAI_API_KEY", "gpt-5.5"),
-        ("openai", "OPENAI_API_KEY", "gpt-6.1-terra"),
-        ("anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5"),
+        ("openai", "OPENAI_API_KEY", "gpt-5.5", "https://api.openai.com/v1/responses"),
+        ("openai", "OPENAI_API_KEY", "gpt-6.1-terra", "https://api.openai.com/v1/responses"),
+        ("anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5", "https://api.anthropic.com/v1/messages"),
     ],
 )
-async def test_a_run_the_server_retries_itself_asks_the_model_once(monkeypatch, provider, key, model):
+async def test_a_run_the_server_retries_itself_asks_the_model_once(
+    monkeypatch, provider, key, model, host
+):
     monkeypatch.setenv(key, "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", provider)
-    with rate_limited(monkeypatch) as calls:
+    with rate_limited(monkeypatch) as limited:
         events = await run(run_body(model={"model": model}, send_once=True))
 
-    assert len(calls) == 1
+    assert [request["status"] for request in limited.requests] == [429]
+    assert limited.targeted == [host]
     assert [e["type"] for e in events if e["type"].startswith("RUN_")] == ["RUN_STARTED", "RUN_ERROR"]
 
 
@@ -778,17 +711,17 @@ async def test_a_run_the_server_retries_itself_asks_the_model_once(monkeypatch, 
 async def test_any_other_run_asks_a_passing_rate_limit_again_ten_times(monkeypatch, send_once):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", "openai")
-    with rate_limited(monkeypatch) as calls:
+    with rate_limited(monkeypatch) as limited:
         events = await run(run_body(model={"model": "gpt-5.5"}, send_once=send_once))
 
     # The first call and the shared policy's ten tries for a passing 429; the client makes none.
-    assert len(calls) == 11
+    assert [request["status"] for request in limited.requests] == [429] * 11
     assert [e["type"] for e in events if e["type"].startswith("RUN_")] == ["RUN_STARTED", "RUN_ERROR"]
 
 
 @pytest.mark.asyncio
 async def test_without_a_server_choice_the_deployment_model_answers(monkeypatch):
-    with fake_provider() as (base, bodies):
+    with at_base_url() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-compatible-key")
         monkeypatch.setenv("OPENAI_BASE_URL", f"{base}/v1")
         monkeypatch.setenv("BOT_MODEL", "configured-model")
