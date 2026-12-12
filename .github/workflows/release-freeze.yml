@@ -71,7 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = schedule ]; then
-            bun scripts/release-freeze.ts sync
+            # Low priority: under 30% of the token's hour left, it makes no call and warns, so the
+            # checks people wait on keep the rest (scripts/gh.sh). The next schedule catches up.
+            GH_RESERVE_PERCENT=30 bun scripts/release-freeze.ts sync
           elif [ "$ACTION" = on ]; then
             bun scripts/release-freeze.ts on "$VERSION"
           else
