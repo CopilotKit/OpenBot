@@ -301,6 +301,24 @@ function shellLines(text: string): string[] {
 function dispatches(): Dispatch[] {
   const out: Dispatch[] = [];
   const add = (where: string, line: string) => {
+    // The same dispatch made as one REST request ("Create a workflow dispatch event", what
+    // `gh workflow run` sends after looking the workflow up): read as the `gh workflow run` it
+    // equals, so the test below sends it too.
+    // To this repository only: another repository's workflow (the server's) is not ours to send.
+    const rest =
+      /repos\/\$\{?REPOSITORY\}?\/actions\/workflows\/([\w.-]+\.ya?ml)\/dispatches/.test(
+        line,
+      ) && /-f\s+"?ref=/.test(line);
+    if (rest) {
+      const file = /actions\/workflows\/([\w.-]+\.ya?ml)\/dispatches/.exec(
+        line,
+      )?.[1];
+      const ref = /-f\s+"?ref=("[^"]*"|[^"\s]+)"?/.exec(line)?.[1] ?? "main";
+      const inputs = [
+        ...line.matchAll(/-f\s+"?inputs\[([\w-]+)\]=([^"\s]*)"?/g),
+      ].map((m) => `-f ${m[1]}="${m[2]}"`);
+      line = `gh workflow run ${file} --ref ${ref} ${inputs.join(" ")}`;
+    }
     if (!/\bworkflow run \S/.test(line)) return;
     const d = fromCommand(where, line);
     if (d) out.push(d);
@@ -407,9 +425,11 @@ describe("every dispatch in .github/ and scripts/ is one GitHub takes", () => {
     expect(refused).toEqual([]);
   });
 
-  test("a dispatch made through the REST API by hand goes to another repository's workflow", () => {
-    // Only `gh workflow run` is sent above. A raw `.../dispatches` call to this repository would
-    // be sent by nothing here, so it has to become a `gh workflow run`, or join the test above.
+  test("a dispatch made through the REST API by hand goes to another repository's workflow, or is one the test above sends", () => {
+    // Only what dispatches() finds is sent above. A raw `.../dispatches` call to this repository it
+    // cannot read would be sent by nothing here, so it has to become a `gh workflow run`, or be
+    // written the way dispatches() reads it (`-f ref=...` and `-f "inputs[name]=..."` on its line).
+    const sent = new Set(found.map((d) => `${d.where}: ${d.file}`));
     const raw: string[] = [];
     for (const path of [
       ...filesUnder(join(ROOT, ".github"), /\.ya?ml$/),
@@ -420,7 +440,12 @@ describe("every dispatch in .github/ and scripts/ is one GitHub takes", () => {
       for (const m of readFileSync(path, "utf8").matchAll(
         /repos\/([^/\s"']+\/[^/\s"']+|\$\{?\w+\}?)\/actions\/workflows\/[^/\s"']+\/dispatches/g,
       ))
-        if (!/^\$\{?SERVER_REPOSITORY\}?$/.test(m[1] ?? ""))
+        if (
+          !/^\$\{?SERVER_REPOSITORY\}?$/.test(m[1] ?? "") &&
+          !sent.has(
+            `${relative(ROOT, path)}: ${/workflows\/([^/]+)\/dispatches/.exec(m[0])?.[1]}`,
+          )
+        )
           raw.push(`${relative(ROOT, path)}: ${m[0]}`);
     }
     expect(raw).toEqual([]);
