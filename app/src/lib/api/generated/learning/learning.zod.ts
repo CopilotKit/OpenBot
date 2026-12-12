@@ -828,7 +828,7 @@ export const ListPersonalLearningProposalsResponse = zod.object({
                 .string()
                 .nullable()
                 .describe(
-                  "The skill an approval published. Null until approved.",
+                  "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
                 ),
             })
             .describe(
@@ -1293,7 +1293,7 @@ export const GetPersonLearningReviewResponse = zod.object({
                 .string()
                 .nullable()
                 .describe(
-                  "The skill an approval published. Null until approved.",
+                  "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
                 ),
             })
             .describe(
@@ -1452,7 +1452,9 @@ export const ListPersonLearningProposalsResponse = zod.object({
           publishedSkillId: zod
             .string()
             .nullable()
-            .describe("The skill an approval published. Null until approved."),
+            .describe(
+              "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+            ),
         })
         .describe(
           "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -1833,7 +1835,9 @@ export const ListLearningProposalsResponse = zod.object({
           publishedSkillId: zod
             .string()
             .nullable()
-            .describe("The skill an approval published. Null until approved."),
+            .describe(
+              "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+            ),
         })
         .describe(
           "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -1894,7 +1898,9 @@ export const GetLearningProposalResponse = zod
     publishedSkillId: zod
       .string()
       .nullable()
-      .describe("The skill an approval published. Null until approved."),
+      .describe(
+        "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+      ),
   })
   .describe(
     "A skill change Learning proposed in a space, waiting for review or reviewed.",
@@ -2366,7 +2372,9 @@ export const GetPersonLearningProposalResponse = zod
     publishedSkillId: zod
       .string()
       .nullable()
-      .describe("The skill an approval published. Null until approved."),
+      .describe(
+        "The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.",
+      ),
   })
   .describe(
     "A skill change Learning proposed in a space, waiting for review or reviewed.",

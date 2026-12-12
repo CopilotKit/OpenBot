@@ -107,6 +107,43 @@ export function proposalReason(reason: string): string | null {
   return words === "" ? null : words;
 }
 
+/**
+ * Where a proposal stands, from the server's answer:
+ *
+ * - `pending_review`: waiting for a decision;
+ * - `published`: approved, and the skill it makes is written (`publishedSkillId` set);
+ * - `approved`: approved, and the skill isn't written yet. Intelligence 0.18 writes a workflow's
+ *   skill after the approval, so the answer to an approval, and the list read straight after it,
+ *   carry no `publishedSkillId`. Calling it published then says something that isn't so;
+ * - `rejected`.
+ *
+ * A removal has no skill to write, so an approved one counts as done (`published`), as it always
+ * has. Null for a status a newer server sends that this app doesn't know.
+ */
+export type ProposalState =
+  | "pending_review"
+  | "published"
+  | "approved"
+  | "rejected";
+
+export function proposalState(proposal: {
+  status: string;
+  operation?: string;
+  publishedSkillId?: string | null;
+}): ProposalState | null {
+  switch (proposal.status) {
+    case "pending_review":
+    case "rejected":
+      return proposal.status;
+    case "approved":
+      return proposal.operation === "remove" || proposal.publishedSkillId
+        ? "published"
+        : "approved";
+    default:
+      return null;
+  }
+}
+
 /*
  * A Learning container, as an admin reads and names it.
  *

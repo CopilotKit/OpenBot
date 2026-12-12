@@ -18,8 +18,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { proposalReason, skillTitle } from "@/lib/learning/display";
+import {
+  proposalReason,
+  proposalState,
+  skillTitle,
+} from "@/lib/learning/display";
 import { failureSaid } from "@/lib/load-failure";
+import {
+  BotMarkdown,
+  markdownComponents,
+  markdownPlugins,
+  replyRemarkPlugins,
+} from "@/lib/markdown";
+
+/**
+ * A Bot's words quoted in a box: the dialog's text size, headings no larger than the text, and the
+ * spacing of a quote, as `SkillFiles` sets a SKILL.md in the same dialog.
+ */
+const QUOTED_MARKDOWN =
+  "min-w-0 break-words text-sm [&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_li]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1 [&_[data-streamdown=table-wrapper]]:my-2 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0";
 
 /** What one Insight was learned from: the messages a conversation was cited for, or a recording. */
 function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
@@ -30,10 +47,10 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
       </p>
     );
   return (
-    <ul className="grid gap-3">
+    <ul className="grid min-w-0 gap-3">
       {evidence.map((entry) => (
         <li
-          className="grid gap-1.5 rounded-md bg-muted p-3 text-sm"
+          className="grid min-w-0 gap-1.5 rounded-md bg-muted p-3 text-sm"
           key={`${entry.kind}:${entry.id}`}
         >
           {entry.kind === "conversation" ? (
@@ -42,18 +59,35 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
                 {entry.title ?? "A conversation"}
                 {entry.available ? "" : " (no longer available)"}
               </p>
-              {entry.messages.map((message) => (
-                <p className="text-pretty" key={message.id}>
-                  <span className="text-muted-foreground">
-                    {message.role === "user"
-                      ? "Person: "
-                      : message.role === "assistant"
-                        ? "Bot: "
-                        : "Tool: "}
-                  </span>
-                  {message.content}
-                </p>
-              ))}
+              {entry.messages.map((message) =>
+                message.role === "assistant" ? (
+                  /*
+                   * A Bot's words are markdown, drawn as the conversation draws them (`BotMarkdown`,
+                   * with a line ending kept as a line break), at the dialog's size: a table scrolls
+                   * inside the quote, never past it.
+                   */
+                  <div className="grid min-w-0 gap-1" key={message.id}>
+                    <span className="text-muted-foreground">Bot:</span>
+                    <BotMarkdown
+                      className={QUOTED_MARKDOWN}
+                      components={markdownComponents}
+                      controls={false}
+                      mode="static"
+                      plugins={markdownPlugins}
+                      remarkPlugins={replyRemarkPlugins}
+                    >
+                      {message.content}
+                    </BotMarkdown>
+                  </div>
+                ) : (
+                  <p className="text-pretty" key={message.id}>
+                    <span className="text-muted-foreground">
+                      {message.role === "user" ? "Person: " : "Tool: "}
+                    </span>
+                    {message.content}
+                  </p>
+                ),
+              )}
             </>
           ) : (
             <>
@@ -74,22 +108,37 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
 }
 
 /**
+ * What is said of a proposal that is approved while its skill isn't written yet (`proposalState`
+ * `approved`): never "Published", which it isn't.
+ *
+ * PLACEHOLDER WORDS. These are strings the app already shows ("Approved" is the approval cards'
+ * badge). The wording for this state is still to be decided; it drops in here, for the row and the
+ * dialog at once.
+ */
+export const APPROVED_NOT_WRITTEN = {
+  row: "Approved",
+  note: "Approved",
+} as const;
+
+/**
  * What the dialog says once a proposal is decided. Nothing while it waits, and nothing for a status a
- * newer server sends that this app doesn't know.
+ * newer server sends that this app doesn't know. "Published" only once the server names the skill it
+ * published (`proposalState`).
  */
 export function decidedNote(
-  status: string,
+  decided: { status: string; publishedSkillId?: string | null },
   removal: boolean,
   publishedNote: string,
 ): string | null {
-  if (status === "approved")
-    return removal
-      ? "Removed. Bots stop using it from their next conversation."
-      : publishedNote;
-  if (status === "rejected")
+  if (decided.status === "approved" && removal)
+    return "Removed. Bots stop using it from their next conversation.";
+  if (decided.status === "rejected")
     return removal
       ? "Rejected. The skill stays."
       : "Rejected. It won't be published.";
+  const state = proposalState(decided);
+  if (state === "published") return publishedNote;
+  if (state === "approved") return APPROVED_NOT_WRITTEN.note;
   return null;
 }
 
@@ -115,8 +164,8 @@ export function ProposalDialog<TKey extends QueryKey>({
   >;
   onDecide?: (decision: "approve" | "reject") => void;
   deciding: boolean;
-  /** The status the decision left it in, as the server answered it. */
-  decided?: string;
+  /** Where the decision left it, as the server answered it: its status and the skill it published. */
+  decided?: { status: string; publishedSkillId?: string | null };
   error?: Error | null;
   /** What the dialog says once the skill is published; the default is written for Admin. */
   publishedNote?: string;
@@ -124,8 +173,11 @@ export function ProposalDialog<TKey extends QueryKey>({
 }) {
   const detail = useQuery(load);
   const proposal = detail.data;
-  const status = decided ?? proposal?.status;
+  // The decision's answer, until the proposal is read again; then the proposal as read.
+  const outcome = decided ?? proposal;
+  const status = outcome?.status;
   const removal = proposal?.operation === "remove";
+  const note = outcome ? decidedNote(outcome, removal, publishedNote) : null;
   // Left out where Learning's reason only names the insights shown under Learned from.
   const reason = proposal ? proposalReason(proposal.reason) : null;
   return (
@@ -163,10 +215,10 @@ export function ProposalDialog<TKey extends QueryKey>({
                 />
               )}
               {proposal && proposal.insights.length > 0 && (
-                <section className="grid gap-3">
+                <section className="grid min-w-0 gap-3">
                   <h3 className="font-medium text-sm">Learned from</h3>
                   {proposal.insights.map((insight) => (
-                    <div className="grid gap-2" key={insight.id}>
+                    <div className="grid min-w-0 gap-2" key={insight.id}>
                       <p className="text-pretty text-sm">{insight.statement}</p>
                       <EvidenceList evidence={insight.evidence} />
                     </div>
@@ -208,12 +260,12 @@ export function ProposalDialog<TKey extends QueryKey>({
             </>
           ) : (
             <>
-              {status && decidedNote(status, removal, publishedNote) && (
+              {note && (
                 <span
                   className="mr-auto text-muted-foreground text-sm"
                   role="status"
                 >
-                  {decidedNote(status, removal, publishedNote)}
+                  {note}
                 </span>
               )}
               <Button onClick={onClose} size="sm" type="button">

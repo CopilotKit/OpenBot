@@ -297,11 +297,19 @@ test("a routine run in a status the app doesn't know is not called Skipped", () 
 
 // Learning's runs are no longer shown anywhere (api/openapi/learning.yaml deprecates them).
 test("a Learning proposal in a status the app doesn't know says nothing about where it stands", () => {
-  expect(proposalStatusWord("archived")).toBeNull();
-  expect(proposalStatusWord("approved")).toBe("Published");
-  expect(decidedNote("archived", false, "Published.")).toBeNull();
-  expect(decidedNote("approved", false, "Published.")).toBe("Published.");
-  expect(decidedNote("rejected", true, "Published.")).toBe(
+  expect(proposalStatusWord({ status: "archived" })).toBeNull();
+  expect(
+    proposalStatusWord({ status: "approved", publishedSkillId: "skill-1" }),
+  ).toBe("Published");
+  expect(decidedNote({ status: "archived" }, false, "Published.")).toBeNull();
+  expect(
+    decidedNote(
+      { status: "approved", publishedSkillId: "skill-1" },
+      false,
+      "Published.",
+    ),
+  ).toBe("Published.");
+  expect(decidedNote({ status: "rejected" }, true, "Published.")).toBe(
     "Rejected. The skill stays.",
   );
 });

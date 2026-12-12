@@ -21,7 +21,10 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
-import { ProposalDialog } from "@/components/learning/proposal-dialog";
+import {
+  APPROVED_NOT_WRITTEN,
+  ProposalDialog,
+} from "@/components/learning/proposal-dialog";
 import { BotPicker } from "@/components/manage/bot-picker";
 import { PagedBots } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
@@ -50,6 +53,8 @@ import {
   containerName,
   containerNameLimit,
   containerTitle,
+  type ProposalState,
+  proposalState,
   skillTitle,
 } from "@/lib/learning/display";
 import {
@@ -717,15 +722,24 @@ export function LearningPage() {
   );
 }
 
-const STATUS: Partial<Record<string, string>> = {
+const STATUS: Record<ProposalState, string> = {
   pending_review: "To review",
-  approved: "Published",
+  published: "Published",
+  approved: APPROVED_NOT_WRITTEN.row,
   rejected: "Rejected",
 };
 
-/** A proposal's status in a word. Nothing for one a newer server sends that this app doesn't know. */
-export function proposalStatusWord(status: string): string | null {
-  return STATUS[status] ?? null;
+/**
+ * A proposal's status in a word: "Published" only once the server names the skill it published
+ * (`proposalState`). Nothing for a status a newer server sends that this app doesn't know.
+ */
+export function proposalStatusWord(proposal: {
+  status: string;
+  operation?: string;
+  publishedSkillId?: string | null;
+}): string | null {
+  const state = proposalState(proposal);
+  return state ? STATUS[state] : null;
 }
 
 /**
@@ -779,7 +793,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-sm">
-                    {proposalStatusWord(proposal.status)}
+                    {proposalStatusWord(proposal)}
                   </span>
                   <IconChevronRight className="size-4 text-muted-foreground" />
                 </ItemActions>
@@ -790,7 +804,7 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
       )}
       {open && (
         <ProposalDialog
-          decided={review.data?.status}
+          decided={review.data}
           deciding={review.isPending}
           error={review.error}
           load={learningProposalQueryOptions(open, agentId)}

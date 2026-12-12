@@ -54245,7 +54245,7 @@ components:
           type:
             - string
             - 'null'
-          description: The skill an approval published. Null until approved.
+          description: 'The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.'
     LearningPerson:
       type: object
       required:

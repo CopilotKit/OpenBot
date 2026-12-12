@@ -293,7 +293,7 @@ export function PeopleProposalsSection() {
       )}
       {open ? (
         <ProposalDialog
-          decided={review.data?.status}
+          decided={review.data}
           deciding={review.isPending}
           error={review.error}
           load={personProposalQueryOptions(

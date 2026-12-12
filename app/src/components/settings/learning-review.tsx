@@ -258,7 +258,7 @@ export function LearningReview({
       )}
       {open && (
         <ProposalDialog
-          decided={decide.data?.status}
+          decided={decide.data}
           deciding={decide.isPending}
           error={decide.error}
           load={personalProposalQueryOptions(open.container, open.id)}

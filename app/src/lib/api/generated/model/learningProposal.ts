@@ -22,7 +22,7 @@ export interface LearningProposal {
   /** @nullable */
   reviewedAt: string | null;
   /**
-   * The skill an approval published. Null until approved.
+   * The skill an approval published. Null until it is published: on a backend that writes the skill some time after the approval, an approved proposal stays null until then.
    * @nullable
    */
   publishedSkillId: string | null;

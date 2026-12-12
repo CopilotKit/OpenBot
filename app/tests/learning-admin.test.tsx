@@ -14,7 +14,14 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { APPROVED_NOT_WRITTEN } from "@/components/learning/proposal-dialog";
 import userEvent from "@testing-library/user-event";
 import type {
   LearningEvidence,
@@ -438,13 +445,25 @@ describe("reviewing proposed skills", () => {
     );
   }
 
+  /**
+   * Whether the server has written the skill an approval makes by the time it answers. A server on
+   * Intelligence 0.17 published it with the approval; on 0.18 the skill is written later, so the
+   * answer and the reads straight after it name none (`publishedSkillId` null).
+   */
+  let skillWritten = true;
+  afterEach(() => {
+    skillWritten = true;
+  });
+  const publishedSkill = (status: string) =>
+    status === "approved" && skillWritten ? "skill-1" : null;
+
   /** A review as approving or rejecting a proposal answers it. */
   const reviewed = (proposalId: string, status: string) =>
     served(learningContract.ApproveLearningProposalResponse, {
       proposalId,
       operation: "add",
       status,
-      publishedSkillId: status === "approved" ? "skill-1" : null,
+      publishedSkillId: publishedSkill(status),
     });
 
   /**
@@ -546,6 +565,7 @@ describe("reviewing proposed skills", () => {
           return served(learningContract.GetLearningProposalResponse, {
             ...detail,
             status,
+            publishedSkillId: publishedSkill(status),
           });
         if (request.path === LEARNING.evidence(INSIGHT))
           return served(learningContract.GetLearningEvidenceResponse, {
@@ -555,7 +575,7 @@ describe("reviewing proposed skills", () => {
           return listPage(
             learningContract.ListLearningProposalsResponse,
             "proposals",
-            [{ ...pending, status }],
+            [{ ...pending, status, publishedSkillId: publishedSkill(status) }],
           );
         if (request.path === LEARNING.skills)
           return served(learningContract.ListPublishedSkillsResponse, {
@@ -649,6 +669,72 @@ describe("reviewing proposed skills", () => {
         view.getByRole("button", { name: /Refund triage/ }).textContent,
       ).toContain("Published"),
     );
+  });
+
+  /*
+   * FOUND ON A REAL INTELLIGENCE 0.18.1 (the Learning journeys' screens, 2026-12-12): the approval
+   * answered `publishedSkillId: null`, because 0.18 writes the skill later, and the dialog still said
+   * "Published. Bots on this container use it…" and the row "Published". Nothing was published yet.
+   * "Published" is said only once the server names the skill; until then the proposal is approved.
+   */
+  test("an approval whose skill isn't written yet is never called published", async () => {
+    skillWritten = false;
+    const posts = serveLearning();
+    const view = shared();
+    fireEvent.click(await view.findByRole("button", { name: /Refund triage/ }));
+    fireEvent.click(
+      await view.findByRole("button", { name: "Approve and publish" }),
+    );
+    await waitFor(() =>
+      expect([...posts]).toEqual([`${LEARNING.proposal(PROPOSAL)}/approve`]),
+    );
+    const said = await view.findByRole("status");
+    expect(said.textContent).toBe(APPROVED_NOT_WRITTEN.note);
+    expect(said.textContent).not.toContain("Published");
+    fireEvent.click(view.getByRole("button", { name: "Done" }));
+    // The list read again after the approval: approved, not published.
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: /Refund triage/ }).textContent,
+      ).toContain(APPROVED_NOT_WRITTEN.row),
+    );
+    expect(
+      view.getByRole("button", { name: /Refund triage/ }).textContent,
+    ).not.toContain("Published");
+  });
+
+  test("a Bot's quoted answer is drawn as markdown: its table is a table, its bold is bold", async () => {
+    serveLearning();
+    override((request) =>
+      request.path === LEARNING.evidence(INSIGHT)
+        ? served(learningContract.GetLearningEvidenceResponse, {
+            evidence: [
+              {
+                ...evidence[0],
+                cited: [
+                  {
+                    id: "message-2",
+                    role: "assistant",
+                    content:
+                      "# Vendor payments\n\n| Vendor | Amount |\n|---|---:|\n| Umbrella Ltd | $45,000.00 |\n| Hooli | $999.99 |\n\n**Total due: $45,999.99**",
+                  },
+                ],
+              },
+            ],
+          })
+        : undefined,
+    );
+    const view = shared();
+    fireEvent.click(await view.findByRole("button", { name: /Refund triage/ }));
+    const dialog = within(await view.findByRole("dialog"));
+    const table = await dialog.findByRole("table");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByRole("cell", { name: "Hooli" })).toBeTruthy();
+    expect(
+      dialog.getByText("Total due: $45,999.99").getAttribute("data-streamdown"),
+    ).toBe("strong");
+    // No markdown left as text.
+    expect(dialog.queryByText(/\|---|\*\*/)).toBeNull();
   });
 
   test("an admin approves a person's proposal", async () => {

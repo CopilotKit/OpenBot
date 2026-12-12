@@ -13,6 +13,7 @@ import {
   QueryObserver,
 } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { APPROVED_NOT_WRITTEN } from "@/components/learning/proposal-dialog";
 import { LearningReview } from "@/components/settings/learning-review";
 import { LearningSharing } from "@/components/settings/learning-sharing";
 import type {
@@ -85,6 +86,8 @@ let recordingTitles: { id: string; title: string | null }[] = [];
 let detailOperation: LearningProposal["operation"] = "add";
 /** While set, reading the review answers 429, as the backend does when the shared project key is over its limit. */
 let busy = false;
+/** Whether an approval's answer names the skill it published (Intelligence 0.17), or none yet (0.18). */
+let skillWritten = true;
 const posts: string[] = [];
 const patches: { url: string; body: unknown }[] = [];
 /** Whether the server reads recordings' titles with their ids in a body (readRecordingTitles). */
@@ -157,6 +160,7 @@ beforeEach(() => {
   recordingTitles = [];
   detailOperation = "add";
   busy = false;
+  skillWritten = true;
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(path);
@@ -250,7 +254,13 @@ beforeEach(() => {
               proposalId: decodeURIComponent(decided[1] ?? ""),
               operation: detailOperation,
               status: decided[2] === "approve" ? "approved" : "rejected",
-              publishedSkillId: null,
+              // A removal has no skill; on Intelligence 0.18 an approved skill is written later.
+              publishedSkillId:
+                decided[2] === "approve" &&
+                detailOperation !== "remove" &&
+                skillWritten
+                  ? testId("skill1")
+                  : null,
             },
           );
       }
@@ -320,6 +330,19 @@ test("with people approving, a person approves from the dialog", async () => {
       "Published. Your Bots use it from their next conversation.",
     ),
   ).toBeTruthy();
+});
+
+// On Intelligence 0.18 the skill is written after the approval: until the server names it, not "Published".
+test("a person's approval whose skill isn't written yet is never called published", async () => {
+  review = body(true);
+  skillWritten = false;
+  const view = draw();
+  fireEvent.click(await view.findByText("Refund order"));
+  fireEvent.click(await view.findByText("Approve and publish"));
+  await waitFor(() => expect(posts).toEqual([approvedIn("p1", "user-1")]));
+  const said = await view.findByRole("status");
+  expect(said.textContent).toBe(APPROVED_NOT_WRITTEN.note);
+  expect(said.textContent).not.toContain("Published");
 });
 
 test("says so when proposals couldn't be read", async () => {
