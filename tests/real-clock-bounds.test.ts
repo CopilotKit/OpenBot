@@ -931,6 +931,10 @@ test("a poll's own pace, a runner's limits and a yield", async () => {
   await database.end({ timeout: 80 });
   await Bun.sleep(50);
 });
+test("a server's idle limit, in seconds", async () => {
+  Bun.serve({ port: 0, idleTimeout: 60, fetch: () => new Response("ok") });
+  await Bun.sleep(50);
+});
 test("a stall that is the input", async () => {
   watch({ lagWindowMs: 100 });
   // Timed on purpose: the stall is what the metrics measure, and a longer one reads the same.

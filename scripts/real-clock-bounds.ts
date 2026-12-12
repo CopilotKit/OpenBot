@@ -2337,12 +2337,17 @@ export function codeTimersIn(file: string, source: string): Offence[] {
       code,
       stripped,
     );
-    if (ms === null || ms <= 0 || ms >= limit) continue;
     const call = objectArgumentOf(code, m.index as number);
     // Handed to a call, and not the test runner's own limit (a test's, a wait's, a retrying
     // assertion's) nor a child's environment, which CHILD-TIMER reads.
     if (call === null || RUNNER_OPTIONS.test(call)) continue;
-    lifetimes.push({ ms, at: m.index as number });
+    // Bun.serve's `idleTimeout` is in seconds (https://bun.com/docs/api/http).
+    const length =
+      call === "serve" && name === "idleTimeout" && ms !== null
+        ? ms * 1_000
+        : ms;
+    if (length === null || length <= 0 || length >= limit) continue;
+    lifetimes.push({ ms: length, at: m.index as number });
   }
   if (lifetimes.length === 0) return [];
 
