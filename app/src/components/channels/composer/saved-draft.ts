@@ -4,6 +4,7 @@ import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { stagedRowId } from "./attachments";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * AN UNSENT MESSAGE, KEPT PER CONVERSATION IN THIS BROWSER.
@@ -390,6 +391,7 @@ function isStoredFile(value: unknown): value is StoredFile {
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();
 }
+keptByThePage(forgetHeldFilesInMemory);
 
 /*
  * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
