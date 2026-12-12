@@ -4029,12 +4029,15 @@ export function ChannelChat({
       return answer;
     },
   });
-  const stopTask = () => {
+  const stopTask = (stop?: { forNext?: boolean }) => {
     awaitingReply.current = false;
     stoppedHere.current = true;
     stopEpoch.current++;
-    // Said under the turn once it is over: the person stopped it (`stoppedTurn`).
-    setStoppedByPerson(lastAsk(agentRef.current.messages));
+    /*
+     * Said under the turn once it is over: the person stopped it (`stoppedTurn`). Not Send now's
+     * stop, which makes way for the queued message: the turn goes on in it.
+     */
+    if (!stop?.forNext) setStoppedByPerson(lastAsk(agentRef.current.messages));
     // The stopped run may hold the conversation on the server for a moment yet (`askFreeFirst`).
     askFreeFirst.current = true;
     copilotkit.stopAgent({ agent });
