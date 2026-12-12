@@ -603,8 +603,12 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
         for request in requests:
             assert request["body"].get("store") is False, request["body"].get("store")
             assert "reasoning.encrypted_content" in (request["body"].get("include") or []), request["body"].get("include")
+        # A call by the `call_id` the fake gave it, or by its item id (`fc_N`), which LiteLLM's
+        # bridge sends it back under.
         order = [
-            label(item.get("encrypted_content")) if item.get("type") == "reasoning" else item.get("call_id")
+            label(item.get("encrypted_content"))
+            if item.get("type") == "reasoning"
+            else str(item.get("call_id")).replace("fc_", "call_", 1)
             for item in requests[2]["body"]["input"]
             if isinstance(item, dict) and item.get("type") in ("reasoning", "function_call")
         ]
