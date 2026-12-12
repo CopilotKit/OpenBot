@@ -720,12 +720,18 @@ function detailsOf(
       ? String(args.call_id)
       : undefined;
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
-  const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
+  const own = answersTheModel(readsOn || looksIn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
-  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
+  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON. Read
+  // more of an answer, the app's own lines, without OpenBot's line before them saying which.
   const shownBody =
-    body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
+    body && !own
+      ? ownStepBody(
+          name,
+          folderStepBody(name, readsMore ? withoutLeadingNote(body) : body),
+        )
+      : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
@@ -742,11 +748,20 @@ function detailsOf(
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
-  if (readsOn) {
-    // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
-    const app = appOfRead(args);
+  if (readsOn || looksIn) {
+    /*
+     * MORE OF AN ANSWER LOOKS LIKE THE STEP IT CONTINUES. FOUND ON THE SPEED CANDIDATE: reads on in
+     * a web page's answer drew a bare "E" (the research app's letter) where the page read drew its
+     * page icon, and only some said which part. Each read takes the kind of the step that gave the
+     * answer (a web search's, a page read's, an app's logo) and says what it read: a part, a range
+     * of lines, or a search.
+     */
+    const continued = { ...args, tool: continuedTool(args, answer) };
+    const app = appOfRead(continued);
+    const [, server = "", ...rest] = readOf(continued).split("__");
+    const role = server ? researchRoleOfTool(server, rest.join("__")) : null;
     // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
-    const detail = partRead(args, part, appName, false);
+    const detail = readMoreDetail(continued, part, appName);
     return {
       ...outcome,
       label: readToolName(READ_RESULT_PART, outcome.pending).label,
@@ -755,9 +770,11 @@ function detailsOf(
       inputs: [],
       pages: 0,
       ...(readsMore ? { readsMore } : {}),
-      ...(app
-        ? { kind: "connector", connector: appName(app), appId: app }
-        : { kind: "tool" }),
+      ...(role === "search" || role === "fetch"
+        ? { kind: role }
+        : app
+          ? { kind: "connector", connector: appName(app), appId: app }
+          : { kind: "tool" }),
     };
   }
   if (name === READ_ATTACHMENT_TOOL) {
@@ -789,15 +806,9 @@ function detailsOf(
       label:
         (refused || (outcome.failed && ownToolFailedLabel(name))
           ? ownToolAttempt(name)
-          : null) ??
-        // A search or a range in an earlier answer reads more of it, as a part read does.
-        readToolName(looksIn ? READ_RESULT_PART : name, outcome.pending).label,
+          : null) ?? readToolName(name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
-      ...(readsMore
-        ? { readsMore }
-        : name === RECALL_EARLIER_RESULTS
-          ? { rereads: 1 }
-          : {}),
+      ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
   }
@@ -898,6 +909,66 @@ function readOf(args: Record<string, unknown>): string {
   return tool.startsWith("mcp__") || !tool.includes("__")
     ? tool
     : `mcp__${tool}`;
+}
+
+/**
+ * The tool whose answer a read-more step continues: the `tool` its call names (the note gave it), or,
+ * for a search or a range by call id, the one the server's answer names ("the earlier result of
+ * call_id "…" (notion-fetch)", or "the answer kept under "res_…" (tool)").
+ */
+function continuedTool(
+  args: Record<string, unknown>,
+  answer: string | undefined,
+): string {
+  if (typeof args.tool === "string" && args.tool.trim()) return args.tool;
+  const named =
+    /(?:earlier result of call_id|answer kept under) \\?"[^"\\]+\\?" \(([^)]+)\)/.exec(
+      answer ?? "",
+    )?.[1];
+  return named?.trim() ?? "";
+}
+
+/** A read-more answer's own first line, OpenBot's note saying which lines came back, left out. */
+function withoutLeadingNote(body: string): string {
+  return body.replace(/^\[OpenBot:[^\]]*\]\s*\n?/, "");
+}
+
+/**
+ * What a read-more step read, beside its label: the answer's action and a part ("Read web pages,
+ * part 2 of 3"), a range of lines ("…, lines 120 to 260") or a search ("…, search "renewal""). A
+ * read by handle with none asked is its first part, as the server answers it.
+ */
+function readMoreDetail(
+  args: Record<string, unknown>,
+  part: { part?: number; parts?: number } | undefined,
+  appName: AppName,
+): string | undefined {
+  const search = typeof args.search === "string" ? args.search.trim() : "";
+  const lines =
+    typeof args.lines === "string" || typeof args.lines === "number"
+      ? String(args.lines).trim()
+      : "";
+  if (search || lines) {
+    const named = partRead(
+      { ...args, part: undefined },
+      undefined,
+      appName,
+      false,
+    );
+    const what = search
+      ? `search "${search}"`
+      : `lines ${lines.replace(/\s*(?:-|–|\.\.)\s*/, " to ")}`;
+    return named
+      ? `${named}, ${what}`
+      : what.charAt(0).toUpperCase() + what.slice(1);
+  }
+  const asked =
+    part?.part === undefined &&
+    args.part === undefined &&
+    typeof args.handle === "string"
+      ? { ...args, part: 1 }
+      : args;
+  return partRead(asked, part, appName, false);
 }
 
 /** The app whose answer a `read_result_part` step read on in, by its key, when it is an app's. */

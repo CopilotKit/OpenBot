@@ -294,3 +294,65 @@ test("the folded line says how many long answers the Bot read more of, apart fro
   expect(line).not.toContain("reread 4");
   expect(line).not.toContain("earlier results");
 });
+
+/*
+ * EVERY READ-MORE ROW LOOKS LIKE THE STEP IT CONTINUES, AND SAYS WHAT IT READ. FOUND ON THE SPEED
+ * CANDIDATE (Chrome): reads on in a web page's answer drew a bare "E" (the research app's letter)
+ * where the page read drew its page icon, and only some said which part. A part, a range and a
+ * search, by handle or by call id, each take the icon of the step that gave the answer.
+ */
+test("a read-more row takes the icon of the step it continues and says which part, range or search it read", () => {
+  const fetch = "mcp__exa__web_fetch_exa";
+  const pageHandle = "res_aaaaaaaaaaaaaaaaaaaaaaaa";
+  const view = drawRow([
+    assistantCall("page", fetch, { urls: ["https://example.com/q3"] }),
+    toolResult(
+      "page",
+      `Q3 revenue rose.\n[OpenBot: this answer is 61,000 characters long (900 lines), more than one result shows, so it is kept whole under handle "${pageHandle}" and comes in 3 parts. This is part 1 of 3: characters 1 to 8,000 of it are shown here, as a preview.]`,
+    ),
+    assistantCall("page-2", "recall_earlier_results", {
+      handle: pageHandle,
+      tool: fetch,
+      part: 2,
+    }),
+    toolResult(
+      "page-2",
+      `Data center grew.\n[OpenBot: this answer is 61,000 characters long (900 lines), more than one result shows, so it is kept whole under handle "${pageHandle}" and comes in 3 parts. This is part 2 of 3: characters 29,001 to 58,000.]`,
+    ),
+    assistantCall("page-lines", "recall_earlier_results", {
+      handle: pageHandle,
+      tool: fetch,
+      lines: "120-260",
+    }),
+    toolResult(
+      "page-lines",
+      `[OpenBot: lines 120 to 260 of the 900 of the answer kept under "${pageHandle}" (${fetch}), numbered.]\n120: Margins held.`,
+    ),
+    assistantCall("page-search", "recall_earlier_results", {
+      call_id: "page",
+      search: "guidance",
+    }),
+    toolResult(
+      "page-search",
+      `[OpenBot: 1 of the 900 lines of the earlier result of call_id "page" (${fetch}) match "guidance".]\n412: Guidance raised.`,
+    ),
+  ]);
+  expect(lines(view)).toEqual([
+    "Read web pagesexample.com",
+    "Read more of a long answerRead web pages, part 2 of 3",
+    "Read more of a long answerRead web pages, lines 120 to 260",
+    'Read more of a long answerRead web pages, search "guidance"',
+  ]);
+  // Every row draws the page read's own icon, never an app's letter.
+  // The step's own icon, not the chevron that opens it.
+  const icons = [...view.container.querySelectorAll("ol > li")].map(
+    (row) =>
+      [...row.querySelectorAll("svg")]
+        .map((svg) => svg.getAttribute("class") ?? "")
+        .find((name) => !name.includes("chevron")) ?? "",
+  );
+  expect(icons).toHaveLength(4);
+  for (const icon of icons) expect(icon).toBe(icons[0] as string);
+  expect(icons[0]).toContain("file-text");
+  expect(view.container.textContent).not.toContain("[OpenBot:");
+});
