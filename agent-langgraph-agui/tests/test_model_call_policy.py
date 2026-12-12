@@ -90,7 +90,13 @@ def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
         bedrock["betas_accepted"]["advanced-tool-use-2025-11-20"]
         == "tool-search-tool-2025-10-19"
     )
-    assert "interleaved-thinking-2025-05-14" not in bedrock["betas_accepted"]
+    # Probed live on 12 Dec 2026: taken, so sent as they came; an unprobed beta is dropped.
+    assert (
+        bedrock["betas_accepted"]["interleaved-thinking-2025-05-14"]
+        == "interleaved-thinking-2025-05-14"
+    )
+    assert bedrock["betas_accepted"]["claude-code-20250219"] == "claude-code-20250219"
+    assert "files-api-2025-04-14" not in bedrock["betas_accepted"]
     assert "betas_accepted" not in anthropic
 
 

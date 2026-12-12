@@ -100,9 +100,14 @@ describe("what every route says, once its extends are merged", () => {
     expect(bedrock.betas_accepted?.["advanced-tool-use-2025-11-20"]).toBe(
       "tool-search-tool-2025-10-19",
     );
-    expect(
-      bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"],
-    ).toBeUndefined();
+    // Probed live on 12 Dec 2026: taken, so sent as they came; an unprobed beta is dropped.
+    expect(bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"]).toBe(
+      "interleaved-thinking-2025-05-14",
+    );
+    expect(bedrock.betas_accepted?.["claude-code-20250219"]).toBe(
+      "claude-code-20250219",
+    );
+    expect(bedrock.betas_accepted?.["files-api-2025-04-14"]).toBeUndefined();
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
