@@ -418,8 +418,11 @@ Each row also says how its provider says a model declined (`refusals`): in an an
 as an error (OpenAI's 400 "your prompt was flagged as potentially violating our usage policy",
 Anthropic's "Output blocked by content filtering policy", Azure's `content_filter`). Every engine and
 the gateway read them through `refusalInAnswer` and `refusalInError` (`refusal_in_answer`,
-`refusal_in_error` in Python), so a refusal is always told as one: tried once more, then said in
-plain words, never as a broken request.
+`refusal_in_error` in Python), so a refusal is always told as one, in plain words, never as a broken
+request. An error shape may name the tries the model gateway makes before the refusal stands
+(`retry`): `as_sent` sends the same request again, and `without_reasoning` sends it once more with the
+reasoning carried from earlier steps taken out. OpenAI's flagged 400 takes both. A refusal with no
+tries named stands at once, and the run is tried once more from the start.
 
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
