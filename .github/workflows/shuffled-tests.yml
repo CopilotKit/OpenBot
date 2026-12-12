@@ -1,0 +1,110 @@
+name: Shuffled tests
+
+# Tests that pass only because of the order they run in, found before a reorder breaks them: every
+# night the suite runs as CI's `tests` shards run it, in a random order (`bun test --seed`,
+# scripts/test-ci.ts). A test that passes only after another, or only without one before it, fails
+# here, where pull requests and pushes, which keep the written order, would never show it.
+#
+# One seed for the whole run, picked first, so it is known before any test runs, every shard shares
+# it (the shards still split the suite between them), and every place the run is read names it: each
+# shard's job name, a `Tests shuffled` notice with the command that replays that shard's order, and
+# the run's summary. A red night reaches the `main-red` issue (scripts/main-red.ts, from the CI sweep),
+# which names the failed jobs, and so the seed.
+#
+# A red leg is the job working: the fix goes in the test, never in this workflow. Start it by hand
+# with a seed to replay a red night's order.
+#
+# Runs on a schedule and by hand only, never on a pull request or a push.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed to run, from a red night's notice, to replay its order. Empty picks a new one.
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: shuffled-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: pick the seed
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      seed: ${{ steps.pick.outputs.seed }}
+    steps:
+      - id: pick
+        name: The seed, given or new
+        env:
+          GIVEN: ${{ inputs.seed }}
+        run: |
+          set -euo pipefail
+          seed="${GIVEN:-}"
+          if [ -z "$seed" ]; then seed=$(shuf -i 1-2147483647 -n 1); fi
+          if ! [[ "$seed" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$seed" -gt 2147483647 ]; then
+            echo "::error title=Tests shuffled::The seed must be a whole number from 1 to 2147483647, not \"$seed\"."
+            exit 1
+          fi
+          echo "seed=$seed" >> "$GITHUB_OUTPUT"
+
+  # The suite, as ci.yml's `test` shards run it (the same runner class, installs and test:ci), with the
+  # seed. Three shards, as CI's.
+  tests:
+    name: tests (shuffled, seed ${{ needs.seed.outputs.seed }}, shard ${{ matrix.shard }} of 3)
+    needs: seed
+    if: github.repository == 'CopilotKit/OpenBot'
+    # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
+    runs-on: depot-ubuntu-24.04-16
+    timeout-minutes: 15 # a CI shard is usually about 2 minutes
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: $/.github/actions/test-shard
+        with:
+          shard: ${{ matrix.shard }}/3
+      # Before the tests, so a red or hung shard still names its seed.
+      - name: Say the seed, and how to replay this order
+        env:
+          SEED: ${{ needs.seed.outputs.seed }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          replay="git checkout $GITHUB_SHA && TEST_SEED=$SEED TEST_SHARD=$SHARD/3 bun run test:ci"
+          echo "::notice title=Tests shuffled::Shard $SHARD of 3 runs in the order of seed $SEED. Replay it: $replay"
+          {
+            echo "### Tests shuffled: seed \`$SEED\`, shard $SHARD of 3"
+            echo
+            echo "Replay this shard's order at this commit:"
+            echo
+            echo '```'
+            echo "$replay"
+            echo '```'
+            echo
+            echo "Or this whole run: start Shuffled tests by hand, on this commit's branch, with seed \`$SEED\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: agent-mastra
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - name: The suite, shuffled
+        env:
+          TEST_SEED: ${{ needs.seed.outputs.seed }}
+        run: bun run test:ci
