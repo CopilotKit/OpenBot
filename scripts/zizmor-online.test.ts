@@ -9,7 +9,7 @@
  * requests the real one makes for that (scripts/fixtures/zizmor/fake-zizmor.sh, matched to zizmor
  * 1.32.0's own requests), held to .github/api-budgets.json.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -20,6 +20,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 const ROOT = join(import.meta.dir, "..");
 const FAKE = join(import.meta.dir, "fixtures/zizmor/fake-zizmor.sh");
