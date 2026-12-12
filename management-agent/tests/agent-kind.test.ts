@@ -130,7 +130,7 @@ class Settled extends Error {}
 /**
  * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
  * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
- * test's own limit (the hour above) ends a wait that never holds, and the wait says what it waited
+ * test's own deadline (TEST_DEADLINE_MS above) ends a wait that never holds, and the wait says what it waited
  * for and the check's last error.
  */
 function until<T>(
