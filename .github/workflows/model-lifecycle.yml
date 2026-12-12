@@ -38,6 +38,9 @@ on:
       - "scripts/model-lifecycle.ts"
       - "scripts/fixtures/model-lifecycle/**"
       - ".github/workflows/model-lifecycle.yml"
+      # The steps OpenBot gives in another product's screens, and the check of their docs.
+      - "shared/outside-steps.ts"
+      - "scripts/outside-steps.ts"
 
 permissions: {}
 
@@ -77,9 +80,37 @@ jobs:
           fi
           exit "$code"
 
+  # A step OpenBot gives in another product's screens (shared/outside-steps.ts), read against that
+  # product's own docs, live: a renamed section or a moved setting fails here the same day.
+  outside-steps:
+    name: Every step in another product's screens matches its docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      line: ${{ steps.check.outputs.line }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Read each step's vendor docs and find what the step quotes from them
+        id: check
+        run: |
+          set +e
+          bun scripts/outside-steps.ts --alert "$RUNNER_TEMP/alert.txt"
+          code=$?
+          if [ -s "$RUNNER_TEMP/alert.txt" ]; then
+            echo "line=$(head -c 1500 "$RUNNER_TEMP/alert.txt" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
   alert:
     name: "Post to #staging-alerts"
-    needs: check
+    needs: [check, outside-steps]
     if: failure() && (github.event_name == 'schedule' || inputs.alert)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -95,7 +126,7 @@ jobs:
       - name: "Post to #staging-alerts"
         env:
           WEBHOOK: ${{ secrets.STAGING_ALERTS_SLACK_WEBHOOK }}
-          LINE: ${{ needs.check.outputs.line }}
+          LINE: ${{ needs.check.outputs.line || needs.outside-steps.outputs.line }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
