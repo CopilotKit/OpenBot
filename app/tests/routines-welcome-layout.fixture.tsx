@@ -12,12 +12,16 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meBody, PREFERENCES_PATH } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
+import { ROUTE_PATH } from "./conversations-api";
 import { answerScheduleLists } from "./schedules-api";
+
+const READ_PATH = "/api/v2/organizations/default/routines/read";
 
 /**
  * The Routines page of a person with no routines whose Bot watches for them, as everyone who uses a
  * Bot now has a Chief of Staff with checks: for routines-welcome-layout.test.tsx to bundle and load
- * in a browser. The server's answers come from a fetch here, as the API gives them.
+ * in a browser. The person has two Bots, so the box's example and its line have to say which one
+ * they mean. The server's answers come from a fetch here, as the API gives them.
  */
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
@@ -45,8 +49,22 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
   if (path === ME_PATH) return Response.json(meBody({ user: { id: "u1" } }));
   if (path === PREFERENCES_PATH) return Response.json({ proactive: "on" });
+  // A sentence that names nobody goes to Scout, who can't read it as a routine.
+  if (path === ROUTE_PATH && init?.method === "POST")
+    return Response.json({
+      botId: "scout",
+      name: "Scout",
+      reason: "It reads your inbox.",
+      fallback: false,
+      viaMention: false,
+    });
+  if (path === READ_PATH && init?.method === "POST")
+    return Response.json({ outcome: "notRoutine" });
   const bots = answerBotsList(input, init, {
-    visible: [{ id: "atlas", name: "Atlas", avatarSeed: "atlas" }],
+    visible: [
+      { id: "atlas", name: "Atlas", avatarSeed: "atlas", mine: true },
+      { id: "scout", name: "Scout", avatarSeed: "scout", mine: true },
+    ],
     hidden: [],
   });
   if (bots) return bots;

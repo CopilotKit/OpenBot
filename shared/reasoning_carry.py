@@ -47,7 +47,7 @@ import re
 from typing import Any, Iterable
 from urllib.parse import urlsplit
 
-from model_call_policy import route_for, route_policy
+from model_call_policy import family_of, route_for, route_policy
 
 REASONING_FORMAT = "openbot.reasoning/1"
 FAMILIES = ("anthropic", "responses")
@@ -255,18 +255,47 @@ def same_model(a: str | None, b: str | None) -> bool:
     return bare(a) == bare(b)
 
 
+# Who made a model, by its family in the provider table (`model_call_policy.family_of`). A provider
+# is the model's maker, not the wire: xAI and OpenAI both answer on the Responses API, and never
+# read each other's reasoning; Claude on Bedrock and on Anthropic's API are one maker.
+_MAKERS = {"claude": "anthropic", "gpt": "openai", "grok": "xai", "gemini": "google"}
+
+
+def maker_of(model: str | None) -> str | None:
+    """The provider that made a model (`anthropic`, `openai`, `xai`, `google`), if the table knows."""
+    return _MAKERS.get(family_of(model) or "")
+
+
+def same_maker(a: str | None, b: str | None) -> bool:
+    """Whether two models come from one provider. A model the table cannot place matches only
+    itself."""
+    maker_a, maker_b = maker_of(a), maker_of(b)
+    if maker_a and maker_b:
+        return maker_a == maker_b
+    return same_model(a, b)
+
+
 def carried(value: Any, family: str | None, model: str) -> list[dict[str, Any]] | None:
     """The parts of a step's value to send back to the run's model, or None to send the step as is.
 
-    Only a value of the run's family; for responses only one the same model wrote (encrypted
-    reasoning is read only by the model that wrote it).
+    WHEN A THREAD'S BOT CHANGES MODEL, reasoning goes back only within the provider that made the
+    model that wrote it:
+    - Across providers (Claude to GPT, GPT to Claude, OpenAI to xAI): never. AG-UI: a value "MUST
+      NOT" go to anything other than the producer that issued it.
+    - Within a provider (GPT model A to GPT model B, Claude Opus to Claude Sonnet): sent back, and
+      the provider drops what the new model cannot read, with no error, as each documents:
+      Anthropic (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking, "Switch
+      models and back": don't strip it, a switch back reads it again), OpenAI
+      (https://developers.openai.com/api/docs/guides/reasoning: incompatible reasoning is omitted)
+      and Google (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures).
+    So a value is read back only for the run's wire family and the same maker.
     """
     parsed = read_artefact(value)
     if parsed is None or family is None or parsed["family"] != family:
         return None
+    if not same_maker(parsed.get("model"), model):
+        return None
     if family == "responses":
-        if not same_model(parsed.get("model"), model):
-            return None
         items = [p for p in parsed["parts"] if isinstance(p, dict) and p.get("type") == "reasoning"]
         return items or None
     return [p for p in parsed["parts"] if isinstance(p, dict)] or None
