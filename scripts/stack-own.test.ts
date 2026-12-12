@@ -17,6 +17,7 @@ import {
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { movedClockEnv } from "./date-bomb-time-of-day";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (762 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -48,7 +49,12 @@ afterEach(async () => {
 async function helper(expression: string, ...args: string[]) {
   const child = Bun.spawn({
     cmd: [bash, "-c", `. "${HELPER}"; ${expression}`, "helper", ...args],
-    env: { PATH: process.env.PATH ?? "", OPENBOT_STACK_SLOTS_DIR: slots },
+    // A slot's idle time is set from this test's clock: the helper reads the same one in a Date bomb leg.
+    env: {
+      PATH: process.env.PATH ?? "",
+      OPENBOT_STACK_SLOTS_DIR: slots,
+      ...movedClockEnv(),
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
