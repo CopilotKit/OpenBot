@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { RECONNECTING_LINE } from "@/lib/copilot/reconnecting";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -552,15 +553,18 @@ async function shoot(page: Page, name: string) {
 }
 
 /**
- * Watches the page, every frame, for Stop and a turn's "stopped" notice drawn together, and counts
- * each time it sees them. Read with `togetherSeen`.
+ * Watches the page, every frame, for Stop or the live line drawn beside a turn's "stopped" notice,
+ * and counts each time it sees them together. Read with `togetherSeen`.
  */
 async function watchStopAndNotice(page: Page) {
   await page.evaluate(() => {
     const global = window as unknown as { togetherSeen: number };
     global.togetherSeen = 0;
     const look = () => {
-      const stop = document.querySelector('[aria-label="Stop the Bot"]');
+      // Stop, or the live line that says the Bot is still on it ("Thinking", "Reconnecting…").
+      const stop = document.querySelector(
+        '[aria-label="Stop the Bot"], .tool-line-running',
+      );
       const notice = document.querySelector(
         '[data-testid="transcript-stopped"]',
       );
@@ -696,6 +700,16 @@ describe.skipIf(!asked)(
           expect(
             await tab.getByRole("button", { name: "Stop the Bot" }).count(),
           ).toBe(0);
+          /*
+           * Nothing still says the Bot is on it beside the notice: no live line. The "…" under the
+           * Bot's words is that message's own "Response options" menu, drawn under every answer.
+           */
+          await expectSettled(() =>
+            tab.locator(".tool-line-running").count(),
+          ).toBe(0);
+          expect(
+            await tab.getByRole("button", { name: "Response options" }).count(),
+          ).toBeGreaterThan(0);
           expect(await togetherSeen(tab)).toBe(0);
         }, 90_000);
       }
