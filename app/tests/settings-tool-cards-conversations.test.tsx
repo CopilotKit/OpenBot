@@ -124,10 +124,12 @@ function draw(scene: ConversationScene) {
   );
 }
 
+/*
+ * Every settings card is marked as one, an admin change card included: the end-to-end journey and
+ * any surface that finds a settings card by its mark found every v4 card but this one (12 Dec 2026).
+ */
 const cardsOf = (container: HTMLElement) => [
-  ...container.querySelectorAll<HTMLElement>(
-    "[data-slot=admin-change-card], [data-settings-card]",
-  ),
+  ...container.querySelectorAll<HTMLElement>("[data-settings-card]"),
 ];
 
 const waitingCards = async (view: ReturnType<typeof draw>) =>
