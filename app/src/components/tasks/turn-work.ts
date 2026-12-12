@@ -4,6 +4,7 @@ import {
   TURN_ORIGIN_ACTIVITY,
   turnOfOriginMessage,
 } from "@openbot/shared/turn-origin";
+import { isLookupCard } from "@/components/channels/lookup-cards";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
@@ -75,6 +76,10 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
  * settings worked through 1 step" line, under words that said "The steps are on the card". Every app
  * call alone used to count as a step here. Claude and ChatGPT draw an app's card in the conversation
  * above the words that follow it, and Cursor called its MCP widgets hidden in "Worked for" a bug.
+ *
+ * BUT A LOOKUP THE BOT DID FOR ITSELF IS A STEP, card and all (`isLookupCard`): its Bots, its
+ * settings, a docs search, a list it read before acting. Only the card made to show the person
+ * something (a guide, the models to pick from), a change, and a question for them stay in view.
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
@@ -82,6 +87,7 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
   if (name === SUBAGENT_TOOL) return true;
+  if (isLookupCard(name, item.result)) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.
   if (isPlanStep(item)) return true;
   if (name.startsWith("computer_"))
