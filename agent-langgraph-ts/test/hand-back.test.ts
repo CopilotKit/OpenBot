@@ -412,6 +412,75 @@ test("recall_earlier_results is answered here; in a mixed step the recall is ans
   }
 });
 
+/*
+ * A STEP WITH TOOLS OFF KEEPS ITS TOOL LIST. Candidate 2 on staging (12 Dec 2026): the last step of
+ * every turn the run guard wound up was sent with no tools, which rewrote the whole prompt: 15% of
+ * all uncached input, and 131 of the 167 follow-on calls that read nothing from cache. Now the step
+ * goes with the tools the step before had (OpenAI's caching guide: keep tool definitions, set
+ * tool_choice "none"; Anthropic: a tool change invalidates the whole cache), turned off the way its
+ * route says (shared/model-call-policy.json `tools.off_step`), and every call it makes anyway, the
+ * recall included, goes back to the caller, which refuses it.
+ */
+test("A step with its tools off keeps the tool list as the step before, and answers no call here, not even a recall", async () => {
+  // The step before answers; the step with tools off calls the recall anyway.
+  const provider = await fakeProvider((_request, index) =>
+    index === 0
+      ? { text: "Read it." }
+      : {
+          calls: [
+            {
+              id: "recall_off",
+              name: "recall_earlier_results",
+              args: { call_id: "call_old" },
+            },
+          ],
+        },
+  );
+  const wire = await tripwire();
+  try {
+    const env = { ...openAI(provider.base), ...oldCallbackEnv(wire) };
+    const messages = answered(
+      conversation().messages as unknown[],
+      [{ id: "call_old", name: "lookup", args: { q: "old" } }],
+      { call_old: "OLD_RESULT_MARKER" },
+    );
+    await withEngine({ env }, async (base) => {
+      const before = await run(
+        base,
+        conversation({ runId: "run-before", messages, tools: [LOOKUP, SEND] }),
+      );
+      assert.equal(before.events.at(-1)!.type, "RUN_FINISHED");
+      const off = await run(
+        base,
+        conversation({
+          runId: "run-off",
+          messages,
+          tools: [LOOKUP, SEND],
+          forwardedProps: { openbotToolsOff: true },
+        }),
+      );
+      // The recall goes back to the caller, unanswered here.
+      assert.deepEqual(
+        off.events
+          .filter((event) => event.type === "TOOL_CALL_RESULT")
+          .map((event) => event.toolCallId),
+        [],
+      );
+      assert.deepEqual(pendingOf(off.events), ["recall_off"]);
+    });
+    const [beforeRequest, offRequest] = provider.requests;
+    // The same tools, byte for byte, as the step before.
+    assert.deepEqual(offRequest!.body.tools, beforeRequest!.body.tools);
+    assert.ok(((offRequest!.body.tools ?? []) as unknown[]).length > 0);
+    // At an address no row names (this test's), the route keeps the tool choice too: refused, not run.
+    assert.equal(offRequest!.body.tool_choice, beforeRequest!.body.tool_choice);
+    assert.deepEqual(wire.hits, []);
+  } finally {
+    await provider.close();
+    await wire.close();
+  }
+});
+
 // No budget counts steps across a turn: the server answers every hand-back and calls again, and a
 // long task takes hundreds of steps. Under the old 40-step budget the forty-first step was sent
 // with its tools off and told it was on its last step, so a long task stopped half done.
