@@ -57,6 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platforms) }}
+        # One value: the test steps below are shared with `tests`, and each picks its job by group.
+        group: [build]
     steps:
       # A caller can only pass a string, so refuse a channel desktop-version.ts would not know
       # before spending a build on it.
@@ -398,7 +400,7 @@ jobs:
           PY
       # Frontend assets and platform dependencies are ready after the packaged build.
       # On Windows these steps run beside this build instead, in `tests` below, and are skipped here
-      # (each step names the one condition that holds in both jobs: `matrix.group` is empty here).
+      # (each step's condition reads `matrix.group`: `build` here, `rust` or `window` there).
       # Include main.rs regressions as well as lib.rs; ignored live tests remain opt-in. The ones
       # that need the runner's Docker run beside this build, in desktop.yml's live jobs.
       # Every Rust test step runs under scripts/flaky-tests.ts (`--rerun cargo`): libtest has no

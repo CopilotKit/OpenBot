@@ -22,7 +22,7 @@ const app = workflow.jobs.app as Job;
 const tests = workflow.jobs.tests as Job;
 
 /** GitHub's expression for a step's `if`, for a job leg with this platform and group. */
-function runs(step: Step, platform: string, group: string | null): boolean {
+function runs(step: Step, platform: string, group: string): boolean {
   const condition = (step.if ?? "true").replace(/failure\(\) && /, "");
   const js = condition
     .replaceAll("matrix.platform", JSON.stringify(platform))
@@ -38,6 +38,13 @@ const TEST_STEPS = [
   "Recorder native host tests (release)",
   "Windows standard-user setup regression",
 ];
+
+test("the build job's group is `build`, which no test step's condition picks on Windows", () => {
+  const matrix = (
+    app as unknown as { strategy: { matrix: { group: string[] } } }
+  ).strategy.matrix;
+  expect(matrix.group).toEqual(["build"]);
+});
 
 test("Windows' tests wait for nothing, and build no installer", () => {
   expect(tests).toBeDefined();
@@ -63,7 +70,7 @@ test("every test step runs in exactly one job on each platform, as it did before
     expect(inTests, name).toEqual(inApp);
     for (const platform of ["macos", "windows", "linux"]) {
       const legs = [
-        runs(inApp as Step, platform, null),
+        runs(inApp as Step, platform, "build"),
         ...(platform === "windows"
           ? ["rust", "window"].map((group) =>
               runs(inTests as Step, platform, group),
