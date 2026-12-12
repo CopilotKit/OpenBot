@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
@@ -180,6 +181,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent[] = [];
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -253,17 +257,19 @@ async function rowTitles(where: Locator | Page): Promise<string[]> {
 }
 
 /**
- * Waits until `read` answers `expected`, then holds the test to it: what it answered last, if it
- * never did within 10 seconds.
+ * Waits until `read` answers `expected`. No deadline of its own: one that never does meets the
+ * test's own limit, which says what it answered last.
  */
 async function until<T>(read: () => T | Promise<T>, expected: T) {
-  const deadline = Date.now() + 10_000;
-  let last = await read();
-  while (!Bun.deepEquals(last, expected) && Date.now() < deadline) {
-    await Bun.sleep(100);
-    last = await read();
-  }
-  expect(last as unknown).toEqual(expected);
+  let last: T | undefined;
+  await waitUntil(
+    async () => {
+      last = await read();
+      return Bun.deepEquals(last, expected);
+    },
+    () => `${JSON.stringify(expected)}, answered last ${JSON.stringify(last)}`,
+    { every: 100 },
+  );
 }
 
 /** Waits until the rows drawn in `where` are `count`. */

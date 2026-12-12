@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -538,6 +539,7 @@ async function switchTo(page: Page, summary: string) {
 async function framesFor(page: Page, ms: number) {
   const seen: { at: number; text: string; replays: number }[] = [];
   const start = Date.now();
+  // Clock-bound on purpose: a hold, every frame for a set window must read as running, never interrupted.
   while (Date.now() - start < ms) {
     const text = await words(page);
     // Counted after the read, so a replay that landed during it counts against the frame.
@@ -566,65 +568,67 @@ describe.skipIf(!asked)(
             colorScheme: theme,
             reducedMotion: "reduce",
           });
+          // Closed when the test ends, however it ends: a wait that never ends never reaches a `finally`.
+          atTestEnd(() => page.close());
           page.on("pageerror", (error) => console.error(error));
-          try {
-            await page.goto(
-              `${origin()}/channel/work-conversation?theme=${theme}`,
-            );
-            await page
-              .getByText("Running a command")
-              .first()
-              .waitFor({ timeout: 15_000 });
-            await shoot(page, "opened", name);
+          await page.goto(
+            `${origin()}/channel/work-conversation?theme=${theme}`,
+          );
+          await page
+            .getByText("Running a command")
+            .first()
+            .waitFor({ timeout: 15_000 });
+          await shoot(page, "opened", name);
 
-            await switchTo(page, "Launch plan");
-            await page.getByText(PLAN_ANSWER).waitFor({ timeout: 15_000 });
+          await switchTo(page, "Launch plan");
+          await page.getByText(PLAN_ANSWER).waitFor({ timeout: 15_000 });
 
-            // Back while the command still runs: every frame says so, from the first.
-            const replaysBefore = workReplays;
-            await switchTo(page, "Test run");
-            const frames = await framesFor(page, REPLAY_MS + 1_500);
-            await shoot(page, "back", name);
-            const misread = frames.filter(
-              (frame) =>
-                frame.text.includes("interrupted") ||
-                frame.text.includes("Not completed"),
-            );
-            console.log(
-              `[${name}] frames misread: ${misread.length} of ${frames.length}, first at ${misread[0]?.at ?? "-"} ms; work joins: ${joins.get(WORK_THREAD)}`,
-            );
-            expect(misread).toEqual([]);
-            expect(await words(page)).toContain("Running a command");
-            // From early on, not only once a join caught up: it read as running before any join made
-            // after coming back had its replay (each waits REPLAY_MS first). Told by order, not by
-            // the milliseconds, which a loaded runner stretches.
-            const running = frames.find((frame) =>
-              frame.text.includes("Running a command"),
-            );
-            expect(running).toBeDefined();
-            expect(running?.replays).toBe(replaysBefore);
+          // Back while the command still runs: every frame says so, from the first.
+          const replaysBefore = workReplays;
+          await switchTo(page, "Test run");
+          const frames = await framesFor(page, REPLAY_MS + 1_500);
+          await shoot(page, "back", name);
+          const misread = frames.filter(
+            (frame) =>
+              frame.text.includes("interrupted") ||
+              frame.text.includes("Not completed"),
+          );
+          console.log(
+            `[${name}] frames misread: ${misread.length} of ${frames.length}, first at ${misread[0]?.at ?? "-"} ms; work joins: ${joins.get(WORK_THREAD)}`,
+          );
+          expect(misread).toEqual([]);
+          expect(await words(page)).toContain("Running a command");
+          // From early on, not only once a join caught up: it read as running before any join made
+          // after coming back had its replay (each waits REPLAY_MS first). Told by order, not by the
+          // milliseconds, which a loaded runner stretches.
+          const running = frames.find((frame) =>
+            frame.text.includes("Running a command"),
+          );
+          expect(running).toBeDefined();
+          expect(running?.replays).toBe(replaysBefore);
 
-            // The command finishes on the computer: its result and the reply come in, each once.
-            finishWork();
-            await page.getByText(WORK_REPLY).waitFor();
-            const until = Date.now() + REPLAY_MS + 5_000;
-            while (workJoins.length < 2 && Date.now() < until) await sleep(100);
-            await sleep(1_000);
-            await shoot(page, "finished", name);
-            const finished = await words(page);
-            console.log(`[${name}] work joins: ${JSON.stringify(workJoins)}`);
-            expect(finished.split(WORK_REPLY).length - 1).toBe(1);
-            expect(finished).not.toContain("interrupted");
-            expect(finished).not.toContain("Not completed");
-            // The screen took the agent's open join back, and once it was over joined from where it
-            // left off: sent nothing it had already had.
-            expect(workJoins).toEqual([
-              { cursor: null, replayed: RUN_SO_FAR.length },
-              { cursor: "work-8", replayed: 0 },
-            ]);
-          } finally {
-            await page.close();
-          }
+          // The command finishes on the computer: its result and the reply come in, each once.
+          finishWork();
+          await page.getByText(WORK_REPLY).waitFor();
+          await waitUntil(
+            () => workJoins.length >= 2,
+            () =>
+              `the second join of the work conversation (so far ${JSON.stringify(workJoins)})`,
+            { every: 100 },
+          );
+          await sleep(1_000);
+          await shoot(page, "finished", name);
+          const finished = await words(page);
+          console.log(`[${name}] work joins: ${JSON.stringify(workJoins)}`);
+          expect(finished.split(WORK_REPLY).length - 1).toBe(1);
+          expect(finished).not.toContain("interrupted");
+          expect(finished).not.toContain("Not completed");
+          // The screen took the agent's open join back, and once it was over joined from where it
+          // left off: sent nothing it had already had.
+          expect(workJoins).toEqual([
+            { cursor: null, replayed: RUN_SO_FAR.length },
+            { cursor: "work-8", replayed: 0 },
+          ]);
         }, 90_000);
   },
 );
