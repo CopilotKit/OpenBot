@@ -221,6 +221,10 @@ export type ContextRoom = {
   readonly preview_chars: number;
   /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
   readonly hold_boundary: boolean;
+  /** After a clearing, the share of the trigger the room drops to and then holds. */
+  readonly low_share: number;
+  /** A clearing runs only if it frees at least this many tokens, so the miss it causes pays. */
+  readonly clear_at_least_tokens: number;
   /** Characters per token, only where a provider reported no usage to count by. */
   readonly chars_per_token_fallback: number;
 };
@@ -376,12 +380,16 @@ function readPolicy(): {
   for (const key of [
     "keep_recent_results",
     "preview_chars",
+    "clear_at_least_tokens",
     "chars_per_token_fallback",
   ] as const) {
     const value = room[key];
     if (typeof value !== "number" || !(value > 0))
       fail(`context_room.${key} must be a number above zero.`);
   }
+  const lowShare = room.low_share;
+  if (typeof lowShare !== "number" || !(lowShare > 0 && lowShare < 1))
+    fail("context_room.low_share must be a share between 0 and 1.");
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 

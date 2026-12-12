@@ -120,6 +120,8 @@ describe("what every route says, once its extends are merged", () => {
     expect(CONTEXT_ROOM.keep_recent_results).toBeLessThanOrEqual(5);
     expect(CONTEXT_ROOM.preview_chars).toBe(200);
     expect(CONTEXT_ROOM.hold_boundary).toBe(true);
+    expect(CONTEXT_ROOM.low_share).toBe(0.6);
+    expect(CONTEXT_ROOM.clear_at_least_tokens).toBe(20000);
   });
 });
 

@@ -82,6 +82,8 @@ def test_the_family_behind_an_address():
 def test_the_context_room_is_the_same_for_every_engine():
     assert 3 <= CONTEXT_ROOM["keep_recent_results"] <= 5
     assert CONTEXT_ROOM["preview_chars"] == 200
+    assert CONTEXT_ROOM["low_share"] == 0.6
+    assert CONTEXT_ROOM["clear_at_least_tokens"] == 20000
 
 
 def _load_with(tmp_path, change):

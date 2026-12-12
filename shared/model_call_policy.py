@@ -213,10 +213,22 @@ def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]
     room = policy.get("context_room")
     if not isinstance(room, dict):
         raise _fail("context_room must be an object.")
-    for key in ("keep_recent_results", "preview_chars", "chars_per_token_fallback"):
+    for key in (
+        "keep_recent_results",
+        "preview_chars",
+        "clear_at_least_tokens",
+        "chars_per_token_fallback",
+    ):
         value = room.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
             raise _fail(f"context_room.{key} must be a number above zero.")
+    low_share = room.get("low_share")
+    if (
+        isinstance(low_share, bool)
+        or not isinstance(low_share, (int, float))
+        or not 0 < low_share < 1
+    ):
+        raise _fail("context_room.low_share must be a share between 0 and 1.")
     if not isinstance(room.get("hold_boundary"), bool):
         raise _fail("context_room.hold_boundary must be true or false.")
 
