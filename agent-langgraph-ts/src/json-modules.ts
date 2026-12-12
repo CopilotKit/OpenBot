@@ -20,8 +20,7 @@ import { registerHooks } from "node:module";
 
 /** A relative import that names no extension: `./model-call-policy`, not `./x.ts` or `./x.json`. */
 function extensionless(specifier: string): boolean {
-  if (!specifier.startsWith("./") && !specifier.startsWith("../"))
-    return false;
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return false;
   const last = specifier.slice(specifier.lastIndexOf("/") + 1);
   return !last.includes(".");
 }

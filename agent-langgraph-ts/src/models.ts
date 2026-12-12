@@ -26,6 +26,10 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
+import {
+  type ForwardedRoom,
+  readForwardedRoom,
+} from "../../shared/context-room.ts";
 import { clearTriggerFor } from "../../shared/context-window.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
@@ -33,7 +37,7 @@ import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
-import { withContextEditing } from "./context-room.ts";
+import { anthropicRoute, withContextEditing } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
@@ -88,6 +92,12 @@ export type RunModel = {
    * the run clears its old tool results (context-room.ts).
    */
   contextWindow?: number;
+  /**
+   * The room the server made in what it sent this run (`forwardedProps.openbotContextRoom`), when
+   * it made one: Anthropic's own clearing is then asked for only where the server stepped aside for
+   * it (`native: "clearing"`), so a request is not made room in twice (context-room.ts).
+   */
+  room?: ForwardedRoom;
 };
 
 export const ROUTES = new Set([
@@ -128,8 +138,21 @@ export function runRoute(
   };
 }
 
-/** The `(model, effort)` the server chose for this run, from `forwardedProps.openbotModel`. */
+/**
+ * The `(model, effort)` the server chose for this run, from `forwardedProps.openbotModel`, and the
+ * room it made in what it sent, from `forwardedProps.openbotContextRoom`.
+ */
 export function runModel(props: Record<string, unknown>): {
+  model: string;
+  effort: string;
+  room?: ForwardedRoom;
+} {
+  const room = readForwardedRoom(props);
+  const chosen = chosenModel(props);
+  return room ? { ...chosen, room } : chosen;
+}
+
+function chosenModel(props: Record<string, unknown>): {
   model: string;
   effort: string;
 } {
@@ -337,12 +360,26 @@ function anthropicModel(
 ): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
   // Anthropic clears old tool results on its side, so a long run stays inside the window
-  // (context-room.ts), a model that writes progress updates between tool calls is asked for
-  // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
-  // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
-  // proxy at this address has already refused it.
+  // (context-room.ts), unless the server made room in what it sent and did not step aside for it; a
+  // model that writes progress updates between tool calls is asked for their text, so a long job
+  // shows its lines (progress-updates.ts), and each step reads the prefix the step before it wrote
+  // from Anthropic's prompt cache (prompt-cache.ts); each unless a proxy at this address has
+  // already refused it.
+  const clearing = !run.room || run.room.native === "clearing";
+  const editing = (claude: ChatAnthropic) =>
+    clearing
+      ? withContextEditing(
+          claude,
+          // Late on a large window, as Claude Code compacts (shared/context-window.ts).
+          clearTriggerFor(run.contextWindow),
+          anthropicRoute(
+            claude,
+            run.route?.via === "claude-plan" ? "claude" : undefined,
+          ),
+        )
+      : claude;
   return withPromptCache(
-    withContextEditing(
+    editing(
       withProgressUpdates(
         new ChatAnthropic({
           model,
@@ -360,8 +397,6 @@ function anthropicModel(
           ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
         }),
       ),
-      // Late on a large window, as Claude Code compacts (shared/context-window.ts).
-      clearTriggerFor(run.contextWindow),
     ),
   );
 }
