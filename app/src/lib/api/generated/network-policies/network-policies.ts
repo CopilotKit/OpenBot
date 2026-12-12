@@ -28,6 +28,7 @@ import type {
   ModelNotConfiguredResponse,
   NetworkPolicy,
   NetworkPolicyCandidate,
+  NetworkPolicyChange,
   NetworkPolicyInput,
   NetworkPolicyNotFoundResponse,
   NetworkPolicyPage,
@@ -42,6 +43,7 @@ import type {
   TranslateNetworkPolicyHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateNetworkPolicyHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -480,6 +482,171 @@ export const useReplaceNetworkPolicy = <
 > => {
   return useMutation(
     getReplaceNetworkPolicyMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUpdateNetworkPolicyUrl = (
+  organizationId: string,
+  networkPolicyId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/network-policies/${encodeURIComponent(String(networkPolicyId))}`;
+};
+
+/**
+ * Change only the parts of a network policy that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new mode never writes back a list another admin saved since. The list, when sent, replaces the policy's list, and is checked as the computers read it. The policy reaches every running computer it covers, and the audit trail records it, with the sentence it was written from when it was described in English. A policy that was never set is not found: make it with replaceNetworkPolicy. Only an administrator may change one. getDeployment says partialNetworkPolicyChanges where this is served.
+ * @summary Change part of a network policy
+ */
+export const updateNetworkPolicy = async (
+  organizationId: string,
+  networkPolicyId: string,
+  networkPolicyChange: NetworkPolicyChange,
+  headers: UpdateNetworkPolicyHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<NetworkPolicy> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<NetworkPolicy>(
+    getUpdateNetworkPolicyUrl(organizationId, networkPolicyId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(networkPolicyChange),
+    },
+  );
+};
+
+export const getUpdateNetworkPolicyMutationKey = () =>
+  ["updateNetworkPolicy"] as const;
+
+export const getUpdateNetworkPolicyMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | NetworkPolicyNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateNetworkPolicy>>,
+    TError,
+    UpdateNetworkPolicyMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateNetworkPolicy>>,
+  TError,
+  UpdateNetworkPolicyMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateNetworkPolicyMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateNetworkPolicy>>,
+    UpdateNetworkPolicyMutationVariables
+  > = (props) => {
+    const { organizationId, networkPolicyId, data, headers } = props ?? {};
+
+    return updateNetworkPolicy(
+      organizationId,
+      networkPolicyId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateNetworkPolicyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateNetworkPolicy>>
+>;
+export type UpdateNetworkPolicyMutationBody = NetworkPolicyChange;
+export type UpdateNetworkPolicyMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | NetworkPolicyNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateNetworkPolicyMutationVariables = {
+  organizationId: string;
+  networkPolicyId: string;
+  data: NetworkPolicyChange;
+  headers: UpdateNetworkPolicyHeaders;
+};
+
+/**
+ * @summary Change part of a network policy
+ */
+export const useUpdateNetworkPolicy = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | NetworkPolicyNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateNetworkPolicy>>,
+      TError,
+      UpdateNetworkPolicyMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateNetworkPolicy>>,
+  TError,
+  UpdateNetworkPolicyMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateNetworkPolicyMutationOptions(options),
     queryClient,
   );
 };
