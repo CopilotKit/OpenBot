@@ -1665,10 +1665,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Read an attached file",
     answersTheModel: true,
   },
-  // The next part of an app's long answer: the app's own text, so its step opens like the app's.
+  // More of an app's long answer (a part, a search or a range of its lines): the app's own text, so
+  // its step opens like the app's. Never a reread: the Bot had not read that part before.
   [READ_RESULT_PART]: {
-    running: "Reading the next part of an answer",
-    done: "Read the next part of an answer",
+    running: "Reading more of a long answer",
+    done: "Read more of a long answer",
   },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).

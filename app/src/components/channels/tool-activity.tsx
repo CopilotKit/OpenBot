@@ -490,6 +490,12 @@ export type StepDetails = {
    */
   rereads?: number;
   /**
+   * The long answer a step read more of (a part, a search or a range of lines in it), by what names
+   * it: its handle, the tool and arguments an older note named, or its call id. Counted apart from
+   * rereads, since the Bot had not read that part before. Unset for every other step.
+   */
+  readsMore?: string;
+  /**
    * The attached file a step read part of, by its id, and how many parts: one for a single read,
    * more once `foldRereads` has drawn a run of reads of the same file as one row. Unset for every
    * other step.
@@ -696,6 +702,23 @@ function detailsOf(
   const readsOn =
     name === READ_RESULT_PART ||
     (name === RECALL_EARLIER_RESULTS && typeof args.handle === "string");
+  /*
+   * A SEARCH OR A RANGE OF LINES IN AN EARLIER ANSWER, BY ITS CALL ID. Only the lines asked for come
+   * back, so it is reading more of that answer, not a reread (FOUND ON THE SPEED CANDIDATE: the
+   * folded line said "reread 8 earlier results" of searches and part reads).
+   */
+  const looksIn =
+    name === RECALL_EARLIER_RESULTS &&
+    !readsOn &&
+    typeof args.call_id === "string" &&
+    (typeof args.search === "string" || args.lines !== undefined);
+  const readsMore = readsOn
+    ? typeof args.handle === "string"
+      ? args.handle
+      : `${String(args.tool ?? "")} ${JSON.stringify(args.arguments ?? {})}`
+    : looksIn
+      ? String(args.call_id)
+      : undefined;
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
   const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
@@ -731,6 +754,7 @@ function detailsOf(
       // What it was given is for the model: the read's tool name and arguments, and a number.
       inputs: [],
       pages: 0,
+      ...(readsMore ? { readsMore } : {}),
       ...(app
         ? { kind: "connector", connector: appName(app), appId: app }
         : { kind: "tool" }),
@@ -765,9 +789,15 @@ function detailsOf(
       label:
         (refused || (outcome.failed && ownToolFailedLabel(name))
           ? ownToolAttempt(name)
-          : null) ?? readToolName(name, outcome.pending).label,
+          : null) ??
+        // A search or a range in an earlier answer reads more of it, as a part read does.
+        readToolName(looksIn ? READ_RESULT_PART : name, outcome.pending).label,
       ...(folderSubject ? { detail: folderSubject } : {}),
-      ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
+      ...(readsMore
+        ? { readsMore }
+        : name === RECALL_EARLIER_RESULTS
+          ? { rereads: 1 }
+          : {}),
       pages: 0,
     };
   }
@@ -1280,8 +1310,20 @@ export function summarise(all: readonly StepDetails[]): string {
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
   const rereads = steps.reduce((sum, step) => sum + (step.rereads ?? 0), 0);
-  const tools = of("tool").filter((step) => !step.rereads).length;
+  // The long answers read more of (parts, searches, ranges), each counted once, apart from rereads.
+  const readMore = new Set(
+    steps.flatMap((step) => (step.readsMore ? [step.readsMore] : [])),
+  ).size;
+  const tools = of("tool").filter(
+    (step) => !step.rereads && !step.readsMore,
+  ).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
+  if (readMore)
+    phrases.push(
+      readMore === 1
+        ? "read more of a long answer"
+        : `read more of ${readMore} long answers`,
+    );
   if (rereads) phrases.push(rereadsPhrase(rereads, false));
   const sentence = joinPhrases(onceEachVerb(phrases));
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);

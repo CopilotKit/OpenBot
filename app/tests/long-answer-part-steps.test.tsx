@@ -174,13 +174,15 @@ for (const [who, tool] of [
     expect(shown).not.toContain("read_result_part");
     expect(shown).not.toContain("Read every part you need");
     expect(shown).not.toContain("fireflies__fireflies_get_transcript");
-    // The folded line counts the reads as the app's: they are its answer, read on.
-    expect(view.getByText("Used Fireflies")).toBeDefined();
+    // The folded line counts the reads as the app's, and as reading more of one long answer.
+    expect(
+      view.getByText("Used Fireflies and read more of a long answer"),
+    ).toBeDefined();
     // Each read says, in words, which answer it read on in and which part.
     expect(lines(view)).toEqual([
       "Get transcript",
-      "Read the next part of an answerGet transcript, part 2 of 3",
-      "Read the next part of an answerGet transcript, part 3 of 3",
+      "Read more of a long answerGet transcript, part 2 of 3",
+      "Read more of a long answerGet transcript, part 3 of 3",
     ]);
     // Each row draws its app's logo, as every step's row does, and the logo names it.
     expect(
@@ -233,8 +235,8 @@ test("a kept answer's other parts, read by its handle, show as the app's answer 
   expect(shown).not.toContain("Reread an earlier result");
   expect(lines(view)).toEqual([
     "Get transcript",
-    "Read the next part of an answerGet transcript, part 2 of 3",
-    "Read the next part of an answerGet transcript, part 3 of 3",
+    "Read more of a long answerGet transcript, part 2 of 3",
+    "Read more of a long answerGet transcript, part 3 of 3",
   ]);
   expect(
     within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
@@ -242,4 +244,53 @@ test("a kept answer's other parts, read by its handle, show as the app's answer 
       { name: "Fireflies" },
     ),
   ).toHaveLength(3);
+});
+
+/*
+ * THE FOLDED LINE COUNTS READING MORE APART FROM REREADS. FOUND ON THE SPEED CANDIDATE: a turn's
+ * folded line said "reread 8 earlier results" where the Bot had read parts of long answers and
+ * searched them, none of which it had read before. Parts, a search and a range of lines, by handle
+ * or by call id, are reading more of a long answer, each answer counted once; only a result read
+ * back whole is a reread.
+ */
+test("the folded line says how many long answers the Bot read more of, apart from what it reread", () => {
+  const tool = "mcp__fireflies__fireflies_get_transcript";
+  const view = drawRow([
+    assistantCall("get", tool, { transcriptId: MEETING }),
+    toolResult("get", `${SAID[0]}\n${keptNoteAfter(1, tool)}`),
+    // Two parts and a search of the kept transcript: one long answer.
+    assistantCall("part-2", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      part: 2,
+    }),
+    toolResult("part-2", `${SAID[1]}\n${keptNoteAfter(2, tool)}`),
+    assistantCall("search", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      search: "Review closed",
+    }),
+    toolResult("search", SAID[2] ?? ""),
+    // A search in an earlier answer by its call id: a second long answer.
+    assistantCall("look", "recall_earlier_results", {
+      call_id: "call-notes",
+      search: "renewal",
+    }),
+    toolResult(
+      "look",
+      '[OpenBot: 2 of the 400 lines of the earlier result of call_id "call-notes" (notion-fetch) match "renewal".]',
+    ),
+    // A result read back whole: the one reread.
+    assistantCall("back", "recall_earlier_results", { call_id: "call-page" }),
+    toolResult(
+      "back",
+      'Result of notion-fetch (call_id "call-page"):\nThe page.',
+    ),
+  ]);
+  const line =
+    view.container.querySelector("summary")?.textContent?.toLowerCase() ?? "";
+  expect(line).toContain("read more of 2 long answers");
+  expect(line).toContain("reread an earlier result");
+  expect(line).not.toContain("reread 4");
+  expect(line).not.toContain("earlier results");
 });
