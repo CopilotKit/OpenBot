@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   anthropicClearing,
+  GUIDE_READS,
   type HeldRoom,
   harderRule,
   heldAfter,
   isRoomNote,
+  KEPT_WHOLE,
   leftOutNote,
   levelOf,
   NEVER_CLEARED,
@@ -99,6 +101,47 @@ test("EA56's shape: this turn's helper answers stay whole on every step, the roo
     PX51_EXTRA_CHARS,
   );
   expect(refused.notes.has("helper-samsung")).toBe(true);
+});
+
+/*
+ * FOUND ON CANDIDATE 3 (PX-53): the drawing guide (`read_ui_guide`) was cleared like any raw result and
+ * read back 8 times in one turn. A guide or a skill's instructions read this turn stay whole on every
+ * step of it, as an answer does; the room clears the raw reads around them.
+ */
+test("PX-53's shape: a guide read this turn stays whole on every step, the room clearing the reads around it", () => {
+  expect(KEPT_WHOLE).toEqual(expect.arrayContaining([...GUIDE_READS]));
+  const rule = roomRule(100_000);
+  const entries: RoomEntry[] = [
+    { kind: "other", chars: 2_000, fromPerson: true, id: "ask" },
+    { kind: "other", chars: 60, callIds: ["guide"] },
+    {
+      kind: "result",
+      callId: "guide",
+      tool: "read_ui_guide",
+      text: `How to draw: ${"use the catalog's components, bind each value. ".repeat(600)}`,
+    },
+  ];
+  let held: HeldRoom | undefined;
+  let clearings = 0;
+  for (let step = 0; step < 40; step += 1) {
+    const id = `page-${step}`;
+    entries.push(
+      { kind: "other", chars: 300, callIds: [id] },
+      {
+        kind: "result",
+        callId: id,
+        tool: "notion__notion-fetch",
+        text: `PAGE-${step} ${"a page of the report, its rows and owners. ".repeat(250)}`,
+      },
+    );
+    const plan = planRoom(entries, held, rule, 46_000 * 3);
+    expect(plan.notes.has("guide")).toBe(false);
+    expect(plan.leftOut.has("guide")).toBe(false);
+    if (plan.added.length > 0 || plan.leftOutAdded.length > 0) clearings += 1;
+    held = withCount(heldAfter(held, plan), plan.chars, plan.chars / 3);
+  }
+  // The room did make room, around the guide.
+  expect(clearings).toBeGreaterThan(1);
 });
 
 /*
