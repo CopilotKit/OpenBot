@@ -1,6 +1,7 @@
 import {
   PLAN_SAVED,
   planParameters,
+  readPlan,
   UPDATE_PLAN_TOOL,
 } from "@openbot/shared/plan";
 import { TURN_ORIGIN_ACTIVITY } from "@openbot/shared/turn-origin";
@@ -66,7 +67,83 @@ function isWholePlan(args: string): boolean {
  */
 export function latestPlanPerTurn(
   items: readonly VisibleChatItem[],
+  /**
+   * The last job is not over: its turn is running, or it was stopped. Only a job that is over, and
+   * ended on the Bot's answer, has its open steps shown done (`tickedOnAnswer`).
+   */
+  lastJobOpen = true,
 ): VisibleChatItem[] {
+  return tickedOnAnswer(onePlanPerJob(items), lastJobOpen);
+}
+
+/** The steps of a plan with every one still open (pending or in progress) shown done. */
+function allTicked(args: string): string | null {
+  const steps = readPlan(args);
+  if (!steps || steps.length === 0) return null;
+  if (steps.every((step) => step.status !== "pending" && step.status !== "in_progress"))
+    return null;
+  return JSON.stringify({
+    steps: steps.map((step) => ({
+      step: step.step,
+      status: step.status === "failed" ? "failed" : "completed",
+    })),
+  });
+}
+
+/**
+ * A JOB THAT ENDED ON THE BOT'S ANSWER SHOWS ITS PLAN DONE, WITHOUT THE BOT SPENDING A STEP ON IT.
+ *
+ * FOUND IN THE PARITY RUNS AGAINST CHATGPT (11 Dec 2026, GPT-6.1 Sol): 72 of the main thread's 511
+ * model calls did nothing but update the plan, and 16 of them were the last tick, sent on its own
+ * just before the answer. A step is a model call of its own, about two seconds before the model
+ * writes a word, and the answer already says the job is done. So the checklist is ticked here, by
+ * code, once the job is over and its last word is the Bot's: every step still pending or in progress
+ * is drawn done, and a step the Bot marked failed stays failed.
+ *
+ * HERE, AND NOT AS A CALL THE SERVER ADDS AFTER THE ANSWER: a conversation that ends on a call and
+ * its result reads as a turn not yet answered (`turnAnswered`, `endsOnStep` in
+ * lib/copilot/carried-turn.ts), so a page would follow a run that is over or say the Bot stopped.
+ * The plan is the calls' arguments and only this app draws it, so drawing it done is the tick, for
+ * every Bot alike, on a reload and a replay too. A job stopped, failed, still running or waiting on a
+ * card keeps the plan as the Bot left it.
+ */
+function tickedOnAnswer(
+  items: VisibleChatItem[],
+  lastJobOpen: boolean,
+): VisibleChatItem[] {
+  const out = [...items];
+  /** The job's plan row, and whether its job is the last one (still open, maybe). */
+  let planAt = -1;
+  const close = (end: number, last: boolean) => {
+    if (planAt === -1 || (last && lastJobOpen)) return;
+    const ending = out[end - 1];
+    if (end - 1 <= planAt || !ending) return;
+    if (ending.kind !== "text" || ending.role !== "assistant") return;
+    const plan = out[planAt] as ToolItem;
+    const ticked = allTicked(plan.toolCall.function.arguments);
+    if (!ticked) return;
+    out[planAt] = {
+      ...plan,
+      toolCall: {
+        ...plan.toolCall,
+        function: { ...plan.toolCall.function, arguments: ticked },
+      },
+    };
+  };
+  for (const [index, item] of out.entries()) {
+    if (startsAPlan(item)) {
+      close(index, false);
+      planAt = -1;
+      continue;
+    }
+    if (planAt === -1 && item.kind === "tool" && isPlanStep(item))
+      planAt = index;
+  }
+  close(out.length, true);
+  return out;
+}
+
+function onePlanPerJob(items: readonly VisibleChatItem[]): VisibleChatItem[] {
   const out: VisibleChatItem[] = [];
   let firstAt = -1;
   for (const item of items) {

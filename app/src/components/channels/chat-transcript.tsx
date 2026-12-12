@@ -3522,12 +3522,14 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`), and one card per
-  // artifact per turn, showing the newest version the turn reached (`oneCardPerArtifact`).
+  // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
+  // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
+  // reached (`oneCardPerArtifact`).
   const visible = latestPlanPerTurn(
     oneCardPerArtifact(
       dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
     ),
+    busy || Boolean(stopped),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
