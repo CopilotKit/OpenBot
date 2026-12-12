@@ -14,6 +14,7 @@ import {
   style,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * On OpenBot Cloud the release the server runs is on screen on every page, under the strip's avatar,
@@ -162,6 +163,7 @@ const unchanged = new Map<
 >();
 
 describe.concurrent.skipIf(!asked)("the version on the strip", () => {
+  endWaitsAfterAll();
   // First, so each Cloud test below has the strip as it is with no version to compare with.
   for (const engine of engines)
     for (const look of LOOKS) {

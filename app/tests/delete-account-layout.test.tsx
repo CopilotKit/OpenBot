@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -269,6 +270,7 @@ async function onScreen(page: Page, name: string): Promise<boolean> {
 }
 
 describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS)
