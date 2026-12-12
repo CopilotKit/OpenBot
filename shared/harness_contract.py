@@ -408,6 +408,10 @@ def sent_body(entry: dict[str, Any]) -> dict[str, Any]:
     body = entry.get("requestBody")
     if body is None:
         body = entry.get("body")
+    # aimock's journal keeps at most 64 KB of `body`: a bigger one is a marker, never what was sent.
+    assert not (isinstance(body, dict) and body.get("__aimock_truncated")), (
+        f"aimock kept only a marker for the {entry.get('path')} request it was sent: {body}"
+    )
     return body if isinstance(body, dict) else {}
 
 
