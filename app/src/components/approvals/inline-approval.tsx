@@ -11,13 +11,7 @@ import {
 } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
   ActionDetails,
   ShareItem,
