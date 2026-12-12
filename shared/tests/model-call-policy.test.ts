@@ -11,6 +11,7 @@ import cases from "../fixtures/model-call-routes.json";
 import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
+  carriedReasoning,
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
@@ -21,6 +22,7 @@ import {
   refusalInAnswer,
   refusalInError,
   routeFor,
+  withoutCarriedReasoning,
 } from "../model-call-policy";
 
 /*
@@ -50,6 +52,74 @@ describe("a provider's refusal, read from the table", () => {
         expect(found?.explanation).toBe(one.explanation as string);
     },
   );
+  /*
+   * The tries a refusal allows before it stands are the table's: OpenAI's flagged 400 is sent again as
+   * it was, then once without the reasoning carried from earlier steps, on OpenAI and the ChatGPT plan
+   * (which extends it). A refusal with no tries named stands at once.
+   */
+  test("OpenAI's flagged prompt is tried again as sent, then without carried reasoning", () => {
+    const px51 = refusals.errors.find((one) =>
+      one.name.startsWith("px51, OpenAI's error JSON"),
+    );
+    if (!px51) throw new Error("no px51 case in the fixture");
+    for (const route of [undefined, MODEL_CALL_ROUTES["chatgpt-plan"]])
+      expect(refusalInError(400, px51.body, route)?.retry).toEqual([
+        "as_sent",
+        "without_reasoning",
+      ]);
+    const anthropic = refusals.errors.find((one) =>
+      one.name.startsWith("Anthropic's output content filter"),
+    );
+    expect(
+      refusalInError(undefined, anthropic?.body ?? "")?.retry,
+    ).toBeUndefined();
+  });
+  test("a request without the reasoning carried from earlier steps keeps everything else, in order", () => {
+    const body = {
+      model: "gpt-6.1-sol",
+      store: false,
+      include: ["reasoning.encrypted_content"],
+      input: [
+        { role: "user", content: "Draft the update." },
+        { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "x" },
+        { type: "function_call", call_id: "call_1", name: "search" },
+        { type: "function_call_output", call_id: "call_1", output: "found" },
+        { type: "reasoning", id: "rs_2", summary: [], encrypted_content: "y" },
+        { type: "message", role: "assistant", content: [] },
+      ],
+    };
+    const { body: alone, removed } = withoutCarriedReasoning(body);
+    expect(removed).toBe(2);
+    expect(alone).toEqual({
+      ...body,
+      input: [body.input[0], body.input[2], body.input[3], body.input[5]],
+    });
+    expect(withoutCarriedReasoning({ messages: [] })).toEqual({
+      body: { messages: [] },
+      removed: 0,
+    });
+  });
+  test("a reasoning item sent twice in one request is counted as a repeat, a clean request as none", () => {
+    const item = { type: "reasoning", id: "rs_1", encrypted_content: "x" };
+    const call = { type: "function_call", call_id: "call_1", name: "search" };
+    expect(carriedReasoning({ input: [item, call] })).toEqual({
+      items: 1,
+      duplicates: 0,
+    });
+    // The 12 Dec double-send: the step's reasoning put back again before its call.
+    expect(carriedReasoning({ input: [item, { ...item }, call] })).toEqual({
+      items: 2,
+      duplicates: 1,
+    });
+    // The same encrypted content under another id is the same reasoning.
+    expect(
+      carriedReasoning({ input: [item, { ...item, id: "rs_9" }] }).duplicates,
+    ).toBe(1);
+    expect(carriedReasoning({ messages: [] })).toEqual({
+      items: 0,
+      duplicates: 0,
+    });
+  });
 });
 
 // Each wrong-file case starts a fresh process.
@@ -298,6 +368,20 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     expect(code).not.toBe(0);
     expect(said).toContain(
       "routes.anthropic-api.cache.marks must say where the marks go",
+    );
+  });
+
+  test("a try after a refusal that nobody has heard of", () => {
+    const { code, said } = loadWith((file) => {
+      const openai = file.routes["openai-api"] as unknown as {
+        refusals: { errors: { retry?: string[] }[] };
+      };
+      const first = openai.refusals.errors[0];
+      if (first) first.retry = ["as_sent", "louder"];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.openai-api.refusals.errors[0].retry must list",
     );
   });
 
