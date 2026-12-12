@@ -50,17 +50,22 @@ RESULT = '{"temp_c": 11, "conditions": "light rain"}'
 
 @pytest.fixture
 def app_for(monkeypatch, tmp_path):
-    """The harness's app, started as its container starts it, with `environment`'s provider."""
+    """The harness's app, started as its container starts it, with `environment`'s provider.
 
-    def build(environment):
+    `server` names the machine it runs on: another name is another replica, with a disk of its own
+    and nothing in memory from the first."""
+
+    def build(environment, server="one"):
         for name, value in environment.items():
             if name.startswith("ANTHROPIC_"):
                 monkeypatch.setenv(name, value)
         monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
         monkeypatch.delenv("ENABLE_TOOL_SEARCH", raising=False)
         monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "0")
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
+        home = tmp_path if server == "one" else tmp_path / server
+        home.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
         from src import main
 
@@ -69,13 +74,13 @@ def app_for(monkeypatch, tmp_path):
     return build
 
 
-def turn(client, thread_id, messages, model="claude-opus-5-5"):
-    """One turn on the model endpoint, carried as the server carries it: run, apply the events,
-    answer the calls left, run again. The thread after it."""
+def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model"):
+    """One turn, carried as the server carries it: run, apply the events, answer the calls left,
+    run again. The thread after it. On the model endpoint unless `path` says the full Bot's."""
     thread = messages
     for step in range(6):
         response = client.post(
-            "/model",
+            path,
             headers=HEADERS,
             json={
                 "threadId": thread_id,
@@ -142,10 +147,83 @@ def test_every_step_and_the_next_turn_send_claudes_thinking_back(app_for):
     assert all("openbot.reasoning" not in json.dumps(r["body"]) for r in requests)
 
 
+@pytest.mark.parametrize("path", ["/model", "/"])
+def test_the_next_turn_on_another_server_sends_claudes_thinking_back(app_for, path):
+    """The person's next message reaches another replica (or the same one, restarted), which has
+    neither the first's disk nor its memory: only the thread, as the server sends it back. The turn
+    still goes on in Claude Code's own session, every step's thinking with it, signed as Claude
+    wrote it, after the first turn's messages exactly as they were sent."""
+    with fake_reasoning_provider() as (base, requests):
+        environment = reasoning_environment("anthropic", base)
+        with TestClient(app_for(environment, server="one")) as client:
+            first = turn(client, "moved", [ASKED], path=path)
+        with TestClient(app_for(environment, server="two")) as client:
+            turn(client, "moved", [*first, FOLLOW_UP], path=path)
+    assert [r.get("refused") for r in requests if r.get("refused")] == []
+    assert [sent_back(r) for r in requests] == [
+        [],
+        ["sig-1"],
+        ["sig-1", "sig-2"],
+        ["sig-1", "sig-2", "sig-3"],
+    ]
+    first_turn = plain(requests[2]["body"]["messages"])
+    second_turn = plain(requests[3]["body"]["messages"])
+    assert second_turn[: len(first_turn)] == first_turn
+    assert "And tomorrow?" in json.dumps(second_turn[len(first_turn) :])
+    # The thread holds it the AG-UI way: on the turn's last message, in the step's own value, which
+    # still reads as that step's reasoning to any engine.
+    last = [m for m in first if m.get("role") == "assistant"][-1]
+    value = read_artefact(last.get("encryptedValue"))
+    assert value["family"] == "anthropic" and [label(p.get("signature")) for p in value["parts"] if p["type"] == "thinking"] == ["sig-3"]
+    assert value["session"]["turn"] == 0
+
+
+def sessionless(thread):
+    """The thread as a caller that keeps no values sends it back."""
+    return [{k: v for k, v in m.items() if k != "encryptedValue"} for m in thread]
+
+
+def test_the_same_server_goes_on_when_the_caller_sends_no_values(app_for):
+    """A caller that drops the values still gets the next turn in the session where the process
+    that ran the first one takes it: it keeps what it sent."""
+    with fake_reasoning_provider() as (base, requests):
+        with TestClient(app_for(reasoning_environment("anthropic", base))) as client:
+            first = turn(client, "dropped", [ASKED])
+            turn(client, "dropped", [*sessionless(first), FOLLOW_UP])
+    assert sent_back(requests[-1]) == ["sig-1", "sig-2", "sig-3"]
+
+
+def tampered(thread):
+    """The thread with its last message's session part changed after it was signed."""
+    changed = json.loads(json.dumps(thread))
+    last = [m for m in changed if m.get("role") == "assistant"][-1]
+    value = json.loads(last["encryptedValue"])
+    value["session"]["data"] = value["session"]["data"][:-8] + "AAAAAAA="
+    last["encryptedValue"] = json.dumps(value)
+    return changed
+
+
+@pytest.mark.parametrize("how", ["changed", "another thread's"])
+def test_a_session_this_harness_did_not_write_for_the_thread_is_replayed(app_for, how):
+    """Claude Code is only ever handed a transcript this harness wrote, for this thread: a changed
+    part, or one signed for another thread, is replayed from the thread as before."""
+    with fake_reasoning_provider() as (base, requests):
+        environment = reasoning_environment("anthropic", base)
+        with TestClient(app_for(environment, server="one")) as client:
+            first = turn(client, "written", [ASKED])
+        thread_id = "written" if how == "changed" else "another"
+        sent = tampered(first) if how == "changed" else first
+        with TestClient(app_for(environment, server="two")) as client:
+            turn(client, thread_id, [*sent, FOLLOW_UP])
+    last = requests[-1]["body"]["messages"]
+    assert assistant_steps(requests[-1]["body"]) == []
+    assert "Continue this conversation" in json.dumps(last)
+
+
 def test_a_turn_after_an_edit_is_replayed_from_the_thread(app_for):
     """The session goes on only while it holds the thread. A person who edits an earlier message
     gets a turn answered from the thread as it now is, never from a session that holds the old
-    words; so does a turn that reaches another process."""
+    words."""
     with fake_reasoning_provider() as (base, requests):
         with TestClient(app_for(reasoning_environment("anthropic", base))) as client:
             first = turn(client, "edited", [ASKED])

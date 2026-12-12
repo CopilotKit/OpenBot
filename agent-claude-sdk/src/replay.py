@@ -875,11 +875,19 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
         else None
     )
     # A new turn goes on in the Claude Code session the last one ended in, where that session still
-    # holds this thread: every step's thinking and the cached prefix with it (`session.py`). Not the
-    # retry after a turn refused as too long, which is replayed with every result cut.
-    resumed = None if fit_results else adapter._sessions.resume(thread, input_data.messages, model_only, options.model)
-    if resumed is not None:
-        options.resume = resumed[0]
+    # holds this thread: every step's thinking and the cached prefix with it. The thread carries the
+    # session, so any process can (`session.py`). Not the retry after a turn refused as too long,
+    # which is replayed with every result cut.
+    session_id, resumed, store = adapter._sessions.resume(
+        thread, input_data.messages, model_only, options.model, replay=fit_results
+    )
+    if session_id is not None:
+        options.resume = session_id
+    # The SDK mirrors what Claude Code writes to the store, and lays a resumed session out from it.
+    options.session_store = store
+    turn = adapter._turns.get(thread)
+    if turn is not None:
+        turn.transcript = store
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)
     adapter._workers[thread] = {
@@ -897,7 +905,7 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
             "session_id": thread,
             "message": {
                 "role": "user",
-                "content": resumed[1]
+                "content": resumed
                 if resumed is not None
                 else conversation_content(
                     input_data.messages,

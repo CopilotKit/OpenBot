@@ -531,6 +531,8 @@ class _Turn:
     reasoning: dict[str, str] = field(default_factory=dict)
     # The Claude Code session the turn ended in, once it ended cleanly (session.py).
     session_id: str | None = None
+    # The query's session store: the session the thread carried, and what the turn adds to it.
+    transcript: object = None
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -1445,15 +1447,23 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 and event.tool_call_id in turn.offered
             ):
                 turn.ended.add(event.tool_call_id)
-            event = self._keep_reasoning(
-                self._keep_failures(self._keep_saved_results(event, turn), turn), turn
-            )
+            event = self._keep_failures(self._keep_saved_results(event, turn), turn)
             if event.type == EventType.MESSAGES_SNAPSHOT and turn.session_id:
-                # What the session the turn ended in holds: the thread as this snapshot leaves it.
-                self._sessions.ended(
-                    input_data.thread_id, turn.session_id, event.messages, self._model_only
+                # What the turn added to the session it ended in goes out with its last messages,
+                # with the thread this snapshot leaves, so whichever process takes the next turn
+                # goes on in it (session.py).
+                turn.reasoning.update(
+                    self._sessions.ended(
+                        input_data.thread_id,
+                        turn.session_id,
+                        turn.transcript,
+                        event.messages,
+                        self._model_only,
+                        turn.reasoning,
+                        turn.model,
+                    )
                 )
-            await turn.queue.put(event)
+            await turn.queue.put(self._keep_reasoning(event, turn))
 
     async def run(self, input_data):
         # Instructions and data apart before anything reads the run. See `as_sent_to_model`.

@@ -23,41 +23,72 @@ WHAT CHANGES. Two things.
    and every earlier request's prefix, cached. Anthropic: "You have nothing to change if ... Claude
    Code ... manages your conversation history"
    (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks).
-   Only where that session is this thread: this process ran it to the end of its turn, and the
-   thread still starts with exactly what it held (`fingerprint`). Anything else (another process,
-   an edited or regenerated message, a turn that ended on an error or waiting on a call) is
-   replayed as before.
+   Only where that session is this thread: the thread still starts with exactly what the session
+   held when its last turn ended (`fingerprint`). Anything else (an edited or regenerated message,
+   a turn that ended on an error or waiting on a call) is replayed as before.
+
+WHICHEVER SERVER TAKES THE TURN. Claude Code keeps a session's transcript on the disk of the machine
+that ran it, so a turn that reached another replica, or a restarted one, had no session to go on in
+and was replayed: none of the thinking, none of the cache. The Agent SDK's way to "resume across
+hosts" is a `SessionStore`: the SDK mirrors every transcript entry Claude Code writes to the store's
+`append`, and on `resume` reads them back with `load` and lays them out for Claude Code before it
+starts (https://code.claude.com/docs/en/agent-sdk/session-storage). The store here is the thread,
+the AG-UI way: the entries a turn added (`TranscriptStore`) go out with the turn's last message, in
+the `session` field of its value, and come back with the thread on the next run, whichever process
+takes it. OpenBot keeps every message's value with the thread for every Bot, so nothing here needs a
+store of its own. Each part is compressed, signed with a key only this harness's replicas hold
+(`MANAGED_AGENT_TOKEN`) and bound to the thread, so only a transcript this harness wrote for this
+thread is ever handed to Claude Code; anything else is replayed.
 
 WHY NOT A SESSION BUILT FROM THE THREAD. Tried and measured live on Claude Opus 5.5 on 11 Dec 2026:
-the Agent SDK resumes such a session (`session_store`), and every thinking block in it came back
-`thinking_dropped`, `prefix_binding_mismatch`, 18 of 18. Claude Code opens each query with its own
-preamble (the environment, the model, the date) after the first prompt, and a session written from
-outside it cannot say it as Claude Code did, so every block's prefix differs. Sending blocks the API
-then drops buys nothing. Carrying thinking across processes needs Claude Code's own transcript kept
-beside the thread (a `SessionStore` the server holds, the SDK's way to "resume across hosts").
+the Agent SDK resumes such a session, and every thinking block in it came back `thinking_dropped`,
+`prefix_binding_mismatch`, 18 of 18. Claude Code opens each query with its own preamble (the
+environment, the model, the date) after the first prompt, and a session written from outside it
+cannot say it as Claude Code did, so every block's prefix differs. Claude Code's own entries, carried
+whole, say it exactly as it did.
 """
 
+import base64
 import hashlib
+import hmac
 import json
+import logging
+import math
 import os
+import secrets
 import sys
+import zlib
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # The modules every Python harness shares: beside this harness in the repository, at /shared in the
 # image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from reasoning_carry import artefact, family_for, route_at  # noqa: E402
+from reasoning_carry import REASONING_FORMAT, artefact, family_for, read_artefact, route_at  # noqa: E402
 
 from .replay import HISTORY_ENDS, _entry_blocks, _read_as_a_command, conversation_rows  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 # Switches that move Claude Code off Anthropic's Messages API (code.claude.com/docs/en/env-vars).
 _OTHER_CLOUDS = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 
-# How many threads' sessions one process remembers to resume. Claude Code keeps each session's
-# transcript on disk itself, as it always has; this is only which session each thread ended in.
-KEPT_THREADS = 2000
+# The most one message's value holds of a transcript, as base64. OpenBot keeps a value up to 1 MiB
+# and none past it; the step's own reasoning and the fields around it fit in what is left. A turn
+# whose entries need more parts than it has messages is not carried, and its next turn is replayed.
+PART_CHARS = 512 * 1024
+
+# The values this process sent, kept for a caller that does not return them: a turn this process
+# takes again still goes on in its session. A run resumed from the store leaves no transcript on
+# this disk, so these are the only copy here. Bounded by size, the threads used longest ago let go.
+REMEMBERED_BYTES = 64 * 1024 * 1024
+
+# What a signature is over, so a value signed for one purpose is never read as another.
+_PURPOSE = b"openbot.claude-code-session/1"
+# Signs this process's values when no server token is set (a test, a script): only this process
+# then reads them back.
+_PROCESS_KEY = secrets.token_bytes(32)
 
 
 def thinking_family(model):
@@ -162,53 +193,242 @@ def fingerprint(rows):
     return [one(row) for row in rows]
 
 
+def held_digest(rows):
+    """One short value for the thread's rows a session holds (`fingerprint`)."""
+    return hashlib.sha256(json.dumps(fingerprint(rows)).encode()).hexdigest()
+
+
+class TranscriptStore:
+    """The Agent SDK's `SessionStore` for one query (https://code.claude.com/docs/en/agent-sdk/session-storage).
+
+    `load` hands the SDK the transcript the thread carried, which it lays out for Claude Code to
+    resume. `append` takes each batch of entries Claude Code writes from then on, which the SDK
+    flushes before it passes on the turn's result: what the turn added, for its last message.
+
+    Subagent transcripts (a `subpath`) are not kept: this harness gives Claude Code no agent tool.
+    """
+
+    def __init__(self, loaded=None, turn=0, before=()):
+        # The transcript the thread carried, by session id.
+        self._loaded = dict(loaded or {})
+        # The turns the session has ended so far: this query's is the next one.
+        self.turn = turn
+        # The thread's message ids when the query started: every other message is this turn's.
+        self.before = frozenset(before)
+        self._added = {}
+        self._seen = set()
+
+    async def append(self, key, entries):
+        if key.get("subpath"):
+            return
+        added = self._added.setdefault(key["session_id"], [])
+        for entry in entries:
+            # A batch the SDK sends again after a failed write may repeat entries already kept.
+            uuid = entry.get("uuid") if isinstance(entry, dict) else None
+            if uuid:
+                if uuid in self._seen:
+                    continue
+                self._seen.add(uuid)
+            added.append(entry)
+
+    async def load(self, key):
+        if key.get("subpath"):
+            return None
+        entries = self._loaded.get(key.get("session_id"))
+        return list(entries) if entries else None
+
+    def added(self, session_id):
+        """Every entry Claude Code wrote to `session_id` in this query, in order."""
+        return list(self._added.get(session_id, ()))
+
+
+def _signing_key():
+    """The key a part is signed with: one every replica of this harness holds and a caller doesn't
+    know, the token the server reaches it with. Without one, this process's own."""
+    token = (os.environ.get("MANAGED_AGENT_TOKEN") or "").strip()
+    if not token:
+        return _PROCESS_KEY
+    return hmac.new(token.encode("utf-8"), _PURPOSE, hashlib.sha256).digest()
+
+
+_SIGNED = ("id", "turn", "part", "parts", "rows", "held", "data")
+
+
+def _signature(thread_id, part):
+    signed = json.dumps([thread_id, *(part.get(name) for name in _SIGNED)], separators=(",", ":"))
+    return hmac.new(_signing_key(), signed.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def session_parts(thread_id, session_id, turn, entries, rows, targets):
+    """The turn's entries as signed parts, one for each of the last of `targets` (the turn's
+    messages, in order) it needs, by message id; or {} where they don't fit."""
+    if not entries or not targets:
+        return {}
+    data = base64.b64encode(zlib.compress(json.dumps(entries, separators=(",", ":")).encode("utf-8"), 9)).decode("ascii")
+    count = max(1, math.ceil(len(data) / PART_CHARS))
+    if count > len(targets):
+        logger.warning(
+            "A turn's Claude Code transcript (%s characters) does not fit its %s messages; the next turn is replayed",
+            len(data),
+            len(targets),
+        )
+        return {}
+    size = math.ceil(len(data) / count)
+    parts = {}
+    for at, message_id in enumerate(targets[-count:]):
+        part = {
+            "id": session_id,
+            "turn": turn,
+            "part": at,
+            "parts": count,
+            "rows": len(rows),
+            "held": held_digest(rows),
+            "data": data[at * size : (at + 1) * size],
+        }
+        part["mac"] = _signature(thread_id, part)
+        parts[message_id] = part
+    return parts
+
+
+def with_session(value, model, part):
+    """A step's value with a part of the session in it: its reasoning as it was, and `session`.
+
+    In OpenBot's one format, so every engine still reads the step's reasoning from it, and an
+    engine that knows nothing of `session` passes over it."""
+    parsed = read_artefact(value) or {"format": REASONING_FORMAT, "family": "anthropic", "model": model or "", "parts": []}
+    return json.dumps({**parsed, "session": part}, ensure_ascii=False, separators=(",", ":"))
+
+
+def _session_part(thread_id, value):
+    """The signed session part in a value, verified; None for anything else."""
+    parsed = read_artefact(value)
+    part = parsed.get("session") if parsed else None
+    if not isinstance(part, dict) or not isinstance(part.get("mac"), str):
+        return None
+    if not isinstance(part.get("data"), str) or not isinstance(part.get("id"), str):
+        return None
+    if not all(isinstance(part.get(name), int) for name in ("turn", "part", "parts", "rows")):
+        return None
+    if not hmac.compare_digest(part["mac"], _signature(thread_id, part)):
+        return None
+    return part
+
+
 @dataclass
-class KeptSession:
-    """The Claude Code session a thread's last turn ended in, and the thread's rows it holds."""
+class Carried:
+    """The Claude Code session a thread carries: its entries, the turns it ended and what it held."""
 
     session_id: str
-    held: list
+    turn: int
+    rows: int
+    held: str
+    entries: list = field(default_factory=list)
+
+
+def carried_session(thread_id, messages, remembered=None):
+    """The session the thread's latest carried turn ended in, whole from its first turn, or None.
+
+    Read from each step's value, or, for a message whose value the caller didn't send back, the one
+    this process sent (`remembered`). Only parts signed for this thread; only a session every one of
+    whose turns is all there."""
+    remembered = remembered or {}
+    found = []
+    for message in messages:
+        if getattr(message, "role", None) != "assistant":
+            continue
+        part = _session_part(thread_id, getattr(message, "encrypted_value", None)) or _session_part(
+            thread_id, remembered.get(message.id)
+        )
+        if part is not None:
+            found.append(part)
+    if not found:
+        return None
+    session_id = found[-1]["id"]
+    turns = {}
+    for part in found:
+        if part["id"] == session_id:
+            turns.setdefault(part["turn"], {})[part["part"]] = part
+    last = max(turns)
+    entries = []
+    for turn in range(last + 1):
+        parts = turns.get(turn)
+        if not parts:
+            return None
+        count = next(iter(parts.values()))["parts"]
+        if sorted(parts) != list(range(count)) or any(p["parts"] != count for p in parts.values()):
+            return None
+        try:
+            data = "".join(parts[at]["data"] for at in range(count))
+            entries.extend(json.loads(zlib.decompress(base64.b64decode(data, validate=True))))
+        except (ValueError, zlib.error):
+            return None
+    end = turns[last][0]
+    return Carried(session_id, last, end["rows"], end.get("held") or "", entries)
 
 
 class Sessions:
-    """Which Claude Code session each thread's last turn ended in, in this process."""
+    """Where a thread's next turn goes on: the Claude Code session its thread carries."""
 
     def __init__(self):
-        self._kept = OrderedDict()
+        # The session values this process sent, by thread, then by message (`REMEMBERED_BYTES`).
+        self._remembered = OrderedDict()
+        self._remembered_bytes = 0
 
-    def ended(self, thread_id, session_id, messages, model_only):
-        """A turn of `thread_id` ended cleanly in `session_id`, holding `messages`."""
-        if not thread_id or not session_id:
+    def remember(self, thread_id, values):
+        """Keep the session values a turn of `thread_id` sent, by message id."""
+        if not thread_id or not values:
             return
-        self._kept[thread_id] = KeptSession(session_id, fingerprint(conversation_rows(messages, model_only)))
-        self._kept.move_to_end(thread_id)
-        while len(self._kept) > KEPT_THREADS:
-            self._kept.popitem(last=False)
+        kept = self._remembered.pop(thread_id, {})
+        self._remembered_bytes -= sum(len(value) for value in kept.values())
+        kept.update(values)
+        self._remembered[thread_id] = kept
+        self._remembered_bytes += sum(len(value) for value in kept.values())
+        while self._remembered_bytes > REMEMBERED_BYTES and len(self._remembered) > 1:
+            _, oldest = self._remembered.popitem(last=False)
+            self._remembered_bytes -= sum(len(value) for value in oldest.values())
 
-    def forget(self, thread_id):
-        self._kept.pop(thread_id, None)
-
-    def resume(self, thread_id, messages, model_only, model):
-        """`(session_id, prompt)` for a new query that goes on with this thread's own session, or
-        None to replay the thread as before.
+    def resume(self, thread_id, messages, model_only, model, replay=False):
+        """`(session_id, prompt, store)` for a new query that goes on with this thread's own
+        session, or `(None, None, store)` to replay the thread as before (always, with `replay`).
+        Either way `store` is the query's `TranscriptStore`, which keeps what the turn adds.
 
         Only on a route that carries Claude's thinking, only where the session holds exactly the
         thread up to now, and only for what the person (or the conversation's own system rows) said
         since: a call's result goes on in the query that asked for it, or is replayed.
         """
-        # Taken, whatever is decided: a query that goes on with it adds to it, and only a turn that
-        # ends cleanly says again which session holds the thread (`ended`).
-        kept = self._kept.pop(thread_id, None)
-        if kept is None or thinking_family(model) is None:
-            return None
+        before = [message.id for message in messages]
+        fresh = TranscriptStore(before=before)
+        if replay or thinking_family(model) is None:
+            return None, None, fresh
+        carried = carried_session(thread_id, messages, self._remembered.get(thread_id))
+        if carried is None:
+            return None, None, fresh
         rows = conversation_rows(messages, model_only)
-        held = len(kept.held)
-        if fingerprint(rows[:held]) != kept.held:
-            return None
-        since = rows[held:]
+        if len(rows) < carried.rows or held_digest(rows[: carried.rows]) != carried.held:
+            return None, None, fresh
+        since = rows[carried.rows :]
         if not any(row.role == "user" for row in since) or any(row.role not in ("user", "system") for row in since):
-            return None
+            return None, None, fresh
         prompt = [block for row in since for block in _entry_blocks(row, strict=model_only)]
         if _read_as_a_command(prompt[-1]):
             prompt.append({"type": "text", "text": HISTORY_ENDS})
-        return kept.session_id, prompt
+        store = TranscriptStore({carried.session_id: carried.entries}, carried.turn + 1, before)
+        return carried.session_id, prompt, store
+
+    def ended(self, thread_id, session_id, store, messages, model_only, values, model):
+        """A turn of `thread_id` on `model` ended cleanly in `session_id`, its thread now `messages`
+        (the turn's closing snapshot). `values` holds each of its steps' values, by message id. The
+        values of the turn's last messages, each with a part of what the turn added to the session,
+        by message id."""
+        if not thread_id or not session_id or store is None:
+            return {}
+        targets = [
+            message.id
+            for message in messages
+            if getattr(message, "role", None) == "assistant" and message.id not in store.before
+        ]
+        rows = conversation_rows(messages, model_only)
+        parts = session_parts(thread_id, session_id, store.turn, store.added(session_id), rows, targets)
+        changed = {message_id: with_session(values.get(message_id), model, part) for message_id, part in parts.items()}
+        self.remember(thread_id, changed)
+        return changed
