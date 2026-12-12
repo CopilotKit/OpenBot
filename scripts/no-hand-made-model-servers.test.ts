@@ -165,7 +165,19 @@ export function lenientStarts(source: string): string[] {
 /** Every tracked source file that starts aimock or sets its strict header. */
 function aimockStarters(): string[] {
   const listed = Bun.spawnSync(
-    ["git", "ls-files", "-z", "--", "*.py", "*.ts", "*.tsx", "*.mts", "*.js", "*.mjs", "*.sh"],
+    [
+      "git",
+      "ls-files",
+      "-z",
+      "--",
+      "*.py",
+      "*.ts",
+      "*.tsx",
+      "*.mts",
+      "*.js",
+      "*.mjs",
+      "*.sh",
+    ],
     { cwd: ROOT },
   );
   return listed.stdout
@@ -187,27 +199,40 @@ describe("every aimock a test starts is strict", () => {
   test("no file starts aimock leniently", () => {
     const lenient = Object.fromEntries(
       aimockStarters()
-        .map((file) => [file, lenientStarts(readFileSync(join(ROOT, file), "utf8"))])
+        .map((file) => [
+          file,
+          lenientStarts(readFileSync(join(ROOT, file), "utf8")),
+        ])
         .filter(([, found]) => found.length > 0),
     );
     expect(lenient).toEqual({});
   });
 
   test("the rule tells a strict start from a lenient one", () => {
-    expect(lenientStarts('const mock = new LLMock({ port: 0, strict: true });')).toEqual([]);
     expect(
-      lenientStarts('const mock = new LLMock({\n  host: "0.0.0.0",\n  strict: true,\n});'),
+      lenientStarts("const mock = new LLMock({ port: 0, strict: true });"),
     ).toEqual([]);
     expect(
       lenientStarts(
-        'const recorder = new LLMock({ port: 0 });\nrecorder.enableRecording({ providers });',
+        'const mock = new LLMock({\n  host: "0.0.0.0",\n  strict: true,\n});',
       ),
     ).toEqual([]);
-    expect(lenientStarts('[node, cli, "--fixtures", path, "--strict"]')).toEqual([]);
-    expect(lenientStarts('const mock = new LLMock({ host: "127.0.0.1", port: 0 } as never);')).toEqual(
-      ["line 1: new LLMock without strict: true"],
-    );
-    expect(lenientStarts('const mock = new LLMock({ port: 0, strict: false });')).toHaveLength(1);
+    expect(
+      lenientStarts(
+        "const recorder = new LLMock({ port: 0 });\nrecorder.enableRecording({ providers });",
+      ),
+    ).toEqual([]);
+    expect(
+      lenientStarts('[node, cli, "--fixtures", path, "--strict"]'),
+    ).toEqual([]);
+    expect(
+      lenientStarts(
+        'const mock = new LLMock({ host: "127.0.0.1", port: 0 } as never);',
+      ),
+    ).toEqual(["line 1: new LLMock without strict: true"]);
+    expect(
+      lenientStarts("const mock = new LLMock({ port: 0, strict: false });"),
+    ).toHaveLength(1);
     expect(lenientStarts('[node, cli, "--fixtures", path]')).toEqual([
       "aimock's command line without --strict",
     ]);
