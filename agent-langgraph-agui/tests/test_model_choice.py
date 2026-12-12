@@ -463,7 +463,8 @@ async def test_models_answers_the_plans_listing_in_the_servers_shape(plan, monke
         ],
     }
     [request] = plan.listings
-    assert request["query"] == {"client_version": "0.167.0"}
+    # The Codex release whose plan list carries GPT-6.3 Astra (it needs 0.177.0).
+    assert request["query"] == {"client_version": "0.177.3"}
     # The same credentials the plan's answers carry (`_ChatOpenAICodex._build_headers`).
     assert request["headers"]["authorization"] == "Bearer synthetic-access"
     assert request["headers"]["chatgpt-account-id"] == "synthetic-account"

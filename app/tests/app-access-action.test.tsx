@@ -80,6 +80,43 @@ afterEach(() => {
 
 type Sent = { method: string; url: string; body: unknown };
 
+const SHARED_USE_PATH = `${botPath("expenses")}/shared-use`;
+const SHARED_USE_REQUESTS_PATH =
+  "/api/v2/organizations/default/shared-use-requests";
+
+/** The Bot's shared-use read: Gmail on the shared account, reaching more than an admin approved. */
+function sharedUse(pending: boolean) {
+  return {
+    apps: [
+      {
+        serverId: "composio-gmail",
+        title: "Gmail",
+        approval: { audience: "owner", outsideInput: false, members: [] },
+        needed: { audience: "team", outsideInput: false, members: [] },
+        covered: false,
+      },
+    ],
+    pending: pending
+      ? [
+          {
+            id: "sur_0",
+            botId: "expenses",
+            botName: "Expenses",
+            ownerUserId: "usr_me",
+            serverId: "composio-gmail",
+            title: "Gmail",
+            proposed: { audience: "team", outsideInput: false, members: [] },
+            current: { audience: "owner", outsideInput: false, members: [] },
+            reason: "refused_call",
+            requestedBy: "usr_me",
+            status: "pending",
+            createdAt: "2026-12-11T09:00:00.000Z",
+          },
+        ]
+      : [],
+  };
+}
+
 function mounted(
   access: AppAccess,
   answer?: { status: number; body: unknown },
@@ -101,6 +138,10 @@ function mounted(
      * that pins Request access pins it locked down.
      */
     open?: { owner: boolean };
+    /** The Bot is the person's own, locked down: for the shared account's Request approval. */
+    owner?: boolean;
+    /** What the Bot's shared-use read answers: its shared apps and the requests still waiting. */
+    sharedUse?: unknown;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -134,6 +175,18 @@ function mounted(
       return Response.json({
         bot: { id: "expenses", name: "Expenses", mine: options.open.owner },
       });
+    if (options.owner !== undefined && url === botPath("expenses"))
+      return Response.json({
+        bot: { id: "expenses", name: "Expenses", mine: options.owner },
+      });
+    if (options.sharedUse && url === SHARED_USE_PATH) {
+      if (method === "GET") return Response.json(options.sharedUse);
+    }
+    if (url === SHARED_USE_REQUESTS_PATH && method === "POST")
+      return Response.json(
+        { sharedUseRequest: { id: "sur_1" } },
+        { status: 201 },
+      );
     if (options.admin && url === ME_PATH)
       return meResponse({ user: { id: "usr_admin", role: "admin" } });
     if (options.personal && url === DEPLOYMENT_PATH)
@@ -667,15 +720,63 @@ test("a Reconnect on the owner's account offers nothing: only the owner can reco
   expect(view.queryByRole("link")).toBeNull();
 });
 
-test("a Shared app waiting on an admin's approval offers nothing: the refused call already asked", async () => {
-  const { view } = mounted(
-    appAccess({
-      state: "shared_not_approved",
-      account: "shared",
-    }),
+/*
+ * A SHARED ACCOUNT REACHING MORE THAN AN ADMIN APPROVED. The Bot's owner asks for the approval with
+ * one press, as Microsoft 365's Request on a blocked agent does; the request names the Bot and the
+ * app and the server works out what to propose. Nothing is asked until they press, and somebody who
+ * doesn't own the Bot is offered nothing: only its owner can ask.
+ */
+test("a Shared app reaching more than approved offers its owner Request approval, which asks only when pressed", async () => {
+  const { view, sent } = mounted(
+    appAccess({ state: "shared_not_approved", account: "shared" }),
+    undefined,
+    { owner: true, sharedUse: sharedUse(false) },
   );
+  const press = await view.findByRole("button", {
+    name: "Request approval for Gmail",
+  });
+  expect(sent.some((call) => call.method === "POST")).toBe(false);
+  fireEvent.click(press);
+  await waitFor(() =>
+    expect(sent.filter((call) => call.method === "POST")).toEqual([
+      {
+        method: "POST",
+        url: SHARED_USE_REQUESTS_PATH,
+        body: {
+          botId: "expenses",
+          serverId: "composio-gmail",
+          reason: "publish",
+        },
+      },
+    ]),
+  );
+});
+
+test("a Shared app already asked for says it waits for an admin, with nothing to press", async () => {
+  const { view } = mounted(
+    appAccess({ state: "shared_not_approved", account: "shared" }),
+    undefined,
+    { owner: true, sharedUse: sharedUse(true) },
+  );
+  expect((await view.findByRole("status")).textContent).toContain(
+    "Waiting for an admin to approve",
+  );
+  expect(view.queryByRole("button")).toBeNull();
+});
+
+test("a Shared app reaching more than approved offers nothing on somebody else's Bot", async () => {
+  const { view, sent } = mounted(
+    appAccess({ state: "shared_not_approved", account: "shared" }),
+    undefined,
+    { owner: false, sharedUse: sharedUse(false) },
+  );
+  await waitFor(() =>
+    expect(sent.some((call) => call.url === botPath("expenses"))).toBe(true),
+  );
+  await settleReactWork();
   await view.findByText(/Only an admin can approve it/);
   expect(view.queryByRole("button")).toBeNull();
+  expect(sent.some((call) => call.url === SHARED_USE_PATH)).toBe(false);
 });
 
 test("ready on somebody else's Team Bot, on its owner's account, offers nothing to press", async () => {
