@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recorded } from "../../../shared/aimock-recorded";
+import { samplingToDrop } from "../../../shared/model-call-policy";
 import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
 import { normalizeChatCompletionChunk } from "./tool-call-index";
 
@@ -1825,6 +1826,20 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(markedRequests).toEqual([true, false, false, false, false]);
     expect(said.at(-1)).toBe("All read.");
   }, 60_000);
+
+  /*
+   * Claude 4.7 and later refuse `temperature`, `top_p` and `top_k` with a 400, and a framework can
+   * send one on its own (Agno sent 0.7 on every call, 12 Dec 2026). This Bot sets none, and the AI
+   * SDK sends none it isn't given; every step of a job is judged by the shared model-call table.
+   */
+  for (const model of ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-6"])
+    test(`${model}: no step of a job sends a sampling setting the model refuses`, async () => {
+      const { sent, said } = await runJob({ model, steps: 2 });
+      expect(said.at(-1)).toBe("All read.");
+      expect(sent.length).toBeGreaterThan(0);
+      for (const request of sent)
+        expect(samplingToDrop(model, request.body)).toEqual([]);
+    }, 60_000);
 
   /*
    * Anthropic's own answers to this very job, recorded from its API once
