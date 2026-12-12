@@ -252,8 +252,11 @@ describe("what every route says, once its extends are merged", () => {
       expect(MODEL_CALL_ROUTES[id].tools.off_step).toBe("keep_and_refuse");
   });
 
-  test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
-    expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
+  test("the ChatGPT plan takes WebSocket continuation, checked live, one response per connection as Codex sends it", () => {
+    const continuation = MODEL_CALL_ROUTES["chatgpt-plan"].continuation;
+    expect(continuation?.verified).toBe(true);
+    // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
+    expect(continuation?.max_in_flight).toBe(1);
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
