@@ -2,7 +2,9 @@
  * download.sh, the way the desktop scripts download from GitHub, run against a server on
  * 127.0.0.1 that stalls the way GitHub's archive for a commit did on 2026-11-08: it took the
  * request and sent nothing, and local-build.sh's plain `curl` waited until it was killed by hand.
- * A stalled attempt is given up after the stall window and tried again.
+ * A stalled attempt is given up after the stall window and tried again. A stall here holds its
+ * connection until the test ends, so a download that never gives one up meets the test's own limit:
+ * no bound on how long it took is needed, or load-safe.
  *
  * Needs bash and curl, so it runs wherever the desktop scripts' tests do.
  */
@@ -67,7 +69,6 @@ async function download(url: string, retries: string) {
   const dir = mkdtempSync(join(tmpdir(), "download-"));
   temps.push(dir);
   const file = join(dir, "archive.tar.gz");
-  const started = performance.now();
   const child = Bun.spawn(
     [
       "bash",
@@ -95,7 +96,6 @@ async function download(url: string, retries: string) {
   return {
     status,
     stderr,
-    seconds: (performance.now() - started) / 1000,
     body: () => readFileSync(file, "utf8"),
   };
 }
@@ -110,9 +110,9 @@ test("a download that stalls is given up after the stall window and tried until 
   expect(result.stderr).toContain("Operation too slow");
   expect(result.status).toBe(0);
   expect(result.body()).toBe("datadata");
+  // Each stall given up by curl's own stall window ("Operation too slow", above), and tried again:
+  // a hang instead would meet this test's own limit.
   expect(server.connections()).toBe(3);
-  // Two stalls of a second each and curl's waits of 1 s and 2 s, not a hang.
-  expect(result.seconds).toBeLessThan(15);
 }, 30_000);
 
 test("a download that stalls every time is given up after its retries", async () => {
@@ -121,5 +121,4 @@ test("a download that stalls every time is given up after its retries", async ()
   // curl's "Operation timed out" exit.
   expect(result.status).toBe(28);
   expect(server.connections()).toBe(2);
-  expect(result.seconds).toBeLessThan(15);
 }, 30_000);

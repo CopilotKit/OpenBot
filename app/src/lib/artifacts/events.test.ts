@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test";
 import { watchArtifactEvents } from "./events";
 
 /**
@@ -15,6 +15,12 @@ let server: ReturnType<typeof Bun.serve>;
 /** When each handshake reached the server, in milliseconds since the test began. */
 let handshakes: number[] = [];
 let began = 0;
+/** Settled by the next handshake to reach the server. */
+let reached: (() => void) | undefined;
+const nextHandshake = () =>
+  new Promise<void>((resolve) => {
+    reached = resolve;
+  });
 
 beforeAll(() => {
   server = Bun.serve({
@@ -22,6 +28,7 @@ beforeAll(() => {
     port: 0,
     fetch() {
       handshakes.push(performance.now() - began);
+      reached?.();
       return new Response("Not found", { status: 404 });
     },
   });
@@ -91,9 +98,22 @@ describe("an artifact's socket that can't be opened", () => {
     const again = watch(null, { maxFailedHandshakes: 3 });
     await Bun.sleep(600);
     expect(handshakes).toHaveLength(3);
-    // The first try of the new watch is at once, not after the old one's longest wait.
-    expect(handshakes[0] ?? Infinity).toBeLessThan(100);
     again.stop();
+  });
+
+  test("the first try of a new watch is at once, not after any wait", async () => {
+    // With the clock held still no wait can come due, so a first try on a timer would never come
+    // and this test would meet its own limit.
+    jest.useFakeTimers();
+    try {
+      const arrived = nextHandshake();
+      const watching = watch(null, { maxFailedHandshakes: 3 });
+      await arrived;
+      expect(handshakes).toHaveLength(1);
+      watching.stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("closing the artifact stops it asking", async () => {

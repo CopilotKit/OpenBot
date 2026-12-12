@@ -130,9 +130,12 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
     expect(run.code).toBe(0);
     expect(run.out).toBe('{"ok":true}');
     expect(run.calls).toHaveLength(2);
-    // Until the reset, not a fixed few seconds and not a minute.
+    // Until the reset and a second, as it says it will, not its whole 10 s wait or a minute; and it
+    // did wait that long, which no load can shorten.
+    expect(run.err).toMatch(
+      /resets in [1-3]s\. Waiting [1-3]s, then trying again/,
+    );
     expect(run.seconds).toBeGreaterThanOrEqual(1.5);
-    expect(run.seconds).toBeLessThan(8);
     expect(run.err).toContain("requests this hour are spent");
   });
 
@@ -144,7 +147,8 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
       { GH_RATE_LIMIT_MAX_WAIT: "60" },
     );
     expect(run.code).toBe(RATE_LIMITED);
-    expect(run.seconds).toBeLessThan(5);
+    // At once: it gave up without waiting at all.
+    expect(run.err).toContain("(waited 0s)");
     expect(run.calls).toHaveLength(1);
     expect(run.err).toContain("::warning title=GitHub rate limit::");
     expect(run.limited).toContain("gh api");

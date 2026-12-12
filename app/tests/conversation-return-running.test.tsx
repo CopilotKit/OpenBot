@@ -95,6 +95,12 @@ function storedMessages(threadId: string): unknown[] {
 let workJoins: { cursor: string | null; replayed: number }[] = [];
 /** How many times each thread has been joined in the current test. */
 const joins = new Map<string, number>();
+/**
+ * A join of the work thread after its first (one made on coming back, as #2257 made) replays only
+ * once the test lets it, so the screen is read while such a join has not caught up.
+ */
+let laterReplay: Promise<void> = Promise.resolve();
+let releaseLaterReplay = () => {};
 
 const WORK_RESULT = "All 42 tests passed.";
 /** What the command tool answers, as the computer's runs it. */
@@ -311,13 +317,15 @@ async function gateway(
   send: (name: string, payload: unknown) => void,
 ) {
   const threadId = topic.replace(/^thread:/, "");
-  joins.set(threadId, (joins.get(threadId) ?? 0) + 1);
+  const nth = (joins.get(threadId) ?? 0) + 1;
+  joins.set(threadId, nth);
   if (threadId !== WORK_THREAD) {
     send("replay_complete", { latestEventId: null });
     send("stream_idle", { latestEventId: null });
     return;
   }
   await sleep(REPLAY_MS);
+  if (nth > 1) await laterReplay;
   const at =
     cursor === null
       ? -1
@@ -547,6 +555,9 @@ describe.skipIf(!asked)(
         test(`the command reads as running from the first frame, never interrupted, in ${engine}, ${theme}`, async () => {
           joins.clear();
           workJoins = [];
+          laterReplay = new Promise((resolve) => {
+            releaseLaterReplay = resolve;
+          });
           work.events = [...RUN_SO_FAR];
           work.finished = false;
           work.open.clear();
@@ -586,13 +597,12 @@ describe.skipIf(!asked)(
             );
             expect(misread).toEqual([]);
             expect(await words(page)).toContain("Running a command");
-            // From early on: within a frame or two of coming back, not only once a join caught up.
-            const running = frames.find((frame) =>
-              frame.text.includes("Running a command"),
-            );
-            expect(running?.at ?? Number.POSITIVE_INFINITY).toBeLessThan(
-              REPLAY_MS,
-            );
+            // While any join made on coming back is held from catching up: the screen says so
+            // without waiting for one.
+            expect(
+              frames.some((frame) => frame.text.includes("Running a command")),
+            ).toBe(true);
+            releaseLaterReplay();
 
             // The command finishes on the computer: its result and the reply come in, each once.
             finishWork();
@@ -613,6 +623,7 @@ describe.skipIf(!asked)(
               { cursor: "work-8", replayed: 0 },
             ]);
           } finally {
+            releaseLaterReplay();
             await page.close();
           }
         }, 90_000);
