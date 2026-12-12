@@ -48,13 +48,18 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
+import reasoning_wire
 
 # A call the thread brings back with no thought signature goes to Gemini 3 with Google's
 # placeholder. One it brings back with its signature goes with that (`_signed_calls`).
 gemini_signatures.install()
+# Each step's reasoning back to the model on every later step and turn: Claude's signed thinking
+# and the Responses API's encrypted items. CrewAI's clients send back only the latest step's, and
+# Claude's never on a step that called a tool. See reasoning_wire.py.
+reasoning_wire.setup("agent-crewai")
 
 import httpx  # noqa: E402
 
@@ -261,11 +266,18 @@ def _llm() -> LLM:
     an OpenAI-compatible server (`qwen/qwen3-8b`), answered every request for a tool in words. Named
     as a provider here, the client is CrewAI's own, and the model is sent exactly as the endpoint
     publishes it. A provider CrewAI has no client for still goes through LiteLLM.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is asked there from its first call,
+    not after Chat Completions refuses it, and so hands each step's reasoning back
+    (`reasoning_wire.py`); Chat Completions hands none back at all.
     """
     settings = bot_settings("agent-crewai")
     client = _CREWAI_CLIENTS.get(settings.provider)
     if client is None:
         return LLM(model=_model())
+    if client == "openai" and openai_api(settings.model) == "responses":
+        return LLM(model=settings.model, provider=client, api="responses")
     return LLM(model=settings.model, provider=client)
 
 
@@ -1219,6 +1231,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")

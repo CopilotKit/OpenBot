@@ -85,6 +85,9 @@ _this_run: ContextVar = ContextVar("this_run")
 
 
 def replay_budget(model_id: str) -> int:
+    # `openai/responses/<model>` is LiteLLM's name for the model on the Responses API; its window is
+    # the model's own.
+    model_id = model_id.replace("/responses/", "/", 1)
     try:
         window = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
