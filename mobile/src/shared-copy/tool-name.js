@@ -218,28 +218,6 @@ function vendorName(slug) {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
-var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
-var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
-var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
-var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
-  [ARTIFACT_COMMENTS_READ_TOOL]: [
-    "Read the comment threads people left on an artifact: each thread's comments, the version it was",
-    "left on, the text or element it points at, whether it is resolved, and whether it was sent to you.",
-    "Pass thread_id to read one thread. Open threads only unless status says otherwise."
-  ].join(" "),
-  [ARTIFACT_COMMENT_REPLY_TOOL]: [
-    "Reply in a comment thread on an artifact that a person sent to you. Your reply shows as yours, on",
-    "behalf of the person who sent it. Make the change they asked for first (artifact_edit and the other",
-    "artifact tools), then reply saying what you changed, in a sentence or two. Only threads sent to you",
-    "accept a reply."
-  ].join(" "),
-  [ARTIFACT_COMMENT_RESOLVE_TOOL]: [
-    "Resolve a comment thread on an artifact that a person sent to you, once what it asked for is done",
-    "or needs nothing. Reply first, so they see what you did. Never resolve a thread to tidy up feedback",
-    "you did not act on."
-  ].join(" ")
-};
-
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -6045,6 +6023,47 @@ function time2(params) {
 function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
+var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
+var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
+var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
+var ARTIFACT_COMMENT_TOOL = "openbot_artifact_comment";
+var ARTIFACT_COMMENT_TOOL_REF = `artifacts/${ARTIFACT_COMMENT_TOOL}`;
+var ARTIFACT_COMMENT_ACTIONS = ["start", "delete", "reopen"];
+var commentArtifactId = string2().trim().min(1).max(200).describe("The artifact's id.");
+var artifactCommentParameters = object({
+  action: _enum(ARTIFACT_COMMENT_ACTIONS).describe("start: leave a new comment on the artifact, shown as yours for the person. delete: delete one of the person's own comments (deleting a thread's only comment deletes the thread). reopen: open a resolved thread again."),
+  artifact_id: commentArtifactId,
+  body: string2().trim().min(1).max(4000).optional().describe("start only: the comment, as Markdown, in the person's words."),
+  quote: string2().trim().min(1).max(1000).optional().describe("start only: the exact words in the artifact the comment is about, copied character for character. Leave it out for a comment on the whole artifact."),
+  thread_id: string2().trim().min(1).max(200).optional().describe("delete and reopen: the thread's id, from artifact_comments_read."),
+  comment_id: string2().trim().min(1).max(200).optional().describe("delete only: the comment's id, from artifact_comments_read. Only a comment marked canDelete can be.")
+}).strict();
+var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
+  [ARTIFACT_COMMENTS_READ_TOOL]: [
+    "Read the comment threads people left on an artifact: each thread's comments, the version it was",
+    "left on, the text or element it points at, whether it is resolved, and whether it was sent to you.",
+    "Pass thread_id to read one thread. Open threads only unless status says otherwise."
+  ].join(" "),
+  [ARTIFACT_COMMENT_REPLY_TOOL]: [
+    "Reply in a comment thread on an artifact that a person sent to you. Your reply shows as yours, on",
+    "behalf of the person who sent it. Make the change they asked for first (artifact_edit and the other",
+    "artifact tools), then reply saying what you changed, in a sentence or two. Only threads sent to you",
+    "accept a reply."
+  ].join(" "),
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: [
+    "Resolve a comment thread on an artifact that a person sent to you, once what it asked for is done",
+    "or needs nothing. Reply first, so they see what you did. Never resolve a thread to tidy up feedback",
+    "you did not act on."
+  ].join(" "),
+  [ARTIFACT_COMMENT_TOOL]: [
+    "Comment on an artifact for the person you work for, as its comments panel does: start a new thread",
+    "(it shows as yours, for them), delete one of their own comments, or reopen a resolved thread. Use it",
+    "only when the person asks. Read the threads with artifact_comments_read first for a thread's or a",
+    "comment's id. OpenBot asks the person before anything changes, and a delete asks every time, so don't",
+    "ask them first. To answer a thread somebody sent you, use artifact_comment_reply."
+  ].join(" ")
+};
+
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
   "docx",
@@ -6069,6 +6088,7 @@ var ARTIFACT_RESTORE_TOOL = "artifact_restore";
 var ARTIFACT_EXPORT_TOOL = "artifact_export";
 var ARTIFACT_SHARE_TOOL = "artifact_share";
 var ARTIFACT_PIN_TOOL = "openbot_artifact_pin";
+var ARTIFACT_MANAGE_TOOL = "openbot_artifact_manage";
 var ARTIFACT_TOOLS = [
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
@@ -6081,7 +6101,8 @@ var ARTIFACT_TOOLS = [
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_SHARE_TOOL,
-  ARTIFACT_PIN_TOOL
+  ARTIFACT_PIN_TOOL,
+  ARTIFACT_MANAGE_TOOL
 ];
 var ARTIFACT_TOOL_NAMES = new Set(ARTIFACT_TOOLS);
 var ARTIFACT_WRITE_TOOLS = new Set([
@@ -6189,6 +6210,23 @@ var artifactShareParameters = object({
   })).max(50).optional().describe("People and teams to share it with."),
   remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses, team names or people's names to take off it. Their access ends at once.")
 });
+var ARTIFACT_MANAGE_ACTIONS = [
+  "delete",
+  "duplicate",
+  "request_access",
+  "requests",
+  "decline_request"
+];
+var artifactManageParameters = object({
+  action: _enum(ARTIFACT_MANAGE_ACTIONS).describe("delete: delete the artifact, every version of it and its comments, for everyone it is shared with (only its owner can). duplicate: make a private copy for the person. request_access: ask the artifact's owner for access, when the person can't open it or can only view it. requests: list who asked for access (owners and editors only). decline_request: turn down one of those requests without telling the person who asked."),
+  id: artifactId,
+  title: string2().min(1).max(200).optional().describe(`duplicate only: the copy's name. "<its name> (copy)" when absent.`),
+  version: number2().int().min(1).optional().describe("duplicate only: an earlier version to copy. The current one when absent."),
+  role: shareRole.optional().describe("request_access only: viewer to open it, editor to change it too. viewer when absent."),
+  message: string2().max(1000).optional().describe("request_access only: a short note for the owner, in the person's words."),
+  request_id: string2().min(1).max(200).optional().describe("decline_request only: the request's id, from action requests.")
+});
+var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
@@ -6201,7 +6239,8 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
   [ARTIFACT_SHARE_TOOL]: "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now.",
-  [ARTIFACT_PIN_TOOL]: "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now."
+  [ARTIFACT_PIN_TOOL]: "Pin an artifact for the person you work for, or unpin it with pinned false. A pin is theirs alone: the artifact goes on their Pinned list on the Artifacts page, nobody else sees it pinned, and its content, versions and who can open it stay as they are. Use it only when the person asks to pin or unpin something, never on your own. Answers with the artifact and whether it is pinned now.",
+  [ARTIFACT_MANAGE_TOOL]: "Do to a whole artifact what the Artifacts page does, as the person you work for: delete it (its owner only; it goes for everyone it is shared with, with every version and comment), duplicate it as a private copy of theirs, ask its owner for access, list the requests for access to one they can share, or turn one down (the person who asked isn't told; to say yes, share it with them with artifact_share). Use it only when the person asks for that, never on your own. OpenBot asks the person before anything changes, and a delete asks every time, so don't ask them first. Answers with what was done."
 };
 var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_CREATE_TOOL]: artifactCreateParameters,
@@ -6215,7 +6254,8 @@ var ARTIFACT_TOOL_PARAMETERS = {
   [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
   [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
   [ARTIFACT_SHARE_TOOL]: artifactShareParameters,
-  [ARTIFACT_PIN_TOOL]: artifactPinParameters
+  [ARTIFACT_PIN_TOOL]: artifactPinParameters,
+  [ARTIFACT_MANAGE_TOOL]: artifactManageParameters
 };
 
 var READ_BOT_FINDINGS_TOOL = "openbot_read_bot_findings";
@@ -6588,22 +6628,30 @@ var UPDATE_PLAN_TOOL = "update_plan";
 var PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
-  "completed",
+  "completed"
+];
+var PLAN_STEP_STATUSES_DRAWN = [
+  ...PLAN_STEP_STATUSES,
   "failed"
 ];
 var MAX_PLAN_STEPS = 8;
-var planParameters = object({
-  steps: array(object({
-    step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
-    status: _enum(PLAN_STEP_STATUSES).describe("pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.")
-  }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
-}).strict();
+function planOf(statuses, said) {
+  const status = _enum(statuses);
+  return object({
+    steps: array(object({
+      step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
+      status: said ? status.describe(said) : status
+    }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
+  }).strict();
+}
+var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progress: the one you are on. completed: done.");
+var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Write the plan before the first step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, not as a step of its own. Never save the ticks for the end.",
-  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Mark a step completed only once it is really done, checked where it can be. A step is done when what it was for is done, even if some of what it covered was missing: say what was missing in your answer. A step you could not finish is not completed: keep it in_progress and say why in your answer. A step you no longer need comes off the list.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
@@ -6918,7 +6966,16 @@ var ROUTINES_SCREEN_TOOLS = {
     running: "Removing a check-in",
     done: "Removed a check-in"
   },
-  run_check_in: { running: "Starting a look", done: "Started a look" }
+  run_check_in: { running: "Starting a look", done: "Started a look" },
+  update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  list_github_event_sources: {
+    running: "Checking GitHub repositories",
+    done: "Checked GitHub repositories"
+  },
+  disconnect_github_events: {
+    running: "Disconnecting a repository",
+    done: "Disconnected a repository"
+  }
 };
 function appToolName(server, tool) {
   const broker = brokeredApp(server);
@@ -7166,6 +7223,12 @@ var OWN_TOOLS = {
     attempted: "Pin an artifact",
     failed: "Didn't pin the artifact"
   },
+  [ARTIFACT_MANAGE_TOOL]: {
+    running: "Working on an artifact",
+    done: "Worked on an artifact",
+    attempted: "Change an artifact",
+    failed: "Didn't change the artifact"
+  },
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
     done: "Read comments"
@@ -7181,6 +7244,12 @@ var OWN_TOOLS = {
     done: "Resolved a comment",
     attempted: "Resolve a comment",
     failed: "Didn't resolve the comment"
+  },
+  [ARTIFACT_COMMENT_TOOL]: {
+    running: "Commenting on an artifact",
+    done: "Commented on an artifact",
+    attempted: "Comment on an artifact",
+    failed: "Didn't change the comments"
   },
   copilotkit_load_skill: { running: "Using a skill", done: "Used a skill" },
   copilotkit_read_skill_file: {
