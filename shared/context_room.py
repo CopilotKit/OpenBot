@@ -136,14 +136,23 @@ def room_rule(
     )
 
 
-def harder_rule(trigger: float, stage: int, table: dict[str, Any] | None = None) -> RoomRule:
+def harder_rule(
+    trigger: float, stage: int, table: dict[str, Any] | None = None
+) -> RoomRule:
     """Each try after the provider still refused a request as too long, cleared harder: fewer
-    results kept, down to none, any size of clearing, the boundary let go of. `stage` 1 to 3."""
+    results kept, down to none, in batches of half the room between trigger and low mark, the boundary let go of.
+    `stage` 1 to 3."""
     base = room_rule(trigger, table)
     if stage <= 0:
         return base
     keep = (3, 1, 0)[min(stage, 3) - 1]
-    return replace(base, keep=keep, clear_at_least=0, hold_boundary=False)
+    # Still in batches, at a lower trigger a smaller one: half the room between trigger and low mark.
+    table = table or CONTEXT_ROOM
+    clear_at_least = min(
+        table["clear_at_least_tokens"],
+        math.floor(trigger * (1 - table["low_share"]) / 2),
+    )
+    return replace(base, keep=keep, clear_at_least=clear_at_least, hold_boundary=False)
 
 
 def _units(text: str) -> int:
@@ -160,7 +169,11 @@ def _head_of(text: str, length: int) -> str:
     units = text.encode("utf-16-le", "surrogatepass")
     if len(units) // 2 <= length:
         return text
-    code = int.from_bytes(units[2 * (length - 1) : 2 * length], "little") if length > 0 else 0
+    code = (
+        int.from_bytes(units[2 * (length - 1) : 2 * length], "little")
+        if length > 0
+        else 0
+    )
     cut = length - 1 if 0xD800 <= code <= 0xDBFF else length
     return units[: 2 * max(cut, 0)].decode("utf-16-le", "surrogatepass")
 
@@ -191,11 +204,17 @@ def preview_note(
     handle, that handle's own note is kept word for word. Where the Bot is offered no way to read
     it back (`recall` false), the note says nothing of one.
     """
-    preview_chars = CONTEXT_ROOM["preview_chars"] if preview_chars is None else preview_chars
+    preview_chars = (
+        CONTEXT_ROOM["preview_chars"] if preview_chars is None else preview_chars
+    )
     text = entry["text"]
     call_id = entry["callId"]
     first = text.split("\n", 1)[0]
-    found = first if entry["tool"] in NEVER_CLEARED and first.startswith(TOOLS_FOUND_LINE) else None
+    found = (
+        first
+        if entry["tool"] in NEVER_CLEARED and first.startswith(TOOLS_FOUND_LINE)
+        else None
+    )
     body = text[len(first) :] if found else text
     kept = _kept_note_of(body)
     flat = _squeezed(body.replace(kept, "", 1) if kept else body)
@@ -205,7 +224,9 @@ def preview_note(
     if kept:
         how = f" {kept}"
     elif recall:
-        how = f' Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
+        how = (
+            f' Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
+        )
     else:
         how = ""
     note = (
@@ -230,11 +251,14 @@ def left_out_note(steps: int, recall: bool = True) -> str:
 
 def is_room_note(text: str) -> bool:
     """Whether a result's words are already a room's note."""
-    return (
-        text.startswith("[Earlier result of ")
-        or text.startswith("[This result was cleared to make room")
-        or (text.startswith(TOOLS_FOUND_LINE) and "\n[Earlier result of " in text)
-    )
+    return text.startswith(
+        ("[Earlier result of ", "[This result was cleared to make room")
+    ) or (text.startswith(TOOLS_FOUND_LINE) and "\n[Earlier result of " in text)
+
+
+def sent_chars(text: str) -> int:
+    """A text as a request sends it, as a JSON string: `JSON.stringify(text).length` in JavaScript."""
+    return _units(json.dumps(text, ensure_ascii=False))
 
 
 def _entry_chars(entry: dict[str, Any], note: str | None) -> float:
@@ -246,7 +270,9 @@ def _entry_chars(entry: dict[str, Any], note: str | None) -> float:
     )
     if entry["kind"] == "other":
         return entry["chars"] + pictures
-    return _units(note) if note is not None else _units(entry["text"]) + pictures
+    return (
+        sent_chars(note) if note is not None else sent_chars(entry["text"]) + pictures
+    )
 
 
 @dataclass(frozen=True)
@@ -279,7 +305,9 @@ def plan_room(
     """What one request sends: everything already cleared or left out, as before, and past the
     trigger, one batch, down to `low`, if it frees `clear_at_least` (`planRoom` in the TypeScript,
     which says which results and steps may go)."""
-    before = {each["callId"]: each["note"] for each in (held or {}).get("cleared") or []}
+    before = {
+        each["callId"]: each["note"] for each in (held or {}).get("cleared") or []
+    }
     left_out_before = set((held or {}).get("leftOut") or [])
     notes: dict[str, str] = {}
     left_out: set[str] = set()
@@ -303,7 +331,11 @@ def plan_room(
         for call in step.calls:
             left_out.add(call)
             boundary = max(boundary, result_at.get(call, -1))
-    chars: float = extra_chars + (_units(left_out_note(left_out_steps, rule.recall)) if left_out_steps > 0 else 0)
+    chars: float = extra_chars + (
+        sent_chars(left_out_note(left_out_steps, rule.recall))
+        if left_out_steps > 0
+        else 0
+    )
     results: list[int] = []
     for at, entry in enumerate(entries):
         if entry["kind"] == "result":
@@ -366,7 +398,7 @@ def plan_room(
         if is_room_note(entry["text"]):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
-        gain = _entry_chars(entry, None) - _units(note)
+        gain = _entry_chars(entry, None) - sent_chars(note)
         if gain <= 0:
             continue
         added.append({"callId": entry["callId"], "note": note})
@@ -399,7 +431,8 @@ def plan_room(
                 return (
                     entry["callId"] in notes
                     or entry["callId"] in new_notes
-                    or _units(entry["text"]) <= _units(preview_note(entry, rule.preview_chars, rule.recall))
+                    or _units(entry["text"])
+                    <= _units(preview_note(entry, rule.preview_chars, rule.recall))
                 )
 
             if not all(eligible(at) for at in answers):
@@ -430,7 +463,7 @@ def plan_room(
                     break
                 # The note that says steps were left out comes with the first.
                 note = (
-                    _units(left_out_note(1, rule.recall))
+                    sent_chars(left_out_note(1, rule.recall))
                     if left_out_steps + len(left_out_added) == 0
                     else 0
                 )
@@ -473,7 +506,9 @@ def _js_round(value: float) -> int:
     return math.floor(value + 0.5)
 
 
-def with_count(held: dict[str, Any] | None, chars: float, tokens: float | None) -> dict[str, Any]:
+def with_count(
+    held: dict[str, Any] | None, chars: float, tokens: float | None
+) -> dict[str, Any]:
     """The room after the provider counted the request: `tokens` its input, cached included, and
     `chars` what the room counted in it. A count of nothing changes nothing."""
     base = held if held is not None else empty_room()
@@ -482,7 +517,9 @@ def with_count(held: dict[str, Any] | None, chars: float, tokens: float | None) 
     return {**base, "last": {"chars": _js_round(chars), "tokens": _js_round(tokens)}}
 
 
-def level_of(held: dict[str, Any] | None, turn: str | None, trigger: float) -> dict[str, float]:
+def level_of(
+    held: dict[str, Any] | None, turn: str | None, trigger: float
+) -> dict[str, float]:
     """Where a step starts after a refusal: the stage and trigger its turn last needed, if the turn
     is the same, never above `trigger`; else stage 0 at `trigger`."""
     level = (held or {}).get("level")
@@ -499,7 +536,9 @@ def with_level(
     held: dict[str, Any] | None, turn: str | None, level: dict[str, float]
 ) -> dict[str, Any]:
     """The room with the turn's level kept, or let go of where it is stage 0 with nothing taken."""
-    base = {key: value for key, value in (held or empty_room()).items() if key != "level"}
+    base = {
+        key: value for key, value in (held or empty_room()).items() if key != "level"
+    }
     if not turn or (level["stage"] <= 0 and level["accepted"] <= 0):
         return base
     return {
@@ -536,7 +575,11 @@ def read_held_room(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     version = value.get("v")
-    if not _is_number(version) or version != 1 or not isinstance(value.get("cleared"), list):
+    if (
+        not _is_number(version)
+        or version != 1
+        or not isinstance(value.get("cleared"), list)
+    ):
         return None
     cleared: list[Cleared] = []
     for item in value["cleared"]:
@@ -555,7 +598,11 @@ def read_held_room(value: Any) -> dict[str, Any] | None:
             return None
         room["leftOut"] = list(left_out)
     last = value.get("last")
-    if isinstance(last, dict) and _is_count(last.get("chars")) and _is_count(last.get("tokens")):
+    if (
+        isinstance(last, dict)
+        and _is_count(last.get("chars"))
+        and _is_count(last.get("tokens"))
+    ):
         room["last"] = {"chars": last["chars"], "tokens": last["tokens"]}
     level = value.get("level")
     if (
@@ -590,12 +637,20 @@ def forwarded_room(
 def read_forwarded_room(forwarded_props: Any) -> dict[str, Any] | None:
     """The room a run was forwarded, `{"held": ..., "native"?: "clearing" | "compaction"}`, or None
     (a run from a server that forwards none)."""
-    value = forwarded_props.get(CONTEXT_ROOM_PROP) if isinstance(forwarded_props, dict) else None
+    value = (
+        forwarded_props.get(CONTEXT_ROOM_PROP)
+        if isinstance(forwarded_props, dict)
+        else None
+    )
     held = read_held_room(value.get("held") if isinstance(value, dict) else None)
     if held is None:
         return None
     native = value.get("native")
-    return {"held": held, "native": native} if native in ("clearing", "compaction") else {"held": held}
+    return (
+        {"held": held, "native": native}
+        if native in ("clearing", "compaction")
+        else {"held": held}
+    )
 
 
 def read_room_report(value: Any) -> dict[str, Any] | None:
@@ -656,6 +711,9 @@ def anthropic_clearing(
         },
     }
     if native.get("clear_at_least"):
-        edit["clear_at_least"] = {"type": "input_tokens", "value": table["clear_at_least_tokens"]}
+        edit["clear_at_least"] = {
+            "type": "input_tokens",
+            "value": table["clear_at_least_tokens"],
+        }
     edit["exclude_tools"] = list(NEVER_CLEARED)
     return {"beta": native["beta"], "context_management": {"edits": [edit]}}

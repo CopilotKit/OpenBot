@@ -232,7 +232,16 @@ export function harderRule(
   const base = roomRule(trigger, table);
   if (stage <= 0) return base;
   const keep = [3, 1, 0][Math.min(stage, 3) - 1] ?? 0;
-  return { ...base, keep, clearAtLeast: 0, holdBoundary: false };
+  /*
+   * Still in batches, at a lower trigger a smaller one: half the room between the trigger and the low
+   * mark. FOUND IN THE ENGINE'S LONG-RUN TEST: at any size a turn refused once cleared one result on
+   * every later step, as each aged out of the newest kept, and rewrote the provider's cache every step.
+   */
+  const clearAtLeast = Math.min(
+    table.clear_at_least_tokens,
+    Math.floor((trigger * (1 - table.low_share)) / 2),
+  );
+  return { ...base, keep, clearAtLeast, holdBoundary: false };
 }
 
 /** Whitespace run together, so a preview's few characters carry words, not indentation. */
@@ -321,12 +330,24 @@ export function isRoomNote(text: string): boolean {
   );
 }
 
+/**
+ * A text as a request sends it: as a JSON string, its quotes, backslashes and line breaks escaped.
+ * Where no provider count is known, characters per token multiply what is sent, not the words alone.
+ * FOUND BY THE RUN-SHAPE REPLAY: counted by their words, JSON-heavy results came to about half again
+ * as much as sent, and a step went past its ceiling.
+ */
+export function sentChars(text: string): number {
+  return JSON.stringify(text).length;
+}
+
 function entryChars(entry: RoomEntry, note: string | undefined): number {
   // A picture, in the characters its tokens come to, so it counts as a picture does.
   const pictures =
     (entry.images ?? 0) * IMAGE_TOKENS * CONTEXT_ROOM.chars_per_token_fallback;
   if (entry.kind === "other") return entry.chars + pictures;
-  return note !== undefined ? note.length : entry.text.length + pictures;
+  return note !== undefined
+    ? sentChars(note)
+    : sentChars(entry.text) + pictures;
 }
 
 /** What one request comes to, and how it was counted. */
@@ -398,7 +419,7 @@ export function planRoom(
   }
   let chars =
     extraChars +
-    (leftOutSteps > 0 ? leftOutNote(leftOutSteps, rule.recall).length : 0);
+    (leftOutSteps > 0 ? sentChars(leftOutNote(leftOutSteps, rule.recall)) : 0);
   const results: number[] = [];
   entries.forEach((entry, at) => {
     if (entry.kind === "result") {
@@ -464,7 +485,7 @@ export function planRoom(
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (isRoomNote(entry.text)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - note.length;
+    const gain = entryChars(entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
@@ -523,7 +544,7 @@ export function planRoom(
         // The note that says steps were left out comes with the first.
         const note =
           leftOutSteps + leftOutAdded.length === 0
-            ? leftOutNote(1, rule.recall).length
+            ? sentChars(leftOutNote(1, rule.recall))
             : 0;
         leftOutAdded.push(step.id);
         for (const call of step.calls) newlyLeftOut.add(call);
