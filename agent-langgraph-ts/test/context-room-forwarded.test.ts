@@ -195,10 +195,11 @@ test("Claude: Anthropic's clearing only where the server stepped aside for it, k
     assert.equal(madeRoom!.body.context_management, undefined);
     assert.equal(notesIn(madeRoom!.body), 0, "sent as it came");
     // The table's numbers, keeping all six results of the latest step, more than the table's keep.
+    // From 150,000: the server named no window, and the shared table gives the model its 1M.
     assert.ok(CONTEXT_ROOM.keep_recent_results < 6);
     assert.deepEqual(
       asideFor!.body.context_management,
-      anthropicClearing(routePolicy("anthropic-api"), 100_000, 6)!
+      anthropicClearing(routePolicy("anthropic-api"), 150_000, 6)!
         .contextManagement,
     );
   } finally {

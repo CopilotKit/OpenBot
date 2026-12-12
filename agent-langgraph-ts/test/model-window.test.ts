@@ -66,7 +66,8 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
       run: runOf("us.anthropic.claude-opus-5-5"),
       env: {
         BOT_PROVIDER: "openai",
-        OPENAI_BASE_URL: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+        OPENAI_BASE_URL:
+          "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
       },
     },
   ];

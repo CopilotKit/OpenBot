@@ -136,6 +136,7 @@ function sampleFor(pattern: string): string {
     "grok-4.3",
   ];
   return (
-    ids.find((id) => windowEntry(id)?.model === pattern) ?? `no id for ${pattern}`
+    ids.find((id) => windowEntry(id)?.model === pattern) ??
+    `no id for ${pattern}`
   );
 }

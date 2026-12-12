@@ -752,7 +752,9 @@ export function priceCliff(
  * The table's entry for this model: the first whose pattern matches its lowercased id, whether or
  * not its number was verified. Undefined where none does.
  */
-export function windowEntry(model: string | undefined): ModelWindow | undefined {
+export function windowEntry(
+  model: string | undefined,
+): ModelWindow | undefined {
   return model?.trim() ? firstFor(WINDOWS, model) : undefined;
 }
 
