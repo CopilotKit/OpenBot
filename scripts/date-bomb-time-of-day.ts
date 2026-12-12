@@ -259,6 +259,8 @@ function underAnotherTestRun(file: string): boolean {
   return false;
 }
 
+/** The test file this global's clock was moved for, by whichever copy of this module loaded first. */
+const MOVED_FOR = Symbol.for("openbot.date-bomb.moved-for");
 const file = process.env.FAKETIME_TIMESTAMP_FILE;
 const at = process.env.DATE_BOMB_AT;
 const days = Number(process.env.DATE_BOMB_DAYS);
@@ -272,7 +274,13 @@ if (file && at && Number.isFinite(days)) {
   // Run before each test file's own code where each file loads in a fresh global (--parallel, which
   // scripts/test-ci-lanes.ts gives such a leg's parallel lane, or --isolate); once per run otherwise.
   const realNow = legRealNow();
-  if (testRun && realNow !== undefined && !underAnotherTestRun(file)) {
+  // Once per file, however many copies of this module load into its global: a suite that imports
+  // its helpers (movedClockEnv) from a copy of its own, beside the leg's preload of another, loaded
+  // it twice, and each file moved the clock on two days rather than one (12 Dec 2026).
+  const global = globalThis as Record<symbol, unknown>;
+  const once = global[MOVED_FOR] !== Bun.main;
+  global[MOVED_FOR] = Bun.main;
+  if (once && testRun && realNow !== undefined && !underAnotherTestRun(file)) {
     let current: number | undefined;
     try {
       current = readOffset(readFileSync(file, "utf8"));
