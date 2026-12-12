@@ -13,7 +13,8 @@
  * 2. Red again: find the culprit from the runs per commit. The last commit whose run passed is the
  *    green base. Every commit after it up to the first red one is a suspect: a cancelled run
  *    (by hand, or superseded by a newer push before it started) tested nothing, so its commit stays
- *    a suspect. One suspect is the culprit. More than one is not guessed at: Findit reverts only a
+ *    a suspect. A cancelled run whose job hit its time limit is red, not untested: GitHub concludes
+ *    it `cancelled` (scripts/timed-out.ts, found 12 December 2026). One suspect is the culprit. More than one is not guessed at: Findit reverts only a
  *    culprit it is sure of, and the first red commit is often not it (on 11 December 2026 a
  *    superseded commit broke main and the next one's run was the first to show it).
  * 3. A pinned culprit without the `fix-forward` label: a revert pull request, labelled
@@ -30,8 +31,17 @@
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { GH } from "./gh";
+import {
+  type Annotation,
+  type ListedJob,
+  replacedWhileWaiting,
+  timedOutJob,
+} from "./timed-out";
 
-/** A finished run's conclusions that mean it failed. Cancelled and skipped say nothing. */
+/**
+ * A finished run's conclusions that mean it failed. Cancelled and skipped say nothing, but for a
+ * cancelled run whose job hit its time limit, which the culprit search counts red (`timedOutBetween`).
+ */
 export const RED = new Set(["failure", "timed_out", "startup_failure"]);
 export const LABEL = "main-red-revert";
 export const FIX_FORWARD = "fix-forward";
@@ -47,6 +57,7 @@ export interface Run {
   conclusion: string | null;
   html_url: string;
   created_at: string;
+  updated_at?: string;
   workflow_id: number;
 }
 
@@ -130,11 +141,16 @@ export type Culprit =
  * up to and including the red run's commit) and each commit's runs of the workflow. A commit with a
  * passing run starts the search again after it; one with no finished verdict (no run, cancelled,
  * superseded, still going) is a suspect; the first red one ends it. One suspect is the culprit.
+ *
+ * A run in `timedOut` is red: its job hit its time limit, which GitHub concludes `cancelled`
+ * (scripts/timed-out.ts; found 12 December 2026, when this read such a commit as untested).
+ * `timedOutBetween` finds them.
  */
 export function findCulprit(
   red: Run,
   mainRuns: Run[],
   commits: Commit[],
+  timedOut: ReadonlySet<number> = new Set(),
 ): Culprit {
   const green = greenBase(red, mainRuns);
   if (!green)
@@ -151,7 +167,10 @@ export function findCulprit(
         run.status === "completed",
     );
     if (runs.some((run) => run.conclusion === "success")) return "green";
-    if (runs.some((run) => RED.has(run.conclusion ?? ""))) return "red";
+    if (
+      runs.some((run) => RED.has(run.conclusion ?? "") || timedOut.has(run.id))
+    )
+      return "red";
     return "untested";
   };
   let suspects: string[] = [];
@@ -174,6 +193,46 @@ export function findCulprit(
     kind: "unknown",
     why: `no commit between ${short(green.head_sha)} and ${short(red.head_sha)} has a red run`,
   };
+}
+
+/** How many cancelled runs between the green base and the red run have their jobs read. */
+export const PROBED_RUNS = 5;
+
+/**
+ * The cancelled push runs of the workflow between the green base and the red run that hit their time
+ * limit (scripts/timed-out.ts): those not replaced while they waited, newest first, at most
+ * PROBED_RUNS, each one request for its jobs and one for each cancelled job's annotations. A run past
+ * the cap stays untested, which only adds a suspect: the culprit search never pins a commit on a
+ * verdict it did not read.
+ */
+export function timedOutBetween(
+  red: Run,
+  green: Run | undefined,
+  mainRuns: Run[],
+  read: {
+    jobs: (run: Run) => ListedJob[];
+    annotations: (checkRun: string) => Annotation[];
+  },
+): Set<number> {
+  const runs = mainRuns
+    .filter((run) => onMain(run) && run.workflow_id === red.workflow_id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const between = runs
+    .filter(
+      (run) =>
+        run.created_at < red.created_at &&
+        (!green || run.created_at > green.created_at) &&
+        run.status === "completed" &&
+        run.conclusion === "cancelled" &&
+        // Replaced while it waited: it never started, so it has no jobs to read.
+        !replacedWhileWaiting(run, runs),
+    )
+    .slice(0, PROBED_RUNS);
+  return new Set(
+    between
+      .filter((run) => timedOutJob(read.jobs(run), read.annotations))
+      .map((run) => run.id),
+  );
 }
 
 /** The jobs that failed, in the attempt read. */
@@ -354,7 +413,18 @@ async function main() {
         `${repo}/compare/${green.head_sha}...${red.head_sha}`,
       ).commits
     : [];
-  const culprit = findCulprit(red, mainRuns, commits);
+  // A cancelled run between the two may have hit its time limit: red, not untested.
+  const timedOut = green
+    ? timedOutBetween(red, green, mainRuns, {
+        jobs: (run) =>
+          api<{ jobs: ListedJob[] }>(
+            `${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+          ).jobs,
+        annotations: (checkRun) =>
+          api<Annotation[]>(`${checkRun}/annotations?per_page=100`),
+      })
+    : new Set<number>();
+  const culprit = findCulprit(red, mainRuns, commits, timedOut);
   console.log(`Culprit: ${JSON.stringify(culprit)}`);
 
   const pullOf = (sha: string): Pull | undefined =>

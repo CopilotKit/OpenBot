@@ -107,6 +107,28 @@ export function orderFixtures(
   );
 }
 
+/**
+ * The fixture a recording keeps for one model: today's answer when the check passes it, else the
+ * earlier recording when that one passes, else none (the recording fails for that model).
+ *
+ * A model asked to reply OK sometimes says something else (gpt-4o on 2026-12-12: "I'm here to help
+ * if you need anything!"); recorded as it was, the replay would fail every pull request on it.
+ * `passes` is the check's own reading of a reply (`judgeReply` in scripts/model-compat.ts).
+ */
+export function fixtureToKeep(
+  model: string,
+  recorded: string,
+  earlier: ReplayFixture | undefined,
+  passes: (text: string) => boolean,
+): ReplayFixture | undefined {
+  if (passes(recorded))
+    return {
+      match: { model, userMessage: PROMPT },
+      response: { content: recorded },
+    };
+  return earlier && passes(earlier.response.content) ? earlier : undefined;
+}
+
 /** The models a provider's fixture file answers. */
 export function replayedModels(dir: string, provider: LockProvider): string[] {
   const file = join(dir, `${provider}.json`);
@@ -298,7 +320,7 @@ async function record(argv: string[]): Promise<number> {
     else throw new Error(`Unknown option ${argv[i]}`);
   }
   // The key names the check has always read (scripts/model-compat.ts PROVIDERS).
-  const { readKeys } = await import("./model-compat");
+  const { readKeys, judgeReply } = await import("./model-compat");
   const keys = readKeys(envFile);
   const lock = JSON.parse(
     readFileSync(join(ROOT, "shared/model-lock.json"), "utf8"),
@@ -331,6 +353,18 @@ async function record(argv: string[]): Promise<number> {
         continue;
       }
       const fixtures: ReplayFixture[] = [];
+      // What was recorded before, so a model that answers off-script today keeps its passing answer.
+      const file = join(REPLAY_DIR, `${provider}.json`);
+      const earlier = new Map(
+        (existsSync(file)
+          ? (
+              JSON.parse(readFileSync(file, "utf8")) as {
+                fixtures: ReplayFixture[];
+              }
+            ).fixtures
+          : []
+        ).map((fixture) => [fixture.match.model, fixture] as const),
+      );
       for (const model of models) {
         const { url, init } = recordRequest(provider, model, key, recorder.url);
         const response = await fetchWithRetry(url, init, {
@@ -358,10 +392,20 @@ async function record(argv: string[]): Promise<number> {
           );
           continue;
         }
-        fixtures.push({
-          match: { model, userMessage: PROMPT },
-          response: { content: recorded },
-        });
+        const passes = (text: string) => judgeReply(text, "").status === "pass";
+        const kept = fixtureToKeep(model, recorded, earlier.get(model), passes);
+        if (!kept) {
+          failed++;
+          console.error(
+            `${provider} ${model}: answered ${JSON.stringify(recorded.slice(0, 60))}, not OK; nothing recorded`,
+          );
+          continue;
+        }
+        if (kept.response.content !== recorded)
+          console.error(
+            `${provider} ${model}: answered ${JSON.stringify(recorded.slice(0, 60))}, not OK; kept the earlier recording`,
+          );
+        fixtures.push(kept);
         console.error(
           `${provider} ${model}: recorded ${JSON.stringify(recorded.slice(0, 40))}`,
         );

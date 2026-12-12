@@ -1270,6 +1270,26 @@ mod connected_ipc {
         );
         assert!(asked_the_engine(), "a local status asks the engine");
         std::fs::remove_file(&record).unwrap();
+        // The licence banner on this computer: nothing before a status read the licence, then what
+        // it read, for the page to count the days itself.
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone())),
+            Ok(None)
+        );
+        licence_seen::saw(&local_eval::Report {
+            outcome: local_eval::Outcome::Completed,
+            licence: local_eval::Licence::Valid,
+            licence_expires_at: Some("2026-12-23T00:00:00.000Z".into()),
+            ..local_eval::Report::engine_not_answering()
+        });
+        assert_eq!(
+            serde_json::to_value(
+                tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone()))
+                    .unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({ "licence": "valid", "expiresAt": "2026-12-23T00:00:00.000Z" })
+        );
         drop(local);
 
         let shell = Connected::new();
@@ -1306,6 +1326,26 @@ mod connected_ipc {
         assert_eq!(
             tauri::async_runtime::block_on(desktop_page::stop(shell.handle().clone())),
             Err(refused.to_owned())
+        );
+        // The licence banner's commands too: this computer's licence is not that OpenBot's, and
+        // nothing is renewed, read or signed in to for it.
+        let handle = || shell.handle().clone();
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(handle())),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::renew_licence(handle(), None))
+                .map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_terms(handle())).map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_sign_in(handle())),
+            Err(local_eval::Failure::Unavailable)
         );
         let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone()))
             .expect_err("there is no OpenBot here to show");
