@@ -11,8 +11,9 @@ import {
 } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { ActionDetails } from "@/components/approvals/action-details";
+import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -98,6 +99,8 @@ export function InlineApproval({
   const cache = useQueryClient();
   const requests = useRequestsHere();
   const reduceMotion = useReducedMotion();
+  // The call whose `left` sentence the turn's own notice says, under the turn (left-said-under-turn.ts).
+  const leftSaidUnderTurn = useContext(LeftSaidUnderTurn);
   /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
@@ -246,9 +249,10 @@ export function InlineApproval({
       {/*
         The conversation could not be carried on after this was decided, so the step above never got
         its result and would say "Send message…" for good. What came of it is said here, from the
-        request itself, which is the one place that still knows.
+        request itself, which is the one place that still knows. Not while the turn's own notice
+        says the same sentence under the turn: once is enough.
       */}
-      {request?.left ? (
+      {request?.left && request.action.toolCallId !== leftSaidUnderTurn ? (
         <p
           className={
             request.left.done

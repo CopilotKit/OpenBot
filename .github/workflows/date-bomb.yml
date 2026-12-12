@@ -60,8 +60,12 @@ jobs:
     name: tests (+${{ matrix.when.days }} days${{ matrix.when.at && format(' at {0} UTC', matrix.when.at) || '' }}, shard ${{ matrix.shard }} of 5)
     needs: set-aside
     if: github.repository == 'CopilotKit/OpenBot'
-    # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
+    # Sized to the work, since Depot bills cores x minutes (https://depot.dev/docs/github-actions/
+    # runner-types, read 12 December 2026). A time-of-day leg runs its files one process at a time
+    # (laneSchedule, scripts/test-ci-lanes.ts), so 16 cores held one busy for 7 to 8 minutes (run
+    # 48961066319: 1,800 of the night's 2,000 core-minutes): 4 cores. A whole-day leg runs a worker
+    # per core and took about a minute on 16: 8 cores.
+    runs-on: "${{ matrix.when.at != '' && 'depot-ubuntu-24.04-4' || 'depot-ubuntu-24.04-8' }}"
     # A CI shard is usually about 4 minutes. A time-of-day leg runs its tests one process at a time
     # (scripts/test-ci-lanes.ts, laneSchedule), since each test file puts back the one clock they share:
     # about 8 minutes of tests, from scripts/test-timings.json.
@@ -130,7 +134,8 @@ jobs:
   browser:
     name: app (real browser, +${{ matrix.days }} days)
     if: github.repository == 'CopilotKit/OpenBot'
-    runs-on: *pool-linux
+    # 8 cores: four browsers at a time (TEST_CONCURRENCY) and the app's build; 2.5 minutes on 16.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 30 # CI's list is usually about 4 minutes
     permissions:
       contents: read

@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useDesktopDownloads } from "@/lib/desktop/downloads";
+import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
@@ -128,6 +129,8 @@ function RootComponent() {
   useDesktopOpenRequests();
   // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
   useDesktopDownloads();
+  // And that a link it couldn't open didn't open. See `lib/desktop/link-not-opened.ts`.
+  useDesktopLinkNotOpened();
   // And a click on a push notification, sent by the service worker. See `lib/web-push/open-requests.ts`.
   useServiceWorkerOpenRequests();
   return (
