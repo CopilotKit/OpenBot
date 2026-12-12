@@ -42,13 +42,13 @@
       "runs": []
     },
     "date-bomb.yml:tests": {
-      "cores": 16,
-      "why": "Not resized here: the CI cost lead sizes date-bomb.yml.",
+      "cores": 8,
+      "why": "The whole-day leg runs the suite a worker per core, as CI's shards; the time-of-day legs run one process at a time on 4 (#3888).",
       "runs": []
     },
     "date-bomb.yml:browser": {
-      "cores": 16,
-      "why": "Not resized here: the CI cost lead sizes date-bomb.yml.",
+      "cores": 8,
+      "why": "The real-browser list, a worker per core with a browser each, as CI's browser shards on 8 (#3888).",
       "runs": []
     },
     "runner-image-smoke.yml:smoke": {
