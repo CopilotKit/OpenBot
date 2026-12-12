@@ -41,7 +41,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
-from ag_ui.core import RunErrorEvent
 from ag_ui_antigravity import AntigravityAgent
 from ag_ui_antigravity.agent import _message_prompt
 from ag_ui_antigravity.session_manager import SessionManager
@@ -395,24 +394,6 @@ def _divergence(session, messages) -> Optional[str]:
     return None
 
 
-#: What a person reads when a run is sent a thread with no question in it to answer.
-NO_QUESTION_IN_THREAD = (
-    "The Bot was sent this conversation without your message, so it had nothing to answer. "
-    "Send your message again."
-)
-#: The RUN_ERROR's code for it.
-NO_QUESTION_CODE = "THREAD_HAS_NO_QUESTION"
-
-
-def _has_question(messages) -> bool:
-    """Whether the thread has a user message with something in it to answer."""
-    return any(
-        getattr(message, "role", None) == "user"
-        and _message_prompt(getattr(message, "content", None))
-        for message in messages or []
-    )
-
-
 def _record(event) -> None:
     """Notes on this run's session the assistant messages and tool calls it streamed."""
     held = _held(_run_session.get())
@@ -512,34 +493,6 @@ class OpenBotAntigravityAgent(AntigravityAgent):
         _run_session.set(None)
         async for event in super().run(input_data):
             _record(event)
-            yield event
-
-    async def _run_locked(self, session, input_data):
-        """The run, unless a session that holds nothing is sent a thread with nothing to answer.
-
-        A new session is seeded from the thread, and answers its newest user message. A thread with
-        no user message gives it nothing to send: upstream then ends the run with nothing in it and
-        no error ("Nothing to say and nothing to resume"), and the person sees their question go
-        unanswered. Found on OpenBot Desktop (issue 3627): a continuation that had lost the
-        person's message rebuilt the session from `[system, system, assistant(call), tool]` and the
-        run ended empty, logged only at INFO. So it ends here, with an error the person reads and
-        the server counts as a failed run.
-        """
-        if not _seeded(session) and not _has_question(input_data.messages):
-            logger.error(
-                "Not starting the Antigravity session for thread %s: the thread it was sent has "
-                "no user message to answer (%d messages: %s).",
-                input_data.thread_id,
-                len(input_data.messages or []),
-                ", ".join(str(getattr(m, "role", "?")) for m in input_data.messages or []),
-            )
-            yield RunErrorEvent(
-                message=NO_QUESTION_IN_THREAD,
-                code=NO_QUESTION_CODE,
-                metadata={"failureReason": "internal_error"},
-            )
-            return
-        async for event in super()._run_locked(session, input_data):
             yield event
 
     async def _steps_with_bridge(self, session, bridge):
