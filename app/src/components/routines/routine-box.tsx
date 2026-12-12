@@ -49,6 +49,16 @@ class KeepSentence extends Error {}
 const UNNAMED_BOT = "A Bot";
 
 /**
+ * The empty box's example: a sentence that names, with `@`, the Bot a new conversation would go to,
+ * one the person has. With no Bot read yet, the same sentence names nobody.
+ */
+function exampleSentence(botName: string | undefined): string {
+  return botName
+    ? `@${botName} check my email every day at 9AM`
+    : "Check my email every day at 9AM";
+}
+
+/**
  * The sentence without the `@` chip that named its Bot. The Composer flattens a chip to
  * `@<name>`; the read is given the words around it, joined by one space.
  */
@@ -217,7 +227,7 @@ export function RoutineBox({
         // One line, with Send beside the words, growing as they wrap.
         oneLine
         onSubmit={send}
-        placeholder="@Assistant check my email every day at 9AM"
+        placeholder={exampleSentence(fallbackBot(bots)?.name)}
         spinsWhileSending
         // Sending waits for the check-ins read, which the rules for a check-in need.
         pending={busy || checkIns.isPending}

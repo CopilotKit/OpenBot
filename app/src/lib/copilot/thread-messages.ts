@@ -220,6 +220,7 @@ function threadMessagesUrl(
   if (query.anchor) params.set("after", query.anchor.messageId);
   else if (query.before !== undefined) params.set("before", query.before);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
+  // window from the caller: every read through here is one of the readers below, each guarded.
   return `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?${params}`;
 }
 
@@ -557,6 +558,47 @@ export async function readOlderThreadMessages(
   } finally {
     clearTimeout(ceiling);
   }
+}
+
+/**
+ * The most a page of {@link readEveryPage} asks for: the most the store answers in one page
+ * (Intelligence caps `limit` at 1000).
+ */
+export const EVERY_PAGE_SIZE = 1000;
+
+/**
+ * Every stored message of a conversation, read a page at a time from the newest back to the first,
+ * for the one thing that must carry all of it: a run the server could not put the older history back
+ * in front of (`run-parts.ts`). Each page is a read the server answers from a window, never the whole
+ * thread at once. A store that doesn't page answers the whole conversation to the first read, which
+ * is then all of it, as before. Unavailable when any page fails.
+ */
+export async function readEveryPage(
+  threadId: string,
+  agentId: string,
+  options: { pageSize?: number; ceilingMs?: number } = {},
+): Promise<StoredThread> {
+  const pageSize = options.pageSize ?? EVERY_PAGE_SIZE;
+  const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
+  const newest = await readThreadMessages(threadId, agentId, {
+    pageSize,
+    deadlineMs: ceilingMs,
+  });
+  if (newest.availability !== "ready") return newest;
+  const pages: Message[][] = [newest.messages];
+  let unreadable = newest.unreadable;
+  let before = newest.olderThan;
+  while (before !== undefined) {
+    const page = await readOlderThreadMessages(threadId, agentId, before, {
+      pageSize,
+      ceilingMs,
+    });
+    if (page.outcome !== "read") return UNAVAILABLE_THREAD;
+    pages.unshift(page.messages);
+    unreadable += page.unreadable;
+    before = page.olderThan;
+  }
+  return { messages: pages.flat(), unreadable, availability: "ready" };
 }
 
 /**

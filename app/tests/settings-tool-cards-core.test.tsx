@@ -511,7 +511,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ],
             });
             expect(byHand?.text).toContain(
-              "Your Bot can't do this, on purpose: it needs a key typed in, and keys never go through a conversation.",
+              "Your Bot can't do this, on purpose: it's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
             );
             expect(byHand?.text).not.toContain("Or ask your Bot");
             const lines = await page.evaluate(() => {
