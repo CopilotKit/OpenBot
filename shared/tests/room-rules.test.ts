@@ -38,6 +38,15 @@ describe("the rule each route keeps a long run's history by", () => {
       expect(sol.window).toBe(500_000);
       expect(sol.compactAt).toBe(450_000);
       expect(sol.trigger).toBe(475_000);
+      // David, 12 Dec: follow Codex past the 272K price step. The route's price cliff moves nothing.
+      expect(
+        roomRuleFor({
+          route,
+          model: "gpt-6.1-sol",
+          window: 922_000,
+          priceCliffTokens: 272_000,
+        }),
+      ).toEqual(sol);
       // A cut result's rest stays readable: by search or by parts, from the start of the run.
       expect(sol.recall).toBe(true);
       expect(sol.cut).toEqual({
