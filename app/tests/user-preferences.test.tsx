@@ -21,6 +21,8 @@ import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 
 const ATLAS = { id: "atlas", name: "Atlas", avatarSeed: "atlas", mine: true };
+/** The preview row's title: fixed words in the preview, not a time said off the clock. */
+const PREVIEW_TITLE = "Plan next week";
 
 const originalFetch = globalThis.fetch;
 const clients: QueryClient[] = [];
@@ -132,7 +134,7 @@ test("successful writes update only the current account cache; failures preserve
     });
   await mutation.execute({ messageListEmphasis: "thread" });
   await waitFor(() =>
-    expect(view.getByText("Plan next week").className).toContain("text-sm"),
+    expect(view.getByText(PREVIEW_TITLE).className).toContain("text-sm"),
   );
   expect(requests.at(-1)).toEqual({
     path: PREFERENCES_PATH,
