@@ -761,6 +761,11 @@ export type RoomPlan = {
   readonly counted: "usage" | "estimate";
   /** How many characters the room counted in what is sent: kept with the provider's count after. */
   readonly chars: number;
+  /**
+   * A clearing that freed less than a band because the latest two steps' results stay whole: the one
+   * case a clearing short of a band is made (see `recentCalls` in {@link planRoom}). Absent otherwise.
+   */
+  readonly floorForced?: true;
 };
 
 type Step = { at: number; id: string; calls: readonly string[] };
@@ -860,6 +865,48 @@ export function planRoom(
   if (tokens <= rule.trigger) return unchanged;
   const latestCalls = new Set(latest?.calls ?? []);
   /*
+   * THE LATEST TWO STEPS' RESULTS STAY WHOLE, BY COUNT, BESIDE THE NEWEST KEPT BY SIZE. FOUND
+   * REPLAYING PX-57'S RECORDED SHAPE (candidate 3): kept by size alone, a clearing down to the low mark
+   * took results the Bot had read a step before and still needed, and it read them back ten times
+   * where it had read back once, each read-back a whole model step. As Anthropic's own clearing keeps
+   * the newest tool uses by count (`keep`, three by default: platform.claude.com/docs/en/
+   * build-with-claude/context-editing) and Claude Code keeps recent results whole.
+   *
+   * KEPT AS ANTHROPIC KEEPS ITS N: UNLESS IT MUST CLEAR THEM. The step before the latest is kept while
+   * what one batch can't take (the instructions and tools, this turn's helper, Bot and person answers,
+   * and the latest two steps' results) fits under the ceiling; else only the latest step is, so a
+   * request never stays past the ceiling for it. Chosen over keeping it only while a band also fits:
+   * on the five report tasks' replays (PX-51, PX-52, PX-53, PX-56, PX-57) and NX-11 and EA56, this is
+   * the one that took no task past its model steps before the PX-51 fix (a read-back is a whole model
+   * step). A harder try after the provider refused the turn (`keepsTurnAnswers` false) keeps only the
+   * latest step.
+   */
+  const turnFrom = entries.findLastIndex(
+    (entry) => entry.kind === "other" && entry.fromPerson === true,
+  );
+  const twoSteps = new Set(steps.slice(-2).flatMap((step) => step.calls));
+  /*
+   * What one batch could take: every older result (cleared, or left out with its step, notes and
+   * all), and the calls of the older steps whose results all go. Not this turn's answers.
+   */
+  let clearable = 0;
+  const holding = new Set<string>();
+  for (const at of results) {
+    const entry = entries[at];
+    if (entry?.kind !== "result" || twoSteps.has(entry.callId)) continue;
+    if (keptWhole(entry) && at > turnFrom) {
+      holding.add(entry.callId);
+      continue;
+    }
+    clearable += entryChars(entry, notes.get(entry.callId));
+  }
+  for (const step of steps.slice(0, -2))
+    if (!step.calls.some((call) => holding.has(call)))
+      clearable += entryChars(entries[step.at] as RoomEntry, undefined);
+  const keepsTwo =
+    rule.keepsTurnAnswers !== false && tokens - clearable / cpt <= rule.ceiling;
+  const recentCalls = keepsTwo ? twoSteps : latestCalls;
+  /*
    * Where the provider clears results itself, past the ceiling it evidently did not: the room clears
    * them on this request (`nativeCeiling`). Counted by the provider, its count already says what it
    * cleared. Counted by characters alone, what it will clear is worked out as it clears: every result
@@ -913,7 +960,7 @@ export function planRoom(
   }
   for (const at of results) {
     const entry = entries[at];
-    if (entry?.kind === "result" && latestCalls.has(entry.callId)) kept.add(at);
+    if (entry?.kind === "result" && recentCalls.has(entry.callId)) kept.add(at);
   }
   /*
    * First what reads again at no cost (a result kept whole behind a `res_` handle, or a read of one),
@@ -956,8 +1003,8 @@ export function planRoom(
   }
   /*
    * Past the ceiling with less than a band freed, because what can't be cleared sits close under the
-   * trigger: the newest results kept whole go too, oldest first, never the newest or the latest
-   * step's, so this one clearing frees a band and the steps after it only grow again. Short of it a
+   * trigger: the newest results kept whole go too, oldest first, never the newest or the latest two
+   * steps', so this one clearing frees a band and the steps after it only grow again. Short of it a
    * clearing would free a few thousand tokens a step and rewrite the history on every one.
    */
   const mustFit = clearResults && tokens > rule.ceiling;
@@ -966,7 +1013,7 @@ export function planRoom(
     if (!mustFit || !over() || freedChars / cpt >= rule.clearAtLeast) break;
     if (!kept.has(at) || at === newestResult) continue;
     const entry = entries[at];
-    if (entry?.kind !== "result" || latestCalls.has(entry.callId)) continue;
+    if (entry?.kind !== "result" || recentCalls.has(entry.callId)) continue;
     if (notes.has(entry.callId) || newNotes.has(entry.callId)) continue;
     if (isRoomNote(entry.text)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
@@ -1127,6 +1174,9 @@ export function planRoom(
     tokens: tokens - freedChars / cpt,
     counted,
     chars: chars - freedOwnChars,
+    ...(keepsTwo && freedChars / cpt < rule.clearAtLeast
+      ? { floorForced: true as const }
+      : {}),
   };
 }
 
