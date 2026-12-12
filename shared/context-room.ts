@@ -170,12 +170,23 @@ export type RoomRule = {
    * try after a refusal lets go of it: fitting matters more than the cache then.
    */
   readonly holdBoundary: boolean;
+  /**
+   * Whether the room clears results itself. Not where the provider clears them on its side
+   * ({@link stepsAside} "clearing"): then only old steps are left out here, once what the provider
+   * counted passes the trigger, a result older than the newest `keep` taken as the provider's
+   * placeholder.
+   */
+  readonly clearResults: boolean;
 };
 
-/** The rule past `trigger`, with the table's numbers. */
+/** About how long the provider's own placeholder for a result it cleared is, in characters. */
+const PROVIDER_PLACEHOLDER_CHARS = 100;
+
+/** The rule past `trigger`, with the table's numbers; `native` where the provider makes room itself. */
 export function roomRule(
   trigger: number,
   table: ContextRoom = CONTEXT_ROOM,
+  native?: NativeRoom,
 ): RoomRule {
   return {
     trigger,
@@ -185,7 +196,24 @@ export function roomRule(
     previewChars: table.preview_chars,
     charsPerToken: table.chars_per_token_fallback,
     holdBoundary: table.hold_boundary,
+    clearResults: native !== "clearing",
   };
+}
+
+/**
+ * Each try after the provider still refused a request as too long, cleared harder: fewer results
+ * kept, down to none, any size of clearing, and the boundary let go of. Three tries, as Claude Code
+ * gives up compacting after three failures in a row. `stage` 1 to 3; 0 is {@link roomRule}.
+ */
+export function harderRule(
+  trigger: number,
+  stage: number,
+  table: ContextRoom = CONTEXT_ROOM,
+): RoomRule {
+  const base = roomRule(trigger, table);
+  if (stage <= 0) return base;
+  const keep = [3, 1, 0][Math.min(stage, 3) - 1] ?? 0;
+  return { ...base, keep, clearAtLeast: 0, holdBoundary: false };
 }
 
 /** Whitespace run together, so a preview's few characters carry words, not indentation. */
@@ -391,10 +419,13 @@ export function planRoom(
   // 1. The oldest results after the boundary, as their notes.
   const added: Cleared[] = [];
   const newNotes = new Map<string, string>();
+  // What the provider no longer reads, and what the room no longer counts: the same, but where the
+  // provider clears results itself (it reads a placeholder where the room counts the whole result).
   let freedChars = 0;
+  let freedOwnChars = 0;
   const over = () => tokens - freedChars / cpt > rule.low;
   for (const at of results) {
-    if (!over()) break;
+    if (!rule.clearResults || !over()) break;
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
@@ -405,6 +436,7 @@ export function planRoom(
     added.push({ callId: entry.callId, note });
     newNotes.set(entry.callId, note);
     freedChars += gain;
+    freedOwnChars += gain;
   }
 
   // 2. Still over: the oldest steps after the boundary, left out whole.
@@ -422,6 +454,8 @@ export function planRoom(
         const entry = entries[at];
         if (entry?.kind !== "result" || kept.has(at)) return false;
         if (NEVER_CLEARED.includes(entry.tool)) return false;
+        // The provider cleared every result older than the newest it keeps.
+        if (!rule.clearResults) return true;
         // Every result of it cleared already, cleared now, or no longer than its note would be.
         return (
           notes.has(entry.callId) ||
@@ -430,20 +464,30 @@ export function planRoom(
         );
       });
       if (!eligible) continue;
-      let gain = entryChars(entries[step.at] as RoomEntry, undefined);
+      const own = entryChars(entries[step.at] as RoomEntry, undefined);
+      let gain = own;
+      let ownGain = own;
       for (const at of answers) {
         if (at === undefined) continue;
         const entry = entries[at] as Extract<RoomEntry, { kind: "result" }>;
-        gain += entryChars(
+        const counted = entryChars(
           entry,
           notes.get(entry.callId) ?? newNotes.get(entry.callId),
         );
+        ownGain += counted;
+        gain += rule.clearResults
+          ? counted
+          : Math.min(counted, PROVIDER_PLACEHOLDER_CHARS);
       }
       // The note that says steps were left out comes with the first.
-      if (leftOutSteps + leftOutAdded.length === 0) gain -= leftOutNote(1).length;
+      if (leftOutSteps + leftOutAdded.length === 0) {
+        gain -= leftOutNote(1).length;
+        ownGain -= leftOutNote(1).length;
+      }
       leftOutAdded.push(step.id);
       for (const call of step.calls) newlyLeftOut.add(call);
       freedChars += gain;
+      freedOwnChars += ownGain;
     }
   }
   if (
@@ -465,7 +509,7 @@ export function planRoom(
     leftOutSteps: leftOutSteps + leftOutAdded.length,
     tokens: tokens - freedChars / cpt,
     counted,
-    chars: chars - freedChars,
+    chars: chars - freedOwnChars,
   };
 }
 

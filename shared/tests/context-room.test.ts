@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   anthropicClearing,
   type HeldRoom,
+  harderRule,
   heldAfter,
   isRoomNote,
   leftOutNote,
@@ -337,6 +338,33 @@ describe("the provider's own room", () => {
     });
     expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe("clearing");
     expect(stepsAside(route, { clearingSent: false, compactionOn: false })).toBeUndefined();
+  });
+
+  test("where the provider clears results, the room clears none and leaves out only old steps", () => {
+    // A task of 2,000 steps: each a call and a 10,000-character result.
+    const entries: RoomEntry[] = [{ kind: "other", chars: 40, fromPerson: true, id: "ask" }];
+    for (let step = 0; step < 2_000; step += 1)
+      entries.push(
+        { kind: "other", chars: 60, callIds: [`c${step}`] },
+        { kind: "result", callId: `c${step}`, tool: "slack__SEARCH", text: "x".repeat(10_000) },
+      );
+    const rule = roomRule(MOST_TRIGGER_TOKENS, CONTEXT_ROOM, "clearing");
+    expect(rule.clearResults).toBe(false);
+    // The provider read its placeholders (about 100 characters) for all but the newest results: its
+    // count of the request before this step, as it reported it, is past the trigger on those alone.
+    const before = entries.slice(0, -2);
+    const ownChars = before.reduce((sum, entry) => sum + (entry.kind === "result" ? entry.text.length : entry.chars), 0);
+    const providerSaw = 48_000 + (1_999 * 160 + CONTEXT_ROOM.keep_recent_results * 10_000) / 3.4;
+    const plan = planRoom(entries, withCount(undefined, ownChars, providerSaw), rule);
+    expect(plan.added).toEqual([]);
+    expect(plan.leftOutAdded.length).toBeGreaterThan(1_000);
+    expect(plan.tokens).toBeLessThanOrEqual(rule.low + 1);
+  });
+
+  test("a harder try keeps fewer results, clears any amount and lets go of the boundary", () => {
+    expect(harderRule(100_000, 0)).toEqual(roomRule(100_000));
+    expect(harderRule(100_000, 1)).toMatchObject({ keep: 3, clearAtLeast: 0, holdBoundary: false });
+    expect(harderRule(100_000, 3)).toMatchObject({ keep: 0 });
   });
 
   test("OpenAI routes step aside only where compaction is on; others never", () => {
