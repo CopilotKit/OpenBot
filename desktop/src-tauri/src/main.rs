@@ -12398,7 +12398,8 @@ accepted in the window when it asked them. A licence that runs out was a dead en
 window said it had expired and offered a Retry that read the same licence again.
 */
 #[tauri::command]
-async fn renew_local_eval(
+async fn renew_local_eval<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     attempt: String,
     stack: String,
     accepted_eula_version: Option<String>,
@@ -12409,11 +12410,23 @@ async fn renew_local_eval(
         .as_deref()
         .map(local_eval::EulaVersion::parse)
         .transpose()?;
-    renew_licence(attempt, stack, accepted).await
+    let root = {
+        let shell = app.state::<Shell>();
+        let selected = shell.selected_root.lock().unwrap().clone();
+        selected.unwrap_or_else(stack::default_root)
+    };
+    renew_licence(root, attempt, stack, accepted).await
 }
 
-/// `local renew`, logged as it is asked and as it ends, and the licence it leaves remembered.
+/**
+`local renew`, logged as it is asked and as it ends, and the licence it leaves remembered.
+
+On OpenBot's own engine, as every CLI call (`know_cli_engine`): renewal applies the licence inside
+the backend's cluster. A renewal that finished reads the licence again (`local status`), so the
+banner and the next start see the new one rather than the one that was ending.
+*/
 pub(crate) async fn renew_licence(
+    root: std::path::PathBuf,
     attempt: String,
     stack: local_eval::StackId,
     accepted: Option<local_eval::EulaVersion>,
@@ -12427,7 +12440,24 @@ pub(crate) async fn renew_licence(
         }
     );
     let report = tauri::async_runtime::spawn_blocking(move || {
-        local_eval::renew_installed(&attempt, &stack, accepted.as_ref())
+        know_cli_engine(&root);
+        if cli_left_to_pick(
+            std::env::consts::OS,
+            local_eval::engine_known(),
+            preparation::saved_engine(&root),
+        ) {
+            return Ok(local_eval::Report::engine_not_answering());
+        }
+        let renewed = local_eval::renew_installed(&attempt, &stack, accepted.as_ref())?;
+        if renewed.outcome == local_eval::Outcome::Completed {
+            licence_seen::renewed();
+            let read = format!("{attempt}-status");
+            if let Ok(status) = local_eval::run_installed(&read, local_eval::Action::Status, &stack)
+            {
+                licence_seen::saw(&status);
+            }
+        }
+        Ok(renewed)
     })
     .await
     .map_err(|_| local_eval::Failure::Spawn)
@@ -12435,7 +12465,6 @@ pub(crate) async fn renew_licence(
     match &report {
         Ok(answered) if answered.outcome == local_eval::Outcome::Completed => {
             log::info!("[licence] renewed");
-            licence_seen::renewed();
         }
         Ok(answered) => log::warn!(
             "[licence] not renewed: {} ({:?})",

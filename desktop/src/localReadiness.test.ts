@@ -652,7 +652,7 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
   // Retry renews it (LocalIntelligence.test.tsx: an ended licence is renewed).
   expect(row("expired")).toEqual({
     state: "blocked",
-    said: "Your OpenBot licence has ended. Retry to renew it.",
+    said: "Your OpenBot license has ended. Retry to renew it.",
     action: "retry",
   });
   expect(row("missing")).toEqual({
@@ -684,7 +684,7 @@ test("a licence ending within 14 days is ready with a warning", () => {
     }).intelligence;
   expect(expiring("2026-10-25T18:00:00.000Z")).toEqual({
     state: "ready",
-    said: "OpenBot is ready. Its licence ends within 14 days. Renew it from the banner in OpenBot.",
+    said: "OpenBot is ready. Its license ends within 14 days. Renew it from the banner in OpenBot.",
   });
   expect(expiring("2026-11-03T18:00:00.000Z")).toMatchObject({
     state: "ready",

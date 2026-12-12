@@ -446,7 +446,8 @@ pub async fn renew_licence<R: tauri::Runtime>(
         .as_deref()
         .map(local_eval::EulaVersion::parse)
         .transpose()?;
-    crate::renew_licence(attempt, stack, accepted).await
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    crate::renew_licence(root, attempt, stack, accepted).await
 }
 
 /// The evaluation agreement renewal asks the person to accept, for the banner's link and its Accept

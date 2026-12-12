@@ -463,7 +463,7 @@ const licenceRows: Record<
 > = {
   // Retry renews it (`renewLicence` in LocalIntelligence.tsx).
   expired: blocked(
-    "Your OpenBot licence has ended. Retry to renew it.",
+    "Your OpenBot license has ended. Retry to renew it.",
     "retry",
   ),
   missing: blocked("OpenBot has no evaluation licence on this computer."),
@@ -544,7 +544,7 @@ function intelligenceRow(
     return {
       state: "ready",
       said: licenceExpiresSoon(intelligence, now)
-        ? "OpenBot is ready. Its licence ends within 14 days. Renew it from the banner in OpenBot."
+        ? "OpenBot is ready. Its license ends within 14 days. Renew it from the banner in OpenBot."
         : "OpenBot is ready.",
     };
   }

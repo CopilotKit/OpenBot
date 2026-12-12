@@ -336,12 +336,12 @@ export function licenceEndedSaid(
   failure: LocalFailure | null = null,
 ): string {
   if (asks === "eula-acceptance-required")
-    return "Your OpenBot licence has ended. Accept the license agreement to renew it. Your Bots and data stay as they are.";
+    return "Your OpenBot license has ended. Accept the license agreement to renew it. Your Bots and data stay as they are.";
   if (asks === "authentication-required")
-    return "Your OpenBot licence has ended. Sign in to renew it. Your Bots and data stay as they are.";
+    return "Your OpenBot license has ended. Sign in to renew it. Your Bots and data stay as they are.";
   return failure === "timeout"
-    ? "Your OpenBot licence has ended, and renewing it took too long. Retry."
-    : "Your OpenBot licence has ended, and OpenBot couldn't renew it. Retry. If it happens again, copy the logs below.";
+    ? "Your OpenBot license has ended, and renewing it took too long. Retry."
+    : "Your OpenBot license has ended, and OpenBot couldn't renew it. Retry. If it happens again, copy the logs below.";
 }
 
 /** An update of the back end that stopped downloading: they run the version they had. */
@@ -1802,7 +1802,7 @@ function SignInToCopilotKit({
       <Lockup byCopilotKit size={22} />
       <p>
         {renewal
-          ? "Sign in to renew OpenBot's licence."
+          ? "Sign in to renew OpenBot's license."
           : "Sign in to finish setting up OpenBot."}
       </p>
       {waiting ? (
@@ -1885,7 +1885,7 @@ function AcceptTerms({
       {/* The organization and the agreement's version are the log's, as on the Account step. */}
       <p>
         {renewal
-          ? "To renew OpenBot's licence, accept the OpenBot by CopilotKit license agreement."
+          ? "To renew OpenBot's license, accept the OpenBot by CopilotKit license agreement."
           : "To run OpenBot on this computer, accept the OpenBot by CopilotKit license agreement."}
       </p>
       <p className="footnote">
