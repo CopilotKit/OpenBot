@@ -32,6 +32,25 @@ A Bot can do the same search for you. Ask it, for example, "find the conversatio
 about the Acme invoice", and it shows the Bots and the conversations that match in the chat, each
 opening when you press it.
 
+## Rename, pin, delete or share a conversation
+
+A conversation's menu (its **⋯** in the sidebar, or the menu at the top of the conversation) renames,
+pins and deletes it. Only the person who started a conversation can rename it. A pinned conversation
+stays at the top of your list, for you alone. Deleting can't be undone, and a group conversation is
+deleted for everyone in it.
+
+In a group conversation, **People in this group** lists who is in it. Anyone in the group can add
+someone from the organization, who then sees everything said in it so far. The person who started
+the group can take others out, and anyone else can leave. The person who started it stays while
+others are in it.
+
+You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
+Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
+to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
+and nothing changes until you allow it. Deleting a conversation and adding someone to a group ask
+you every time, and a routine or another Bot's hand-off can't do either. Moving a conversation to
+another Bot is its own card ("move this conversation to Scout").
+
 ## Write to a Bot while it works
 
 You don't have to wait for a Bot to finish. Type your message and send it while it works. It shows
@@ -192,6 +211,29 @@ To change it, ask the Bot in the conversation, in your own words: "use our brand
 #1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
 as a new version of the artifact, and from then on that look replaces the default for it, in full.
 
+## Ask a Bot to delete, copy or comment on an artifact
+
+What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
+you ask, as you. Every Bot can, the ones you connect included.
+
+- **Delete it.** Only its owner can. Every version, its comments and its link go for everyone it
+  was shared with. The Bot asks you every time first, and never deletes in a routine, a goal or a
+  check-in, where nobody asked for it in a conversation.
+- **Make a copy.** A private copy that's yours, of the current version or an earlier one.
+- **Ask for access** to one you can't open or can only view, with a note for its owner. They see
+  your request when they open **Share** on it.
+- **Turn down a request** for access to one you can share. The person who asked isn't told. To say
+  yes, ask the Bot to share it with them.
+- **Comment** on the artifact, or on some of its words. The comment shows as the Bot's for you
+  ("Scout for Dana Reyes"), and everyone who can open the artifact sees it.
+- **Delete a comment** you wrote, or one a Bot wrote for you. It asks you every time first, and a
+  thread's only comment takes the thread with it.
+- **Reopen** a resolved thread you started, or any thread on an artifact you can edit.
+
+When OpenBot asks you first, as your approval settings say and as a delete always does, the card
+shows what will happen, a comment as it will appear included. Each change is in your activity,
+under your name and the Bot's.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
@@ -225,6 +267,30 @@ the sites in the conversation, and a sign-out shows you which sites go and waits
 every time. A Bot never signs out on its own in a routine, a goal or a hand-off. Signing out of one
 site also signs it out of the other sites on the same domain (admin.example.com and www.example.com
 go together), and the card names each of them.
+
+## Restore a Bot's computer from a saved copy
+
+Where your OpenBot keeps saved copies of computers, it saves each Bot computer's files and browser
+sign-ins once a day and keeps the last 7. To go back to one, open the Bot's page, and on its
+**Settings** tab open **Computer**. Under **Saved copies**, press **Restore** beside the day, then
+**Restore it**. OpenBot saves the computer as it is now first, so you can go back again. Every Bot
+on that computer waits until it's back, in a few minutes, and so do routines.
+
+You can also ask a Bot: "What saved copies does your computer have?" or "Put Scout's computer back
+to Wednesday." It lists the copies in the conversation, and a restore shows you the day it goes back
+to and waits for you to allow it, every time. A Bot never restores a computer on its own in a
+routine, a goal or a hand-off. Only an admin, or the person whose computer it is when they own the
+Bot, can restore it.
+
+## Stop a task a Bot handed to another Bot
+
+When a Bot hands part of your work to another Bot, the task shows on the Bot's **Activity** tab
+while it runs. Press **Stop** on its row to stop it. Only your task stops: tasks the same Bots run
+for other people keep going.
+
+You can also ask a Bot: "Stop the invoice job you gave Research Helper." It names the task and the
+Bot doing it, and waits for you to allow it. In a routine or a goal nobody is watching, it asks you
+on the card instead of stopping it by itself.
 
 ## When your Windows computer is asleep
 
@@ -381,6 +447,24 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
+## Change the agents your Bots work with
+
+A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
+address. Ask any of your Bots, for example "Which agents can my Bots hand work to?", "Rename my
+research agent to Research desk", "Let Scout hand research to the research desk" or "Remove the agent
+I added last week". The Bot shows the change on a card, before and after.
+
+- Choosing which agents a Bot works with, sharing an agent with everyone's Bots and removing an agent
+  ask you every time, and never happen in a routine or anything else you didn't start by asking.
+- Any other change to an agent, such as a new name, follows your approval settings, like any other
+  change a Bot makes for you.
+- You can change or remove an agent you added; an admin can also change or remove one shared with
+  everyone. Only an admin can share an agent with everyone.
+- An agent a Bot runs on alone stays until that Bot works with another one.
+- Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
+  you for a key. Nor does it give a new address to an agent behind a key, since the address is
+  checked with the key.
 
 ## Delete your account
 
