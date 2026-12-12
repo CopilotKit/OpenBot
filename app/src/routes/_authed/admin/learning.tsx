@@ -58,19 +58,11 @@ import {
 } from "@/lib/learning/display";
 import {
   createLearningContainer,
-  edited,
   type LearningParticipation,
-  NO_EDITS,
-  type ParticipationEdits,
-  participationChange,
   reviewLearningProposalMutationOptions,
   saveLearningSettings,
-  shownParticipation,
   startLearningRunMutationOptions,
 } from "@/lib/learning/mutations";
-
-/** One answer on Participation, as `edited` takes it. */
-type ParticipationAnswer = Parameters<typeof edited>[2];
 import {
   type LearningRunSummary,
   learnedSkillsQueryOptions,
@@ -233,7 +225,7 @@ function TargetFields({
 
 /**
  * How one Bot takes part in Learning: the default container, none, or one of its own. A change goes
- * into the page's edits, and Save sends this Bot's answer only if the admin changed it.
+ * into the page's draft, which Save sends whole.
  */
 function BotParticipation({
   id,
@@ -248,7 +240,7 @@ function BotParticipation({
   /** What the Bot is called here, its id where it couldn't be read. */
   name: string;
   settings: LearningParticipation;
-  change: (next: ParticipationAnswer) => void;
+  change: (next: LearningParticipation) => void;
   formId: string;
   own: string | null;
   organization: string | undefined;
@@ -266,19 +258,16 @@ function BotParticipation({
         <Select
           items={participation(own, organization)}
           value={mode}
-          onValueChange={(value) =>
-            change({
-              botId: id,
-              to:
-                value === "inherit"
-                  ? "default"
-                  : value === "exclude"
-                    ? null
-                    : {
-                        containerId: settings.defaultTarget?.containerId ?? "",
-                      },
-            })
-          }
+          onValueChange={(value) => {
+            const mappings = { ...settings.bots };
+            if (value === "inherit") delete mappings[id];
+            else
+              mappings[id] =
+                value === "exclude"
+                  ? null
+                  : { containerId: settings.defaultTarget?.containerId ?? "" };
+            change({ ...settings, bots: mappings });
+          }}
         >
           <SelectTrigger
             aria-label={`${name} participation`}
@@ -302,7 +291,10 @@ function BotParticipation({
           own={own}
           target={override ?? null}
           onChange={(target) =>
-            change({ botId: id, to: target ?? { containerId: "" } })
+            change({
+              ...settings,
+              bots: { ...settings.bots, [id]: target ?? { containerId: "" } },
+            })
           }
         />
       )}
@@ -370,13 +362,7 @@ export function LearningPage() {
   const settingsQuery = useQuery(learningSettingsQueryOptions());
   const automatic = useQuery(learningAutomaticQueryOptions());
   const scope = useBotListScope();
-  /*
-   * Only the answers the admin changed, over what is saved. Everything else on the form follows the
-   * saved settings, so another admin's change to another Bot, read while this page is open, shows
-   * here and is never sent back over itself.
-   */
-  const [edits, setEdits] = useState<ParticipationEdits>(NO_EDITS);
-  const editing = edits !== NO_EDITS;
+  const [draft, setDraft] = useState<LearningParticipation | null>(null);
   const [selected, setSelected] = useState("");
   const [saved, setSaved] = useState(false);
   const overview = useQuery(
@@ -392,41 +378,28 @@ export function LearningPage() {
   const own = organizationSpace.data ?? null;
   const organization = useCurrentOrganizationName();
   const words = defaultWords(own, organization);
-  const settings =
-    organizationSpace.isSuccess && settingsQuery.data
-      ? shownParticipation(settingsQuery.data, edits)
-      : undefined;
+  const settings = organizationSpace.isSuccess
+    ? (draft ?? settingsQuery.data)
+    : undefined;
   const settingsError = settingsQuery.error ?? organizationSpace.error;
   // About what is saved, so it steps aside while an edit is in progress.
   const automaticNote =
-    settings && settingsQuery.data && !editing
+    settings && settingsQuery.data && !draft
       ? automaticMessage(automatic.data, settingsQuery.data, own, organization)
       : undefined;
   const save = useMutation({
     mutationFn: saveLearningSettings,
     onSuccess: async (next) => {
       queryClient.setQueryData(learningKeys.settings, next);
-      setEdits(NO_EDITS);
+      setDraft(null);
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: learningKeys.all });
     },
   });
-  function change(next: ParticipationAnswer) {
-    const saved = settingsQuery.data;
-    if (!saved) return;
-    setEdits((now) => edited(now, saved, next));
+  function change(next: LearningParticipation) {
+    setDraft(next);
     setSaved(false);
     save.reset();
-  }
-  function submit() {
-    const sent = participationChange(edits);
-    // Nothing differs from what it was: there is nothing to save, and nothing to send.
-    if (Object.keys(sent).length === 0) {
-      setEdits(NO_EDITS);
-      setSaved(true);
-      return;
-    }
-    save.mutate(sent);
   }
   /*
    * The Bots with a setting of their own, as saved, come first, read by id: they are the ones an
@@ -489,7 +462,7 @@ export function LearningPage() {
             className="mt-4 grid gap-5"
             onSubmit={(event) => {
               event.preventDefault();
-              submit();
+              save.mutate(settings);
             }}
           >
             <label
@@ -500,7 +473,7 @@ export function LearningPage() {
                 id={`${formId}-enabled`}
                 checked={settings.enabled}
                 onCheckedChange={(checked) =>
-                  change({ enabled: checked === true })
+                  change({ ...settings, enabled: checked === true })
                 }
               />
               Turn on automatic learning and skill delivery
@@ -509,14 +482,16 @@ export function LearningPage() {
               label="Default"
               own={own}
               target={settings.defaultTarget}
-              onChange={(defaultTarget) => change({ defaultTarget })}
+              onChange={(defaultTarget) =>
+                change({ ...settings, defaultTarget })
+              }
             />
             {automaticNote && (
               <p role="status" className="text-sm">
                 {automaticNote}
               </p>
             )}
-            {!editing && automatic.data?.state === "absent" && (
+            {!draft && automatic.data?.state === "absent" && (
               <ContainerSetup automatic={automatic.data} own={own} />
             )}
             <p className="text-muted-foreground text-sm">

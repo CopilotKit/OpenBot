@@ -237,9 +237,7 @@ when { context.page.host like "pay*" };`,
 class World {
   rules = startingRules();
   mode: Boundaries["mode"] = "enforce";
-  /** Every write the page sent: its method, its address under the boundaries, and its body. */
-  writes: { method: string; path: string; body: Record<string, unknown> }[] =
-    [];
+  writes: BoundariesInput[] = [];
   translated: unknown[] = [];
   replayed: unknown[] = [];
 
@@ -265,114 +263,37 @@ class World {
     };
   }
 
-  /**
-   * One rule as the server keeps it after a write that sent `one`: a rule given Cedar is decided in
-   * Cedar from then on; a field the write left out keeps what `before` had.
-   */
-  private kept(
-    one: {
-      id?: string;
-      effect: BoundaryRule["effect"];
-      cedar?: string | null;
-      cel?: string | null;
-      name?: string | null;
-      description?: string | null;
-      english?: string | null;
-    },
-    before: BoundaryRule | undefined,
-    id: string,
-  ): BoundaryRule {
-    const cedar = one.cedar ?? null;
-    return {
-      id,
-      effect: one.effect,
-      language: cedar ? "cedar" : "cel",
-      cedar,
-      cel: one.cel ?? (cedar === before?.cedar ? (before?.cel ?? null) : null),
-      name: one.name ?? null,
-      description: one.description ?? null,
-      english: one.english ?? before?.english ?? null,
-      englishFrom: one.english ? "authoring" : (before?.englishFrom ?? null),
-      conversion: cedar && !before?.cedar ? null : (before?.conversion ?? null),
-    };
-  }
-
-  /**
-   * A write, applied as the server applies it, to the rules as they are when it lands: the whole
-   * boundary (PUT), the mode alone (PATCH), or one rule added, changed or removed.
-   */
-  write(method: string, at: string, body: Record<string, unknown>) {
-    this.writes.push({ method, path: at, body });
-    if (at === "" && method === "PUT") {
-      const input = body as unknown as BoundariesInput;
-      this.mode = input.mode;
-      if (!input.rules) return;
-      this.rules = input.rules.map((one, index) =>
-        this.kept(
-          one,
-          this.rules.find((rule) => rule.id === one.id),
-          one.id ?? `rule_new_${index}`,
-        ),
-      );
-      return;
-    }
-    if (at === "" && method === "PATCH") {
-      this.mode = body.mode as Boundaries["mode"];
-      return;
-    }
-    if (at === "/rules" && method === "POST") {
-      this.rules = [
-        ...this.rules,
-        this.kept(
-          body as Parameters<World["kept"]>[0],
-          undefined,
-          `rule_new_${this.rules.length}`,
-        ),
-      ];
-      return;
-    }
-    const id = at.slice("/rules/".length);
-    const before = this.rules.find((rule) => rule.id === id);
-    if (!before) return;
-    if (method === "DELETE") {
-      this.rules = this.rules.filter((rule) => rule !== before);
-      return;
-    }
-    const text = body.cedar !== undefined || body.cel !== undefined;
-    const changed = this.kept(
-      {
-        effect: before.effect,
-        cedar: text ? (body.cedar as string | undefined) : before.cedar,
-        cel: text ? (body.cel as string | undefined) : before.cel,
-        name: body.name === undefined ? before.name : (body.name as string),
-        description:
-          body.description === undefined
-            ? before.description
-            : (body.description as string),
-        english: body.english as string | undefined,
-      },
-      before,
-      id,
-    );
-    this.rules = this.rules.map((rule) => (rule === before ? changed : rule));
+  /** A save, kept as the server keeps it: a rule given Cedar is decided in Cedar from then on. */
+  save(input: BoundariesInput) {
+    this.writes.push(input);
+    this.mode = input.mode;
+    if (!input.rules) return;
+    this.rules = input.rules.map((one, index) => {
+      const before = this.rules.find((rule) => rule.id === one.id);
+      const cedar = one.cedar ?? null;
+      return {
+        id: one.id ?? `rule_new_${index}`,
+        effect: one.effect,
+        language: cedar ? "cedar" : "cel",
+        cedar,
+        cel:
+          one.cel ?? (cedar === before?.cedar ? (before?.cel ?? null) : null),
+        name: one.name ?? null,
+        description: one.description ?? null,
+        english: one.english ?? before?.english ?? null,
+        englishFrom: one.english ? "authoring" : (before?.englishFrom ?? null),
+        conversion:
+          cedar && !before?.cedar ? null : (before?.conversion ?? null),
+      };
+    });
   }
 
   answer(request: Request): { status: number; json?: unknown } {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    const base = `${ORGANIZATION}/boundaries`;
-    if (
-      path === base ||
-      path === `${base}/rules` ||
-      path.startsWith(`${base}/rules/`)
-    ) {
-      if (method !== "GET")
-        this.write(
-          method,
-          path.slice(base.length),
-          (request.postDataJSON() ?? {}) as Record<string, unknown>,
-        );
+    if (path === `${ORGANIZATION}/boundaries`) {
+      if (method === "PUT") this.save(request.postDataJSON());
       return { status: 200, json: this.boundaries() };
     }
     if (path === `${ORGANIZATION}/boundaries/translate`) {
@@ -868,33 +789,35 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
             await page
               .getByRole("heading", { name: "Rewrite this rule" })
               .waitFor({ state: "detached" });
-            // That rule's new text alone, with the sentence it was written from.
-            expect(world.writes.at(-1)).toEqual({
-              method: "PATCH",
-              path: "/rules/rule_payroll",
-              body: {
-                cedar: PAYROLL_CEDAR,
-                english: PAYROLL_ENGLISH,
-                authoring: { source: "english", text: PAYROLL_ENGLISH },
-              },
+            const saved = world.writes.at(-1);
+            expect(saved?.authoring).toEqual({
+              source: "english",
+              text: PAYROLL_ENGLISH,
             });
-            // In its place, under its id and name; the other rules as they were.
-            expect(world.rules.map((rule) => rule.id)).toEqual([
+            expect(saved?.rules?.map((rule) => rule.id)).toEqual([
               "rule_submit",
               "rule_payroll",
               "rule_delete",
               "rule_everything_else",
             ]);
-            expect(world.rules[1]).toMatchObject({
+            expect(saved?.rules?.[1]).toEqual({
+              id: "rule_payroll",
+              effect: "forbid",
               cedar: PAYROLL_CEDAR,
               name: "Keep Bots off the payroll site",
               description: "Stops a Bot opening the payroll site.",
               english: PAYROLL_ENGLISH,
             });
-            expect(world.rules[0]).toMatchObject({
+            // The other rules go back as they were.
+            expect(saved?.rules?.[0]).toEqual({
+              id: "rule_submit",
+              effect: "forbid",
               cedar: SUBMIT_CEDAR,
               name: "Never submit a form",
+              description:
+                "Stops a Bot pressing a submit button, or Enter while typing.",
             });
+            expect(saved?.deny).toBeUndefined();
             await restyle(page);
             await look(page, `boundaries-rewritten-${tag}`);
           } finally {
@@ -991,20 +914,15 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
 
             await page.getByRole("button", { name: "Add rule" }).click();
             await page.getByText("Bots may never").waitFor();
-            // The one rule, added after the rules in force.
-            expect(world.writes.at(-1)).toEqual({
-              method: "POST",
-              path: "/rules",
-              body: {
-                effect: "forbid",
-                cedar: GMAIL_CEDAR,
-                name: GMAIL_ENGLISH,
-                description: "Stops a Bot sending email from Gmail.",
-                english: GMAIL_ENGLISH,
-                authoring: { source: "english", text: GMAIL_ENGLISH },
-              },
+            const saved = world.writes.at(-1);
+            expect(saved?.rules?.at(-1)).toEqual({
+              effect: "forbid",
+              cedar: GMAIL_CEDAR,
+              name: GMAIL_ENGLISH,
+              description: "Stops a Bot sending email from Gmail.",
+              english: GMAIL_ENGLISH,
             });
-            expect(world.rules).toHaveLength(5);
+            expect(saved?.rules).toHaveLength(5);
             await row(page, GMAIL_ENGLISH).waitFor();
             await restyle(page);
             await look(page, `boundaries-list-added-${tag}`);

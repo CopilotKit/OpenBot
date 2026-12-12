@@ -325,143 +325,6 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/settings/model-allowlist:
-    parameters:
-      - $ref: './common.yaml#/components/parameters/OrganizationId'
-    patch:
-      tags: [Organization settings]
-      operationId: updateModelAllowlist
-      summary: Change the allowed models an entry at a time
-      description: >-
-        Turn the organization's model allowlist (modelAllowlist in
-        OrganizationSettings) on or off, and put models on it or take them
-        off, worked out from the list as it is stored now: every model not
-        named keeps its place, so turning the list on never writes back a
-        list read before another admin's save, and allowing one model never
-        takes off one allowed elsewhere. A model added that is on the list
-        already, or one taken off that isn't, changes nothing. Recorded on
-        the audit trail with what it was before, as updateOrganizationSettings
-        records it. Only an administrator of the organization may change it.
-        getDeployment says listEntryChanges where this is served.
-      security:
-        - webSession: []
-        - appOAuth: [settings:write]
-        - apiKey: []
-      parameters:
-        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ModelAllowlistChange'
-            examples:
-              allowOne:
-                summary: One model allowed; every other one stays.
-                value:
-                  addModels: [anthropic/claude-sonnet-5]
-      responses:
-        '200':
-          description: The model allowlist, as saved.
-          headers:
-            Cache-Control:
-              $ref: './common.yaml#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: './common.yaml#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelAllowlist'
-              examples:
-                allowed:
-                  value:
-                    enabled: true
-                    models: [openai/gpt-5.6-terra, anthropic/claude-sonnet-5]
-        '400':
-          $ref: './common.yaml#/components/responses/InvalidRequest'
-        '401':
-          $ref: './common.yaml#/components/responses/Unauthenticated'
-        '403':
-          $ref: './common.yaml#/components/responses/AdminOnly'
-        '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
-        '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
-        '429':
-          $ref: './common.yaml#/components/responses/TooManyRequests'
-        '500':
-          $ref: './common.yaml#/components/responses/ServerError'
-        default:
-          $ref: './common.yaml#/components/responses/UnexpectedError'
-  /api/v2/organizations/{organizationId}/settings/mcp-allowlist:
-    parameters:
-      - $ref: './common.yaml#/components/parameters/OrganizationId'
-    patch:
-      tags: [Organization settings]
-      operationId: updateMcpAllowlist
-      summary: Change the approved connectors an entry at a time
-      description: >-
-        Turn the organization's list of approved apps (mcpAllowlist in
-        OrganizationSettings) on or off, and approve apps or take them off,
-        worked out from the list as it is stored now: every entry not named
-        keeps its place, so turning the list on never writes back a list read
-        before another admin's save, and approving one app never takes off one
-        approved elsewhere. Turning it on approves every app already added, as
-        updateOrganizationSettings does. An entry taken off that is an address
-        also takes off every entry at the same address. Recorded on the audit
-        trail with what it was before. Only an administrator of the
-        organization may change it. getDeployment says listEntryChanges where
-        this is served.
-      security:
-        - webSession: []
-        - appOAuth: [settings:write]
-        - apiKey: []
-      parameters:
-        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpAllowlistChange'
-            examples:
-              approveOne:
-                summary: One app approved; every other entry stays.
-                value:
-                  addServers: [linear]
-      responses:
-        '200':
-          description: The list of approved apps, as saved.
-          headers:
-            Cache-Control:
-              $ref: './common.yaml#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: './common.yaml#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpAllowlist'
-              examples:
-                approved:
-                  value:
-                    enabled: true
-                    servers: [linear, 'https://mcp.example.com/mcp']
-        '400':
-          $ref: './common.yaml#/components/responses/InvalidRequest'
-        '401':
-          $ref: './common.yaml#/components/responses/Unauthenticated'
-        '403':
-          $ref: './common.yaml#/components/responses/AdminOnly'
-        '404':
-          $ref: './common.yaml#/components/responses/OrganizationNotFound'
-        '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
-        '429':
-          $ref: './common.yaml#/components/responses/TooManyRequests'
-        '500':
-          $ref: './common.yaml#/components/responses/ServerError'
-        default:
-          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/windows-allowlist:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -516,8 +379,7 @@ paths:
       summary: Choose the programs Bots may use on Windows computers
       description: >-
         Turn OpenBot's list of the programs Bots may use on Windows computers
-        on or off, and set what is on it (WindowsAllowlist), changing only
-        what is sent (UpdateWindowsAllowlistRequest). On, it replaces
+        on or off, and set what is on it (WindowsAllowlist). On, it replaces
         every Windows computer's own list, even when empty, and reaches each
         computer at once and whenever its link opens. Off, each computer goes
         back to the list it was installed with. Each name is sent lower case,
@@ -542,10 +404,6 @@ paths:
                 value:
                   enabled: true
                   apps: [notepad.exe]
-              add:
-                summary: Add one program; every other one stays.
-                value:
-                  addApps: [excel.exe]
       responses:
         '200':
           description: The list, as saved.
@@ -1085,69 +943,6 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
-    patch:
-      tags: [Network policies]
-      operationId: updateNetworkPolicy
-      summary: Change part of a network policy
-      description: >-
-        Change only the parts of a network policy that are sent, and keep
-        every part left out as it is, so an app sends only what the person
-        changed: a new mode never writes back a list another admin saved
-        since. The list, when sent, replaces the policy's list, and is checked
-        as the computers read it. The policy reaches every running computer
-        it covers, and the audit trail records it, with the sentence it was
-        written from when it was described in English. A policy that was
-        never set is not found: make it with replaceNetworkPolicy. Only an
-        administrator may change one. getDeployment says
-        partialNetworkPolicyChanges where this is served.
-      security:
-        - webSession: []
-        - appOAuth: [network-policies:write]
-        - apiKey: []
-      parameters:
-        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NetworkPolicyChange'
-            examples:
-              mode:
-                summary: Only the mode changes; the list and the lock stay.
-                value:
-                  mode: allowlist_only
-      responses:
-        '200':
-          description: The policy, as saved.
-          headers:
-            Cache-Control:
-              $ref: './common.yaml#/components/headers/PrivateNoStore'
-            X-Request-Id:
-              $ref: './common.yaml#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NetworkPolicy'
-              examples:
-                answer:
-                  $ref: '#/components/examples/NetworkPolicyExample'
-        '400':
-          $ref: './common.yaml#/components/responses/InvalidRequest'
-        '401':
-          $ref: './common.yaml#/components/responses/Unauthenticated'
-        '403':
-          $ref: './common.yaml#/components/responses/AdminOnly'
-        '404':
-          $ref: '#/components/responses/NetworkPolicyNotFound'
-        '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
-        '429':
-          $ref: './common.yaml#/components/responses/TooManyRequests'
-        '500':
-          $ref: './common.yaml#/components/responses/ServerError'
-        default:
-          $ref: './common.yaml#/components/responses/UnexpectedError'
     delete:
       tags: [Network policies]
       operationId: deleteNetworkPolicy
@@ -1586,15 +1381,6 @@ components:
             change which Bot carries it on (botId on updateConversation), the
             whole conversation so far going to the new Bot. Absent from a
             server older than it, which refuses botId.
-        listEntryChanges:
-          type: boolean
-          description: >-
-            Whether a list can be changed an entry at a time, every entry not
-            named kept as it is stored: updateTeamModels, updateAppTeamGrants,
-            updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist,
-            and routingChanges on updateNotificationSettings. Absent from a
-            server older than it, where an app sends the whole list as it last
-            read it.
         partialBotChanges:
           type: boolean
           description: >-
@@ -1603,14 +1389,6 @@ components:
             Absent from a server older than it, which needs name, title,
             roleDescription and visibility on every change: an app there sends
             those four as it last read them.
-        partialSkillChanges:
-          type: boolean
-          description: >-
-            Whether updateSkill is served, which changes only the fields it is
-            sent and a skill's tools one at a time, so an app sends just what
-            the person changed. Absent from a server older than it, which
-            answers 405 to it: an app there saves the whole skill with
-            replaceSkill, as before.
         partialAppChanges:
           type: boolean
           description: >-
@@ -1619,28 +1397,6 @@ components:
             so an app sends just what the person changed. Absent from a server
             older than it, which needs title and url on every replaceApp: an
             app there sends them as it last read them.
-        partialNetworkPolicyChanges:
-          type: boolean
-          description: >-
-            Whether updateNetworkPolicy is served, changing only the parts of a
-            network policy that are sent, so an app sends just what the person
-            changed. Absent from a server older than it, where an app sets the
-            whole policy with replaceNetworkPolicy, as it last read it.
-        partialWindowsAllowlistChanges:
-          type: boolean
-          description: >-
-            Whether updateWindowsAllowlist takes only what changes: enabled
-            alone, apps alone, or addApps and removeApps for single programs.
-            Absent from a server older than it, which needs enabled and apps on
-            every change: an app there sends both as it last read them.
-        partialComponentDraftChanges:
-          type: boolean
-          description: >-
-            Whether updateComponentDraft is served, changing only the parts of a
-            component's draft that are sent, so an app sends just what the
-            person changed. Absent from a server older than it, where an app
-            saves the whole draft with replaceComponentDraft, as it last read
-            it.
         conversationSearchWords:
           type: boolean
           description: >-
@@ -2211,34 +1967,13 @@ components:
     UpdateWindowsAllowlistRequest:
       type: object
       additionalProperties: false
-      minProperties: 1
-      description: >-
-        What changes: only the parts sent. A part left out keeps the value it
-        has, so turning the list on never writes back a list another admin
-        changed since, and adding one program never takes off one added
-        elsewhere. A body with enabled and apps, as apps sent before, sets
-        both. apps replaces the whole list; addApps and removeApps change only
-        the programs they name, in apps when it is sent too: those taken off
-        first, then those added. A server older
-        than this needs enabled and apps every time; getDeployment says
-        partialWindowsAllowlistChanges where they may be left out.
+      required: [enabled, apps]
       properties:
         enabled:
           type: boolean
           description: True uses OpenBot's list, false hands each computer back its own.
         apps:
           $ref: '#/components/schemas/WindowsAllowlistApps'
-        addApps:
-          description: >-
-            Programs to put on the list, each kept once, after the ones on it.
-            One already on it changes nothing.
-          allOf:
-            - $ref: '#/components/schemas/WindowsAllowlistApps'
-        removeApps:
-          description: >-
-            Programs to take off the list. One not on it changes nothing.
-          allOf:
-            - $ref: '#/components/schemas/WindowsAllowlistApps'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -2317,86 +2052,6 @@ components:
           type: string
           enum: [per-person, shared, none]
           description: 'How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person''s Bots run on one computer, so a command one Bot runs can read another person''s files there. That suits a proof of concept, not people''s real work. none: Bots have no computers. Absent from a server that predates it.'
-    ModelAllowlist:
-      type: object
-      description: The model allowlist (modelAllowlist in OrganizationSettings).
-      required: [enabled, models]
-      properties:
-        enabled:
-          type: boolean
-          description: Whether the list limits anything. Off, every model is allowed.
-        models:
-          type: array
-          description: The models Bots may run on, as provider/model.
-          items:
-            type: string
-    McpAllowlist:
-      type: object
-      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
-      required: [enabled, servers]
-      properties:
-        enabled:
-          type: boolean
-          description: Whether the list limits anything. Off, every app is allowed.
-        servers:
-          type: array
-          description: The apps Bots may use, by id or by address.
-          items:
-            type: string
-    ModelAllowlistChange:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      description: >-
-        What changes about the model allowlist: only the parts sent. Every
-        model not named keeps its place.
-      properties:
-        enabled:
-          type: boolean
-          description: Whether the list limits anything. Off, every model is allowed.
-        addModels:
-          type: array
-          maxItems: 500
-          uniqueItems: true
-          description: Models to allow, as provider/model, after the ones listed.
-          items:
-            $ref: '#/components/schemas/AllowlistEntry'
-        removeModels:
-          type: array
-          maxItems: 500
-          uniqueItems: true
-          description: Models to take off the list, as provider/model.
-          items:
-            $ref: '#/components/schemas/AllowlistEntry'
-    McpAllowlistChange:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      description: >-
-        What changes about the list of approved apps: only the parts sent.
-        Every entry not named keeps its place.
-      properties:
-        enabled:
-          type: boolean
-          description: >-
-            Whether the list limits anything. Off, every app is allowed. On,
-            every app already added is approved too.
-        addServers:
-          type: array
-          maxItems: 500
-          uniqueItems: true
-          description: Apps to approve, by id or by address, after the ones listed.
-          items:
-            $ref: '#/components/schemas/AllowlistEntry'
-        removeServers:
-          type: array
-          maxItems: 500
-          uniqueItems: true
-          description: >-
-            Apps to take off the list, by id or by address. An address takes
-            off every entry at the same address.
-          items:
-            $ref: '#/components/schemas/AllowlistEntry'
     UpdateOrganizationSettingsRequest:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -2918,30 +2573,6 @@ components:
         locked:
           type: boolean
           default: false
-        authoring:
-          $ref: '#/components/schemas/Authoring'
-    NetworkPolicyChange:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      description: >-
-        What changes about a network policy: only the parts to change. A part
-        left out keeps the value it has. authoring goes with the change it
-        explains; sent alone, it is recorded with the policy as it stands.
-      properties:
-        mode:
-          $ref: '#/components/schemas/NetworkMode'
-        rules:
-          type: array
-          maxItems: 5000
-          description: The whole list, which replaces the policy's list.
-          items:
-            $ref: '#/components/schemas/EgressRule'
-        locked:
-          type: boolean
-          description: >-
-            For the organization's, whether it applies to every team and
-            group too. A team's or group's is never locked.
         authoring:
           $ref: '#/components/schemas/Authoring'
     NetworkPolicyCandidate:

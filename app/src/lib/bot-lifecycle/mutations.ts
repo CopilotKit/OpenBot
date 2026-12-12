@@ -8,7 +8,6 @@ import {
 } from "@/lib/api/generated/bots/bots";
 import { cancelFollowUp } from "@/lib/api/generated/follow-ups/follow-ups";
 import type {
-  AppAccessRequestChannel,
   AppAccessRequestRoute,
   NotificationSettings,
 } from "@/lib/api/generated/model";
@@ -19,7 +18,6 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
-import { takesListEntryChanges } from "@/lib/list-change";
 import { optimistically } from "@/lib/optimistic";
 import { optimisticallyAcross } from "@/lib/optimistic-lists";
 import {
@@ -205,40 +203,20 @@ const routingWrite = <Variables>(
     queryClient.setQueryData(botLifecycleKeys.routing, settings),
 });
 
-/**
- * One switch of one kind of update: `transports` is the kind's route as the screen draws it once
- * pressed, and `toggle` the one way switched. Only that way is sent (`routingChanges`), and the server
- * turns it on or off in the route as it stores it now, so a way switched on another device since
- * stays as it was left there; sending the whole route as this screen read it wrote that back (a lost
- * update). One kind at a time, so a change on one device keeps the kinds another changed.
- *
- * A server that doesn't say `listEntryChanges` needs the whole route: it gets `transports`, as every
- * change was sent before.
- */
 export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
+    mutationFn: (variables: {
       kind: UpdateKind;
       transports: UpdateTransport[] | "all";
-      toggle: { transport: UpdateTransport; on: boolean };
-    }): Promise<NotificationSettings> => {
-      const { kind, transports, toggle } = variables;
-      return updateNotificationSettings(
+    }): Promise<NotificationSettings> =>
+      // One kind at a time, so a change on one device keeps the kinds another changed.
+      updateNotificationSettings(
         organizationId(),
         "me",
-        (await takesListEntryChanges(queryClient))
-          ? {
-              routingChanges: {
-                [kind]: toggle.on
-                  ? { add: [toggle.transport] }
-                  : { remove: [toggle.transport] },
-              },
-            }
-          : { routing: { [kind]: transports } },
+        { routing: { [variables.kind]: variables.transports } },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Could not save where updates go" },
-      );
-    },
+      ),
     ...routingWrite(
       queryClient,
       (
@@ -256,43 +234,24 @@ export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * Where an admin hears that someone asked for access to an app: `route` as the screen draws it once
- * pressed (`all`, or only the ways listed), and the one way switched. Only that way is sent, as
- * {@link setUpdateRoutingMutationOptions} sends one, and only this kind, so a change made to another
- * kind on another device is kept.
+ * Where an admin hears that someone asked for access to an app: `all`, or only the ways listed. Only
+ * this one route is sent, so a change made to another kind on another device is kept.
  */
 export function setAppAccessRequestRouteMutationOptions(
   queryClient: QueryClient,
 ) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      route: AppAccessRequestRoute;
-      /** Null for a way the server offers that this app doesn't know: the route then goes whole. */
-      toggle: { channel: AppAccessRequestChannel; on: boolean } | null;
-    }): Promise<NotificationSettings> => {
-      const { route, toggle } = variables;
-      return updateNotificationSettings(
+    mutationFn: (route: AppAccessRequestRoute): Promise<NotificationSettings> =>
+      updateNotificationSettings(
         organizationId(),
         "me",
-        toggle && (await takesListEntryChanges(queryClient))
-          ? {
-              routingChanges: {
-                appAccessRequest: toggle.on
-                  ? { add: [toggle.channel] }
-                  : { remove: [toggle.channel] },
-              },
-            }
-          : { routing: { appAccessRequest: route } },
+        { routing: { appAccessRequest: route } },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Could not save where you hear about app requests" },
-      );
-    },
-    ...routingWrite(
-      queryClient,
-      (settings, { route }: { route: AppAccessRequestRoute }) => ({
-        ...settings,
-        routing: { ...settings.routing, appAccessRequest: route },
-      }),
-    ),
+      ),
+    ...routingWrite(queryClient, (settings, route: AppAccessRequestRoute) => ({
+      ...settings,
+      routing: { ...settings.routing, appAccessRequest: route },
+    })),
   });
 }
