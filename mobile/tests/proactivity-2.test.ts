@@ -519,6 +519,43 @@ describe("a Bot's Proactivity at a phone's size", () => {
     });
   });
 
+  /*
+   * FOUND BY THE PAUSE-AND-ASK JOURNEY (12 Dec 2026): a look paused at its limit, waiting on the person,
+   * read "Looking now.". Its state reads running; `pausedRunId` says it waits, and the phone asks the web
+   * app's one rule (shared/paused-look.ts, copied to ./shared-copy).
+   */
+  test("a look paused at its limit reads as waiting for the person, never as looking", () => {
+    const running = (pausedRunId?: string | null): ProactivityLook => ({
+      id: "l1",
+      kind: "look",
+      bot: { id: "b", name: "Inbox", avatarSeed: "b" },
+      chiefOfStaff: false,
+      startedAt: at(9),
+      finishedAt: null,
+      wake: { source: "schedule" },
+      round: null,
+      reads: { total: 0, apps: [] },
+      outcome: {
+        state: "running",
+        raised: 0,
+        heldBack: 0,
+        skipReason: null,
+        why: null,
+        ...(pausedRunId === undefined ? {} : { pausedRunId }),
+      },
+      looks: 1,
+      heldBack: [],
+    });
+    const said = (look: ProactivityLook) =>
+      lookLine(look).description.split(". ").at(-1);
+    expect(said(running("paused-1"))).toBe(
+      "Paused at its limit, waiting for you in Tasks.",
+    );
+    // Under way, and from a server that predates `pausedRunId`: looking.
+    expect(said(running(null))).toBe("Looking now.");
+    expect(said(running())).toBe("Looking now.");
+  });
+
   test("says its status and what it watches in plain words", () => {
     expect(proactiveLine(false, false, 60)).toBe(
       "Off. It doesn't look until you turn it on.",

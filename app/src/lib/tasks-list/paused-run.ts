@@ -1,5 +1,4 @@
 import type {
-  LastCheckIn,
   TaskListEntry,
   TaskListPausedRun,
 } from "@/lib/api/generated/model";
@@ -55,19 +54,13 @@ export function knownChoice(value: unknown): PauseChoice | undefined {
   return known(PAUSE_CHOICES, value);
 }
 
-/** A check's newest run, as much of it as says whether it waits on the person (LastCheckIn). */
-type LookRun = Pick<LastCheckIn, "pausedRunId"> & { outcome: string };
-
-/**
- * Whether a check's newest run is paused at its limit, waiting on the person: it reads `running` (the
- * outcome is a closed list) with the id it is answered by. Never a look under way: Look now starts a
- * new one, and its line says it waits on them.
+/*
+ * Whether a look waits on the person or is under way: one rule for every screen and the phone, in
+ * shared/paused-look.ts. A check's newest run (`LastCheckIn`) reads it as it is; an Activity look
+ * (`ProactivityLook`) through `activityLookRun`.
  */
-export function lookWaitsOnYou(run: LookRun | null | undefined): boolean {
-  return run?.outcome === "running" && Boolean(run.pausedRunId);
-}
-
-/** A check's newest run under way now: running, and not paused waiting on the person. */
-export function lookRunning(run: LookRun | null | undefined): boolean {
-  return run?.outcome === "running" && !run.pausedRunId;
-}
+export {
+  activityLookRun,
+  lookRunning,
+  lookWaitsOnYou,
+} from "@openbot/shared/paused-look";
