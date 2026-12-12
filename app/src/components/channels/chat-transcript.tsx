@@ -1827,6 +1827,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     live: live && !isUser,
     streaming,
   });
+  // Half-written markdown is closed only while the reply is still arriving or being revealed (`BotMarkdown`).
+  const repairing = streaming || revealed !== text;
   /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
@@ -1978,6 +1980,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                         className={REPLY_TYPESET_CLASS}
                         components={replyMarkdownComponents}
                         mode={mode}
+                        parseIncompleteMarkdown={repairing}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
                       >
@@ -1989,6 +1992,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       className={REPLY_TYPESET_CLASS}
                       components={replyMarkdownComponents}
                       mode={mode}
+                      parseIncompleteMarkdown={repairing}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
                     >
