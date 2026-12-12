@@ -19,7 +19,9 @@ upgrade moves either.
 
 import json
 import math
+import sys
 from contextvars import ContextVar
+from pathlib import Path
 
 import litellm
 from agno.agent._utils import convert_dependencies_to_string
@@ -29,6 +31,10 @@ from agno.os.interfaces.agui import router
 from agno.os.interfaces.agui.input import extract_media
 from agno.os.interfaces.agui.resume import find_resume_target_run_id, resume_paused_run
 from agno.run.base import RunStatus
+
+# When every OpenBot engine makes room: beside this Bot in the repository, at /shared in the image.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from context_window import UNKNOWN_WINDOW_TRIGGER_TOKENS  # noqa: E402
 
 # AG-UI roles that are not conversation: a reasoning trace or an activity card the browser drew.
 _NOT_CONVERSATION = {"reasoning", "activity"}
@@ -55,12 +61,16 @@ LABELLED_ENTRY = (
 # window. Sent whole, a long thread would, and then fail every turn, which is worse than forgetting
 # its oldest messages. Half the model's input window, as litellm knows it, is for the thread; the
 # other half is left for Agno's instructions, the standing role, the granted tool schemas, the tool
-# calls this turn makes and the reply. Never more than this, which is the bound the Claude Agent SDK
-# Bot replays to (`agent-claude-sdk/src/replay.py`), and this when litellm does not know the model.
-REPLAY_BUDGET_TOKENS = 100_000
+# calls this turn makes and the reply. Never more than where every OpenBot engine makes room when
+# the window is not known (shared/context_window.py, 100,000), the bound the Claude Agent SDK Bot
+# replays to (`agent-claude-sdk/src/replay.py`), and this when litellm does not know the model.
+REPLAY_BUDGET_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS
 # Characters per token on the most compact current tokenizer (Claude's, "1M tokens is roughly 2.5M
 # Unicode characters", https://platform.claude.com/docs/en/about-claude/models/overview). OpenAI's
-# runs nearer four, so this over-counts there, which errs on the side of fitting.
+# runs nearer four, so this over-counts there, which errs on the side of fitting. Not the context
+# room's 3.4 (`chars_per_token_fallback` in shared/model-call-policy.json): that is an average, for
+# a count the provider corrects on its next answer, where this bounds a request against the
+# model's window with no count to correct it, and a thread under-counted here is refused as too long.
 CHARS_PER_TOKEN = 2.5
 # The most one image costs on any current model: a 2,576 px long edge on Claude 4.7 and later
 # (https://platform.claude.com/docs/en/build-with-claude/vision). Counted for every attached file.

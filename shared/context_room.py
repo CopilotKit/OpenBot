@@ -1,0 +1,656 @@
+"""The one context room, for the Python Bots: what every engine keeps of a long run.
+
+The twin of `shared/context-room.ts`, which says why, with the leaders' practice and its sources:
+the newest results whole, older ones as a short preview and the handle that reads them back,
+counted in the provider's own tokens, cleared in batches that pay for the cache miss, and held, so
+every later request starts with the one before it. Both read their numbers from
+`model-call-policy.json` (`context_room`) and are held to the same cases
+(`fixtures/context-room-cases.json`): this one by
+`agent-langgraph-agui/tests/test_context_room_cases.py`, that one by
+`shared/tests/context-room-cases.test.ts`.
+
+LENGTHS ARE JAVASCRIPT'S. Wherever the TypeScript counts `.length`, this counts UTF-16 code units
+(`_units`), so a result with an emoji or CJK in it comes to the same count, the same plan and the
+same preview in both; a preview is cut on a UTF-16 boundary and never inside a surrogate pair.
+
+A held room is the same plain JSON as the TypeScript's `HeldRoom`:
+`{"v": 1, "cleared": [{"callId", "note"}], "leftOut": [...], "last": {"chars", "tokens"},
+"level": {"turn", "stage", "trigger", "accepted"}}`. A room entry is a dict:
+`{"kind": "result", "callId", "tool", "text", "images"?}` or
+`{"kind": "other", "chars", "images"?, "callIds"?, "fromPerson"?, "id"?}`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, replace
+from typing import Any, Literal, TypedDict
+
+from model_call_policy import CONTEXT_ROOM
+
+# shared/recall-earlier-results.ts and shared/tool-search.ts.
+RECALL_EARLIER_RESULTS = "recall_earlier_results"
+SEARCH_TOOLS = "search_tools"
+TOOLS_FOUND_LINE = "Tools found:"
+
+# About what a provider charges for a picture: Anthropic's estimate for a 1,092-pixel square.
+IMAGE_TOKENS = 1_600
+
+# Steps never left out, and results the provider's own clearing never clears (see the TypeScript).
+NEVER_CLEARED: tuple[str, ...] = (SEARCH_TOOLS,)
+
+# How the room travels over plain AG-UI, so every Bot gets it (see the TypeScript).
+CONTEXT_ROOM_PROP = "openbotContextRoom"
+CONTEXT_ROOM_EVENT = "openbot.context_room"
+CONTEXT_ROOM_CAPABILITY = "openbot.contextRoom"
+
+# The id of the note that says where earlier steps were left out. Never kept in a conversation.
+LEFT_OUT_ID = "openbot:context-room:left-out"
+
+# JavaScript's `\s`, which Python's is not: no \x1c-\x1f or \x85, and ﻿.
+_JS_SPACE = "\t\n\v\f\r    -     　﻿"
+_SPACES = re.compile(f"[{_JS_SPACE}]+")
+# JavaScript's `.`, which matches no line terminator.
+_JS_DOT = "[^\n\r  ]"
+
+# The words a result kept whole behind the result budget's handle carries, and its handle.
+_KEPT_HANDLE = re.compile(r'kept whole under handle "(res_[0-9a-f]{24})"')
+# The result budget's own note line, kept word for word in a preview.
+_KEPT_NOTE = re.compile(
+    r'\[OpenBot: this answer is [^\]\n]*kept whole under handle "res_[0-9a-f]{24}"[^\]\n]*\]'
+)
+_KEPT_FIELD = re.compile(
+    f'"openbot_note"[{_JS_SPACE}]*:[{_JS_SPACE}]*("(?:[^"\\\\]|\\\\{_JS_DOT})*")'
+)
+
+
+class Cleared(TypedDict):
+    callId: str
+    note: str
+
+
+class HeldRoom(TypedDict, total=False):
+    v: int
+    cleared: list[Cleared]
+    leftOut: list[str]
+    last: dict[str, float]
+    level: dict[str, Any]
+
+
+def empty_room() -> dict[str, Any]:
+    return {"v": 1, "cleared": []}
+
+
+@dataclass(frozen=True)
+class RoomRule:
+    """The rule one request is made room in by (`RoomRule` in the TypeScript)."""
+
+    trigger: float
+    low: float
+    keep: int
+    clear_at_least: float
+    preview_chars: int
+    chars_per_token: float
+    hold_boundary: bool
+    # Whether the room clears results itself: not where the provider clears them on its side.
+    clear_results: bool = True
+    # Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back.
+    recall: bool = True
+    # The room old steps (every result cleared) may take, in tokens, before the oldest are left out
+    # whole, down to `low_share` of it.
+    old_steps: float = 25_000
+    # The share of a room it is brought down to once passed: the table's `low_share`.
+    low_share: float = 0.6
+
+
+# How much of a request old steps may take as their calls and notes, in tokens, before the oldest
+# are left out whole: about two hundred steps (see the TypeScript).
+OLD_STEPS_TOKENS = 25_000
+
+# About how long the provider's own placeholder for a result it cleared is, in characters.
+PROVIDER_PLACEHOLDER_CHARS = 100
+
+
+def room_rule(
+    trigger: float,
+    table: dict[str, Any] | None = None,
+    native: Literal["clearing", "compaction"] | None = None,
+) -> RoomRule:
+    """The rule past `trigger`, with the table's numbers; `native` where the provider makes room
+    itself."""
+    table = CONTEXT_ROOM if table is None else table
+    return RoomRule(
+        trigger=trigger,
+        low=math.floor(trigger * table["low_share"]),
+        keep=table["keep_recent_results"],
+        clear_at_least=table["clear_at_least_tokens"],
+        preview_chars=table["preview_chars"],
+        chars_per_token=table["chars_per_token_fallback"],
+        hold_boundary=table["hold_boundary"],
+        clear_results=native != "clearing",
+        recall=True,
+        old_steps=OLD_STEPS_TOKENS,
+        low_share=table["low_share"],
+    )
+
+
+def harder_rule(trigger: float, stage: int, table: dict[str, Any] | None = None) -> RoomRule:
+    """Each try after the provider still refused a request as too long, cleared harder: fewer
+    results kept, down to none, any size of clearing, the boundary let go of. `stage` 1 to 3."""
+    base = room_rule(trigger, table)
+    if stage <= 0:
+        return base
+    keep = (3, 1, 0)[min(stage, 3) - 1]
+    return replace(base, keep=keep, clear_at_least=0, hold_boundary=False)
+
+
+def _units(text: str) -> int:
+    """`text.length` in JavaScript: UTF-16 code units."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _squeezed(text: str) -> str:
+    return _SPACES.sub(" ", text).strip(" ")
+
+
+def _head_of(text: str, length: int) -> str:
+    """`text` cut at `length` UTF-16 units, never inside a surrogate pair."""
+    units = text.encode("utf-16-le", "surrogatepass")
+    if len(units) // 2 <= length:
+        return text
+    code = int.from_bytes(units[2 * (length - 1) : 2 * length], "little") if length > 0 else 0
+    cut = length - 1 if 0xD800 <= code <= 0xDBFF else length
+    return units[: 2 * max(cut, 0)].decode("utf-16-le", "surrogatepass")
+
+
+def _kept_note_of(text: str) -> str | None:
+    """The result budget's note line in a result kept whole behind its handle, as it is written."""
+    line = _KEPT_NOTE.search(text)
+    if line:
+        return line.group(0)
+    # A JSON result carries the note in its "openbot_note" field.
+    field = _KEPT_FIELD.search(text)
+    if not field:
+        return None
+    try:
+        note = json.loads(field.group(1))
+    except ValueError:
+        return None
+    return note if isinstance(note, str) and _KEPT_HANDLE.search(note) else None
+
+
+def preview_note(
+    entry: dict[str, Any],
+    preview_chars: int | None = None,
+    recall: bool = True,
+) -> str:
+    """What a cleared result says in its place: its tool, its first characters, how long it was,
+    and how to read it whole in one step. Where the result is already kept whole behind a `res_`
+    handle, that handle's own note is kept word for word. Where the Bot is offered no way to read
+    it back (`recall` false), the note says nothing of one.
+    """
+    preview_chars = CONTEXT_ROOM["preview_chars"] if preview_chars is None else preview_chars
+    text = entry["text"]
+    call_id = entry["callId"]
+    first = text.split("\n", 1)[0]
+    found = first if entry["tool"] in NEVER_CLEARED and first.startswith(TOOLS_FOUND_LINE) else None
+    body = text[len(first) :] if found else text
+    kept = _kept_note_of(body)
+    flat = _squeezed(body.replace(kept, "", 1) if kept else body)
+    head = _head_of(flat, preview_chars)
+    more = "…" if _units(head) < _units(flat) else ""
+    tool = entry["tool"] or "a tool"
+    if kept:
+        how = f" {kept}"
+    elif recall:
+        how = f' Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
+    else:
+        how = ""
+    note = (
+        f"[Earlier result of {tool}, {_units(text):,} characters, cleared to make room: "
+        f'"{head}{more}"{how}]'
+    )
+    return f"{found}\n{note}" if found else note
+
+
+def left_out_note(steps: int, recall: bool = True) -> str:
+    """What stands, right after the person's latest message, where earlier steps were left out."""
+    how = (
+        f" Call {RECALL_EARLIER_RESULTS} with a few words to read any of their results back."
+        if recall
+        else ""
+    )
+    return (
+        f"[{steps} earlier steps of this task, each a tool call and its result, were left out here "
+        f"to make room in the conversation. They were done: do not do them again.{how}]"
+    )
+
+
+def is_room_note(text: str) -> bool:
+    """Whether a result's words are already a room's note."""
+    return (
+        text.startswith("[Earlier result of ")
+        or text.startswith("[This result was cleared to make room")
+        or (text.startswith(TOOLS_FOUND_LINE) and "\n[Earlier result of " in text)
+    )
+
+
+def _entry_chars(entry: dict[str, Any], note: str | None) -> float:
+    pictures = (entry.get("images") or 0) * IMAGE_TOKENS
+    if entry["kind"] == "other":
+        return entry["chars"] + pictures
+    return _units(note) if note is not None else _units(entry["text"]) + pictures
+
+
+@dataclass(frozen=True)
+class RoomPlan:
+    """What one request comes to, and how it was counted (`RoomPlan` in the TypeScript)."""
+
+    notes: dict[str, str]
+    added: list[Cleared]
+    left_out: set[str]
+    left_out_added: list[str]
+    left_out_steps: int
+    tokens: float
+    counted: Literal["usage", "estimate"]
+    chars: float
+
+
+@dataclass
+class _Step:
+    at: int
+    id: str
+    calls: list[str]
+
+
+def plan_room(
+    entries: list[dict[str, Any]],
+    held: dict[str, Any] | None,
+    rule: RoomRule,
+    extra_chars: float = 0,
+) -> RoomPlan:
+    """What one request sends: everything already cleared or left out, as before, and past the
+    trigger, one batch, down to `low`, if it frees `clear_at_least` (`planRoom` in the TypeScript,
+    which says which results and steps may go)."""
+    before = {each["callId"]: each["note"] for each in (held or {}).get("cleared") or []}
+    left_out_before = set((held or {}).get("leftOut") or [])
+    notes: dict[str, str] = {}
+    left_out: set[str] = set()
+    result_at: dict[str, int] = {}
+    steps: list[_Step] = []
+    for at, entry in enumerate(entries):
+        if entry["kind"] == "result":
+            result_at[entry["callId"]] = at
+        elif entry.get("callIds"):
+            calls = list(entry["callIds"])
+            steps.append(_Step(at, calls[0] if calls[0] is not None else "", calls))
+    latest = steps[-1] if steps else None
+    # The boundary: the last place anything was cleared or left out. Nothing before it changes.
+    boundary = -1
+    left_out_steps = 0
+    for step in steps:
+        if step is latest or step.id not in left_out_before:
+            continue
+        left_out_steps += 1
+        boundary = max(boundary, step.at)
+        for call in step.calls:
+            left_out.add(call)
+            boundary = max(boundary, result_at.get(call, -1))
+    chars: float = extra_chars + (_units(left_out_note(left_out_steps, rule.recall)) if left_out_steps > 0 else 0)
+    results: list[int] = []
+    for at, entry in enumerate(entries):
+        if entry["kind"] == "result":
+            if entry["callId"] in left_out:
+                continue
+            results.append(at)
+            note = before.get(entry["callId"])
+            if note is not None:
+                notes[entry["callId"]] = note
+                boundary = max(boundary, at)
+            chars += _entry_chars(entry, note)
+            continue
+        if entry.get("callIds") and all(call in left_out for call in entry["callIds"]):
+            continue
+        chars += _entry_chars(entry, None)
+    cpt = rule.chars_per_token
+    last = (held or {}).get("last")
+    usage = bool(last) and last["tokens"] > 0
+    counted: Literal["usage", "estimate"] = "usage" if usage else "estimate"
+    tokens = last["tokens"] + (chars - last["chars"]) / cpt if usage else chars / cpt
+    unchanged = RoomPlan(
+        notes=notes,
+        added=[],
+        left_out=left_out,
+        left_out_added=[],
+        left_out_steps=left_out_steps,
+        tokens=tokens,
+        counted=counted,
+        chars=chars,
+    )
+    if tokens <= rule.trigger:
+        return unchanged
+
+    latest_calls = set(latest.calls if latest else [])
+    kept = set(results[max(0, len(results) - rule.keep) :])
+    kept.update(at for at in results if entries[at]["callId"] in latest_calls)
+
+    def open_(at: int) -> bool:
+        return not rule.hold_boundary or at > boundary
+
+    # 1. The oldest results after the boundary, as their notes.
+    added: list[Cleared] = []
+    new_notes: dict[str, str] = {}
+    # What the provider no longer reads, and what the room no longer counts: the same, but where
+    # the provider clears results itself (it reads a placeholder where the room counts the result).
+    freed = 0.0
+    freed_own = 0.0
+
+    def over() -> bool:
+        return tokens - freed / cpt > rule.low
+
+    for at in results:
+        if not rule.clear_results or not over():
+            break
+        if not open_(at) or at in kept:
+            continue
+        entry = entries[at]
+        if entry["callId"] in notes:
+            continue
+        if is_room_note(entry["text"]):
+            continue
+        note = preview_note(entry, rule.preview_chars, rule.recall)
+        gain = _entry_chars(entry, None) - _units(note)
+        if gain <= 0:
+            continue
+        added.append({"callId": entry["callId"], "note": note})
+        new_notes[entry["callId"]] = note
+        freed += gain
+        freed_own += gain
+
+    # 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
+    left_out_added: list[str] = []
+    newly_left_out: set[str] = set()
+    if over():
+        old: list[tuple[_Step, float, float]] = []
+        for step in steps:
+            # Not held to the boundary (see the TypeScript).
+            if step is latest or step.id in left_out_before:
+                continue
+            answers = [result_at.get(call) for call in step.calls]
+
+            def eligible(at: int | None) -> bool:
+                if at is None:
+                    return True
+                entry = entries[at]
+                if entry["kind"] != "result" or at in kept:
+                    return False
+                if entry["tool"] in NEVER_CLEARED:
+                    return False
+                # The provider cleared every result older than the newest it keeps.
+                if not rule.clear_results:
+                    return True
+                return (
+                    entry["callId"] in notes
+                    or entry["callId"] in new_notes
+                    or _units(entry["text"]) <= _units(preview_note(entry, rule.preview_chars, rule.recall))
+                )
+
+            if not all(eligible(at) for at in answers):
+                continue
+            own = _entry_chars(entries[step.at], None)
+            gain = own
+            own_gain = own
+            for at in answers:
+                if at is None:
+                    continue
+                entry = entries[at]
+                note = notes.get(entry["callId"])
+                if note is None:
+                    note = new_notes.get(entry["callId"])
+                counted_chars = _entry_chars(entry, note)
+                own_gain += counted_chars
+                gain += (
+                    counted_chars
+                    if rule.clear_results
+                    else min(counted_chars, PROVIDER_PLACEHOLDER_CHARS)
+                )
+            old.append((step, gain, own_gain))
+        total = sum(gain for _, gain, _ in old) / cpt
+        # Only once they pass their room, and then down to a share of it: rarely, and in one go.
+        if total > rule.old_steps:
+            for step, gain, own_gain in old:
+                if total <= rule.old_steps * rule.low_share:
+                    break
+                # The note that says steps were left out comes with the first.
+                note = (
+                    _units(left_out_note(1, rule.recall))
+                    if left_out_steps + len(left_out_added) == 0
+                    else 0
+                )
+                left_out_added.append(step.id)
+                newly_left_out.update(step.calls)
+                freed += gain - note
+                freed_own += own_gain - note
+                total -= gain / cpt
+    if (not added and not left_out_added) or freed / cpt < rule.clear_at_least:
+        return unchanged
+    notes.update(new_notes)
+    for call in newly_left_out:
+        left_out.add(call)
+        notes.pop(call, None)
+    return RoomPlan(
+        notes=notes,
+        added=[each for each in added if each["callId"] not in newly_left_out],
+        left_out=left_out,
+        left_out_added=left_out_added,
+        left_out_steps=left_out_steps + len(left_out_added),
+        tokens=tokens - freed / cpt,
+        counted=counted,
+        chars=chars - freed_own,
+    )
+
+
+def held_after(held: dict[str, Any] | None, plan: RoomPlan) -> dict[str, Any]:
+    """The room a thread keeps after this request: what it cleared and left out added, in order."""
+    base = held if held is not None else empty_room()
+    if not plan.added and not plan.left_out_added:
+        return base
+    room = {**base, "cleared": [*base["cleared"], *plan.added]}
+    if plan.left_out_added or base.get("leftOut") is not None:
+        room["leftOut"] = [*(base.get("leftOut") or []), *plan.left_out_added]
+    return room
+
+
+def _js_round(value: float) -> int:
+    """`Math.round`: halves go up, not to the even neighbour."""
+    return math.floor(value + 0.5)
+
+
+def with_count(held: dict[str, Any] | None, chars: float, tokens: float | None) -> dict[str, Any]:
+    """The room after the provider counted the request: `tokens` its input, cached included, and
+    `chars` what the room counted in it. A count of nothing changes nothing."""
+    base = held if held is not None else empty_room()
+    if not tokens or tokens <= 0 or not math.isfinite(tokens):
+        return base
+    return {**base, "last": {"chars": _js_round(chars), "tokens": _js_round(tokens)}}
+
+
+def level_of(held: dict[str, Any] | None, turn: str | None, trigger: float) -> dict[str, float]:
+    """Where a step starts after a refusal: the stage and trigger its turn last needed, if the turn
+    is the same, never above `trigger`; else stage 0 at `trigger`."""
+    level = (held or {}).get("level")
+    if not turn or not level or level["turn"] != turn:
+        return {"stage": 0, "trigger": trigger, "accepted": 0}
+    return {
+        "stage": level["stage"],
+        "trigger": min(level["trigger"], trigger),
+        "accepted": level["accepted"],
+    }
+
+
+def with_level(
+    held: dict[str, Any] | None, turn: str | None, level: dict[str, float]
+) -> dict[str, Any]:
+    """The room with the turn's level kept, or let go of where it is stage 0 with nothing taken."""
+    base = {key: value for key, value in (held or empty_room()).items() if key != "level"}
+    if not turn or (level["stage"] <= 0 and level["accepted"] <= 0):
+        return base
+    return {
+        **base,
+        "level": {
+            "turn": turn,
+            "stage": math.floor(level["stage"]),
+            "trigger": math.floor(level["trigger"]),
+            "accepted": math.floor(level["accepted"]),
+        },
+    }
+
+
+def turn_of(entries: list[dict[str, Any]]) -> str | None:
+    """The id of the person's latest message in `entries`, the turn a level belongs to."""
+    for entry in reversed(entries):
+        if entry["kind"] == "other" and entry.get("fromPerson"):
+            return entry.get("id")
+    return None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_count(value: Any) -> bool:
+    return _is_number(value) and math.isfinite(value) and value >= 0
+
+
+def read_held_room(value: Any) -> dict[str, Any] | None:
+    """A room read from outside (a database row, `forwardedProps`, a Bot's event), or None where it
+    is not one. Never raises: a room that can't be read is a thread that starts with nothing
+    cleared."""
+    if not isinstance(value, dict):
+        return None
+    version = value.get("v")
+    if not _is_number(version) or version != 1 or not isinstance(value.get("cleared"), list):
+        return None
+    cleared: list[Cleared] = []
+    for item in value["cleared"]:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("callId"), str)
+            or not isinstance(item.get("note"), str)
+            or not item["callId"]
+        ):
+            return None
+        cleared.append({"callId": item["callId"], "note": item["note"]})
+    room: dict[str, Any] = {"v": 1, "cleared": cleared}
+    left_out = value.get("leftOut")
+    if isinstance(left_out, list):
+        if not all(isinstance(each, str) and each for each in left_out):
+            return None
+        room["leftOut"] = list(left_out)
+    last = value.get("last")
+    if isinstance(last, dict) and _is_count(last.get("chars")) and _is_count(last.get("tokens")):
+        room["last"] = {"chars": last["chars"], "tokens": last["tokens"]}
+    level = value.get("level")
+    if (
+        isinstance(level, dict)
+        and isinstance(level.get("turn"), str)
+        and _is_count(level.get("stage"))
+        and _is_count(level.get("trigger"))
+        and _is_count(level.get("accepted"))
+    ):
+        room["level"] = {
+            "turn": level["turn"],
+            "stage": level["stage"],
+            "trigger": level["trigger"],
+            "accepted": level["accepted"],
+        }
+    return room
+
+
+def forwarded_room(
+    held: dict[str, Any], native: Literal["clearing", "compaction"] | None = None
+) -> dict[str, Any]:
+    """What the server forwards a run of `held`: what it was counted at and the turn's level. What
+    was cleared and left out is already in the messages it sends, so it is not sent twice."""
+    slim: dict[str, Any] = {"v": 1, "cleared": []}
+    if held.get("last"):
+        slim["last"] = held["last"]
+    if held.get("level"):
+        slim["level"] = held["level"]
+    return {"held": slim, "native": native} if native else {"held": slim}
+
+
+def read_forwarded_room(forwarded_props: Any) -> dict[str, Any] | None:
+    """The room a run was forwarded, `{"held": ..., "native"?: "clearing" | "compaction"}`, or None
+    (a run from a server that forwards none)."""
+    value = forwarded_props.get(CONTEXT_ROOM_PROP) if isinstance(forwarded_props, dict) else None
+    held = read_held_room(value.get("held") if isinstance(value, dict) else None)
+    if held is None:
+        return None
+    native = value.get("native")
+    return {"held": held, "native": native} if native in ("clearing", "compaction") else {"held": held}
+
+
+def read_room_report(value: Any) -> dict[str, Any] | None:
+    """A Bot's report (`{"level"?, "firstCallTokens"?}`), or None where it is not one."""
+    if not isinstance(value, dict):
+        return None
+    report: dict[str, Any] = {}
+    level = value.get("level")
+    if (
+        isinstance(level, dict)
+        and _is_count(level.get("stage"))
+        and _is_count(level.get("trigger"))
+        and _is_count(level.get("accepted"))
+    ):
+        report["level"] = {
+            "stage": level["stage"],
+            "trigger": level["trigger"],
+            "accepted": level["accepted"],
+        }
+    tokens = value.get("firstCallTokens")
+    if _is_count(tokens) and tokens > 0:
+        report["firstCallTokens"] = tokens
+    return report or None
+
+
+def steps_aside(
+    route: dict[str, Any] | None, *, clearing_sent: bool, compaction_on: bool
+) -> Literal["clearing", "compaction"] | None:
+    """Whether the room steps aside on `route` (see `stepsAside` in the TypeScript)."""
+    if not route:
+        return None
+    if route["context"].get("native_compaction") and compaction_on:
+        return "compaction"
+    if route["context"].get("native_clearing") and clearing_sent:
+        return "clearing"
+    return None
+
+
+def anthropic_clearing(
+    route: dict[str, Any] | None,
+    trigger: float,
+    latest_step_results: int = 0,
+    table: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Anthropic's own clearing (`clear_tool_uses_20250919`) with the room's numbers, for a route
+    whose table row offers it, or None. Returned as `{"beta", "context_management"}`, the keyword
+    the Anthropic Python SDK takes (the TypeScript's `contextManagement`)."""
+    table = CONTEXT_ROOM if table is None else table
+    native = ((route or {}).get("context") or {}).get("native_clearing")
+    if not native or native.get("kind") != "anthropic_context_editing":
+        return None
+    edit: dict[str, Any] = {
+        "type": native["edit"],
+        "trigger": {"type": "input_tokens", "value": math.floor(trigger)},
+        "keep": {
+            "type": "tool_uses",
+            "value": max(table["keep_recent_results"], latest_step_results),
+        },
+    }
+    if native.get("clear_at_least"):
+        edit["clear_at_least"] = {"type": "input_tokens", "value": table["clear_at_least_tokens"]}
+    edit["exclude_tools"] = list(NEVER_CLEARED)
+    return {"beta": native["beta"], "context_management": {"edits": [edit]}}
