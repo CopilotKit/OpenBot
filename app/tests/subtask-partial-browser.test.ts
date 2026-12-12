@@ -204,7 +204,8 @@ describe.if(asked)("a subtask stopped at its limit, in a real browser", () => {
             expect(finishedSays).not.toContain("Stopped at its limit");
             // The line never runs past the window.
             const box = await stopped.boundingBox();
-            if (!box) throw new Error("the stopped subtask's line is not drawn");
+            if (!box)
+              throw new Error("the stopped subtask's line is not drawn");
             expect(box.x + box.width).toBeLessThanOrEqual(size.width);
             if (shots) {
               mkdirSync(shots, { recursive: true });
