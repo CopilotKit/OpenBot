@@ -13,12 +13,13 @@ nothing (2.6x slower on GPT-6.1 Sol and 2.2x on Claude Opus 5.5, measured live o
 See `reasoning_carry.py` for the format.
 """
 
-from __future__ import annotations
-
 import json
 from contextlib import contextmanager
 from copy import deepcopy
 from typing import Any, Iterator
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from harness_contract import _serving, run_events
 from reasoning_carry import THINKING_BINDING_BETA
@@ -79,9 +80,6 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
     `enc-N` only when the request asked for it (`include`), as OpenAI sends it. Yields
     `(base_url, requests)`: each request's path, body, headers and, if refused, the refusal.
     """
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
-
     requests: list[dict[str, Any]] = []
     signed: set[str] = set()
     app = FastAPI()
