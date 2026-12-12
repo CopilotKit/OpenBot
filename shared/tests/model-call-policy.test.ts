@@ -305,11 +305,12 @@ describe("whose reasoning a run on another model is sent", () => {
     expect(makerOf(undefined)).toBeUndefined();
   });
 
-  test.each(
-    makers.switches.map((one) => [one.why, one] as const),
-  )("%s", (_why, one) => {
-    expect(sameMaker(one.from, one.to)).toBe(one.sent);
-  });
+  test.each(makers.switches.map((one) => [one.why, one] as const))(
+    "%s",
+    (_why, one) => {
+      expect(sameMaker(one.from, one.to)).toBe(one.sent);
+    },
+  );
 });
 
 describe("a wrong file stops the process at startup with the key it got wrong", () => {
