@@ -45,8 +45,8 @@ concurrency:
 jobs:
   sweep:
     name: sweep
-    # Depot's 4 cores, a runner of its own: it calls the API, and must not wait behind the runs it reads.
-    runs-on: depot-ubuntu-24.04-4
+    # Depot's 2 cores, a runner of its own: it calls the API, and must not wait behind the runs it reads.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
