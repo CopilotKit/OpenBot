@@ -650,6 +650,34 @@ def plan_room(
     if tokens <= rule.trigger:
         return unchanged
     latest_calls = set(latest.calls if latest else [])
+    # The latest two steps' results stay whole, by count (PX-57, candidate 3), the step before the
+    # latest only while what nothing clears leaves a band under the ceiling (EA56); a harder try
+    # after a refusal keeps only the latest step (see the TypeScript).
+    turn_from = -1
+    for at, entry in enumerate(entries):
+        if entry["kind"] == "other" and entry.get("fromPerson") is True:
+            turn_from = at
+    two_steps = {call for step in steps[-2:] for call in step.calls}
+    # What one batch could take: every older result (cleared, or left out with its step) and the
+    # calls of the older steps whose results all go; not this turn's answers (see the TypeScript).
+    clearable = 0.0
+    holding: set[str] = set()
+    for at in results:
+        entry = entries[at]
+        if entry["kind"] != "result" or entry["callId"] in two_steps:
+            continue
+        if kept_whole(entry) and at > turn_from:
+            holding.add(entry["callId"])
+            continue
+        clearable += _entry_chars(entry, notes.get(entry["callId"]))
+    for step in steps[:-2]:
+        if not any(call in holding for call in step.calls):
+            clearable += _entry_chars(entries[step.at], None)
+    keeps_two = (
+        rule.keeps_turn_answers
+        and tokens - clearable / cpt + rule.clear_at_least <= rule.ceiling
+    )
+    recent_calls = two_steps if keeps_two else latest_calls
 
     # Where the provider clears results itself, past the ceiling it evidently did not: the room
     # clears them on this request (`native_ceiling`). Counted by characters alone, what the provider
@@ -692,7 +720,7 @@ def plan_room(
                 break
             kept.add(at)
             used += size
-    kept.update(at for at in results if entries[at]["callId"] in latest_calls)
+    kept.update(at for at in results if entries[at]["callId"] in recent_calls)
 
     # First what reads again at no cost, wherever it is, then the oldest after the boundary (see
     # the TypeScript).
@@ -746,7 +774,7 @@ def plan_room(
         if at not in kept or at == newest_result:
             continue
         entry = entries[at]
-        if entry["kind"] != "result" or entry["callId"] in latest_calls:
+        if entry["kind"] != "result" or entry["callId"] in recent_calls:
             continue
         if entry["callId"] in notes or entry["callId"] in new_notes:
             continue
