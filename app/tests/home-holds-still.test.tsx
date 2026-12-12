@@ -3,6 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -45,7 +50,7 @@ const VISITS = ["first", "later"] as const;
 type Visit = (typeof VISITS)[number];
 /** How long the server takes to answer the two lists: longer than Home's loader waits (route-data.ts). */
 const ANSWER_AFTER_MS = 400;
-/** How long a test waits for the page to ask for both lists and have them answered. */
+/** How soon Home says its heading once both lists are answered. */
 const ANSWERED_WITHIN_MS = 10_000;
 /** The person the fixture signs in, and what Home says to them before their first conversation. */
 const FIRST_CONVERSATION_GREETING =
@@ -429,6 +434,8 @@ async function open(
     colorScheme: theme,
     reducedMotion: look.reducedMotion ?? "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(recordFrames);
   // A later visit is a Home that has already played its intro in this tab (lib/home-field.ts).
@@ -455,21 +462,19 @@ async function open(
   return page;
 }
 
-/** Until both lists have been answered, failing with the one that never was. */
+/** Until both lists have been answered; a test that ends first says which never was. */
 async function answered(trail: Trail) {
-  const deadline = Date.now() + ANSWERED_WITHIN_MS;
-  while (!(trail.bots && trail.conversations)) {
-    if (Date.now() > deadline)
-      throw new Error(
-        `Home never had ${[
-          trail.bots ? null : "the Bots list",
-          trail.conversations ? null : "the conversation list",
-        ]
-          .filter(Boolean)
-          .join(" or ")} answered within ${ANSWERED_WITHIN_MS} ms`,
-      );
-    await new Promise((done) => setTimeout(done, 25));
-  }
+  await waitUntil(
+    () => trail.bots && trail.conversations,
+    () =>
+      `Home to have ${[
+        trail.bots ? null : "the Bots list",
+        trail.conversations ? null : "the conversation list",
+      ]
+        .filter(Boolean)
+        .join(" and ")} answered`,
+    { every: 25 },
+  );
 }
 
 /** Open home and let it load: both lists answered, a heading said, and then nothing moving. */
@@ -499,6 +504,7 @@ function greetingsOf(frames: Frame[]): string[] {
 }
 
 describe.concurrent.skipIf(!asked)("Home while it loads", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const edition of EDITIONS)
       for (const theme of THEMES)
@@ -820,6 +826,7 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
  * home-slash-menu-<engine>-<w>x<h>-<theme>.png.
  */
 describe.concurrent.skipIf(!asked)("Home's / menu", () => {
+  endWaitsAfterAll();
   const WINDOWS = [
     { width: 1280, height: 800 },
     { width: 1340, height: 560 },
@@ -982,6 +989,7 @@ function meanDifference(page: Page, a: Buffer, b: Buffer): Promise<number> {
  * link, is shot with the field and without it: the field must show there.
  */
 describe.concurrent.skipIf(!asked)("Home's field at zoom", () => {
+  endWaitsAfterAll();
   const WINDOW = { width: 1340, height: 560 };
   for (const engine of engines)
     for (const theme of THEMES)

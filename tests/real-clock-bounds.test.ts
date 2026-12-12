@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   check,
+  deadlineLoopsIn,
   endFields,
   offencesIn,
   report,
@@ -139,6 +140,16 @@ test("the event arrives", async () => {
   await new Promise((done, fail) => {
     hub.on("event", done);
     setTimeout(fail, 5_000, new Error("no event"));
+  });
+});
+
+test("the socket answers", async () => {
+  await new Promise<(string | Uint8Array)[]>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("no answer")), 10_000);
+    socket.onmessage = () => {
+      clearTimeout(timer);
+      resolve([]);
+    };
   });
 });
 `,
@@ -542,6 +553,105 @@ test("a model's tools are read", () => {
 });
 `,
   );
+  /*
+   * Waits with a deadline of their own, in each loop shape, in a test and in a helper beside the
+   * tests: the shape that threw into the next test on 11 Dec 2026, when a wait's 5 s deadline raced
+   * its test's own 5 s limit.
+   */
+  fixture(
+    "waiting/deadlines.test.ts",
+    `async function until(check: () => boolean, what: string) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await Bun.sleep(10);
+  }
+  throw new Error(\`timed out waiting for \${what}\`);
+}
+
+test("the run finishes", async () => {
+  const deadline = Date.now() + 8_000;
+  while (!finished()) {
+    if (Date.now() > deadline) throw new Error("the run never finished");
+    await Bun.sleep(10);
+  }
+  const end = performance.now() + 2_000;
+  for (;;) {
+    if (seen() || performance.now() >= end) break;
+    await Bun.sleep(10);
+  }
+  for (let by = Date.now() + 1_000; !ready() && Date.now() < by; ) await Bun.sleep(5);
+  do {
+    await Bun.sleep(5);
+    if (kept() === wanted || Date.now() > deadline) return;
+  } while (true);
+});
+
+test("the rows arrive", async () => {
+  const deadline = Date.now() + 3_000;
+  while (rows.length === 0 && deadline > Date.now()) await Bun.sleep(20);
+  expect(rows).toHaveLength(1);
+});
+`,
+  );
+  fixture(
+    "waiting/tests/poll.ts",
+    `export async function waitForLine(output: () => string, text: string) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (output().includes(text)) return;
+    if (Date.now() > deadline) throw new Error(\`no line holding \${text}\`);
+    await Bun.sleep(50);
+  }
+}
+`,
+  );
+  // A wait with no clock of its own, and loops the clock is in but does not end: nothing. So is a
+  // deadline loop in a file on Bun's fake clock, and in a program the tests start (under fixtures/).
+  fixture(
+    "clean/loops.test.ts",
+    `import { waitUntil } from "./tests/wait-until";
+
+test("waits on the state, with no clock of its own", async () => {
+  await waitUntil(() => frames.length > 0, "a frame");
+  while (!ready()) await Bun.sleep(10);
+  for (let i = 0; i < 3; i++) stamps.push(Date.now());
+  for (const at of [Date.now()]) expect(at).toBeGreaterThan(0);
+  const started = Date.now();
+  while (pending.length > 0) {
+    if (pending[0].at < limit) pending.shift();
+    else break;
+  }
+  if (Date.now() > started) note("later");
+  await page.evaluate(\`while (Date.now() < until) {}\`);
+  // while (Date.now() < deadline) is only a comment
+});
+`,
+  );
+  fixture(
+    "clean/tests/wait-until.ts",
+    `export async function waitUntil(check: () => boolean, what: string) {
+  while (!check()) await Bun.sleep(50);
+  return what;
+}
+`,
+  );
+  fixture(
+    "fake/deadline.test.ts",
+    `import { jest } from "bun:test";
+test("fires after a minute", () => {
+  jest.useFakeTimers();
+  const started = Date.now();
+  while (Date.now() < started + 60_000) jest.advanceTimersByTime(1_000);
+});
+`,
+  );
+  fixture(
+    "clean/tests/fixtures/child.ts",
+    `const deadline = Date.now() + 5_000;
+while (Date.now() < deadline) await Bun.sleep(10);
+`,
+  );
 });
 
 afterAll(() => {
@@ -567,6 +677,8 @@ test("every promise raced against a timer is seen, raced or settled by hand", ()
     [12, "race", "Promise.any"],
     [17, "watchdog", "setTimeout"],
     [29, "watchdog", "setTimeout"],
+    // A type argument with parentheses in it hides nothing.
+    [35, "watchdog", "setTimeout"],
   ]);
   expect(hits[1]?.expression).toBe(
     "Promise.race([server.stop(true),Bun.sleep(2_000)])",
@@ -643,7 +755,44 @@ test("a recorded answer's end dates read raw and handed to code on the real cloc
   ).toEqual(["shutdown_date", "retires_at", "expires_at"]);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day and a recording judged as of a fixed day are nothing", () => {
+test("every wait bounded by a deadline of its own is seen, in each loop shape, in a test and in a helper beside the tests", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("waiting/"));
+  expect(hits.map((o) => [o.file, o.line, o.role, o.matcher])).toEqual([
+    ["waiting/deadlines.test.ts", 3, "deadline", "while"],
+    ["waiting/deadlines.test.ts", 13, "deadline", "if…throw"],
+    ["waiting/deadlines.test.ts", 18, "deadline", "if…break"],
+    ["waiting/deadlines.test.ts", 21, "deadline", "for"],
+    ["waiting/deadlines.test.ts", 24, "deadline", "if…return"],
+    ["waiting/deadlines.test.ts", 30, "deadline", "while"],
+    ["waiting/tests/poll.ts", 5, "deadline", "if…throw"],
+  ]);
+  expect(hits[0]?.expression).toBe("while(Date.now()<deadline)");
+  expect(hits[0]?.context).toEqual([]);
+  expect(hits[1]?.context).toEqual(['"the run finishes"']);
+});
+
+test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
+  const source = `test("t", async () => {
+  const deadline = Date.now() + 5_000;
+  while (!done() && Date.now() < deadline) await Bun.sleep(10);
+});
+`;
+  const found = deadlineLoopsIn("x.test.ts", source);
+  expect(found.map((o) => [o.role, o.matcher, o.expression])).toEqual([
+    ["deadline", "while", "while(!done()&&Date.now()<deadline)"],
+  ]);
+  // Listed, it passes. Unlisted, it fails; and a listing whose loop is gone is stale, the same way.
+  expect(unmatched(found, found)).toEqual([]);
+  expect(unmatched(found, [])).toEqual(found);
+  const fixed = deadlineLoopsIn(
+    "x.test.ts",
+    source.replace("&& Date.now() < deadline", ""),
+  );
+  expect(fixed).toEqual([]);
+  expect(unmatched(found, fixed)).toEqual(found);
+});
+
+test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -654,7 +803,8 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
           !o.file.startsWith("dated/") &&
           !o.file.startsWith("around/") &&
           !o.file.startsWith("sameday/") &&
-          !o.file.startsWith("expiry/"),
+          !o.file.startsWith("expiry/") &&
+          !o.file.startsWith("waiting/"),
       ),
     ),
   ).toEqual([]);
@@ -663,6 +813,7 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "clean/ca-warning-midday.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
+    "clean/loops.test.ts",
     "clean/pinned.test.ts",
     "clean/steady.test.ts",
     "clean/tests/capabilities.test.ts",
@@ -674,6 +825,7 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "clean/tests/ids.test.ts",
     "clean/tests/lifecycle.test.ts",
     "clean/tests/titled.test.tsx",
+    "clean/tests/wait-until.ts",
     "clean/time-text-pinned.test.ts",
     "clean/ttl.test.ts",
     "clean/waits.test.ts",
@@ -686,10 +838,13 @@ test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll
     "expiry/tests/retired.test.ts",
     "expiry/tests/routes.test.ts",
     "fake/clock.test.ts",
+    "fake/deadline.test.ts",
     "pinned/tests/clock-helper.ts",
     "pinned/two-clocks.test.ts",
     "racing/limits.test.ts",
     "sameday/ca-warning.test.ts",
+    "waiting/deadlines.test.ts",
+    "waiting/tests/poll.ts",
   ]);
 });
 
