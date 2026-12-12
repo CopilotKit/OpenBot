@@ -271,24 +271,25 @@ def test_a_plan_written_early_in_a_long_turn_survives_a_replay_past_the_budget()
     )
 
 
-def test_a_model_with_a_1m_window_replays_no_more_than_a_200k_one(sdk_client):
-    """A 1M window does not make every step of a long run send more.
+def test_a_model_with_a_1m_window_replays_up_to_claude_codes_compaction_point(sdk_client):
+    """On a 1M window the replay keeps the thread whole up to Claude Code's compaction point.
 
-    FOUND ON OPENBOT CLOUD: the budget followed the window up to Claude Code's 400K `auto` window, so
-    a long run on a 1M model sent about 240,000 tokens and more on every step. Every engine now makes
-    room at 150,000 input tokens, Anthropic's default compaction trigger, whatever the window
-    (shared/context-window.ts), so a thread of about 180,000 tokens as the replay estimates it is cut
-    on a 1M window just as on an unknown one: the oldest results go first.
+    Every Claude route keeps a long run as Claude Code does (`room_rules.claude_code`): nothing cut
+    mid-run, compacted near the auto-compact window, 367,000 on a native-1M model
+    (code.claude.com/docs/en/model-config, read 12 Dec 2026). So a thread of about 180,000 tokens as
+    the replay estimates it goes whole on a 1M window, where the old rule cut it at 150,000; on a
+    200K window the oldest results still go first.
     """
     from src.adapter import OpenBotClaudeAgentAdapter
-    from src.replay import replay_budget
+    from src.replay import REPLAY_HEADROOM_TOKENS, WORST_TOKENS_PER_ESTIMATE, replay_budget
 
+    # A run that names no model runs on Claude Code's default, Opus 5.5, a native-1M model.
     assert (
         replay_budget(None)
-        == replay_budget(200_000)
         == replay_budget(1_000_000)
-        == REPLAY_BUDGET_TOKENS
+        == int((367_000 - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE)
     )
+    assert replay_budget(200_000) == REPLAY_BUDGET_TOKENS
     steps = 15
     messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
     # The first 15 steps of the long turn: 45 results of 6,000 characters.
@@ -317,11 +318,11 @@ def test_a_model_with_a_1m_window_replays_no_more_than_a_200k_one(sdk_client):
         finally:
             await adapter.shutdown()
 
-    unknown = asyncio.run(replayed_prompt(None))
-    assert "RESULT_000_TAIL" not in unknown, "on an unknown window the oldest results are cut"
+    small = asyncio.run(replayed_prompt(200_000))
+    assert "RESULT_000_TAIL" not in small, "on a 200K window the oldest results are cut"
 
     large = asyncio.run(replayed_prompt(1_000_000))
-    assert "RESULT_000_TAIL" not in large, "on a 1M window the oldest results are cut too"
+    assert "RESULT_000_TAIL" in large, "on a 1M window the oldest results stay whole"
     # The newest results stay whole on both.
     for number in range(steps * BATCH - KEEP_WHOLE_RESULTS, steps * BATCH):
         assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
