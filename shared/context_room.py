@@ -166,8 +166,6 @@ class RoomRule:
     keeps_turn_answers: bool = True
     # The kind of rule the route keeps its history by: "clear" or "cut_once" (`roomRuleFor`).
     kind: str = "clear"
-    # Where the rule is "cut_once": how each result is cut once, as it arrives (`cut_result`).
-    cut: dict[str, Any] | None = None
     # Where the rule is "cut_once" or "compact": where the compaction runs, and the window.
     compact_at: float | None = None
     window: float | None = None
@@ -223,7 +221,6 @@ def room_rule_for(
         room_rule(cap, table),
         recall=policy["read_back"],
         kind="cut_once",
-        cut=policy["result_cut"],
         compact_at=math.floor(tokens * policy["compact_at_share"]),
         window=tokens,
         name=policy["name"],
@@ -645,108 +642,15 @@ class _Step:
     calls: list[str]
 
 
-def _is_continuation(byte: int) -> bool:
-    return (byte & 0xC0) == 0x80
-
-
-def _cut_marker_in(text: str, cut: dict[str, Any]) -> bool:
-    before, after = cut["marker"].split("{n}", 1)
-    at = text.find(before)
-    if at < 0:
-        return False
-    digits = re.match(r"[0-9]+", text[at + len(before) :])
-    return digits is not None and text.startswith(after, at + len(before) + len(digits.group(0)))
-
-
-_CUT_SLACK_BYTES = 2_048
-
-
-def cut_note(handle: str, tool: str) -> str:
-    """What a cut result says where its middle was: its handle and the tools that read it
-    (`cutNote` in the TypeScript)."""
-    name = tool or "a tool"
-    return (
-        f"[OpenBot: the middle of this result of {name} was cut to fit. It is kept whole under"
-        f' handle "{handle}": search it with {RECALL_EARLIER_RESULTS} {{"handle": "{handle}",'
-        f' "search": "words to find"}}, or read a range of lines or a part with {READ_RESULT_PART}'
-        f' {{"handle": "{handle}", "lines": "120-260"}}.]'
-    )
-
-
-def cut_result(text: str, cut: dict[str, Any], note: str | None = None) -> str:
-    """A result cut once, as it arrives, on a "cut_once" route: Codex's own cut, byte for byte,
-    with OpenBot's note naming where the whole is kept, where there is one (`cutResult` in the
-    TypeScript, which says why)."""
-    max_bytes = math.floor(cut["limit"] * cut["allowance"]) * cut["bytes_per_token"]
-    # As JavaScript's TextEncoder: a lone surrogate is sent as U+FFFD.
-    data = (
-        text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").encode("utf-8")
-    )
-    if len(data) <= max_bytes:
-        return text
-    if len(data) <= max_bytes + _CUT_SLACK_BYTES and _cut_marker_in(text, cut):
-        return text
-    left = max_bytes // 2
-    right = max_bytes - left
-    start = left
-    while start > 0 and _is_continuation(data[start]):
-        start -= 1
-    end = len(data) - right
-    while end < len(data) and _is_continuation(data[end]):
-        end += 1
-    removed = math.ceil((len(data) - max_bytes) / cut["bytes_per_token"])
-    marker = cut["marker"].replace("{n}", str(removed))
-    if note:
-        marker = f"{marker}\n{note}\n"
-    return (
-        data[:start].decode("utf-8", "replace") + marker + data[end:].decode("utf-8", "replace")
-    )
-
-
 def plan_room(
     entries: list[dict[str, Any]],
     held: dict[str, Any] | None,
     rule: RoomRule,
     extra_chars: float = 0,
-    cut_note_for: Any = None,
 ) -> RoomPlan:
     """What one request sends: everything already cleared or left out, as before, and past the
     trigger, one batch, down to `low`, if it frees `clear_at_least` (`planRoom` in the TypeScript,
-    which says which results and steps may go). On a "cut_once" route every result is counted and
-    sent cut (`cut_result`), in its note's place where nothing else was put there; `cut_note_for`
-    gives the note naming where the whole is kept, where the caller keeps it."""
-    cut = rule.cut
-    if not cut:
-        return _plan_cleared(entries, held, rule, extra_chars)
-    cuts: dict[str, str] = {}
-    sent: list[dict[str, Any]] = []
-    for entry in entries:
-        if entry.get("kind") == "result":
-            whole = entry.get("text") or ""
-            text = cut_result(whole, cut)
-            note = cut_note_for(entry) if cut_note_for and text != whole else None
-            if note:
-                text = cut_result(whole, cut, note)
-            if text != (entry.get("text") or ""):
-                cuts[entry["callId"]] = text
-                entry = {**entry, "text": text}
-        sent.append(entry)
-    plan = _plan_cleared(sent, held, rule, extra_chars)
-    if not cuts:
-        return plan
-    notes = dict(plan.notes)
-    for call_id, text in cuts.items():
-        if call_id not in notes and call_id not in plan.left_out:
-            notes[call_id] = text
-    return replace(plan, notes=notes)
-
-
-def _plan_cleared(
-    entries: list[dict[str, Any]],
-    held: dict[str, Any] | None,
-    rule: RoomRule,
-    extra_chars: float = 0,
-) -> RoomPlan:
+    which says which results and steps may go)."""
     before = {
         each["callId"]: each["note"] for each in (held or {}).get("cleared") or []
     }

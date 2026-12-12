@@ -56,14 +56,12 @@ import {
 import {
   CONTEXT_ROOM,
   type ContextRoom,
-  type ResultCut,
   type RoomRuleKind,
   type RoutePolicy,
   compactPoints,
   roomRuleOf,
   ruleWindow,
 } from "./model-call-policy";
-import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
@@ -315,11 +313,6 @@ export type RoomRule = {
    */
   readonly kind?: RoomRuleKind;
   /**
-   * Where the rule is `cut_once`: how every result is cut once, as it arrives, and sent cut on every
-   * request after, byte for byte ({@link cutResult}).
-   */
-  readonly cut?: ResultCut;
-  /**
    * Where the rule is `cut_once`: the count past which the provider's own compaction runs (the
    * model gateway sends it). The room itself clears only past `trigger`, the hard cap, as a last
    * resort where nothing compacted.
@@ -363,10 +356,10 @@ export type RoomQuestion = {
  * names (`context.room_rule`, `room_rules` in shared/model-call-policy.json).
  * - `clear` (every route that names none): the room above, past the trigger of
  *   shared/context-window.ts ({@link clearTriggerFor}), exactly as before.
- * - `cut_once` (the OpenAI routes, Codex's own rule): every result cut once as it arrives
- *   ({@link cutResult}); nothing cleared below the hard cap (95% of the rule's window), where the
- *   room clears only as a last resort; the provider's compaction at 90% (`compactAt`), sent by the
- *   model gateway; a cut result's whole kept under the handle its marker names ({@link cutNote}).
+ * - `cut_once` (the OpenAI routes): nothing cleared below the hard cap (95% of the rule's window),
+ *   where the room clears only as a last resort; the provider's compaction at 90% (`compactAt`),
+ *   sent by the model gateway. Results are never cut or cleared here below the cap: a long result
+ *   is bounded once, where it arrives, by the one result budget.
  * - `compact` (the Claude routes, Claude Code's own rule): nothing cleared mid-run, so every request
  *   starts with the one before; at the auto-compact window less its buffer (`compactAt`: about
  *   367,000 on a native-1M model) the model gateway compacts with a summary asked on the same
@@ -426,7 +419,6 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
     ...roomRule(cap, table),
     recall: policy.read_back,
     kind: "cut_once",
-    cut: policy.result_cut,
     compactAt: Math.floor(window * policy.compact_at_share),
     window,
     ...named,
@@ -434,20 +426,9 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
 }
 
 /**
- * The rule with no cut of its own: for a room that can't keep a cut result whole to be read (an
- * engine with no store), whose model calls go through OpenBot's model gateway, which cuts every
- * result there with the note naming where it is kept (model-gateway/compaction/codex.ts). Cut here
- * first, with no note, the rest would be out of reach.
- */
-export function withoutCut(rule: RoomRule): RoomRule {
-  const { cut: _cut, ...rest } = rule;
-  return rest;
-}
-
-/**
  * A route's rule at a turn's level after a refusal (`levelOf`): the rule itself at stage 0 and its
- * own trigger; else cleared harder from the level's trigger ({@link harderRule}), still cutting
- * every result where the route cuts, never offering a read-back the route doesn't.
+ * own trigger; else cleared harder from the level's trigger ({@link harderRule}), never offering a
+ * read-back the route doesn't.
  */
 export function ruleAtLevel(
   base: RoomRule,
@@ -467,7 +448,6 @@ export function ruleAtLevel(
     ...rule,
     recall: rule.recall && base.recall,
     ...(base.kind ? { kind: base.kind } : {}),
-    ...(base.cut ? { cut: base.cut } : {}),
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
     ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
@@ -878,76 +858,6 @@ export function previewNote(
   return found ? `${found}\n${note}` : note;
 }
 
-/**
- * A RESULT CUT ONCE, AS IT ARRIVES, ON A `cut_once` ROUTE: Codex's own cut, byte for byte.
- *
- * Codex records every tool result cut to its model's `truncation_policy` (gpt-6.x: 10,000 tokens,
- * with a 20% allowance) and never touches it again (openai/codex core/src/context_manager/
- * history.rs:915-925): its UTF-8 bytes counted at 4 a token, the first and last halves of the budget
- * kept, each cut on a character's edge, and `…N tokens truncated…` between them, N the tokens taken
- * out (utils/string/src/truncate.rs:6, :28-40, :149-152; read 12 Dec 2026). The cut is a pure
- * function of the result, so every engine and every request sends the same bytes with nothing kept,
- * and it is cut again to itself: a result already cut by a room in front (the server's, before a
- * Bot) is sent as it came.
- */
-export function cutResult(
-  text: string,
-  cut: ResultCut,
-  /**
-   * OpenBot's words after Codex's marker, where the whole result is kept to be read: its handle and
-   * the two tools that read it ({@link cutNote}). Codex has none (its own tools page themselves);
-   * kept so nothing cut on arrival becomes unreachable.
-   */
-  note?: string,
-): string {
-  const maxBytes = Math.floor(cut.limit * cut.allowance) * cut.bytes_per_token;
-  const bytes = UTF8.encode(text);
-  if (bytes.length <= maxBytes) return text;
-  // Already cut, by a room in front or the gateway: sent as it came.
-  if (bytes.length <= maxBytes + CUT_SLACK_BYTES && cutMarkerIn(text, cut))
-    return text;
-  const left = Math.floor(maxBytes / 2);
-  const right = maxBytes - left;
-  let start = left;
-  while (start > 0 && isContinuation(bytes[start])) start -= 1;
-  let end = bytes.length - right;
-  while (end < bytes.length && isContinuation(bytes[end])) end += 1;
-  const removed = Math.ceil((bytes.length - maxBytes) / cut.bytes_per_token);
-  const decoder = new TextDecoder();
-  const marker = cut.marker.replace("{n}", String(removed));
-  return `${decoder.decode(bytes.subarray(0, start))}${marker}${note ? `\n${note}\n` : ""}${decoder.decode(bytes.subarray(end))}`;
-}
-
-/** Room past the budget a cut result may take: the marker and OpenBot's note beside it. */
-const CUT_SLACK_BYTES = 2_048;
-
-/**
- * What a cut result says where its middle was, after Codex's marker: the handle it is kept whole
- * under, and the two tools every Bot holds from the start that read it, by search or by lines and
- * parts. The same words on every engine, the gateway and every later request.
- */
-export function cutNote(handle: string, tool: string): string {
-  const name = tool || "a tool";
-  return `[OpenBot: the middle of this result of ${name} was cut to fit. It is kept whole under handle "${handle}": search it with ${RECALL_EARLIER_RESULTS} {"handle": "${handle}", "search": "words to find"}, or read a range of lines or a part with ${READ_RESULT_PART} {"handle": "${handle}", "lines": "120-260"}.]`;
-}
-
-const UTF8 = new TextEncoder();
-
-function isContinuation(byte: number | undefined): boolean {
-  return byte !== undefined && (byte & 0xc0) === 0x80;
-}
-
-function cutMarkerIn(text: string, cut: ResultCut): boolean {
-  const [before, after] = cut.marker.split("{n}");
-  const at = text.indexOf(before ?? "");
-  if (at < 0) return false;
-  const digits = /^[0-9]+/.exec(text.slice(at + (before ?? "").length))?.[0];
-  return (
-    digits !== undefined &&
-    text.startsWith(after ?? "", at + (before ?? "").length + digits.length)
-  );
-}
-
 /** The id of the note that says where earlier steps were left out. Never kept in a conversation. */
 export const LEFT_OUT_ID = "openbot:context-room:left-out";
 
@@ -1036,47 +946,6 @@ export function planRoom(
   held: HeldRoom | undefined,
   rule: RoomRule,
   extraChars = 0,
-  /**
-   * Where the caller keeps a cut result whole to be read (the server's store): the note naming its
-   * handle ({@link cutNote}), for a result about to be cut. Undefined: Codex's marker alone.
-   */
-  cutNoteFor?: (entry: {
-    readonly callId: string;
-    readonly tool: string;
-    readonly text: string;
-  }) => string | undefined,
-): RoomPlan {
-  const cut = rule.cut;
-  if (!cut) return planCleared(entries, held, rule, extraChars);
-  /*
-   * On a `cut_once` route every result is sent cut ({@link cutResult}), on every request, so the
-   * room counts and clears what is sent. A cut result is sent in its note's place (`notes`) where
-   * nothing else was put there: never kept with the thread, since it is worked out the same again.
-   */
-  const cuts = new Map<string, string>();
-  const sent = entries.map((entry): RoomEntry => {
-    if (entry.kind !== "result") return entry;
-    const plain = cutResult(entry.text, cut);
-    if (plain === entry.text) return entry;
-    const note = cutNoteFor?.(entry);
-    const text = note ? cutResult(entry.text, cut, note) : plain;
-    cuts.set(entry.callId, text);
-    return { ...entry, text };
-  });
-  const plan = planCleared(sent, held, rule, extraChars);
-  if (cuts.size === 0) return plan;
-  const notes = new Map(plan.notes);
-  for (const [callId, text] of cuts)
-    if (!notes.has(callId) && !plan.leftOut.has(callId))
-      notes.set(callId, text);
-  return { ...plan, notes };
-}
-
-function planCleared(
-  entries: readonly RoomEntry[],
-  held: HeldRoom | undefined,
-  rule: RoomRule,
-  extraChars: number,
 ): RoomPlan {
   const before = new Map(
     (held?.cleared ?? []).map((each) => [each.callId, each.note]),

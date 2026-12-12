@@ -16,8 +16,6 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   anthropicClearing,
-  cutNote,
-  cutResult,
   forwardedRoom,
   type HeldRoom,
   harderRule,
@@ -38,7 +36,6 @@ import {
   providerBehind,
   type RouteId,
   type RouteQuestion,
-  roomRuleOf,
   routePolicy,
 } from "../model-call-policy";
 
@@ -657,44 +654,34 @@ export function buildCases() {
   });
 
   /*
-   * THE OPENAI ROUTES (`cut_once`, Codex's rule): every result cut once, nothing cleared below the
-   * hard cap (475,000 on gpt-6.1-sol), and past it the room clears as a last resort, with no
-   * read-back offered.
+   * THE OPENAI ROUTES (`cut_once`): nothing cleared below the hard cap (475,000 on gpt-6.1-sol),
+   * every result sent as it came, and past the cap the room clears as a last resort.
    */
-  const codex = {
+  const openai = {
     trigger: 0,
     route: "chatgpt-plan" as const,
     model: "gpt-6.1-sol",
   };
   cases.push({
-    name: "cut once: every large result cut, nothing cleared below the hard cap",
+    name: "OpenAI rule: every result sent whole, nothing cleared below the hard cap",
     entries: [
       ASK,
       ...steps(4, 80_000, { tool: () => "gmail__GMAIL_FETCH_EMAILS" }),
       ...steps(30, 3_000, { from: 4 }),
     ],
-    rule: codex,
+    rule: openai,
     extraChars: 1_000_000,
   });
   cases.push({
-    name: "cut once: CJK and emoji cut on a character's edge",
-    entries: [
-      ASK,
-      ...steps(2, 70_000, { words: () => CJK }),
-      ...steps(2, 70_000, { from: 2, words: () => EMOJI }),
-    ],
-    rule: codex,
-  });
-  cases.push({
-    name: "cut once: past the hard cap the room clears as a last resort",
+    name: "OpenAI rule: past the hard cap the room clears as a last resort",
     entries: [ASK, ...steps(6, 60_000), ...steps(4, 3_000, { from: 6 })],
-    rule: codex,
+    rule: openai,
     extraChars: 1_300_000,
   });
   cases.push({
-    name: "cut once: a 272K model clears only past its own hard cap",
+    name: "OpenAI rule: a 272K model clears only past its own hard cap",
     entries: [ASK, ...steps(3, 60_000), ...steps(4, 3_000, { from: 3 })],
-    rule: { ...codex, model: "gpt-6.3-astra", window: 922_000 },
+    rule: { ...openai, model: "gpt-6.3-astra", window: 922_000 },
     extraChars: 700_000,
   });
 
@@ -1045,38 +1032,6 @@ export function buildCases() {
     },
     { trigger: 0, route: "anthropic-api" as const, model: "claude-unknown-9" },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
-  // Codex's cut, byte for byte: at the budget's edge, past it, on multi-byte text, and again.
-  const codexRule = roomRuleOf(routePolicy("openai-api"));
-  if (codexRule.kind !== "cut_once")
-    throw new Error("openai-api is not cut_once");
-  const cutTexts: Text[] = [
-    { parts: [["a", 48_000]] },
-    { parts: [["a", 48_001]] },
-    { parts: [["0123456789", 9_000]] },
-    { parts: [[CJK, 4_000]] },
-    {
-      parts: [
-        ["x", 23_999],
-        [EMOJI, 3_000],
-      ],
-    },
-    { parts: [["🚀", 30_000]] },
-  ];
-  const cuts = cutTexts.map((text, at) => {
-    // Every other one with the note naming where the whole is kept.
-    const note =
-      at % 2 === 1
-        ? cutNote("res_0123456789abcdef01234567", "fireflies_get_transcript")
-        : undefined;
-    const once = cutResult(expand(text), codexRule.result_cut, note);
-    return {
-      text,
-      ...(note ? { note } : {}),
-      cut: noteView(once),
-      again: cutResult(once, codexRule.result_cut, note) === once,
-      marker: /…[0-9]+ tokens truncated…/.exec(once)?.[0] ?? null,
-    };
-  });
   // Anthropic's own clearing, as every engine sends it: one clearing down to the low mark.
   const nativeClearings = (
     ["anthropic-api", "claude-plan", "bedrock-claude", "openai-api"] as const
@@ -1115,7 +1070,6 @@ export function buildCases() {
     triggers,
     rules,
     nativeClearings,
-    cuts,
   };
 }
 

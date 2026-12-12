@@ -329,14 +329,6 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
         if not isinstance(rule.get("sources"), list):
             raise _fail(f"{where}.sources must be a list.")
         if rule["kind"] == "cut_once":
-            cut = rule.get("result_cut")
-            if not isinstance(cut, dict):
-                raise _fail(f"{where}.result_cut must be an object.")
-            _require_one_of(cut, "mode", f"{where}.result_cut", ("tokens",))
-            for key in ("limit", "allowance", "bytes_per_token"):
-                _require_positive(cut.get(key), f"{where}.result_cut.{key}")
-            if not isinstance(cut.get("marker"), str) or "{n}" not in cut["marker"]:
-                raise _fail(f"{where}.result_cut.marker must say where the count goes ({{n}}).")
             _require_share(rule.get("compact_at_share"), f"{where}.compact_at_share")
             _require_share(rule.get("hard_cap_share"), f"{where}.hard_cap_share")
             if rule["compact_at_share"] > rule["hard_cap_share"]:

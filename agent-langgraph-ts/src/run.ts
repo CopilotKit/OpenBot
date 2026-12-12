@@ -83,7 +83,6 @@ import {
   StateGraph,
 } from "@langchain/langgraph";
 import { smallerOutputBudget } from "../../shared/context-overflow.ts";
-import { withoutCut } from "../../shared/context-room.ts";
 import {
   learnFrom,
   type ModelAt,
@@ -904,12 +903,8 @@ export async function runAgent(
       room: startingRoom(input, runClearTrigger(choice, env, starting.window)),
       // The server made room in what it sent (models.ts, context-room.ts).
       serverMadeRoom: !!choice.room,
-      /*
-       * The rule the run's route keeps its history by: Codex's on the OpenAI routes. With no cut of
-       * its own: this engine keeps no store to read a cut result's rest from, so OpenBot's model
-       * gateway, which every call here goes through, cuts each result with its handle.
-       */
-      roomRule: withoutCut(runRoomRule(choice, env, starting.window)),
+      // The rule the run's route keeps its history by: no clearing below the edge on the OpenAI routes.
+      roomRule: runRoomRule(choice, env, starting.window),
       threadId: input.threadId,
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),

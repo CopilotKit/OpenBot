@@ -325,19 +325,6 @@ export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
 /** The rule a route names where it names none. */
 export const DEFAULT_ROOM_RULE = "clear";
 
-/** How a result is cut once, as it arrives: Codex's `truncation_policy`, start and end kept. */
-export type ResultCut = {
-  readonly mode: "tokens";
-  /** The budget, in tokens, before the allowance. */
-  readonly limit: number;
-  /** What the budget is multiplied by (Codex's 20% for serialization). */
-  readonly allowance: number;
-  /** Bytes of UTF-8 a token, as the cut counts them. */
-  readonly bytes_per_token: number;
-  /** The words left in the middle; `{n}` is how many tokens were taken out. */
-  readonly marker: string;
-};
-
 /** A rule a route keeps a long run's history by. */
 export type RoomRulePolicy =
   | {
@@ -346,7 +333,6 @@ export type RoomRulePolicy =
     }
   | {
       readonly kind: "cut_once";
-      readonly result_cut: ResultCut;
       /** The share of the window where the provider's own compaction runs. */
       readonly compact_at_share: number;
       /** The share of the window no request may pass: the room clears there as a last resort. */
@@ -725,13 +711,6 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
     const kind = requireOneOf(rule, "kind", where, ROOM_RULE_KINDS);
     if (!Array.isArray(rule.sources)) fail(`${where}.sources must be a list.`);
     if (kind === "cut_once") {
-      const cut = rule.result_cut;
-      if (!isObject(cut)) fail(`${where}.result_cut must be an object.`);
-      requireOneOf(cut, "mode", `${where}.result_cut`, ["tokens"] as const);
-      for (const key of ["limit", "allowance", "bytes_per_token"] as const)
-        requirePositive(cut[key], `${where}.result_cut.${key}`);
-      if (typeof cut.marker !== "string" || !cut.marker.includes("{n}"))
-        fail(`${where}.result_cut.marker must say where the count goes ({n}).`);
       requireShare(rule.compact_at_share, `${where}.compact_at_share`);
       requireShare(rule.hard_cap_share, `${where}.hard_cap_share`);
       if ((rule.compact_at_share as number) > (rule.hard_cap_share as number))

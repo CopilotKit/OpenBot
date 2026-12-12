@@ -1,16 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-  cutResult,
   planRoom,
   type RoomEntry,
   roomRule,
   roomRuleFor,
 } from "../context-room";
-
-function fail(): never {
-  throw new Error("the rule has no cut");
-}
-
 import { clearTriggerFor } from "../context-window";
 import {
   MODEL_CALL_ROUTES,
@@ -20,15 +14,15 @@ import {
 } from "../model-call-policy";
 
 /**
- * EACH ROUTE KEEPS A LONG RUN'S HISTORY BY ITS PROVIDER'S OWN HARNESS, picked in one place.
+ * EACH ROUTE KEEPS A LONG RUN'S HISTORY BY ITS PROVIDER'S OWN WAY, picked in one place.
  *
- * The OpenAI routes follow Codex, OpenAI's own harness: each tool result cut once as it arrives, no
- * clearing below the window's edge, the provider's compaction at 90% of it (openai/codex
- * models.json, openai_models.rs:496-500, read 12 Dec 2026). Every other route keeps the rule it had,
- * exactly: the picking must never move a route nobody asked to move.
+ * The OpenAI routes: no clearing below the window's edge, OpenAI's own compaction at 90% of Codex's
+ * window for the model (openai/codex models.json, openai_models.rs:496-500, read 12 Dec 2026), and
+ * every result sent as it arrived, never cut or cleared again. Every other route keeps the rule it
+ * had, exactly: the picking must never move a route nobody asked to move.
  */
 describe("the rule each route keeps a long run's history by", () => {
-  test("the OpenAI API and the ChatGPT plan follow Codex: cut once, compact at 90%", () => {
+  test("the OpenAI API and the ChatGPT plan clear nothing below the window's edge, and compact at 90%", () => {
     for (const id of ["openai-api", "chatgpt-plan"] as const) {
       const route = MODEL_CALL_ROUTES[id];
       expect(roomRuleOf(route).kind).toBe("cut_once");
@@ -47,15 +41,8 @@ describe("the rule each route keeps a long run's history by", () => {
           priceCliffTokens: 272_000,
         }),
       ).toEqual(sol);
-      // A cut result's rest stays readable: by search or by parts, from the start of the run.
+      // A long result's whole stays readable: by search or by parts, from the start of the run.
       expect(sol.recall).toBe(true);
-      expect(sol.cut).toEqual({
-        mode: "tokens",
-        limit: 10_000,
-        allowance: 1.2,
-        bytes_per_token: 4,
-        marker: "…{n} tokens truncated…",
-      });
       // Every 272K model compacts at 244,800, as Codex's own users see it.
       expect(
         roomRuleFor({ route, model: "gpt-6.3-astra", window: 922_000 })
@@ -103,19 +90,10 @@ describe("the rule each route keeps a long run's history by", () => {
     );
   });
 
-  test("a result is cut once as Codex cuts it, and sent the same on every later request", () => {
+  test("on the OpenAI routes a result is sent as it arrived, and nothing is cleared below the hard cap", () => {
     const route = MODEL_CALL_ROUTES["chatgpt-plan"];
     const rule = roomRuleFor({ route, model: "gpt-6.1-sol" });
-    const head = "H".repeat(30_000);
-    const tail = "T".repeat(30_000);
-    const text = `${head}${"m".repeat(100_000)}${tail}`;
-    // Codex: 12,000 tokens at 4 bytes, start and end half each, the removed tokens named.
-    const cut = cutResult(text, rule.cut ?? fail());
-    expect(cut).toBe(
-      // (160,000 - 48,000) bytes / 4 = 28,000 tokens taken out.
-      `${"H".repeat(24_000)}…28000 tokens truncated…${"T".repeat(24_000)}`,
-    );
-    expect(cutResult(cut, rule.cut ?? fail())).toBe(cut);
+    const text = `START ${"row: owner Priya, stage won. ".repeat(6_000)} END`;
     const step = (n: number): RoomEntry[] => [
       { kind: "other", chars: 50, callIds: [`c${n}`] },
       { kind: "result", callId: `c${n}`, tool: "gmail", text },
@@ -126,17 +104,14 @@ describe("the rule each route keeps a long run's history by", () => {
       fromPerson: true,
       id: "a",
     };
-    const first = planRoom([ask, ...step(1)], undefined, rule);
-    const later = planRoom(
-      [ask, ...step(1), ...step(2), ...step(3)],
-      undefined,
-      rule,
-    );
-    expect(first.notes.get("c1")).toBe(cut);
-    expect(later.notes.get("c1")).toBe(cut);
-    // Nothing cleared or left out below the hard cap, so nothing is kept with the thread.
-    expect(later.added).toEqual([]);
-    expect(later.leftOutAdded).toEqual([]);
+    // About 300,000 tokens of results: far past every clearing rule's 100,000, under the cap.
+    const steps = Array.from({ length: 5 }, (_, n) => step(n)).flat();
+    const plan = planRoom([ask, ...steps], undefined, rule);
+    expect(plan.tokens).toBeGreaterThan(250_000);
+    expect(plan.tokens).toBeLessThan(rule.trigger);
+    expect(plan.notes.size).toBe(0);
+    expect(plan.added).toEqual([]);
+    expect(plan.leftOutAdded).toEqual([]);
   });
 
   test("a route can only name a rule the table has, and 'clear' is always one", () => {
