@@ -721,13 +721,13 @@ describe("the action's steps around the stop", () => {
     expect(seen?.uses).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}$/);
     expect(seen?.with?.["lookup-only"]).toBe(true);
     expect(seen?.with?.key).toBe(
-      "stop-on-failure-${{ github.run_id }}-${{ github.run_attempt }}",
+      `stop-on-failure-\${{ github.run_id }}-\${{ github.run_attempt }}`,
     );
     expect(save?.with?.key).toBe(seen?.with?.key);
     expect(save?.with?.path).toBe(seen?.with?.path);
     expect(seen?.["continue-on-error"]).toBe(true);
     expect(save?.["continue-on-error"]).toBe(true);
-    expect(stopStep?.env?.STOPPED).toBe("${{ steps.seen.outputs.cache-hit }}");
+    expect(stopStep?.env?.STOPPED).toBe(`\${{ steps.seen.outputs.cache-hit }}`);
     expect(save?.if).toContain("steps.stop.outputs.stopped == 'true'");
     // The start makes no lookup: it never reads the marker.
     expect(seen?.if).toContain("inputs.at != 'start'");
