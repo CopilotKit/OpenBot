@@ -90,6 +90,12 @@ jobs:
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/3
+      # The tests set aside, as the seed job read them for the run, as in CI's `tests` shards
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail the
+      # shard. Without it every failure counted, and the run said "no list of them was written".
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.seed.outputs.flaky_tests }}
       # Before the tests, so a red or hung shard still names its seed.
       - name: Say the seed, and how to replay this order
         env:
@@ -114,12 +120,6 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
-      # The tests set aside, as the seed job read them for the run, as in CI's `tests` shards
-      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail the
-      # shard. Without it every failure counted, and the run said "no list of them was written".
-      - uses: $/.github/actions/flaky-tests-quarantine
-        with:
-          list: ${{ needs.seed.outputs.flaky_tests }}
       - name: The suite, shuffled
         env:
           TEST_SEED: ${{ needs.seed.outputs.seed }}
