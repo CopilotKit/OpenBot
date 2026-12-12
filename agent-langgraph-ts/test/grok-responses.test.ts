@@ -18,7 +18,13 @@ import { ChatOpenAI } from "@langchain/openai";
 import { cachedShare, xaiFake } from "../../shared/testing/xai-fake.ts";
 import { chatModel, openAIRouteOf } from "../src/models.ts";
 import { promptCacheKey } from "../src/prompt-cache-key.ts";
-import { conversation, run, types, WEATHER_TOOL, withEngine } from "./helpers.ts";
+import {
+  conversation,
+  run,
+  types,
+  WEATHER_TOOL,
+  withEngine,
+} from "./helpers.ts";
 
 test("through the gateway, a run on xAI's row asks xAI's Responses API stateless, with the Bot's effort and its conversation's key", async () => {
   const xai = await xaiFake(() => ({
@@ -114,7 +120,9 @@ test("within a run, every step gives back the reasoning xAI returned, which xAI 
     ];
     const key = promptCacheKey("grok-loop");
     for (let step = 0; step < 3; step++) {
-      const answer = await bound.invoke(history, { promptCacheKey: key } as never);
+      const answer = await bound.invoke(history, {
+        promptCacheKey: key,
+      } as never);
       (history as unknown[]).push(answer);
       for (const call of answer.tool_calls ?? [])
         (history as unknown[]).push({
@@ -143,7 +151,10 @@ test("within a run, every step gives back the reasoning xAI returned, which xAI 
 });
 
 test("on an xAI key at xAI's own address, the engine picks xAI's row and its Responses API; anywhere else nothing changes", () => {
-  const key = { OPENAI_BASE_URL: "https://api.x.ai/v1", OPENAI_API_KEY: "xai-key" };
+  const key = {
+    OPENAI_BASE_URL: "https://api.x.ai/v1",
+    OPENAI_API_KEY: "xai-key",
+  };
   assert.equal(openAIRouteOf({}, key, "grok-4.7").id, "xai-api");
   const grok = chatModel(
     { model: "grok-4.7", effort: "", sendOnce: false },
@@ -153,8 +164,14 @@ test("on an xAI key at xAI's own address, the engine picks xAI's row and its Res
   assert.equal(grok.useResponsesApi, true);
   assert.equal(grok.zdrEnabled, true);
   // A Grok model behind a router stays on Chat Completions, the router's way.
-  const routed = { OPENAI_BASE_URL: "https://openrouter.ai/api/v1", OPENAI_API_KEY: "k" };
-  assert.equal(openAIRouteOf({}, routed, "x-ai/grok-4.7").id, "openai-compatible");
+  const routed = {
+    OPENAI_BASE_URL: "https://openrouter.ai/api/v1",
+    OPENAI_API_KEY: "k",
+  };
+  assert.equal(
+    openAIRouteOf({}, routed, "x-ai/grok-4.7").id,
+    "openai-compatible",
+  );
   // So does the gateway when the server names no row (a server from before it).
   assert.equal(
     openAIRouteOf(

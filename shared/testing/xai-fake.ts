@@ -155,7 +155,12 @@ export async function xaiFake(
     try {
       body = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      refuse(response, 400, "invalid-argument", "Failed to parse the request body as JSON.");
+      refuse(
+        response,
+        400,
+        "invalid-argument",
+        "Failed to parse the request body as JSON.",
+      );
       return;
     }
     const recorded: XaiRecorded = { path, headers, body, status: 200 };
@@ -185,7 +190,9 @@ export async function xaiFake(
     }
 
     const items = chat
-      ? (Array.isArray(body.messages) ? (body.messages as Item[]) : [])
+      ? Array.isArray(body.messages)
+        ? (body.messages as Item[])
+        : []
       : [
           ...(typeof body.instructions === "string"
             ? [{ role: "system", content: body.instructions }]
@@ -200,7 +207,10 @@ export async function xaiFake(
           .map((item) => item.call_id),
       );
       for (const item of items) {
-        if (item.type === "reasoning" && typeof item.encrypted_content === "string") {
+        if (
+          item.type === "reasoning" &&
+          typeof item.encrypted_content === "string"
+        ) {
           if (!issued.has(item.encrypted_content)) {
             recorded.status = 400;
             refuse(
@@ -229,10 +239,7 @@ export async function xaiFake(
     }
 
     const tools = Array.isArray(body.tools) ? body.tools : [];
-    const sequence = [
-      ...tools.map(prefixForm),
-      ...items.map(prefixForm),
-    ];
+    const sequence = [...tools.map(prefixForm), ...items.map(prefixForm)];
     const before = key ? (cached.get(key) ?? []) : [];
     let shared = 0;
     while (shared < sequence.length && sequence[shared] === before[shared])
