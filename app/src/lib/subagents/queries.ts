@@ -1,11 +1,15 @@
 import { subagentThreadId } from "@openbot/shared/subagent";
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import {
+  HISTORY_PAGE,
   HISTORY_READ_CEILING_MS,
+  type OlderPage,
+  readOlderThreadMessages,
   readShare,
   readThreadMessages,
   type StoredThread,
 } from "@/lib/copilot/thread-messages";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 /**
  * A subagent's steps, read from its own thread through the same route a conversation's history is.
@@ -74,11 +78,20 @@ export function subagentStepsQueryOptions(input: {
        * again 1.5 s later: the store went on building every read nobody waited for, and the steps
        * never showed. Once it has finished, the read after it starts afresh rather than joining one
        * that began before the end.
+       *
+       * ONLY ITS NEWEST STEPS, WHERE THE SERVER PAGES. It used to read the subagent's whole thread,
+       * every five seconds while it worked: the server read and parsed all of it each time, and a
+       * long one is what ran OpenBot Cloud out of memory. The newest page is what the row shows
+       * while it works (the step it is on, as Claude Code shows a subagent's latest tool uses), and
+       * older steps are read a page at a time when the person asks for them
+       * ({@link readEarlierSubagentSteps}). A server that doesn't page answers the whole thread,
+       * as before.
        */
       return readThreadMessages(thread, agentId, {
         share: reads,
         fresh: !live,
         deadlineMs: HISTORY_READ_CEILING_MS,
+        pageSize: await subagentPageSize(client),
       });
     },
     enabled: Boolean(threadId ?? parentThreadId),
@@ -86,4 +99,41 @@ export function subagentStepsQueryOptions(input: {
     // The steps already drawn stay while the settled read arrives, so the list never blinks empty.
     placeholderData: (previous) => previous,
   });
+}
+
+/**
+ * How many of a subagent's newest messages a read asks for: a page where the server pages
+ * (`runHistoryByReference`, the same answer a conversation's own read is paged on), and the whole
+ * thread where it doesn't, or where what it offers can't be read.
+ */
+async function subagentPageSize(
+  client: QueryClient,
+): Promise<number | undefined> {
+  const capabilities = await client
+    .ensureQueryData(deploymentCapabilitiesQueryOptions())
+    .catch(() => undefined);
+  return capabilities?.runHistoryByReference === true
+    ? HISTORY_PAGE
+    : undefined;
+}
+
+/**
+ * The page of a subagent's steps before the message `before` (the `olderThan` of the page it has),
+ * read when the person asks for earlier steps. Never rejects.
+ */
+export async function readEarlierSubagentSteps(input: {
+  toolCallId: string;
+  parentThreadId: string | undefined;
+  threadId: string | undefined;
+  agentId: string;
+  before: string;
+}): Promise<OlderPage> {
+  try {
+    const thread =
+      input.threadId ??
+      (await subagentThreadId(input.parentThreadId ?? "", input.toolCallId));
+    return await readOlderThreadMessages(thread, input.agentId, input.before);
+  } catch {
+    return { outcome: "failed" };
+  }
 }

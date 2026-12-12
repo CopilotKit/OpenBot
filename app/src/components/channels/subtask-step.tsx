@@ -1,3 +1,4 @@
+import type { Message } from "@ag-ui/core";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { ANSWERED_DIRECTLY } from "@openbot/shared/subagent";
 import type { SubtaskEndingKind } from "@openbot/shared/subtask-ending";
@@ -6,7 +7,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { IconChevronRight } from "@/components/icons";
-import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
+import { withOlderPage } from "@/lib/copilot/thread-messages";
+import {
+  readEarlierSubagentSteps,
+  subagentStepsQueryOptions,
+} from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
 import {
   foldRereads,
@@ -93,10 +98,54 @@ export function SubtaskStep({
     (thread.data?.missing === true ||
       (thread.data?.availability === "ready" &&
         thread.data.messages.length === 0));
-  const steps = (thread.data ? toVisibleChatItems(thread.data.messages) : [])
+  /*
+   * A LONG SUBTASK IS READ FROM ITS NEWEST STEPS (`subagentStepsQueryOptions`), and its earlier
+   * steps a page at a time when the person asks for them, once it has finished: while it works its
+   * newest page moves on, and pages read before it would no longer meet it. The pages read are kept
+   * only while they still lead on from the newest page this row holds.
+   */
+  const newestOlderThan = thread.data?.olderThan;
+  const [earlier, setEarlier] = useState<EarlierSteps | null>(null);
+  const held =
+    earlier && earlier.from === newestOlderThan ? earlier : undefined;
+  const olderThan = held ? held.olderThan : newestOlderThan;
+  const messages = thread.data
+    ? held
+      ? withOlderPage(thread.data.messages, held.messages)
+      : thread.data.messages
+    : [];
+  const steps = toVisibleChatItems(messages)
     .filter((item): item is ToolItem => item.kind === "tool")
     .map(stepDetails);
+  // Steps older than the page held are not counted here; the finished answer says how many there were.
+  const more = olderThan !== undefined && result?.steps === undefined;
   const count = Math.max(steps.length, result?.steps ?? 0);
+  const readEarlier = async () => {
+    if (olderThan === undefined || newestOlderThan === undefined) return;
+    setEarlier({ ...(held ?? emptyEarlier(newestOlderThan)), reading: true });
+    const page = await readEarlierSubagentSteps({
+      toolCallId,
+      parentThreadId: chat?.threadId,
+      threadId: result?.threadId,
+      agentId: chat?.agentId ?? "default",
+      before: olderThan,
+    });
+    setEarlier((current) => {
+      const base =
+        current && current.from === newestOlderThan
+          ? current
+          : emptyEarlier(newestOlderThan);
+      if (page.outcome !== "read")
+        return { ...base, reading: false, failed: true };
+      return {
+        from: newestOlderThan,
+        messages: withOlderPage(base.messages, page.messages),
+        olderThan: page.olderThan,
+        reading: false,
+        failed: false,
+      };
+    });
+  };
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
   const said = running ? undefined : endingSentence(ending, neverStarted);
@@ -140,6 +189,7 @@ export function SubtaskStep({
               running={running}
               step={step}
               neverStarted={neverStarted}
+              more={more}
               doing={running ? steps.at(-1)?.label : undefined}
             />
           </span>
@@ -154,6 +204,20 @@ export function SubtaskStep({
           {handedBack ? <HandedBack {...handedBack} /> : null}
           {step.output ? (
             <StepOutput output={step.output} stepId={step.id} />
+          ) : null}
+          {!running && olderThan !== undefined ? (
+            <button
+              className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-60"
+              disabled={held?.reading === true}
+              onClick={() => void readEarlier()}
+              type="button"
+            >
+              {held?.reading
+                ? "Loading earlier steps…"
+                : held?.failed
+                  ? "Couldn't load earlier steps. Try again"
+                  : "Show earlier steps"}
+            </button>
           ) : null}
           {steps.length ? (
             <ol className="space-y-2 text-sm">
@@ -194,6 +258,8 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
   const steps = (thread.data ? toVisibleChatItems(thread.data.messages) : [])
     .filter((item): item is ToolItem => item.kind === "tool")
     .map(stepDetails);
+  // Its newest page only: steps before it are there, just not counted here.
+  const more = thread.data?.olderThan !== undefined;
   const doing = steps.at(-1);
   return (
     <li className="flex min-w-0 items-center gap-2">
@@ -207,11 +273,38 @@ export function SubtaskLiveLine({ step }: { step: StepDetails }) {
       </span>
       {steps.length ? (
         <span className="shrink-0">
-          {steps.length === 1 ? "1 step" : `${steps.length} steps`}
+          {stepCount(steps.length, more)}
         </span>
       ) : null}
     </li>
   );
+}
+
+/** How many steps, with a plus where only the newest of them were read ("50+ steps"). */
+function stepCount(count: number, more: boolean): string {
+  if (more) return `${count}+ steps`;
+  return count === 1 ? "1 step" : `${count} steps`;
+}
+
+/** The earlier steps a row has read, a page at a time, before the newest page it holds. */
+type EarlierSteps = {
+  /** The `olderThan` of the newest page these lead on from. */
+  from: string;
+  messages: Message[];
+  /** Where the next earlier page begins; undefined once the first step is held. */
+  olderThan: string | undefined;
+  reading: boolean;
+  failed: boolean;
+};
+
+function emptyEarlier(from: string): EarlierSteps {
+  return {
+    from,
+    messages: [],
+    olderThan: from,
+    reading: false,
+    failed: false,
+  };
 }
 
 /** The word beside a subtask that ended any way but finishing, handing back, failing or a refusal. */
@@ -257,12 +350,15 @@ function SubtaskStatus({
   handedBack,
   answered,
   count,
+  more,
   model,
   bot,
   doing,
 }: {
   step: StepDetails;
   running: boolean;
+  /** It took more steps than `count`: only its newest page has been read. */
+  more: boolean;
   /** Stopped before it began: it has no thread, or nothing in it. */
   neverStarted: boolean;
   /**
@@ -279,7 +375,7 @@ function SubtaskStatus({
   /** The other Bot it was given to, when not the asking Bot again. */
   bot?: string | undefined;
 }) {
-  const steps = count > 0 ? `${count} ${count === 1 ? "step" : "steps"}` : "";
+  const steps = count > 0 ? stepCount(count, more) : "";
   const by = (said: string) => (bot ? `${bot} · ${said}` : said);
   if (running)
     return (
