@@ -34,7 +34,7 @@ const { open, restyle } = withPlanBrowser(
 );
 
 // One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the free trial's screens, wide and on a phone, light and dark",
   () => {
     for (const theme of THEMES)

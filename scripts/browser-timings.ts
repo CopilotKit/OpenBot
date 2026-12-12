@@ -82,16 +82,7 @@ export const MAX_FILE_MINUTES = 2.5;
  * showed the client had never been told of the object. Until that is found and fixed in
  * Playwright, these stay off `describe.concurrent`.
  */
-export const ONE_TEST_AT_A_TIME: Record<string, string> = {
-  "app/tests/plan-notices-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-  // Split out of plan-notices-layout.test.tsx (one test at a time it ran 2.7 minutes, alone at
-  // the end of its shard), with the same tests and the same reason.
-  "app/tests/plan-notices-trial-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-  "app/tests/free-runs-heads-up-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-};
+export const ONE_TEST_AT_A_TIME: Record<string, string> = {};
 
 /**
  * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
