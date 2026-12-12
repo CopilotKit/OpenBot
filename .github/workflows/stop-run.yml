@@ -81,11 +81,13 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
           JOB: ${{ inputs.job }}
           # Seconds before the second look at the failed job, doubling up to MAX_EVERY, and how many
-          # looks at most (about 6 minutes in all). It used to look every 3 seconds, up to 100 times,
-          # each look a request against the token's hourly quota.
-          EVERY: "3"
+          # looks at most (about 3 minutes in all): at most 10 requests a stop, the run, the looks and
+          # the cancel, and usually 3 or 4, since a failed job ends within seconds. It used to look
+          # every 3 seconds, up to 100 times, each look a request against the token's hourly quota:
+          # on 12 Dec about 100 stops in an hour made it a repository's biggest spender.
+          EVERY: "10"
           MAX_EVERY: "30"
-          LOOKS: "15"
+          LOOKS: "8"
         run: |
           set -uo pipefail
           # gh, tried again as scripts/gh.sh tries it (a called workflow checks nothing out, so the script is not

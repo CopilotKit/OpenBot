@@ -10,7 +10,7 @@
   },
   "release-freeze sweep, nothing to change": { "rest": 3, "graphql": 0 },
   "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 },
-  "stop-run per stop, looks at most": { "rest": 15, "graphql": 0 },
+  "stop-run per stop, looks at most": { "rest": 8, "graphql": 0 },
   "stop-on-failure start, outside CI": { "rest": 0, "graphql": 0 },
   "stop-on-failure start in CI, before its cancels": {
     "rest": 1,

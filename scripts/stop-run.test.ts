@@ -131,6 +131,34 @@ describe("Stop a run cancels the run once the failed job has ended, recorded as 
     expect(after.calls.some((call) => call.includes("/cancel"))).toBe(false);
   });
 
+  // 12 Dec 2026: every failing leg of a run dispatches a stop, and about 100 stops in an hour, each
+  // looking every 3 seconds up to 100 times, made Stop a run a repository's biggest API spender. The
+  // run's concurrency group runs one stop at a time and keeps only the newest waiting; a stop that
+  // finds its run already over costs one request and cancels nothing.
+  test("a second stop for a run already over costs one request and cancels nothing", () => {
+    const over = {
+      ...ownRun(fake, "ci.yml"),
+      status: "completed",
+      conclusion: "cancelled",
+    };
+    const after = stopRun(String(OWN), [over]);
+    expect(after.calls).toHaveLength(1);
+    expect(after.cancelled).toEqual([]);
+  });
+
+  test("a stop reads and cancels only the run it was given, never another", () => {
+    const other = { ...ownRun(fake, "ci.yml"), id: OWN + 1 };
+    const after = stopRun(String(OWN), [ownRun(fake, "ci.yml", 3), other]);
+    expect(after.cancelled).toEqual([String(OWN)]);
+    for (const call of after.calls.filter((one) =>
+      one.includes("/actions/runs"),
+    ))
+      expect(call).toContain(`/actions/runs/${OWN}`);
+    expect(
+      after.calls.some((call) => call.includes(`/actions/runs/${OWN + 1}`)),
+    ).toBe(false);
+  });
+
   test("a job that ended failed, or timed out, with no failed step, still counts as failed", () => {
     for (const conclusion of ["failure", "timed_out"]) {
       const run = fake.run(OWN, "ci.yml", {
