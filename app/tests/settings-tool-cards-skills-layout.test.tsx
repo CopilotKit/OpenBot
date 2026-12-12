@@ -380,6 +380,7 @@ const SCREENS: Screen[] = [
   conversation("learning", "Turn on automatic approval"),
   conversation("organization", "Didn't work"),
   conversation("memory", "Memory source added"),
+  conversation("memory-source", "Memory source paused"),
   conversation("bring-over", "Memory brought over"),
   {
     name: "screen-memory-import",
