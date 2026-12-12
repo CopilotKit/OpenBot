@@ -182,7 +182,8 @@ function layout(page: Page) {
         );
         return {
           // Named by a label of its own, inside the group.
-          labelled: label !== null && group.contains(label) && words(label) !== "",
+          labelled:
+            label !== null && group.contains(label) && words(label) !== "",
           // The speaker heads the message: above it, not beside it or after it.
           heads:
             message !== undefined &&
@@ -281,7 +282,19 @@ describe.skipIf(!asked)("what a proposed skill was learned from", () => {
                 .locator("li")
                 .first()
                 .evaluate((item) => item.scrollIntoView({ block: "start" }));
-              await shoot(page, `learning-evidence-${engine}-${theme}-${width}`);
+              await shoot(
+                page,
+                `learning-evidence-${engine}-${theme}-${width}`,
+              );
+              await page
+                .getByRole("dialog")
+                .locator("li")
+                .last()
+                .evaluate((item) => item.scrollIntoView({ block: "end" }));
+              await shoot(
+                page,
+                `learning-evidence-${engine}-${theme}-${width}-end`,
+              );
             } finally {
               await page.close();
             }
