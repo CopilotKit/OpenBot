@@ -220,6 +220,17 @@ const SCENES: Scene[] = [
     },
   },
   {
+    name: "mine-key",
+    script: "conversation",
+    path: "/conversation/key",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.locator('[data-key-check="passed"]').waitFor();
+    },
+  },
+  {
     name: "mine-beside-screens",
     script: "screens",
     path: "/",
@@ -240,6 +251,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   membership: ["Join an organization"],
   devices: ["Change your settings"],
   browser: ["Sign Scout out of a site"],
+  key: ["Check that an app's key still works"],
 };
 
 async function open(

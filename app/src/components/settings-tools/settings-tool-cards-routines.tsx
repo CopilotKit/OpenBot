@@ -1,3 +1,10 @@
+import {
+  DisconnectGithubEventsApproval,
+  DisconnectGithubEventsCard,
+  ListGithubEventSourcesCard,
+  UpdateTriggerApproval,
+  UpdateTriggerCard,
+} from "./goal-trigger-tool-cards";
 import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 import {
   DeleteCheckInApproval,
@@ -21,6 +28,13 @@ export const routinesToolCards: SettingsToolCards = {
   list_check_ins: (props) => <ListCheckInsCard {...props} />,
   update_check_in: (props) => <UpdateCheckInCard {...props} />,
   delete_check_in: (props) => <DeleteCheckInCard {...props} />,
+  update_trigger: (props) => <UpdateTriggerCard {...props} />,
+  list_github_event_sources: (props) => (
+    <ListGithubEventSourcesCard {...props} />
+  ),
+  disconnect_github_events: (props) => (
+    <DisconnectGithubEventsCard {...props} />
+  ),
 };
 
 /**
@@ -32,4 +46,6 @@ export const routinesApprovalBodies: SettingsApprovalBodies = {
   run_routine: RunRoutineApproval,
   delete_goal: DeleteGoalApproval,
   delete_check_in: DeleteCheckInApproval,
+  update_trigger: UpdateTriggerApproval,
+  disconnect_github_events: DisconnectGithubEventsApproval,
 };
