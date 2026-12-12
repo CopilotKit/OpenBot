@@ -134,7 +134,7 @@ const front = (name: string, run: "main" | "helper") =>
   staysInFrontByName(name, run) || researchRoleOfToolName(name) !== null;
 
 describe("what a Bot is sent up front", () => {
-  test("of the 101 tools a first call offered, a main run keeps a dozen in front, a subagent fewer", () => {
+  test("of the 101 tools a first call offered, a main run keeps about a dozen in front, a subagent fewer", () => {
     // Besides the research tools, which are one search and one fetch per provider the Bot holds
     // (three providers here: Exa, Firecrawl and Parallel).
     const ours = (run: "main" | "helper") =>
@@ -143,7 +143,7 @@ describe("what a Bot is sent up front", () => {
       );
     const main = ours("main");
     const helper = ours("helper");
-    expect(main.length).toBeLessThanOrEqual(11);
+    expect(main.length).toBeLessThanOrEqual(14);
     expect(helper.length).toBeLessThanOrEqual(5);
     expect(helper.length).toBeLessThan(main.length);
     // The search pair is in front wherever anything waits.

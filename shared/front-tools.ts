@@ -37,6 +37,18 @@ const SEARCH_PAIR = ["search_tools", "call_found_tool"] as const;
 const MOST_USED = ["update_plan", "read_result_part", "openbot_current_time"];
 
 /**
+ * OpenBot settings' way in: the screen guide, which also names every settings tool that loads on
+ * demand (so with it behind the search, a Bot asked to work on a GitHub pull request was never
+ * offered the tool that gets the code), giving a Bot an app, and adding an MCP server by its
+ * address, each a finding where a Bot that had to search first answered that it couldn't.
+ */
+const SETTINGS_WAY_IN = [
+  "mcp__openbot-settings__how_do_i",
+  "mcp__openbot-settings__update_bot_apps",
+  "mcp__openbot-settings__add_custom_mcp",
+];
+
+/**
  * What a person's run is sent up front. The research search and fetch tools are named by their role,
  * not here (`research.ts`), because their names depend on the provider.
  */
@@ -49,6 +61,7 @@ export const MAIN_FRONT_TOOLS: readonly string[] = Object.freeze([
   "read_ui_guide",
   "run_subagent",
   "artifact_create",
+  ...SETTINGS_WAY_IN,
 ]);
 
 /** What a subagent's run is sent up front: it asks nobody, draws nothing and hands nothing on. */
@@ -141,7 +154,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = Object.freeze([
     holds: prefixed("mcp__routines__"),
   },
   {
-    line: "OpenBot's own settings: how OpenBot works and where to change it, giving a Bot apps or showing the person an app's card, and changing settings, Bots, people and teams.",
+    line: "OpenBot's own settings: showing the person an app's card, and changing their settings, Bots, people and teams (how_do_i says where anything is in OpenBot).",
     search: "settings",
     holds: (name: string) =>
       name.startsWith("mcp__openbot-settings__") || name === "show_app_access",
