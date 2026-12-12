@@ -198,14 +198,15 @@ test("a subtask is a row of its own that opens to its steps, not a card", async 
   const subtasks = await view.findByRole("list", { name: "Subtasks" });
   expect(within(subtasks).getByText("Subtask")).toBeTruthy();
   expect(view.container.querySelector("figure")).toBeNull();
-  // Opened, its own line says what it was asked and how many steps it took.
+  // Opened, its own line says what it was asked, that it is done and how many model steps it took:
+  // one, which called two tools at once.
   await openWork(view);
   expect(view.container.querySelector("figure")).toBeNull();
   const line = within(
     view.getByText("Subtask").closest("summary") as HTMLElement,
   );
   expect(line.getByText(/For customer account Birch Labs/)).toBeTruthy();
-  expect(line.getByText("2 steps")).toBeTruthy();
+  expect(await line.findByText("Done · 1 step")).toBeTruthy();
 });
 
 /*
@@ -254,7 +255,8 @@ test("a subtask given a model of its own names that model on its line", async ()
         JSON.stringify({
           answer: "Redesigned.",
           threadId,
-          steps: 2,
+          steps: 3,
+          modelSteps: 2,
           model: "Claude Opus 5.5",
         }),
       ),
@@ -265,7 +267,57 @@ test("a subtask given a model of its own names that model on its line", async ()
   const line = within(
     (await view.findByText("Subtask")).closest("summary") as HTMLElement,
   );
-  expect(line.getByText("Claude Opus 5.5 · 2 steps")).toBeTruthy();
+  expect(line.getByText("Claude Opus 5.5 · Done · 2 steps")).toBeTruthy();
+});
+
+/*
+ * A SUBTASK OPENBOT STOPPED AT ITS LIMIT SAYS SO. Subagents work within a budget now, and one that
+ * reaches it hands back what it found and what it didn't get to, marked partial, as Claude Code marks
+ * a subagent that reached its `maxTurns`. Its line says it was stopped, beside its steps, so the
+ * person never reads it as a part that was done in full. One that finished says nothing more.
+ */
+test("a subtask stopped at its limit names the limit and counts its model steps; one that finished does not", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const stopped = (limit: string, modelSteps: number) => ({
+    answer: "Found two of five.",
+    threadId,
+    // Its tool calls: never the count a stopped line shows.
+    steps: 53,
+    partial: true,
+    limit,
+    modelSteps,
+  });
+  for (const [result, words] of [
+    [stopped("steps", 30), "Stopped at its limit: steps · 30 steps"],
+    [stopped("tool_calls", 12), "Stopped at its limit: tool calls · 12 steps"],
+    [stopped("input", 9), "Stopped at its limit: reading · 9 steps"],
+    [stopped("time", 7), "Stopped at its limit: time · 7 steps"],
+    [stopped("failures", 1), "Stopped at its limit: repeated errors · 1 step"],
+    // From before the limit was named: still stopped, its model steps counted in its thread (one
+    // step, which made two calls), never its 15 calls.
+    [
+      { answer: "Found two of five.", threadId, steps: 15, partial: true },
+      "Stopped at its limit · 1 step",
+    ],
+    [
+      { answer: "Found all five.", threadId, steps: 9, modelSteps: 4 },
+      "Done · 4 steps",
+    ],
+  ] as const) {
+    const view = await draw(
+      { ...answered, result: JSON.stringify(JSON.stringify(result)) },
+      { settled: true, busy: false },
+    );
+    await openWork(view);
+    const line = within(
+      (await view.findByText("Subtask")).closest("summary") as HTMLElement,
+    );
+    expect(await line.findByText(words)).toBeTruthy();
+    cleanup();
+  }
 });
 
 /*
@@ -291,7 +343,7 @@ test("a subtask given to another Bot names that Bot on its line, while it works 
   );
   const row = await subtaskRow(working);
   expect(
-    await row.findByText("Designer · List open tickets · 2 steps"),
+    await row.findByText("Designer · List open tickets · 1 step"),
   ).toBeTruthy();
   cleanup();
 
@@ -314,7 +366,8 @@ test("a subtask given to another Bot names that Bot on its line, while it works 
   const line = within(
     (await done.findByText("Subtask")).closest("summary") as HTMLElement,
   );
-  expect(line.getByText("Designer · 2 steps")).toBeTruthy();
+  // A connected Bot's result from before every ending named its model steps: counted in its thread.
+  expect(await line.findByText("Designer · Done · 1 step")).toBeTruthy();
 });
 
 test("while it works, the line says so, and the row opens to each step as the subagent takes it", async () => {
@@ -324,7 +377,7 @@ test("while it works, the line says so, and the row opens to each step as the su
   ]);
   // Its row says it is working, the step it is on and how many it has taken, closed.
   const row = await subtaskRow(view);
-  expect(await row.findByText("List open tickets · 2 steps")).toBeTruthy();
+  expect(await row.findByText("List open tickets · 1 step")).toBeTruthy();
   expect(await row.findByText("Get account")).toBeTruthy();
   expect(row.getByText("List open tickets")).toBeTruthy();
   expect(row.getAllByText("In progress")).toHaveLength(2);
@@ -399,7 +452,10 @@ test("a long subtask's row reads its newest steps, and its earlier ones only whe
     // The newest page: its last steps, not its first, and every step counted from the answer.
     expect(await row.findByText(/Check row 129/)).toBeTruthy();
     expect(row.queryByText(/Check row 79$/)).toBeNull();
-    expect(row.getAllByText(`${ROWS} steps`).length).toBeGreaterThan(0);
+    // Its line says how it ended and the whole count ("Done · 130 steps"), never "50+".
+    expect(
+      row.getAllByText(new RegExp(`(^| · )${ROWS} steps$`)).length,
+    ).toBeGreaterThan(0);
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((query) => query.get("limit") === "100")).toBe(true);
 
@@ -416,7 +472,7 @@ test("a long subtask's row reads its newest steps, and its earlier ones only whe
 test("an action it handed back is said plainly, and nothing asks for an approval it cannot give", async () => {
   const view = await draw(handedBack, { settled: true, busy: false });
   await openWork(view);
-  expect(await view.findByText("Handed back")).toBeTruthy();
+  expect(await view.findByText(/^Handed back · \d+ steps?$/)).toBeTruthy();
   expect(view.queryByText("Needs your approval")).toBeNull();
   const row = await subtaskRow(view);
   const notice = within(row.getByRole("region", { name: "Handed back" }));
@@ -464,43 +520,108 @@ test("each way a subtask can end has its own word, and only a real failure says 
     reason: "stop_requested",
     message: "Run stopped by user",
   });
+  /** A result as the server writes it now: its model steps on every ending. */
+  const result = (fields: Record<string, unknown>) =>
+    JSON.stringify(JSON.stringify({ threadId, ...fields }));
   const cases: {
     name: string;
     result?: string;
     busy?: boolean;
     /** The subagent's thread, as the store holds it; undefined when it has none (404). */
     thread?: unknown[];
-    word: string | RegExp;
+    /** Its whole status, how it ended and its model steps. */
+    status: string;
+    /** The word whose colour says what kind of ending it was, when not the whole status. */
+    word?: string;
     tone?: "muted" | "warning" | "destructive";
   }[] = [
     {
       name: "running",
       busy: true,
       thread: answered.subagent.slice(0, 2),
-      word: "List open tickets · 2 steps",
+      status: "List open tickets · 1 step",
     },
-    { name: "finished", result: answered.result, word: "2 steps" },
+    {
+      name: "finished",
+      result: result({ answer: "Done.", steps: 9, modelSteps: 5 }),
+      status: "Done · 5 steps",
+      tone: "muted",
+    },
+    {
+      name: "finished, stored before every ending named its steps",
+      result: answered.result,
+      status: "Done · 1 step",
+    },
     {
       name: "answered directly",
-      result: JSON.stringify(
-        JSON.stringify({
-          answer: "PONG",
-          threadId,
-          worked: "Answered directly",
-        }),
-      ),
-      word: "Answered directly",
+      result: result({ answer: "PONG", worked: "Answered directly" }),
+      status: "Answered directly",
     },
-    { name: "handed back", result: handedBack.result, word: "Handed back" },
+    {
+      name: "stopped at its limit",
+      result: result({
+        answer: "Found two of five.",
+        steps: 31,
+        modelSteps: 15,
+        partial: true,
+        limit: "steps",
+        next: "This answer is partial.",
+      }),
+      status: "Stopped at its limit: steps · 15 steps",
+      tone: "muted",
+    },
+    /*
+     * FOUND IN THE FUSED CANDIDATE (12 Dec 2026): the server gives an object answer whose card isn't
+     * drawn where the Bot runs the note as its own last field, and the row read it as an answer
+     * nothing here knows: "Ended", with no count.
+     */
+    {
+      name: "stopped at its limit, with the card's note as a field",
+      result: JSON.stringify({
+        answer: "Found two of five.",
+        threadId,
+        steps: 31,
+        modelSteps: 6,
+        partial: true,
+        next: "This answer is partial.",
+        openbot_note:
+          "No card is shown to the person for this. Where it says a card offers a step or a button, don't point the person to a card or a button: tell them the step in words, with this link to where they take it in OpenBot: https://openbot.example.com.",
+      }),
+      status: "Stopped at its limit · 6 steps",
+    },
+    {
+      name: "handed back",
+      result: result({
+        handedBack: {
+          tool: "mcp__accounts__list_open_tickets",
+          args: { name: "Acme Robotics" },
+          reason: "This action is waiting for your approval.",
+        },
+        next: "Call it yourself.",
+        steps: 3,
+        modelSteps: 2,
+      }),
+      status: "Handed back · 2 steps",
+      tone: "muted",
+    },
     {
       name: "a real failure",
-      result: JSON.stringify(
-        JSON.stringify({
-          error: "The subagent did not finish: The model could not be reached.",
-          threadId,
-          steps: 1,
-        }),
-      ),
+      result: result({
+        error: "The subagent did not finish: The model could not be reached.",
+        steps: 9,
+        modelSteps: 7,
+      }),
+      status: "Didn't finish · 7 steps",
+      word: "Didn't finish",
+      tone: "warning",
+    },
+    {
+      name: "a real failure, stored before every ending named its steps",
+      result: result({
+        error: "The subagent did not finish: The model could not be reached.",
+        steps: 2,
+      }),
+      status: "Didn't finish · 1 step",
       word: "Didn't finish",
       tone: "warning",
     },
@@ -508,20 +629,20 @@ test("each way a subtask can end has its own word, and only a real failure says 
       name: "stopped while it worked",
       result: stoppedByPerson,
       thread: answered.subagent.slice(0, 2),
-      word: "Stopped",
+      status: "Stopped · 1 step",
       tone: "muted",
     },
     {
       name: "never started: no thread",
       result: stoppedByPerson,
-      word: "Not started",
+      status: "Not started",
       tone: "muted",
     },
     {
       name: "never started: a thread with nothing in it",
       result: stoppedByPerson,
       thread: [],
-      word: "Not started",
+      status: "Not started",
       tone: "muted",
     },
     {
@@ -532,7 +653,7 @@ test("each way a subtask can end has its own word, and only a real failure says 
         message:
           "The Bot stopped part way because OpenBot restarted. Ask the Bot to carry on.",
       }),
-      word: "Interrupted",
+      status: "Interrupted · 1 step",
       tone: "muted",
     },
     {
@@ -540,17 +661,24 @@ test("each way a subtask can end has its own word, and only a real failure says 
       result: JSON.stringify(
         "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
       ),
-      word: "Blocked",
+      status: "Blocked",
       tone: "destructive",
     },
     {
       name: "an answer nothing here knows",
       result: JSON.stringify({ report: "Plant garlic in season." }),
-      word: "Ended",
+      status: "Ended · 1 step",
+      tone: "muted",
+    },
+    {
+      // A connected Bot's part, its result from before every ending named its model steps.
+      name: "given to another Bot, connected over AG-UI",
+      result: result({ answer: "Done.", steps: 2, bot: "Field Desk" }),
+      status: "Field Desk · Done · 1 step",
       tone: "muted",
     },
   ];
-  for (const { name, result, busy, thread, word, tone } of cases) {
+  for (const { name, result, busy, thread, status, word, tone } of cases) {
     const subtask = { ...answered, result: result ?? answered.result };
     const view = await draw(
       subtask,
@@ -558,12 +686,24 @@ test("each way a subtask can end has its own word, and only a real failure says 
       thread ?? (result === stoppedByPerson ? null : answered.subagent),
     );
     const subtasks = await view.findByRole("list", { name: "Subtasks" });
-    const line = () =>
-      within(subtasks.querySelector(":scope > li summary") as HTMLElement);
+    const summary = () =>
+      subtasks.querySelector(":scope > li summary") as HTMLElement;
     // A stopped one says Stopped until its thread is read: read, it must still say so.
     if (result === stoppedByPerson && thread)
       await waitFor(() => expect(threadReads).toBeGreaterThan(0));
-    const label = await line().findByText(word, {}, { timeout: 3_000 });
+    // Its status is the line's last part: how it ended, then its model steps.
+    await waitFor(
+      () =>
+        expect({
+          name,
+          status: summary().lastElementChild?.lastElementChild?.textContent,
+        }).toEqual({
+          name,
+          status,
+        }),
+      { timeout: 3_000 },
+    );
+    const label = within(summary()).getByText(word ?? status);
     if (tone)
       expect({ name, tone: label.className }).toEqual({
         name,
@@ -575,7 +715,10 @@ test("each way a subtask can end has its own word, and only a real failure says 
     expect({
       name,
       didntFinish: view.queryAllByText("Didn't finish").length,
-    }).toEqual({ name, didntFinish: name === "a real failure" ? 1 : 0 });
+    }).toEqual({
+      name,
+      didntFinish: name.startsWith("a real failure") ? 1 : 0,
+    });
     cleanup();
     forgetOpenedLines();
     queryClient.clear();
@@ -654,7 +797,7 @@ test("while it works, its row shows what it was asked, the step it is on and how
   const row = () =>
     within(subtasks.querySelector(":scope > li summary") as HTMLElement);
   expect(row().getByText(/For customer account Birch Labs/)).toBeTruthy();
-  expect(await row().findByText("List open tickets · 2 steps")).toBeTruthy();
+  expect(await row().findByText("List open tickets · 1 step")).toBeTruthy();
   expect(
     (subtasks.querySelector(":scope > li > details") as HTMLDetailsElement)
       .open,
@@ -686,7 +829,7 @@ test("while it works, its row shows what it was asked, the step it is on and how
   setSystemTime();
   expect(
     await row().findByText(
-      /^(Get account notes|Getting account notes) · 3 steps$/,
+      /^(Get account notes|Getting account notes) · 2 steps$/,
     ),
   ).toBeTruthy();
 

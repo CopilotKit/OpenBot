@@ -36,6 +36,22 @@ test("a result is read back from the tool message as the store holds it", () => 
   expect(readSubagentResult("Refused. No subagent was started.")).toBeNull();
 });
 
+test("a partial result names the limit it reached and its model steps; a limit this app doesn't know is dropped, not the result", () => {
+  const partial = {
+    answer: "Found two.",
+    threadId: "t",
+    steps: 50,
+    partial: true as const,
+    limit: "tool_calls" as const,
+    modelSteps: 12,
+  };
+  expect(readSubagentResult(JSON.stringify(partial))).toEqual(partial);
+  const { limit: _limit, ...rest } = partial;
+  expect(
+    readSubagentResult(JSON.stringify({ ...partial, limit: "moon_phase" })),
+  ).toEqual(rest);
+});
+
 test("a result that answered without calling a tool carries no count, and is read all the same", () => {
   const stored = JSON.stringify(
     JSON.stringify({
