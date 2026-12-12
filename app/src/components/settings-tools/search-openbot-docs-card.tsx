@@ -210,12 +210,31 @@ export function SearchOpenBotDocsCard({
         </ul>
       </SettingsReadCard>
     );
+  /*
+   * TITLED WITH WHAT WAS DONE, NOT WITH THE QUESTION, as the leaders title a search: "Searched the
+   * web" over its sources (ChatGPT, Claude), the query under it. Titled with the Bot's question, the
+   * card claimed to answer it whatever the passages said. FOUND IN DOGFOODING (12 Dec 2026): "Does
+   * Twitter or X only work on Grok, and why can't a Bot pull Twitter bookmarks?" stood over a
+   * passage about routines, read as OpenBot's docs answering it.
+   */
+  const title =
+    state === "running"
+      ? "Searching OpenBot's docs"
+      : state === "done"
+        ? "Searched OpenBot's docs"
+        : "OpenBot's docs";
   return (
     <SettingsReadCard
-      caption={results.length > 0 ? "From OpenBot's docs." : "Nothing found."}
+      caption={
+        results.length === 0
+          ? "Nothing found."
+          : question
+            ? `For “${question}”`
+            : "From OpenBot's docs."
+      }
       icon={IconBook}
       state={state}
-      title={question ?? "OpenBot's docs"}
+      title={title}
       wrapTitle
       {...(reason ? { reason } : {})}
     >
