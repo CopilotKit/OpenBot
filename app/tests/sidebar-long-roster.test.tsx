@@ -501,6 +501,61 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
     }
   }, 240_000);
 
+  /*
+   * FOUND AS A FLAKE (#3512): pressed faster than the browser drew frames, Tab left the roster for the
+   * button after it, at the 30th press in one run and the 88th in another. The browser moves focus at
+   * once but says it scrolled only on its next frame, and the roster drew the rows the scroll said
+   * were in sight, so focus walked off the last row drawn. Here no scroll reaches the page at all,
+   * as on a machine too busy to draw between presses: the rows around the one with focus are drawn
+   * because it has focus (`useFocusBand`), both ways.
+   */
+  test("Tab and Shift+Tab stay on the rows when no frame is drawn between presses", async () => {
+    for (const [engine, browser] of engines) {
+      const tab = engine === "webkit" ? "Alt+Tab" : "Tab";
+      const back = engine === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab";
+      const { page, server } = await open(browser, { total: 1_000 });
+      try {
+        await scrollDown(page, server, 100);
+        await scroller(page).evaluate((root) => {
+          root.scrollTop = 0;
+        });
+        await page.locator('a[href="/channel/p0"]').focus();
+        // From here the browser still scrolls each row into view, but the page never hears of it.
+        await page.evaluate(() => {
+          for (const type of ["scroll", "scrollend"])
+            window.addEventListener(
+              type,
+              (event) => event.stopImmediatePropagation(),
+              true,
+            );
+        });
+        const focus = () =>
+          page.evaluate(
+            () =>
+              document.activeElement?.getAttribute("href") ??
+              `${document.activeElement?.tagName}.${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+          );
+        for (let press = 0; press < 90; press++) {
+          await page.keyboard.press(tab);
+          expect(`${press}:${await focus()}`).toMatch(
+            /^\d+:\/channel\/[pc]\d+$/,
+          );
+        }
+        expect(await focus()).toBe("/channel/c87");
+        for (let press = 0; press < 90; press++) {
+          await page.keyboard.press(back);
+          expect(`back ${press}:${await focus()}`).toMatch(
+            /^back \d+:\/channel\/[pc]\d+$/,
+          );
+        }
+        expect(await focus()).toBe("/channel/p0");
+        noPageErrors(server);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 240_000);
+
   // The screens a person sees, for the eye: short and long, deep, pinned, search, light and dark,
   // two lines a row, and the phone's sheet. Saved only with OPENBOT_APP_SHOTS.
   test.skipIf(!shots)(
