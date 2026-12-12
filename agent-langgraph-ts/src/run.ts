@@ -848,6 +848,8 @@ export async function runAgent(
       usage,
       log,
       room: startingRoom(input, clearTriggerFor(starting.window)),
+      // The server made room in what it sent (models.ts, context-room.ts).
+      serverMadeRoom: !!choice.room,
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.
@@ -872,7 +874,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room);
+    keepStage(input, run);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a

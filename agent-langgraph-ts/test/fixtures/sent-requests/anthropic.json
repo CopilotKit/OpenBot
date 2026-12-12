@@ -87,7 +87,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -216,7 +216,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -373,7 +373,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -572,7 +572,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -799,7 +799,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1054,7 +1054,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1337,7 +1337,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1648,7 +1648,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
@@ -1977,7 +1977,7 @@
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",

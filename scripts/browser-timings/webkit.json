@@ -158,6 +158,7 @@
     "app/tests/people-at-once-browser.test.tsx": 11968,
     "app/tests/people-lists.test.tsx": 64261,
     "app/tests/plan-notices-layout.test.tsx": 198,
+    "app/tests/plan-notices-trial-layout.test.tsx": 198,
     "app/tests/presses-at-once-browser.test.tsx": 48939,
     "app/tests/proactivity-page-layout.test.tsx": 190,
     "app/tests/question-answer-prompt-browser.test.tsx": 9304,
