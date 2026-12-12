@@ -3,7 +3,7 @@
  * measured spend since the tick before, the declared spend of the runs it saw by workflow, and the
  * rule that every workflow that uses the token declares what a run costs.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { carriedFrom, perRunOf, spendOf } from "./api-spend";
@@ -14,6 +14,9 @@ import {
   noteFor,
   sweptTo,
 } from "./ci-sweep";
+
+// It imports the CI sweep, whose helpers start processes.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 

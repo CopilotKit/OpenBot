@@ -3,10 +3,13 @@
  * (scripts/api-polls.ts). The rule runs over every workflow, action and CI script in the repository,
  * and over the shapes it must tell apart: a poll, a backoff, an endless loop, a loop over a list.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { covered, MIN_SECONDS, pollProblems } from "./api-polls";
+
+// The rule lists the repository's files with git.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
