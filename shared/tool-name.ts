@@ -707,6 +707,11 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `tell ${bot} whether what it raised was useful`;
     case "turn_proactivity_back_on":
       return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    // A Bot's Activity and Computer pages, as Stop and Restore say it.
+    case "stop_handed_work":
+      return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
+    case "restore_computer":
+      return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
     default:
       return `change ${bot}`;
   }

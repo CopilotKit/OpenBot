@@ -4,15 +4,18 @@ import {
   IconArrowsExchange,
   IconCopy,
   IconEyeOff,
+  IconHistory,
   IconLayoutGrid,
   IconPin,
   IconPlayerPause,
   IconPlayerPlay,
+  IconPlayerStop,
   IconRefresh,
   IconRobot,
   IconSparkles,
   IconTrash,
 } from "@/components/icons";
+import { RestoreStatus } from "@/components/manage/workspace-snapshots-section";
 import {
   Item,
   ItemActions,
@@ -40,6 +43,12 @@ import {
   placedSkillsOf,
   templateOf,
 } from "./bot-tool-results";
+import {
+  HandedWorkRow,
+  restoredCaption,
+  SavedCopiesBody,
+  SavedCopyRows,
+} from "./manage-bot-page-parts";
 import {
   isProactivityAction,
   PROACTIVITY_LOOK,
@@ -103,6 +112,19 @@ const ACTIONS: Record<
   ...PROACTIVITY_LOOK,
   templates: { icon: IconLayoutGrid, running: "Reading", done: "Templates" },
   from_template: { icon: IconSparkles, running: "Making", done: "Made" },
+  stop_handed_work: {
+    icon: IconPlayerStop,
+    running: "Stopping",
+    done: "Stopped",
+    takes: true,
+  },
+  saved_copies: { icon: IconHistory, running: "Reading", done: "Saved copies" },
+  restore_computer: {
+    icon: IconHistory,
+    running: "Restoring",
+    done: "Restoring",
+    takes: true,
+  },
 };
 
 /** The card's title before its Bot is known, by action: what the Templates tab is about. */
@@ -351,6 +373,29 @@ function Done({ result }: { result: ManageBotResult }) {
           template={result.template}
         />
       ) : null;
+    case "stop_handed_work":
+      return result.handedWork ? (
+        <HandedWorkRow work={result.handedWork} />
+      ) : null;
+    case "saved_copies":
+      return result.savedCopies ? (
+        <SavedCopiesBody copies={result.savedCopies} />
+      ) : null;
+    case "restore_computer": {
+      const copies = result.savedCopies;
+      const restore = copies?.restore;
+      return copies && restore ? (
+        <div className="flex flex-col gap-3">
+          <RestoreStatus restore={restore} snapshots={copies.copies} />
+          {copies.copies.length > 0 ? (
+            <SavedCopyRows
+              copies={copies.copies}
+              restoredFrom={restore.snapshotId}
+            />
+          ) : null}
+        </div>
+      ) : null;
+    }
   }
 }
 
@@ -397,6 +442,16 @@ function doneCaption(result: ManageBotResult): string {
       return result.template
         ? `Made from the ${result.template.name} template.`
         : "Made from a template.";
+    case "stop_handed_work":
+      return result.handedWork
+        ? `${result.handedWork.to} stopped working on it for you.`
+        : "Stopped for you.";
+    case "saved_copies": {
+      const count = result.savedCopies?.copies.length ?? 0;
+      return `${count} saved ${count === 1 ? "copy" : "copies"} of its computer.`;
+    }
+    case "restore_computer":
+      return restoredCaption(result.savedCopies?.restore ?? null);
   }
 }
 
@@ -421,6 +476,26 @@ export function ManageBotCard({
       refused: "Not read",
       failed: "Couldn't be read",
     });
+  // A read changes nothing: its badge is how many copies there are, as the section under it lists them.
+  const copyCount = result?.savedCopies?.copies.length ?? 0;
+  if (action === "saved_copies")
+    Object.assign(words, {
+      done:
+        result?.savedCopies?.available === false
+          ? "None kept"
+          : `${copyCount} ${copyCount === 1 ? "copy" : "copies"}`,
+      refused: "Not read",
+      failed: "Couldn't be read",
+    });
+  // A restore runs on after the card: its badge is how it stands, as the Computer page says it.
+  const restoreState = result?.savedCopies?.restore?.state;
+  if (action === "restore_computer" && restoreState)
+    words.done =
+      restoreState === "done"
+        ? "Restored"
+        : restoreState === "failed"
+          ? "Didn't finish"
+          : "Restoring";
   const link =
     result && state === "done"
       ? result.action === "duplicate" && result.copy
@@ -437,9 +512,13 @@ export function ManageBotCard({
       doneTone={
         action === "read_proactivity" && paused
           ? "caution"
-          : look?.takes
-            ? "caution"
-            : "positive"
+          : action === "restore_computer"
+            ? restoreState === "done"
+              ? "positive"
+              : "caution"
+            : look?.takes
+              ? "caution"
+              : "positive"
       }
       fallbackTitle={fallbackTitleOf(action)}
       icon={look?.icon ?? IconRobot}
@@ -500,6 +579,20 @@ export function ManageBotApproval({
           skills={placedSkillsOf(after.skills)}
           template={template}
         />
+      </div>
+    );
+  /*
+   * Stopping a handed task and restoring a computer reach only the person's own: the sentence, the
+   * row as it changes, and what else waits on it, said once under them.
+   */
+  if (action === "stop_handed_work" || action === "restore_computer")
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">{change.summary}</p>
+        {lines.length > 0 ? <ChangeRows changes={lines} icon={icon} /> : null}
+        {affected ? (
+          <p className="text-muted-foreground text-xs">{affected.summary}</p>
+        ) : null}
       </div>
     );
   if (action === "reset")

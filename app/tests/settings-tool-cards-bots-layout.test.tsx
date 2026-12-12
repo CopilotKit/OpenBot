@@ -25,8 +25,10 @@ import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
  * and who loses it, then done; a hand-off allowed; a Bot's sharing read, published, assigned and
  * unpublished; the templates listed and a new Bot made from one, waiting with the template and what
  * it makes, then done; a bug report waiting with exactly what it sends, then sent, and refused from a
- * routine and where reporting is off. Beside them, the screens those changes show on: a Bot page's
- * Manage section, its Sharing page, the Bots page's Templates tab and Report a bug. Each approval is
+ * routine and where reporting is off; a delegated task stopped and a computer restored from a saved
+ * copy, each waiting, done and refused. Beside them, the screens those changes show on: a Bot page's
+ * Manage section, its Sharing page, its Activity and Computer pages, the Bots page's Templates tab and
+ * Report a bug. Each approval is
  * titled with what it does, by the Bot's name, and each card opens its screen with the link every
  * settings card uses.
  *
@@ -131,6 +133,40 @@ function answer(path: string): unknown {
     return { teams: TEAMS, canCreate: true, nextCursor: null };
   if (path === `${ORGANIZATION}/team-bots`)
     return { teamBots: [PUBLISHED], nextCursor: null };
+  // Scout's computer's saved copies, with the restore the card started, as its Computer page reads them.
+  if (path === `${ORGANIZATION}/computers/bot_scout/workspace-snapshots`)
+    return {
+      computer: "person:dana",
+      available: true,
+      canRestore: true,
+      snapshots: [
+        {
+          id: "copy-dec-10",
+          takenAt: "2026-12-10T03:00:00.000Z",
+          kind: "daily",
+        },
+        {
+          id: "copy-dec-09",
+          takenAt: "2026-12-09T03:00:00.000Z",
+          kind: "daily",
+        },
+        {
+          id: "copy-dec-08",
+          takenAt: "2026-12-08T03:00:00.000Z",
+          kind: "daily",
+        },
+      ],
+      restore: {
+        id: "restore-1",
+        snapshotId: "copy-dec-09",
+        snapshotTakenAt: "2026-12-09T03:00:00.000Z",
+        beforeSnapshotId: null,
+        state: "running",
+        startedAt: "2026-12-11T10:02:00.000Z",
+        finishedAt: null,
+        error: null,
+      },
+    };
   return undefined;
 }
 
@@ -231,6 +267,10 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   sharing: ["Publish Scout"],
   templates: ["Make a new Bot from the Plan My Day template"],
   bugs: ["Send a bug report to OpenBot by CopilotKit"],
+  "bot-page": [
+    "Stop Scout's delegated task",
+    "Restore Scout's computer from a saved copy",
+  ],
 };
 
 const waitingFor = (page: Page) =>
@@ -294,6 +334,26 @@ const SCREENS: Screen[] = [
       await waitingFor(page);
       await page.getByText("Open Report a bug").waitFor();
     },
+  },
+  {
+    name: "cards-bot-page",
+    path: "/conversation/bot-page",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Activity").waitFor();
+      await page.getByText("Open Computer").first().waitFor();
+    },
+  },
+  {
+    name: "screen-activity",
+    path: "/screens/activity",
+    ready: (page) => page.getByText("Stopped").first().waitFor(),
+  },
+  {
+    name: "screen-computer",
+    path: "/screens/computer",
+    ready: (page) => page.getByText("Saved copies").first().waitFor(),
   },
   {
     name: "screen-templates",

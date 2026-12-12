@@ -37,7 +37,8 @@ export type Scene =
   | "handoff"
   | "sharing"
   | "templates"
-  | "bugs";
+  | "bugs"
+  | "bot-page";
 
 export type Call = {
   id: string;
@@ -253,6 +254,48 @@ const FROM_TEMPLATE: Change = {
   ],
   affected: "Only you can use it until you share it.",
 };
+
+/** A task Scout handed to Research Helper, as Activity lists it (`stop_handed_work`). */
+const HANDED = {
+  id: "handoff:scout-helper-1",
+  task: "Pull last quarter's freight invoices from the shared drive and total them by carrier",
+  from: "Scout",
+  to: "Research Helper",
+};
+const STOP_HANDED: Change = {
+  before: { handoff: HANDED.id, status: "running" },
+  after: { handoff: HANDED.id, status: "stopped" },
+  summary: `Stop "${HANDED.task}" that Scout handed to Research Helper. Research Helper stops working on it for you.`,
+  changes: [{ label: "Status", before: "running", after: "stopped" }],
+  affected: "Only yours. Tasks handed for other people keep going.",
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
+
+/** Scout's computer's saved copies, newest first, as the Saved copies section lists them. */
+const COPIES = [
+  { id: "copy-dec-10", takenAt: "2026-12-10T03:00:00.000Z", kind: "daily" },
+  { id: "copy-dec-09", takenAt: "2026-12-09T03:00:00.000Z", kind: "daily" },
+  { id: "copy-dec-08", takenAt: "2026-12-08T03:00:00.000Z", kind: "daily" },
+];
+const RESTORE_ASKS =
+  "Restoring a computer puts every file and sign-in on it back, so it asks you every time.";
+const RESTORE: Change = {
+  before: { computer: "now" },
+  after: { snapshotId: "copy-dec-09", takenAt: "2026-12-09T03:00:00.000Z" },
+  summary:
+    "Put Scout's computer back to Wednesday, December 9 at 3:00 AM UTC. Every file and sign-in on it goes back; OpenBot saves it as it is now first, so you can undo this.",
+  changes: [
+    {
+      label: "Computer",
+      before: "As it is now",
+      after: "As it was Wednesday, December 9 at 3:00 AM UTC",
+    },
+  ],
+  affected:
+    "Every Bot on this computer waits until it's back, in a few minutes. Routines wait too.",
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
+const scoutComputer = { label: "Computer", path: "/bots/bot_scout/computer" };
 
 /** The words `report_a_bug` asks and refuses in (tools/bugs.ts). */
 const REPORT_ASKS =
@@ -625,6 +668,122 @@ export const CALLS: Call[] = [
     args: { action: "from_template", template: "Tax return" },
     state: "refused",
     result: `Refused. There's no template called Tax return. The templates are ${BOT_TEMPLATES.map((one) => one.name).join(", ")}.`,
+  },
+  {
+    id: "call-stop-handed-waiting",
+    scene: "bot-page",
+    ask: "Stop the invoice job Scout gave Research Helper.",
+    tool: "manage_bot",
+    args: { action: "stop_handed_work", botId: "Scout", handoff: "invoices" },
+    change: STOP_HANDED,
+    asks: PERSONAL_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-stop-handed-done",
+    scene: "bot-page",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "stop_handed_work", botId: "Scout", handoff: "invoices" },
+    change: STOP_HANDED,
+    output: {
+      kind: "bot",
+      action: "stop_handed_work",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      handedWork: { ...HANDED, status: "stopped" },
+      screen: { label: "Activity", path: "/bots/bot_scout/activity" },
+    },
+  }),
+  {
+    id: "call-stop-handed-gone",
+    scene: "bot-page",
+    ask: "Stop Ledger's contract check too.",
+    tool: "manage_bot",
+    args: { action: "stop_handed_work", botId: "Ledger", handoff: "contract" },
+    state: "refused",
+    result: "Refused. That delegated task is not running or queued.",
+  },
+  {
+    id: "call-saved-copies-read",
+    scene: "bot-page",
+    ask: "What saved copies does Scout's computer have?",
+    tool: "manage_bot",
+    args: { action: "saved_copies", botId: "Scout" },
+    state: "done",
+    result: ranResult({
+      kind: "bot",
+      action: "saved_copies",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      savedCopies: {
+        available: true,
+        canRestore: true,
+        copies: COPIES,
+        restore: null,
+      },
+      screen: scoutComputer,
+    }),
+  },
+  {
+    id: "call-restore-waiting",
+    scene: "bot-page",
+    ask: "Put Scout's computer back to how it was on Wednesday.",
+    tool: "manage_bot",
+    args: { action: "restore_computer", botId: "Scout", copy: "copy-dec-09" },
+    change: RESTORE,
+    asks: RESTORE_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-restore-done",
+    scene: "bot-page",
+    ask: "Allowed.",
+    tool: "manage_bot",
+    args: { action: "restore_computer", botId: "Scout", copy: "copy-dec-09" },
+    change: RESTORE,
+    output: {
+      kind: "bot",
+      action: "restore_computer",
+      bot: SCOUT,
+      state: { active: true, pinned: true, hidden: false },
+      savedCopies: {
+        available: true,
+        canRestore: true,
+        copies: COPIES,
+        restore: {
+          id: "restore-1",
+          snapshotId: "copy-dec-09",
+          snapshotTakenAt: "2026-12-09T03:00:00.000Z",
+          beforeSnapshotId: null,
+          state: "running",
+          startedAt: "2026-12-11T10:02:00.000Z",
+          finishedAt: null,
+          error: null,
+        },
+      },
+      screen: scoutComputer,
+    },
+  }),
+  {
+    id: "call-restore-unattended",
+    scene: "bot-page",
+    ask: "(a routine) Restore Scout's computer to last night.",
+    tool: "manage_bot",
+    args: { action: "restore_computer", botId: "Scout", copy: "copy-dec-10" },
+    state: "refused",
+    result:
+      "Refused. Restoring a computer puts every file and sign-in on it back, so it only happens when you ask for it in a conversation. Nobody asked here, so it wasn't done. Your Bot won't try it another way, through OpenBot's screens or anything else, so ask for it in a conversation.",
+  },
+  {
+    id: "call-restore-not-yours",
+    scene: "bot-page",
+    ask: "Restore Ledger's computer to yesterday.",
+    tool: "manage_bot",
+    args: { action: "restore_computer", botId: "Ledger", copy: "copy-x" },
+    state: "refused",
+    result:
+      "Refused. Only an admin, or the person whose computer it is when they own the Bot, can do this.",
   },
   {
     id: "call-bug-waiting",
