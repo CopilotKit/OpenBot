@@ -12373,6 +12373,9 @@ async fn run_local_eval<R: tauri::Runtime>(
     }
     if let Ok(answered) = &report {
         learn_dashboards(&app, answered.stack.iter());
+        if action == local_eval::Action::Status {
+            licence_seen::saw(answered);
+        }
     }
     *handed_back() = Some(HandedBack {
         attempt,
@@ -12384,6 +12387,114 @@ async fn run_local_eval<R: tauri::Runtime>(
         action.as_str()
     );
     report
+}
+
+/**
+`local renew` for the stack: a new evaluation licence from CopilotKit (`local_eval::renew_arguments`).
+
+Asked by the window on its own when the licence has ended or ends soon, with no agreement accepted,
+which renews only where CopilotKit asks for no acceptance; and again with the version the person
+accepted in the window when it asked them. A licence that runs out was a dead end before this: the
+window said it had expired and offered a Retry that read the same licence again.
+*/
+#[tauri::command]
+async fn renew_local_eval(
+    attempt: String,
+    stack: String,
+    accepted_eula_version: Option<String>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    let stack = local_eval::StackId::parse(&stack)?;
+    // Only a version the person accepted in the window, after `local_eval_terms` showed it.
+    let accepted = accepted_eula_version
+        .as_deref()
+        .map(local_eval::EulaVersion::parse)
+        .transpose()?;
+    renew_licence(attempt, stack, accepted).await
+}
+
+/// `local renew`, logged as it is asked and as it ends, and the licence it leaves remembered.
+pub(crate) async fn renew_licence(
+    attempt: String,
+    stack: local_eval::StackId,
+    accepted: Option<local_eval::EulaVersion>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    log::info!(
+        "[licence] renewal asked{}",
+        if accepted.is_some() {
+            ", with the agreement accepted in OpenBot"
+        } else {
+            ", by OpenBot on its own"
+        }
+    );
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        local_eval::renew_installed(&attempt, &stack, accepted.as_ref())
+    })
+    .await
+    .map_err(|_| local_eval::Failure::Spawn)
+    .and_then(|answered| answered);
+    match &report {
+        Ok(answered) if answered.outcome == local_eval::Outcome::Completed => {
+            log::info!("[licence] renewed");
+            licence_seen::renewed();
+        }
+        Ok(answered) => log::warn!(
+            "[licence] not renewed: {} ({:?})",
+            serde_json::json!(answered.outcome),
+            answered.reason
+        ),
+        Err(failure) => log::warn!("[licence] not renewed: {failure:?}"),
+    }
+    report
+}
+
+/**
+The evaluation licence of this installation's backend, as the last `local status` read it, for the
+banner on OpenBot's own page (`desktop_page::licence`).
+
+The setup window only told the person their licence was running out while it was on screen, and it
+is not on screen while OpenBot runs: on a dogfooding Mac the five-day warning was never seen, and the
+licence ran out between two launches. So what status read is kept here, and the page shows it where
+the person works, as the update banner does.
+*/
+pub(crate) mod licence_seen {
+    use openbot_desktop_lib::local_eval;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Seen {
+        pub licence: local_eval::Licence,
+        /// The signed expiry, a strict ISO-8601 instant, when the CLI could read it.
+        pub expires_at: Option<String>,
+    }
+
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+    fn seen() -> std::sync::MutexGuard<'static, Option<Seen>> {
+        SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A completed `local status`: its licence, unless the CLI did not say.
+    pub fn saw(report: &local_eval::Report) {
+        if report.outcome != local_eval::Outcome::Completed
+            || report.licence == local_eval::Licence::Unknown
+        {
+            return;
+        }
+        *seen() = Some(Seen {
+            licence: report.licence,
+            expires_at: report.licence_expires_at.clone(),
+        });
+    }
+
+    /// A renewal finished: what was seen is out of date until the next status reads it.
+    pub fn renewed() {
+        *seen() = None;
+    }
+
+    pub fn last() -> Option<Seen> {
+        seen().clone()
+    }
 }
 
 /**
@@ -16270,6 +16381,7 @@ fn main() {
             finish_chatgpt_sign_in,
             cancel_chatgpt_sign_in,
             run_local_eval,
+            renew_local_eval,
             list_local_eval,
             cancel_local_eval,
             offer_local_intelligence,
