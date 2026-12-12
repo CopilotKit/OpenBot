@@ -122,6 +122,22 @@
  * NOW)` with `NOW` a date written out), or read the recording through a loader that moves its end
  * dates with the clock (`asOfRecording(listing)`: a name that says "as of").
  *
+ * A WAIT WITH A DEADLINE OF ITS OWN. On 11 Dec 2026 a test's wait gave up after 5 s of real time and
+ * threw, inside a test whose own limit was also 5 s: Bun ended the test first, and the throw landed
+ * in the next one as "Unhandled error between tests". A wait's deadline is a second clock racing the
+ * test's own limit: shorter, and a loaded runner fails a test that would have passed; the same or
+ * longer, and its failure lands after the test, on whatever runs next. It is flagged as DEADLINE, in
+ * a test file or a helper beside it:
+ *   - `while`/`for`: a loop whose condition compares a real clock read (`while (Date.now() <
+ *     deadline)`, `for (; performance.now() < until; )`).
+ *   - `if…throw`/`if…return`/`if…break`: an `if` inside a loop that compares one and leaves the loop
+ *     (`if (Date.now() > deadline) throw …`).
+ * What a test does instead: a shared wait with no clock of its own (tests/support/wait-until.ts:
+ * `waitUntil`), which the test's own limit ends, as Playwright's `expect(…).toPass()` does by default
+ * (timeout 0, https://playwright.dev/docs/test-assertions). A loop where the time is the behaviour
+ * (a hold proving nothing changes for a while, an idle limit under test, a start at a file's top
+ * level where no test limit applies) says so in a `// Clock-bound on purpose:` comment and is listed.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -138,7 +154,8 @@ export type Role =
   | "dated"
   | "around-now"
   | "same-day"
-  | "fixture-date";
+  | "fixture-date"
+  | "deadline";
 export type Offence = {
   file: string;
   line: number;
@@ -1336,6 +1353,130 @@ export function fixtureDatesIn(
   return found.sort((a, b) => a.line - b.line);
 }
 
+/** Whether a condition compares a real clock read: `Date.now() < deadline`, `until > performance.now()`. */
+function comparesClock(condition: string): boolean {
+  // Each operand of a top-level `&&` / `||` on its own, so `Date.now()` in one and `<` in another
+  // (`seen < 3 && started === Date.now()`) is not a comparison of the clock.
+  const operands: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < condition.length; i++) {
+    const c = condition[i];
+    if (OPEN[c]) depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (
+      depth === 0 &&
+      (condition.startsWith("&&", i) || condition.startsWith("||", i))
+    ) {
+      operands.push(condition.slice(from, i));
+      from = i + 2;
+      i++;
+    }
+  }
+  operands.push(condition.slice(from));
+  return operands.some((operand) => {
+    let inner = operand.trim().replace(/^!+/, "").trim();
+    while (inner.startsWith("(") && closerOf(inner, 0) === inner.length - 1)
+      inner = inner.slice(1, -1).trim();
+    if (
+      inner !== operand.trim() &&
+      (inner.includes("&&") || inner.includes("||"))
+    )
+      return comparesClock(inner);
+    return (
+      CLOCK.test(inner) &&
+      /(?<![<>=!])(?:<=?|>=?)(?![<>])/.test(inner.replace(/=>/g, "  "))
+    );
+  });
+}
+
+/** The statement that starts at `from`: a `{ … }` block, or everything to its `;`. */
+function statementAt(code: string, from: number): [number, number] {
+  let at = from;
+  while (/\s/.test(code[at] ?? "")) at++;
+  if (code[at] === "{") return [at, closerOf(code, at)];
+  return [at, expressionEnd(code, at)];
+}
+
+/**
+ * DEADLINE: a loop bounded by a real-clock deadline of its own. A `while`/`for` whose condition
+ * compares a clock read, or an `if` inside a loop's body that compares one and leaves the loop
+ * (`throw`, `return`, `break`). A file on Bun's fake clock is not read: there the clock is the test's.
+ */
+export function deadlineLoopsIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  if (FAKE_CLOCK.test(stripped)) return [];
+  const code = blankLiterals(stripped);
+  if (!CLOCK.test(code)) return [];
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const offence = (at: number, end: number, matcher: string): Offence => ({
+    file,
+    line: lineOf(code, at),
+    role: "deadline",
+    matcher,
+    expression: squash(stripped.slice(at, end + 1)),
+    context: contextAt(contexts, at),
+  });
+
+  const bodies: [number, number][] = [];
+  /** Where each `do { … }` block closes: the `while (…)` after it is its tail, not a loop of its own. */
+  const doCloses = new Set<number>();
+  for (const m of code.matchAll(/\bdo\s*\{/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    bodies.push([open, close]);
+    doCloses.add(close);
+  }
+  for (const m of code.matchAll(/\b(while|for)\s*\(/g)) {
+    const at = m.index as number;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const header = code.slice(open + 1, close);
+    let condition = header;
+    if (m[1] === "for") {
+      const parts: string[] = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < header.length; i++) {
+        const c = header[i];
+        if (OPEN[c]) depth++;
+        else if (c === ")" || c === "]" || c === "}") depth--;
+        else if (c === ";" && depth === 0) {
+          parts.push(header.slice(start, i));
+          start = i + 1;
+        }
+      }
+      parts.push(header.slice(start));
+      // `for (… of …)` and `for (… in …)` have no condition.
+      if (parts.length !== 3) continue;
+      condition = parts[1];
+    }
+    if (comparesClock(condition)) found.push(offence(at, close, m[1]));
+    // A `do { … } while (…)` has its body before the `while`; any other loop, after its header.
+    const before = code.slice(0, at).trimEnd();
+    if (m[1] === "while" && doCloses.has(before.length - 1)) continue;
+    const [bodyFrom, bodyTo] = statementAt(code, close + 1);
+    if (bodyTo > bodyFrom) bodies.push([bodyFrom, bodyTo]);
+  }
+
+  for (const m of code.matchAll(/\bif\s*\(/g)) {
+    const at = m.index as number;
+    if (!bodies.some(([from, to]) => at > from && at < to)) continue;
+    const open = at + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0 || !comparesClock(code.slice(open + 1, close))) continue;
+    const [thenFrom, thenTo] = statementAt(code, close + 1);
+    const exit = /\b(throw|return|break)\b/.exec(
+      code.slice(thenFrom, thenTo + 1),
+    );
+    if (exit) found.push(offence(at, close, `if…${exit[1]}`));
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -1409,6 +1550,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...aroundNowIn(rel, source),
       ...sameDayIn(rel, source),
       ...fixtureDatesIn(rel, source, () => recordedData(from)),
+      ...deadlineLoopsIn(rel, source),
     ];
   });
 }
