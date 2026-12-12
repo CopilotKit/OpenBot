@@ -96,7 +96,9 @@ beforeAll(() => {
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
-          agents: { "replay-bot": { description: "Fixture", capabilities: {} } },
+          agents: {
+            "replay-bot": { description: "Fixture", capabilities: {} },
+          },
           mode: "sse",
           telemetryDisabled: true,
         });
