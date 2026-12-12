@@ -63,12 +63,13 @@ from claude_agent_sdk.types import StreamEvent
 
 from .progress import ProgressLines
 from .replay import (
+    CONTEXT_WINDOW_PROP,
     INTERRUPT_SECONDS,
     RESULT_CHARS,
     as_sent_to_model,
+    claude_code_rule,
     cut_note,
     finish_regardless,
-    price_cliff_tokens,
     run_model_id,
     run_replayed_query,
     system_instructions,
@@ -264,12 +265,12 @@ UNKNOWN_MODEL_WINDOW = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
 
 # How full Claude Code lets a query's context get before it compacts (code.claude.com/docs/en/
 # model-config, "Set the auto-compact window"; it compacts about 33,000 short of it, 367,000 on a
-# 400K window). Set to the run's model's price cliff where it has one: Claude Code's own guide for
-# Haiku 5.5, which bills every token of a prompt over 100,000 higher and which it otherwise compacts
-# near 400K, is "set a smaller auto-compact window" ("Haiku 5.5 context window and pricing", read
-# 2026-12-12). The Claude Code this harness ships (2.1.259) holds a query to it on Haiku 5.5 too: a
-# turn whose steps bring 20,000 tokens each compacts by itself every two or three steps, and no
-# request passes 66,000 tokens (tests/test_price_cliff_in_query.py).
+# 400K window). Set on every run to the window of Claude Code's rule for the run's model
+# (`room_rules.claude_code` in shared/model-call-policy.json, `claude_code_rule`), so the query
+# compacts at the rule's compaction point: 367,000 on a native-1M Claude, Haiku 5.5 included, as
+# Claude Code does by default ("Current models with a native 1M window compact near 400K tokens",
+# read 12 Dec 2026), never at a per-model price cliff. The Claude Code this harness ships (2.1.259)
+# does not know the 5.5 models' windows, so without it the window it would assume decides.
 AUTO_COMPACT_WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 # The largest message the SDK reads from Claude Code, in bytes (`ClaudeAgentOptions.max_buffer_size`).
@@ -920,13 +921,18 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         if once:
             options.env[MAX_RETRIES] = "0"
         # A query keeps a turn's results inside Claude Code, so only its own compaction bounds the
-        # steps after the replay: on a model with a price cliff, it compacts a step below it.
-        cliff = price_cliff_tokens(
-            provider="anthropic",
-            model=chosen[0] if chosen else run_model_id({}),
+        # steps after the replay: at the compaction point of Claude Code's rule for the model.
+        forwarded = (
+            input_data.forwarded_props
+            if input_data and isinstance(input_data.forwarded_props, dict)
+            else {}
         )
-        if cliff:
-            options.env[AUTO_COMPACT_WINDOW] = str(cliff)
+        options.env[AUTO_COMPACT_WINDOW] = str(
+            claude_code_rule(
+                chosen[0] if chosen else run_model_id({}),
+                forwarded.get(CONTEXT_WINDOW_PROP),
+            ).window
+        )
         options.max_buffer_size = MESSAGE_BUFFER_BYTES
         if not self._model_only and input_data:
             # The model endpoint gets its instructions in context. A full Bot gets its standing

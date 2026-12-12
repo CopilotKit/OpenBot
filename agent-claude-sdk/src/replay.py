@@ -143,29 +143,26 @@ def replay_budget(window, model=None):
     measured: about 238,000 estimated tokens on a native-1M model, never less than
     `REPLAY_BUDGET_TOKENS`, which a 200K window holds.
 
-    But on a model with a price cliff (Claude Haiku 5.5 bills every token of a request over 100,000
-    at a higher rate, `price_cliffs` in shared/model-call-policy.json) this harness also holds
-    Claude Code's own session to the cliff (`AUTO_COMPACT_WINDOW` in the adapter), so the replay
-    keeps a step below it, as before: a replay past the window Claude Code is held to would compact
-    on its first step.
+    Claude Haiku 5.5 included: it bills every token of a request over 100,000 at a higher rate,
+    and Claude Code still compacts it near 400K ("Current models with a native 1M window compact
+    near 400K tokens", model-config, read 12 Dec 2026), so this harness does too.
     """
-    cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
-    if cliff:
-        return int(
-            (clear_trigger_for(context_window_for(model, window), cliff) - REPLAY_HEADROOM_TOKENS)
-            / WORST_TOKENS_PER_ESTIMATE
-        )
+    room = (claude_code_rule(model, window).compact_at - REPLAY_HEADROOM_TOKENS) / (
+        WORST_TOKENS_PER_ESTIMATE
+    )
+    return max(REPLAY_BUDGET_TOKENS, int(room))
+
+
+def claude_code_rule(model=None, window=None):
+    """The rule a run on this model keeps its history by: Claude Code's (`room_rules.claude_code`),
+    for every Claude model, read from the shared table (shared/context_room.py), never a per-model
+    cliff. `window` is the one the server sent, else the table's for the model."""
     # A run that names no model runs on Claude Code's default, `opus`, Opus 5.5 since v2.1.280
     # (code.claude.com/docs/en/model-config, "Version history"), a native-1M model.
     named = model or CLAUDE_CODE_DEFAULT_MODEL
-    rule = room_rule_for(
-        route_policy("anthropic-api"),
-        named,
-        # The window the server sent, else the shared table's for the model (`context_window_for`).
-        context_window_for(named, window),
+    return room_rule_for(
+        route_policy("anthropic-api"), named, context_window_for(named, window)
     )
-    room = (rule.compact_at - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
-    return max(REPLAY_BUDGET_TOKENS, int(room))
 
 
 def run_model_id(forwarded, env=None):
@@ -464,7 +461,6 @@ def conversation_content(
     recall=False,
     budget=REPLAY_BUDGET_TOKENS,
     room=None,
-    firm=False,
 ):
     """Replay completed history as labelled data; keep attached images as images.
 
@@ -496,9 +492,6 @@ def conversation_content(
 
     `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
 
-    `firm` is a budget under the model's price cliff, which the newest results don't get past
-    (`fit_to_budget`).
-
     `room` is the one context room the server forwarded (`read_forwarded_room`), applied first
     (`with_room`): what it cleared is sent in its words, what it left out is left out, and only
     then does the replay's own budget cut or clear anything more.
@@ -513,7 +506,6 @@ def conversation_content(
         budget=budget,
         cut_all=fit_results,
         recall=recall,
-        firm=firm,
     )
     content = [{"type": "text", "text": HISTORY_OPENS}]
     first = _first_request(kept)
@@ -776,7 +768,7 @@ def _is_result(message):
 
 
 def fit_to_budget(
-    messages, entries, budget=None, cut_all=False, recall=False, firm=False
+    messages, entries, budget=None, cut_all=False, recall=False
 ):
     """The replay's entries, with older tool results cut, then cleared, to fit `budget`.
 
@@ -798,10 +790,6 @@ def fit_to_budget(
     cleared it, and its words stay as they are so the prompt starts the same on the next query.
     `cut_all` is the retry after the model refused the turn as too long: every result is cut to
     `OLD_RESULT_CHARS` first, these included.
-
-    `firm` is a budget that keeps the run under its model's price cliff (`replay_budget`): past it
-    every token of the request costs more, so of the newest results only the latest step's are
-    kept whole there, and the rest cut and cleared like any other.
     """
     budget = REPLAY_BUDGET_TOKENS if budget is None else budget
     entries = list(entries)
@@ -812,7 +800,7 @@ def fit_to_budget(
         for index, message in enumerate(messages)
         if _is_result(message) and not is_room_note(message.content)
     ]
-    newest = _latest_step_results(messages) if firm else _kept_whole(messages)
+    newest = _kept_whole(messages)
     latest = _latest_request(messages)
     tools = _tools_called(messages)
     args = _args_called(messages)
@@ -1145,8 +1133,7 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     options = adapter.build_options(input_data, thread)
     recall = any(tool.name == RECALL for tool in input_data.tools or [])
     forwarded = input_data.forwarded_props if isinstance(input_data.forwarded_props, dict) else {}
-    # Larger on a model the server says has a larger window, and under the run's model's price
-    # cliff (`replay_budget`).
+    # Below the compaction point of Claude Code's rule for the run's model (`replay_budget`).
     budget = replay_budget(forwarded.get(CONTEXT_WINDOW_PROP), run_model_id(forwarded))
     # A new turn goes on in the Claude Code session the last one ended in, where that session still
     # holds this thread: every step's thinking and the cached prefix with it. The thread carries the
@@ -1187,7 +1174,6 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     fit_results=fit_results,
                     recall=recall,
                     budget=budget,
-                    firm=bool(price_cliff_tokens(provider="anthropic", model=run_model_id(forwarded))),
                     # The thread's room, as the server holds it (shared/context_room.py).
                     room=read_forwarded_room(forwarded),
                 ),

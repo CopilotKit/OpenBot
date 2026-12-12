@@ -328,30 +328,43 @@ def test_a_model_with_a_1m_window_replays_up_to_claude_codes_compaction_point(sd
         assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
 
 
-def test_a_haiku_5_5_run_replays_a_step_below_its_price_cliff(sdk_client):
+def test_a_haiku_5_5_run_keeps_claude_codes_rule_past_its_price_cliff(sdk_client):
     """Past 100,000 prompt tokens Anthropic bills every token of a Claude Haiku 5.5 request at a
-    higher rate (`price_cliffs` in shared/model-call-policy.json). The replay keeps a step below
-    that, at the worst tokens per estimate measured and with the headroom kept for Claude Code's
-    own prompt and tools, so a thread a Sonnet run replays whole loses its oldest results on Haiku.
-    Read from the table, so a cliff that moves moves what this expects."""
-    from context_window import WINDOW_RESERVE_TOKENS
+    higher rate (`price_cliffs` in shared/model-call-policy.json), and Claude Code still compacts it
+    near 400K, as every current native-1M model (code.claude.com/docs/en/model-config, read 12 Dec
+    2026). So a Haiku run keeps Claude Code's rule (`room_rules.claude_code`) like any Claude model:
+    its replay is the one below the rule's compaction point, and its query is held to the rule's
+    window, where Claude Code compacts at that point (`AUTO_COMPACT_WINDOW`). Read from the table, so
+    a rule that moves moves what this expects."""
     from model_call_policy import price_cliff, route_policy
-    from src.adapter import OpenBotClaudeAgentAdapter
-    from src.replay import REPLAY_HEADROOM_TOKENS, WORST_TOKENS_PER_ESTIMATE, replay_budget
+    from src.adapter import AUTO_COMPACT_WINDOW, OpenBotClaudeAgentAdapter
+    from src.replay import (
+        REPLAY_HEADROOM_TOKENS,
+        WORST_TOKENS_PER_ESTIMATE,
+        claude_code_rule,
+        replay_budget,
+    )
 
     haiku = "claude-haiku-5-5"
     cliff = price_cliff(route_policy("anthropic-api"), haiku)["above_input_tokens"]
-    for window in (None, 200_000, 1_000_000):
-        most = replay_budget(window, haiku) * WORST_TOKENS_PER_ESTIMATE + REPLAY_HEADROOM_TOKENS
-        assert most + WINDOW_RESERVE_TOKENS <= cliff, (window, most)
-    # A model with no cliff replays as before.
-    assert replay_budget(200_000, "claude-sonnet-5-5") == REPLAY_BUDGET_TOKENS
+    rule = claude_code_rule(haiku)
+    assert (rule.kind, rule.compact_at, rule.window) == ("compact", 367_000, 400_000)
+    assert rule.compact_at > cliff
+    for window in (None, 1_000_000):
+        assert replay_budget(window, haiku) == int(
+            (claude_code_rule(haiku, window).compact_at - REPLAY_HEADROOM_TOKENS)
+            / WORST_TOKENS_PER_ESTIMATE
+        )
+        # The same as a Claude model with no cliff.
+        assert replay_budget(window, haiku) == replay_budget(window, "claude-sonnet-5-5")
+    # Past the cliff: the replay alone may bring more than 100,000 tokens.
+    assert replay_budget(None, haiku) * WORST_TOKENS_PER_ESTIMATE > cliff
 
     steps = 5
     messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
     cut_at = next(index for index, message in enumerate(messages) if message["id"] == f"step-{steps}")
 
-    async def replayed_prompt(model):
+    async def replayed(model):
         adapter = OpenBotClaudeAgentAdapter(name="test")
         request = RunAgentInput.model_validate(
             {
@@ -363,19 +376,23 @@ def test_a_haiku_5_5_run_replays_a_step_below_its_price_cliff(sdk_client):
                 "context": [],
                 "forwardedProps": {
                     "openbotModel": {"model": model},
-                    "openbotContextWindow": 200_000,
+                    "openbotContextWindow": 1_000_000,
                 },
             }
         )
         try:
             async with asyncio.timeout(5):
                 [event async for event in adapter.run(request)]
-            return sdk_client[-1].prompts[-1]
+            return sdk_client[-1].prompts[-1], sdk_client[-1].options.env[AUTO_COMPACT_WINDOW]
         finally:
             await adapter.shutdown()
 
-    assert "RESULT_000_TAIL" in asyncio.run(replayed_prompt("claude-sonnet-5-5"))
-    assert "RESULT_000_TAIL" not in asyncio.run(replayed_prompt(haiku)), "cut below the cliff"
+    for model in (haiku, "claude-sonnet-5-5"):
+        prompt, compact_window = asyncio.run(replayed(model))
+        # The whole thread replayed, its oldest result too, and the query held to the rule's window.
+        assert "RESULT_000_TAIL" in prompt, model
+        assert compact_window == str(claude_code_rule(model, 1_000_000).window), model
+        assert compact_window == "400000", model
 
 
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():
