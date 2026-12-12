@@ -73,6 +73,7 @@ const ACTIONS: Record<string, { icon: IconLike; asked: string }> = {
   mark_done: { icon: IconCircleCheck, asked: "Mark a task done" },
   keep_open: { icon: IconCircleDashed, asked: "Keep a task open" },
   say_looks_done: { icon: IconFileCheck, asked: "Say a task looks done" },
+  answer_paused_run: { icon: IconHandStop, asked: "Answer a paused run" },
 };
 
 const LIST_TITLE = "Tasks list";
