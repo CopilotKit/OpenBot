@@ -44,6 +44,9 @@ async function runBun(directory: string, script: string, args: string[] = []) {
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.TEST_SHARD;
   delete env.TEST_COUNT_DIR;
+  // The run CI makes, even inside a Date bomb time-of-day leg, which runs one test process at a time
+  // (scripts/test-ci-lanes.ts, laneSchedule).
+  delete env.DATE_BOMB_AT;
   const proc = Bun.spawn(["bun", script, ...args], {
     cwd: directory,
     env,
@@ -213,6 +216,8 @@ test("runs in a worker", () => {
     "TEST_COUNT_DIR",
     "BUN_TEST_WORKER_ID",
     "GITHUB_STEP_SUMMARY",
+    // The lanes CI runs, even inside a Date bomb time-of-day leg (laneSchedule).
+    "DATE_BOMB_AT",
   ])
     delete env[name];
   const proc = Bun.spawn(

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The markdown in a Table cell of an interface a Bot draws is drawn, links and all, never shown as
@@ -172,7 +173,7 @@ async function open(
   await page
     .locator(".a2ui-surface td")
     .filter({ hasText: "Source:" })
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -281,8 +282,8 @@ for (const engine of engines) {
 
         // A cell is inline text, as GFM reads a table's: "1." starts no list.
         expect(third[1].text).toBe("1. Not a list, just words");
-        expect(
-          await page.locator(".a2ui-surface :is(ol, ul, li)").count(),
+        await expectSettled(() =>
+          page.locator(".a2ui-surface :is(ol, ul, li)").count(),
         ).toBe(0);
 
         // A press on a link opens its page in a new tab.

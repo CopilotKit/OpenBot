@@ -432,6 +432,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "scripts/start.sh",
+    what: "/api/model-provider",
+    rule: "machine-credential",
+    why: "the model gateway start.sh gives every engine, as Desktop does, which presents the gateway token",
+  },
+  {
     file: "shared/model-pass.ts",
     what: "/api/model-provider/",
     rule: "machine-credential",

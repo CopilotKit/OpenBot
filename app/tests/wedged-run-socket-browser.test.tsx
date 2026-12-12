@@ -522,7 +522,7 @@ async function start(page: Page) {
   await page.getByRole("button", { name: "Send message" }).click();
   while (scene.listeners.size === 0) await sleep(20);
   expect(scene.listeners.size).toBe(1);
-  await stopButton(page).waitFor({ timeout: 10_000 });
+  await stopButton(page).waitFor();
   return box;
 }
 
@@ -619,6 +619,8 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
         // The Bot thinks, with nothing sent; its socket answers as a healthy one does.
         const until = thinkingFrom + THINKS_MS;
         let stopGone = false;
+        // Clock-bound on purpose: a hold proving a run that thinks quietly for THINKS_MS on a healthy
+        // socket keeps Stop up the whole time; it never waits for anything to happen.
         while (Date.now() < until) {
           if ((await stopButton(page).count()) === 0) stopGone = true;
           await sleep(500);
@@ -635,7 +637,7 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
         emit({ type: "RUN_FINISHED" });
         scene.over = true;
         scene.outcome = "succeeded";
-        await stopButton(page).waitFor({ state: "detached", timeout: 10_000 });
+        await stopButton(page).waitFor({ state: "detached" });
         await sleep(1_000);
         const shown = await reads(page);
         console.info(

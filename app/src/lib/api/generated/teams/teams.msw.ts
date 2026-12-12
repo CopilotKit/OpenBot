@@ -10,6 +10,7 @@ import type {
   TeamMemberPage,
   TeamMemberResponse,
   TeamModels,
+  TeamModelsChange,
   TeamModelsInput,
   TeamPage,
   TeamResponse,
@@ -140,6 +141,12 @@ export const getGetTeamModelsResponseMock = (): TeamModels => ({
 });
 
 export const getReplaceTeamModelsResponseMock = (): TeamModels => ({
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+  updatedBy: "8kq2m4x7p1rvz3a9c5d0",
+  updatedAt: "2026-11-23T10:04:12.000Z",
+});
+
+export const getUpdateTeamModelsResponseMock = (): TeamModels => ({
   models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
   updatedBy: "8kq2m4x7p1rvz3a9c5d0",
   updatedAt: "2026-11-23T10:04:12.000Z",
@@ -471,6 +478,45 @@ export const getReplaceTeamModelsMockHandler = (
   );
 };
 
+export const getUpdateTeamModelsMockHandler = (
+  overrideResponse?:
+    | TeamModels
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; teamId: string },
+            TeamModelsChange
+          >
+        >[0],
+      ) => Promise<TeamModels> | TeamModels),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; teamId: string },
+    TeamModelsChange
+  >(
+    "*/api/v2/organizations/:organizationId/teams/:teamId/models",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; teamId: string },
+          TeamModelsChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateTeamModelsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDeleteTeamModelsMockHandler = (
   overrideResponse?:
     | void
@@ -508,5 +554,6 @@ export const getTeamsMock = () => [
   getRemoveTeamMemberMockHandler(),
   getGetTeamModelsMockHandler(),
   getReplaceTeamModelsMockHandler(),
+  getUpdateTeamModelsMockHandler(),
   getDeleteTeamModelsMockHandler(),
 ];

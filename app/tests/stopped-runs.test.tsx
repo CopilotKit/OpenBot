@@ -12,7 +12,7 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { GoalPage } from "@/components/responsibilities/goal-page";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
-import { RoutineRuns } from "@/components/routines/routine-runs";
+import { LastRunChip, RoutineRuns } from "@/components/routines/routine-runs";
 import { TaskBoardRow, TaskRow } from "@/components/tasks/task-row";
 import { groupActivity } from "@/lib/bot-lifecycle/activity-groups";
 import { rowFact } from "@/lib/routines/by-bot";
@@ -242,6 +242,94 @@ test("on the Routines page a routine whose last run was stopped is a row worth s
   );
   expect(fact.tone).toBe("warning");
   expect(fact.text).toMatch(/^Stopped /);
+});
+
+/*
+ * A run that waits on the person: one nobody was watching that paused at its step limit to ask them
+ * whether to keep going (backend toolkit run-pause.ts), or one waiting on an approval. The server
+ * answers its routine's last run as `status: "waiting"`.
+ *
+ * FOUND IN THE PRODUCT (2026-12-11, the run-guard journey): such a routine's Last run read
+ * "Finished 2 minutes ago", and the Routines page and a Bot's routines said nothing of it, so nobody
+ * knew it was waiting on them.
+ */
+const WAITING_ROUTINE: RoutineRecord = {
+  ...ROUTINE,
+  id: "routine-waiting",
+  lastRun: {
+    status: "waiting",
+    stopReason: null,
+    at: new Date(Date.now() - 2 * 60_000).toISOString(),
+  },
+};
+
+test("a routine whose last run waits on the person says so wherever its last run is shown, never Finished", async () => {
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = pathOf(input);
+    if (path === routineRunsPath(WAITING_ROUTINE.id))
+      return Response.json({
+        runs: [
+          {
+            id: "run-waiting",
+            status: "waiting",
+            stopReason: null,
+            startedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+            finishedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+            error: null,
+            source: "run_now",
+          },
+        ],
+        nextCursor: null,
+      });
+    if (path === ROUTINES_PATH)
+      return Response.json({ routines: [WAITING_ROUTINE], nextCursor: null });
+    const bots = answerBotsList(path, init, {
+      visible: [
+        { id: "stock-desk", name: "Stock Desk", avatarSeed: "stock-desk" },
+      ],
+      hidden: [],
+    });
+    if (bots) return bots;
+    return Response.json({});
+  }) as unknown as typeof fetch;
+
+  // Its page: the run reads waiting, and so does its Last run, in the tone of what needs the person.
+  const view = inRouter(
+    <RoutineRoutePage routineId={WAITING_ROUTINE.id} />,
+    `/routines/schedules/${WAITING_ROUTINE.id}`,
+  );
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  await waitFor(() =>
+    expect(runs.querySelector('[data-run-status="waiting"]')).toBeTruthy(),
+  );
+  const details = (
+    await view.findByRole("heading", { name: "Details" })
+  ).closest("section") as HTMLElement;
+  const last = within(details).getByText("Waiting for you");
+  expect(last.className).toContain("text-warning");
+  expect(details.textContent).not.toMatch(/Finished|Ran \d|Ran just/);
+  cleanup();
+
+  // A goal's schedule chip says the same.
+  const chip = inRouter(<LastRunChip lastRun={WAITING_ROUTINE.lastRun} />);
+  const said = await chip.findByText("Waiting for you");
+  expect(said.closest("span")?.className).toContain("text-warning");
+  expect(chip.container.textContent).not.toContain("Finished");
+
+  // On the Routines page and a Bot's routines it is a row worth stopping for.
+  const fact = rowFact(
+    {
+      kind: "routine",
+      id: WAITING_ROUTINE.id,
+      agentId: WAITING_ROUTINE.botId,
+      routine: WAITING_ROUTINE,
+    },
+    null,
+  );
+  expect(fact.tone).toBe("warning");
+  expect(fact.text).toBe("Waiting for you");
 });
 
 const now = new Date().toISOString();
