@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A sign-in the app refused on its own side, in a real browser: what happened is said where the
@@ -128,7 +130,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -139,16 +141,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 async function open(
@@ -238,10 +239,8 @@ describe.skipIf(!asked)("a refused sign-in, said in place", () => {
                 .waitFor({ timeout: 15_000 });
               await style(page);
               await shoot(page, `apps-${reason}`, name);
-              expect(
-                await page
-                  .getByRole("button", { name: "Connect again" })
-                  .isVisible(),
+              await expectSettled(() =>
+                page.getByRole("button", { name: "Connect again" }).isVisible(),
               ).toBe(true);
               expect(await fits(page, "[data-connect-refused]")).toEqual({
                 inside: true,
@@ -304,7 +303,7 @@ describe.skipIf(!asked)("a refused sign-in, said in place", () => {
               .waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "card", name);
-            expect(await connect.isVisible()).toBe(true);
+            await expectSettled(() => connect.isVisible()).toBe(true);
             expect(await fits(page, "[data-app-access]")).toEqual({
               inside: true,
               buttonInside: true,

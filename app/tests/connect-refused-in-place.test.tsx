@@ -51,12 +51,13 @@ import { settleReactWork } from "./settle-react-work";
  * sign-in from the screen the person is on:
  *
  * - OpenBot's own sign-in (a catalogue app, an MCP server that signs people in): the server's
- *   callback reads the app's RFC 6749 `error` code and lands on Apps with `connected=failed`, the
- *   app's key and a reason code (server/src/plugins/oauth.ts in the backend).
+ *   callback lands on Apps with `connected=failed`, the app's key, the step that failed and the
+ *   app's own standard code (lib/connections/connect-failure.ts reads them). Connect again only
+ *   where another press can help.
  * - A directory app's sign-in, which the directory sends back to the app's page with
  *   `?status=failed`.
  *
- * The server is faked at its addresses, in the API's shapes, as the backend answers them.
+ * The server is faked at its addresses, in the API's shapes, as the server answers them.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
