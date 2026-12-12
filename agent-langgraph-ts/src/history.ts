@@ -27,6 +27,7 @@ import {
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
+import { DEFERRED_TOOLS_CONTEXT } from "./deferred-tools.ts";
 import { withReasoning } from "./reasoning.ts";
 
 /**
@@ -389,6 +390,8 @@ export function modelMessages(
 
   for (const entry of context) {
     if (DATA_CONTEXT.has(entry.description)) continue;
+    // Said to this engine, never to the model: the tools that wait (deferred-tools.ts).
+    if (entry.description === DEFERRED_TOOLS_CONTEXT) continue;
     if (rows.has(String(entry.value ?? "").trim())) continue;
     system.push(`${entry.description}\n${entry.value}`);
   }
