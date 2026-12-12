@@ -32,6 +32,10 @@ import {
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
 import {
+  eventWakeUpsSettingsApprovalBodies,
+  eventWakeUpsSettingsToolCards,
+} from "./settings-tool-cards-event-wake-ups";
+import {
   githubSettingsApprovalBodies,
   githubSettingsToolCards,
 } from "./settings-tool-cards-github";
@@ -86,6 +90,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
+  ...eventWakeUpsSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -102,6 +107,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
+  ...eventWakeUpsSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */

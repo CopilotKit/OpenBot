@@ -44,6 +44,7 @@ import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-ups.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
@@ -531,6 +532,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...AUTHORING_CALLS,
     ...GITHUB_CALLS,
     ...HISTORY_CALLS,
+    ...EVENT_WAKE_UP_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",

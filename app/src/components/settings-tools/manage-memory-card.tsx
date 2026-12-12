@@ -33,7 +33,7 @@ import {
 
 /**
  * `manage_memory`, drawn: a memory's words changed, a memory turned on or off, or an app source
- * added, read again or removed. A memory reads as its row on the Memory page (the fact, where it
+ * added, read again, paused, resumed or removed. A memory reads as its row on the Memory page (the fact, where it
  * came from, and its switch), and a source as its row under App sources (its name, the Bot that
  * reads it, when it last read, and its switch).
  */
@@ -45,6 +45,8 @@ type Action =
   | "add_source"
   | "sync_source"
   | "remove_source"
+  | "pause_source"
+  | "resume_source"
   | "get_prompt"
   | "bring_over";
 
@@ -55,6 +57,8 @@ const ACTIONS = new Set<string>([
   "add_source",
   "sync_source",
   "remove_source",
+  "pause_source",
+  "resume_source",
   "get_prompt",
   "bring_over",
 ]);
@@ -175,9 +179,12 @@ export function MemoryRow({
 export function SourceRow({
   source,
   removed = false,
+  note,
 }: {
   source: Source;
   removed?: boolean;
+  /** What the change means, under the row's details: a source paused or resumed. */
+  note?: string;
 }) {
   const detail = [
     source.bot ? `Read by ${source.bot.name}` : null,
@@ -214,6 +221,7 @@ export function SourceRow({
         {detail ? (
           <p className="text-muted-foreground text-xs">{detail}</p>
         ) : null}
+        {note ? <p className="text-muted-foreground text-xs">{note}</p> : null}
       </ItemContent>
       {removed ? null : (
         <ItemActions>
@@ -239,6 +247,10 @@ export function memoryTitle(action: Action | null, done: boolean): string {
       return done ? "Memory source reading now" : "Read a memory source now";
     case "remove_source":
       return done ? "Memory source removed" : "Remove a memory source";
+    case "pause_source":
+      return done ? "Memory source paused" : "Pause a memory source";
+    case "resume_source":
+      return done ? "Memory source resumed" : "Resume a memory source";
     case "get_prompt":
       return "The memory prompt";
     case "bring_over":
@@ -260,6 +272,12 @@ const LABELS: Partial<
     done: "Removed",
     refused: "Not removed",
   },
+  pause_source: { running: "Pausing", done: "Paused", refused: "Not paused" },
+  resume_source: {
+    running: "Resuming",
+    done: "Resumed",
+    refused: "Not resumed",
+  },
   get_prompt: { running: "Getting it", done: "Ready to copy" },
   bring_over: { running: "Adding", done: "Added", refused: "Not added" },
 };
@@ -268,6 +286,9 @@ const LABELS: Partial<
 const NOTE: Partial<Record<Action, string>> = {
   turn_on: "Your Bots use it again.",
   turn_off: "Your Bots don't use it until you turn it back on.",
+  pause_source:
+    "It reads nothing new until you turn it back on. What it already read in stays.",
+  resume_source: "It reads again shortly, then every 15 minutes.",
 };
 
 function MemoryBody({
@@ -306,6 +327,7 @@ function MemoryBody({
           <SourceRow
             removed={made && action === "remove_source"}
             source={source}
+            {...(note && made && !memory ? { note } : {})}
           />
         </CardRows>
       ) : null}

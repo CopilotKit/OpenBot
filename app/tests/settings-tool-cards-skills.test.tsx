@@ -356,6 +356,45 @@ test("memory reads as the Memory page, and a change shows the fact, its old word
   expect(source?.getByText("Reading now")).toBeTruthy();
 });
 
+test("pausing an app source waits on the person with its row's before and after, then reads as the source row with its switch off and a link to the Bot's Memory page", async () => {
+  const view = scene("memory-source");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Project documents")).toBeTruthy();
+  expect(waiting.getByText("Reads every 15 minutes")).toBeTruthy();
+  expect(waiting.getByText("Turned off")).toBeTruthy();
+
+  await view.findByText("Memory source paused");
+  const [paused] = cardsOf(view.container);
+  expect(paused?.dataset.state).toBe("done");
+  const card = within(paused as HTMLElement);
+  expect(
+    paused
+      ?.querySelector("[data-source='Project documents']")
+      ?.querySelector("[data-switch-look]")
+      ?.getAttribute("data-switch-look"),
+  ).toBe("off");
+  expect(
+    card.getByText("Open Atlas's memory").closest("a")?.getAttribute("href"),
+  ).toBe("/bots/bot-atlas/memory");
+});
+
+test("learning now from the person's own finished conversations reads as Skills' row for it, started", async () => {
+  const view = scene("learning");
+  await view.findByText("Learn from finished conversations");
+  const started = cardsOf(view.container).find(
+    (card) => card.querySelector("[data-subject=run]") !== null,
+  );
+  expect(started?.dataset.state).toBe("done");
+  expect(
+    within(started as HTMLElement)
+      .getByText("Open Skills")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/skills");
+});
+
 test("bringing memory over: the prompt with its Copy button, each memory waiting marked new or known, then what was added as Memory lists it", async () => {
   const view = scene("bring-over");
   const waiting = within(

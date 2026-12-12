@@ -3,6 +3,7 @@ import {
   type Icon,
   IconBook,
   IconCheck,
+  IconMessageCircle,
   IconShare,
   IconSparkles,
 } from "@/components/icons";
@@ -250,11 +251,13 @@ function personLine(subject: Subject): string | null {
 function SubjectRow({
   subject,
   action,
+  scope,
   status,
   value,
 }: {
   subject: Subject;
   action: Action | null;
+  scope: "mine" | "organization";
   status: string | null;
   value: unknown;
 }) {
@@ -298,18 +301,22 @@ function SubjectRow({
     return (
       <CardRows>
         <Item data-subject="run" size="sm">
+          {/* The person's own conversations, as the Skills page draws that row. */}
           <ItemMedia variant="icon">
-            <IconSparkles />
+            {scope === "mine" ? <IconMessageCircle /> : <IconSparkles />}
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-2 w-auto">
               {subject.title}
             </ItemTitle>
             <ItemDescription className="line-clamp-none">
-              {subject.description ??
-                (status === "started"
-                  ? "Learning in progress. Proposed skills show up for review when it finishes."
-                  : null)}
+              {subject.description}
+              {status === "started" ? (
+                <span className={subject.description ? "block" : undefined}>
+                  Learning in progress. Proposed skills show up for review when
+                  it finishes.
+                </span>
+              ) : null}
             </ItemDescription>
           </ItemContent>
         </Item>
@@ -409,6 +416,7 @@ function ReviewBody({
       {subject ? (
         <SubjectRow
           action={action}
+          scope={scope}
           status={status}
           subject={subject}
           value={value}
