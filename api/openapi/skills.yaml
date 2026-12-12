@@ -113,7 +113,9 @@ paths:
         already use. tools names the actions it needs. An action the save
         adds must be one OpenBot has seen; one the skill already names is
         kept even when no app here offers it now. Recorded on the audit
-        trail.
+        trail. Every field is written as sent, so an app changing a skill a
+        person already has sends updateSkill instead, with only what they
+        changed.
       security:
         - webSession: []
         - appOAuth: [skills:write]
@@ -156,6 +158,74 @@ paths:
           $ref: '#/components/responses/SkillForbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Skills]
+      operationId: updateSkill
+      summary: Change a skill
+      description: >-
+        Change the fields that are present and leave every absent one as it
+        is, so an app sends only what the person changed: a new title sends
+        the title alone, and never writes back instructions or tools that
+        changed since the app read them. The tools it needs change one at a
+        time, by addTools and removeTools, so two people ticking different
+        tools both keep theirs. Who may change a skill is as for
+        replaceSkill, and whose it is never changes. A slug no skill has is
+        not found: this never makes a skill. A server older than this
+        answers 405, and says partialSkillChanges in getDeployment once it
+        doesn't. Recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [skills:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillChange'
+            examples:
+              retitle:
+                summary: Only the title changes
+                value:
+                  title: Morning standup
+              tools:
+                summary: One tool more, one fewer
+                value:
+                  addTools: [github/list_pull_requests]
+                  removeTools: [google-calendar/list_events]
+      responses:
+        '200':
+          description: The skill as it is now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+              examples:
+                changed:
+                  $ref: '#/components/examples/SkillExample'
+        '400':
+          $ref: '#/components/responses/InvalidSkill'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SkillForbidden'
+        '404':
+          $ref: '#/components/responses/SkillNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '429':
@@ -381,6 +451,67 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Skills]
+      operationId: updateSkillTeamGrants
+      summary: Grant a skill to some teams, or take it from some
+      description: >-
+        Grant the skill to the teams named in addTeams and take it from the
+        ones named in removeTeams, and leave every other team as it is, so a
+        team another admin granted or took it from since the caller read the
+        list stays as they left it. A team already granted it, or one taken
+        from that wasn't, changes nothing. A team added that is not one of
+        this organization is not found. Only an admin of the organization may
+        do this. Recorded on the audit trail. getDeployment says
+        listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [skills:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './bot-grants.yaml#/components/schemas/TeamGrantsChange'
+            examples:
+              removeOne:
+                summary: One team loses it; every other team stays as it is.
+                value:
+                  removeTeams: [Tm4Qx8LpV2nWc7RbY1sKd0Ze]
+      responses:
+        '200':
+          description: The teams the skill is now granted to.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/SkillTeamGrantsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/SkillOrTeamNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     SkillId:
@@ -568,6 +699,49 @@ components:
           description: >-
             Make a new skill the organization's. Only an admin may. It
             applies when the skill is made: rewriting one keeps whose it is.
+    SkillChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about a skill: only the fields to change. A field left
+        out keeps the value it has, so a change to one field never writes
+        another back as an app last read it.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        summary:
+          type: string
+          description: One line, shown in the / menu. Empty clears it.
+        instructions:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        addTools:
+          type: array
+          maxItems: 2000
+          description: >-
+            Actions the skill needs from now on, as appId/toolName, each one
+            OpenBot has seen. One it names already stays as it is. Repeats
+            count once.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        removeTools:
+          type: array
+          maxItems: 2000
+          description: >-
+            Actions the skill no longer needs, as appId/toolName. One it
+            doesn't name is no change. An action can't be in both lists.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
     SkillTeamGrants:
       type: object
       description: The teams the skill is granted to.
