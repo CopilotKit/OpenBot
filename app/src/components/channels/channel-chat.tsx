@@ -4226,14 +4226,13 @@ export function ChannelChat({
    * approval), because each path that follows a run decided for itself whether to say how it ended,
    * and those two dropped it as not a turn of this page's.
    */
+  /*
+   * Read as the screen draws, never subscribed to: a run ends with the agent no longer running,
+   * which draws the screen again, so the record is read once each run is over. Subscribed, every
+   * run's start and end in a long thread's replay drew the whole conversation again, and the
+   * renderer's memory went from 1.7 to 2.2 GiB opening one (long-turn-reopen.test.tsx).
+   */
   const story = heardRuns(agent);
-  useSyncExternalStore(
-    useCallback(
-      (changed: () => void) => story?.subscribe(changed) ?? (() => {}),
-      [story],
-    ),
-    () => story?.version() ?? 0,
-  );
   const atRest =
     !workingRef.current &&
     !agent.isRunning &&

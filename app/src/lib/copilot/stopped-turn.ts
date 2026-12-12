@@ -693,10 +693,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
   runId: () => string | null;
-  /** Hear each change to the above, for a screen that draws it (`useSyncExternalStore`). */
-  subscribe: (listener: () => void) => () => void;
-  /** Changes with every change to the above. */
-  version: () => number;
   stop: () => void;
 } {
   let failure: string | null = null;
@@ -708,8 +704,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let running = false;
   let runId: string | null = null;
   let after: string | null = null;
-  let version = 0;
-  const listeners = new Set<() => void>();
   const asked = (messages: unknown): string | null =>
     Array.isArray(messages)
       ? ((
@@ -718,16 +712,21 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
           ) as { id?: string } | undefined
         )?.id ?? null)
       : null;
-  const changed = () => {
-    version += 1;
-    for (const listener of [...listeners]) listener();
-  };
   const subscription = agent.subscribe({
-    // A new run or join: a replay that broke before says nothing about this one.
+    /*
+     * A new run or join after a replay that broke: what that replay left is no record of how the
+     * last run ended (it may have stopped at an old run's end), so nothing is known until this one
+     * says. Brought back as it was, a failure half way through a long thread's replay was said under
+     * its answer once the next join began.
+     */
     onRunInitialized: () => {
       if (!broken) return;
       broken = false;
-      changed();
+      failure = null;
+      code = undefined;
+      kind = null;
+      said = null;
+      after = null;
     },
     onRunStartedEvent: ({ event }) => {
       failure = null;
@@ -736,7 +735,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       said = null;
       running = true;
       runId = startedRunId(event) ?? runId;
-      changed();
     },
     onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
@@ -746,7 +744,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       kind = cancelled(event) ? "stopped" : null;
       after = asked(messages);
       running = false;
-      changed();
     },
     onRunErrorEvent: ({ event, messages }) => {
       const refused = refusedRun(event);
@@ -756,7 +753,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       said = typeof event?.message === "string" ? event.message : "";
       after = asked(messages);
       running = false;
-      changed();
     },
     onRunFailed: ({ error }) => {
       /*
@@ -770,7 +766,6 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       if (!running && said !== null && errorText(error) === said) return;
       broken = true;
       running = false;
-      changed();
     },
   });
   const ending = (): TurnEnding | null => {
@@ -786,15 +781,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     endedAfter: () => after,
     running: () => !broken && running,
     runId: () => runId,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    version: () => version,
-    stop: () => {
-      listeners.clear();
-      subscription.unsubscribe();
-    },
+    stop: () => subscription.unsubscribe(),
   };
 }
 
