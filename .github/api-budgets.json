@@ -90,7 +90,7 @@
     "runner-image-smoke.yml": { "rest": 1, "graphql": 0 },
     "security-floor.yml": { "rest": 3, "graphql": 0 },
     "security_zizmor.yml": { "rest": 2, "graphql": 0 },
-    "shuffled-tests.yml": { "rest": 0, "graphql": 0 },
+    "shuffled-tests.yml": { "rest": 1, "graphql": 0 },
     "stop-run.yml": { "rest": 5, "graphql": 0 },
     "supersede.yml": { "rest": 2, "graphql": 0 },
     "timings-refresh.yml": { "rest": 20, "graphql": 0 },
