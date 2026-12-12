@@ -1596,6 +1596,8 @@ export * from "./oidcIdentityProviderRequestProtocol";
 export * from "./onboardingResponse";
 export * from "./onboardingStatus";
 export * from "./onOff";
+export * from "./openBotUpdate";
+export * from "./openBotUpdateUnavailableResponse";
 export * from "./openPersonBrowserHeaders";
 export * from "./organization";
 export * from "./organizationAiSummary";
