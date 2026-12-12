@@ -9,6 +9,7 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Going back to a conversation replays only what is new, in a real browser.
@@ -642,7 +643,9 @@ describe.skipIf(!asked)("going back to a conversation", () => {
                     : 0,
               ),
             );
-            expect(await page.getByText(lastAnswer()).count()).toBe(1);
+            await expectSettled(() =>
+              page.getByText(lastAnswer()).count(),
+            ).toBe(1);
 
             // A reload has nothing kept: the thread is replayed whole, as on any first opening.
             const before = joins[DESIGN_THREAD]?.length ?? 0;

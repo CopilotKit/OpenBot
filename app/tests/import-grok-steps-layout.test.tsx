@@ -7,6 +7,7 @@ import { GROK_BOT_EXPORT_PROMPT } from "@/components/imports/sources/grok-bot";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Grok and Grok Bot steps in a real browser, as the import screen shows them above its upload:
@@ -182,24 +183,28 @@ describe.skipIf(!asked)("the Grok and Grok Bot steps", () => {
 
             // Grok: three steps, and the data page opens in a tab of its own.
             const grok = page.locator('[data-source-steps="grok"]');
-            expect(await grok.locator("ol > li").count()).toBe(3);
+            await expectSettled(() => grok.locator("ol > li").count()).toBe(3);
             const link = grok.getByRole("link", {
               name: "Open accounts.x.ai/data",
             });
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toBe(
               "https://accounts.x.ai/data",
             );
-            expect(await link.getAttribute("target")).toBe("_blank");
+            await expectSettled(() => link.getAttribute("target")).toBe(
+              "_blank",
+            );
 
             // Grok Bot: the prompt, whole, scrolling in its own box inside the column.
             const bot = page.locator('[data-source-steps="grok-bot"]');
-            expect(await bot.locator("ol > li").count()).toBe(3);
+            await expectSettled(() => bot.locator("ol > li").count()).toBe(3);
             // Named by its caption, as a figure is.
             const figure = bot.getByRole("figure", {
               name: "Prompt for each Bot",
             });
             const prompt = figure.locator("pre[data-prompt-text]");
-            expect(await prompt.textContent()).toBe(GROK_BOT_EXPORT_PROMPT);
+            await expectSettled(() => prompt.textContent()).toBe(
+              GROK_BOT_EXPORT_PROMPT,
+            );
             const box = await prompt.evaluate((element) => {
               const rect = element.getBoundingClientRect();
               return {
@@ -217,7 +222,7 @@ describe.skipIf(!asked)("the Grok and Grok Bot steps", () => {
             // Copy puts the whole prompt on the clipboard, and says so. Only Chromium lets a test
             // grant the clipboard; WebKit's answer is the browser's, not the button's.
             const copy = bot.getByRole("button", { name: "Copy the prompt" });
-            expect(await copy.isVisible()).toBe(true);
+            await expectSettled(() => copy.isVisible()).toBe(true);
             if (engine === "chromium") {
               await copy.click();
               await copy.filter({ hasText: "Copied" }).waitFor();

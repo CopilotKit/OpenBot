@@ -28,6 +28,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-skills.calls";
 import { SKILLS_PATH, skillBody } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The skills, learning and memory settings tools' cards hold their layout in a conversation, and
@@ -600,8 +601,8 @@ describe.skipIf(!asked)(
                   const scene = screen.path.split("/").pop();
                   const calls = CALLS.filter((call) => call.scene === scene);
                   // Each call that ran, was refused or broke is drawn as its own card.
-                  expect(
-                    await page.locator("[data-settings-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-settings-card]").count(),
                   ).toBe(
                     calls.filter((call) => call.state !== "waiting").length,
                   );
@@ -609,15 +610,15 @@ describe.skipIf(!asked)(
                   const waiting = calls.filter(
                     (call) => call.state === "waiting",
                   ).length;
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .getByRole("region", {
                         name: "Waiting for your approval",
                       })
                       .count(),
                   ).toBe(waiting);
-                  expect(
-                    await page.locator("[data-skills-approval]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-skills-approval]").count(),
                   ).toBe(waiting);
                   // Each card that ran opens its screen with the link every settings card uses.
                   const links = await screenLinkLooks(page);

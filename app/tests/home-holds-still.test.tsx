@@ -308,17 +308,33 @@ async function answer(route: Route, trail: Trail) {
  * from the first one in which the heading and the box exist, what they and the hint line look like.
  * Opacity is the product of an element's own and its ancestors', since the page fades them in
  * through the element that carries `data-intro`; a hidden hint counts as not seen at all.
+ *
+ * Each element's opacity is read once a frame, and every element that frame measures shares that
+ * one reading. WebKit works out an accelerated animation's value afresh on every `getComputedStyle`
+ * read of it (StyleExtractor.cpp, `computeRenderStyleForProperty`), and two reads of the box in one
+ * frame came back apart: 0.063268, then 0.068456 (#2387). The hint is inside the box, so it was
+ * measured against the later reading and read brighter than the box measured against the earlier
+ * one, in about one WebKit run in six; never in Chromium, whose animations keep one time per frame,
+ * as Web Animations asks. A person sees one frame, so a frame's measures come from one reading.
  */
 function recordFrames() {
   const frames: Frame[] = [];
   (window as unknown as { __homeFrames: Frame[] }).__homeFrames = frames;
-  const effective = (element: Element) => {
-    let opacity = 1;
-    for (let at: Element | null = element; at; at = at.parentElement)
-      opacity *= Number(getComputedStyle(at).opacity);
-    return opacity;
-  };
   const tick = () => {
+    const read = new Map<Element, number>();
+    const opacityOf = (element: Element) => {
+      const known = read.get(element);
+      if (known !== undefined) return known;
+      const opacity = Number(getComputedStyle(element).opacity);
+      read.set(element, opacity);
+      return opacity;
+    };
+    const effective = (element: Element) => {
+      let opacity = 1;
+      for (let at: Element | null = element; at; at = at.parentElement)
+        opacity *= opacityOf(at);
+      return opacity;
+    };
     const heading = document.querySelector('[data-intro="heading"]');
     const box = document.querySelector('[data-intro="box"]');
     if (heading && box) {

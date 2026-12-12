@@ -16,6 +16,7 @@ import {
   UNAVAILABLE,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press refused because the organization's database is out of reach says the server's sentence
@@ -57,7 +58,10 @@ async function saidCalmly(
   const alert = page.getByRole("alert").filter({ hasText: UNAVAILABLE });
   await alert.first().waitFor();
   await shoot(page, "organization-held", where, engine, look);
-  expect({ where, said: await alert.count() }).toEqual({ where, said: 1 });
+  await expectSettled(async () => ({
+    where,
+    said: await alert.count(),
+  })).toEqual({ where, said: 1 });
   const color = await drawnColor(page, UNAVAILABLE);
   expect({ where, drawn: color.drawn === null }).toEqual({
     where,

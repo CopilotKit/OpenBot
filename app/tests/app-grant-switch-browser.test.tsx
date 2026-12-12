@@ -15,6 +15,7 @@ import { answerAppsApi, type TodayServer } from "./apps-api";
 import { botGrantPath, botGrantsBody } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * GIVING A BOT ONE OF AN APP'S ACTIONS MOVES ITS SWITCH WHEN IT IS PRESSED.
@@ -178,17 +179,17 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
         });
         try {
           await harness.shot(page, "grant-switch-before", engine, theme);
-          expect(await page.locator(SWITCH).getAttribute("aria-checked")).toBe(
-            "false",
-          );
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("aria-checked"),
+          ).toBe("false");
           await pressedUntil(page, SWITCH, checked, SWITCH, 1_000);
           // The write is still held: the switch shows the press, and waits on it.
           expect(writes).toEqual(["PUT"]);
-          expect(await page.locator(SWITCH).getAttribute("aria-checked")).toBe(
-            "true",
-          );
-          expect(
-            await page.locator(SWITCH).getAttribute("data-disabled"),
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("aria-checked"),
+          ).toBe("true");
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("data-disabled"),
           ).not.toBeNull();
           await harness.shot(page, "grant-switch-pending", engine, theme);
           write.release();
@@ -199,12 +200,12 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
                 ?.getAttribute("data-disabled") === null,
             SWITCH,
           );
-          expect(await page.locator(SWITCH).getAttribute("aria-checked")).toBe(
-            "true",
-          );
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("aria-checked"),
+          ).toBe("true");
           await harness.ready(page);
           await harness.shot(page, "grant-switch-after", engine, theme);
-          expect(await page.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => page.getByRole("alert").count()).toBe(0);
           expect(unanswered).toEqual([]);
         } finally {
           write.release();
@@ -225,9 +226,9 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
             .getByRole("alert")
             .filter({ hasText: "That Bot could not be changed." })
             .waitFor();
-          expect(await page.locator(SWITCH).getAttribute("aria-checked")).toBe(
-            "false",
-          );
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("aria-checked"),
+          ).toBe("false");
           await harness.ready(page);
           await harness.shot(page, "grant-switch-refused", engine, theme);
         } finally {
@@ -255,16 +256,16 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
             SWITCH,
           );
           for (let frame = 0; frame < 20; frame += 1) {
-            expect(
-              await page.locator(SWITCH).getAttribute("aria-checked"),
+            await expectSettled(() =>
+              page.locator(SWITCH).getAttribute("aria-checked"),
             ).toBe("true");
             await wait(25);
           }
           readAfter.release();
           await wait(200);
-          expect(await page.locator(SWITCH).getAttribute("aria-checked")).toBe(
-            "true",
-          );
+          await expectSettled(() =>
+            page.locator(SWITCH).getAttribute("aria-checked"),
+          ).toBe("true");
         } finally {
           write.release();
           readAfter.release();
