@@ -1341,6 +1341,15 @@ jobs:
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
+      # aimock, which serves every model answer a test needs (shared/aimock.py), from its own lock
+      # at the version the repository pins for the TypeScript tests (package.json; the guard in
+      # scripts/no-hand-made-model-servers.test.ts keeps the two the same). It has no dependencies
+      # of its own, so it alone is installed, not the whole workspace.
+      - name: Install aimock
+        working-directory: scripts/aimock-install
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          echo "OPENBOT_AIMOCK_CLI=$PWD/node_modules/@copilotkit/aimock/dist/cli.js" >> "$GITHUB_ENV"
       - name: Regressions
         env:
           HARNESS: ${{ matrix.harness }}
