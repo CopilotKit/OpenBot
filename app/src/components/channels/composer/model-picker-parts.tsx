@@ -95,7 +95,7 @@ export function ConnectionMark({
   return (
     <span
       aria-hidden
-      className="whitespace-nowrap font-medium text-[0.625rem] leading-none"
+      className="whitespace-nowrap font-medium text-xs leading-none"
       data-slot="provider-name"
     >
       {provider?.shortName ?? provider?.name ?? connection.provider}

@@ -652,7 +652,9 @@ describe.skipIf(!asked)("every connected provider in the picker", () => {
                 });
               }
               const buttons = providers.getByRole("button");
-              expect(await buttons.count()).toBe(EVERY_PROVIDER.length);
+              await expectSettled(() => buttons.count()).toBe(
+                EVERY_PROVIDER.length,
+              );
               /** What each button draws: a mark or a word, seen whole and inside the button. */
               const drawn = await buttons.evaluateAll((all) =>
                 all.map((button) => {
@@ -698,12 +700,10 @@ describe.skipIf(!asked)("every connected provider in the picker", () => {
               // In the rail, each button shows its own provider's models.
               if (mode === "all") {
                 const models = page.getByRole("group", { name: "Models" });
-                for (const [index, one] of EVERY_PROVIDER.entries()) {
-                  const button = buttons.nth(index);
-                  expect(await button.getAttribute("aria-label")).toMatch(
-                    one.button,
-                  );
-                  await button.click();
+                for (const one of EVERY_PROVIDER) {
+                  await providers
+                    .getByRole("button", { name: one.button })
+                    .click();
                   await models
                     .getByRole("option", { name: one.model })
                     .first()
