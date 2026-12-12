@@ -23,6 +23,7 @@ sys.path.insert(0, str(SHARED))
 from context_room import (  # noqa: E402
     RoomRule,
     anthropic_clearing,
+    cut_note,
     cut_result,
     forwarded_room,
     harder_rule,
@@ -179,9 +180,12 @@ def test_notes_forwarded_rooms_triggers_and_rules_are_the_typescript_ones():
     codex = route_policy("openai-api")
     cut = room_rule_for(codex, "gpt-6.1-sol").cut
     for case in FIXTURE["cuts"]:
-        once = cut_result(expand(case["text"]), cut)
+        note = case.get("note")
+        if note:
+            assert note == cut_note("res_0123456789abcdef01234567", "fireflies_get_transcript")
+        once = cut_result(expand(case["text"]), cut, note)
         assert note_view(once) == case["cut"]
-        assert (cut_result(once, cut) == once) == case["again"]
+        assert (cut_result(once, cut, note) == once) == case["again"]
     # Anthropic's own clearing, one clearing down to the low mark, as the TypeScript sends it.
     for case in FIXTURE["nativeClearings"]:
         clearing = anthropic_clearing(

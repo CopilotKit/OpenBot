@@ -62,6 +62,7 @@ import {
   roomRuleOf,
   ruleWindow,
 } from "./model-call-policy";
+import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
@@ -348,7 +349,7 @@ export type RoomQuestion = {
  * - `cut_once` (the OpenAI routes, Codex's own rule): every result cut once as it arrives
  *   ({@link cutResult}); nothing cleared below the hard cap (95% of the rule's window), where the
  *   room clears only as a last resort; the provider's compaction at 90% (`compactAt`), sent by the
- *   model gateway; no read-back tools (`recall` false).
+ *   model gateway; a cut result's whole kept under the handle its marker names ({@link cutNote}).
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
@@ -376,6 +377,17 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
 }
 
 /**
+ * The rule with no cut of its own: for a room that can't keep a cut result whole to be read (an
+ * engine with no store), whose model calls go through OpenBot's model gateway, which cuts every
+ * result there with the note naming where it is kept (model-gateway/compaction/codex.ts). Cut here
+ * first, with no note, the rest would be out of reach.
+ */
+export function withoutCut(rule: RoomRule): RoomRule {
+  const { cut: _cut, ...rest } = rule;
+  return rest;
+}
+
+/**
  * A route's rule at a turn's level after a refusal (`levelOf`): the rule itself at stage 0 and its
  * own trigger; else cleared harder from the level's trigger ({@link harderRule}), still cutting
  * every result where the route cuts, never offering a read-back the route doesn't.
@@ -389,7 +401,11 @@ export function ruleAtLevel(
   const rule =
     level.stage > 0
       ? harderRule(level.trigger, level.stage, table)
-      : roomRule(level.trigger, table, base.clearResults ? undefined : "clearing");
+      : roomRule(
+          level.trigger,
+          table,
+          base.clearResults ? undefined : "clearing",
+        );
   return {
     ...rule,
     recall: rule.recall && base.recall,
@@ -810,12 +826,21 @@ export function previewNote(
  * and it is cut again to itself: a result already cut by a room in front (the server's, before a
  * Bot) is sent as it came.
  */
-export function cutResult(text: string, cut: ResultCut): string {
+export function cutResult(
+  text: string,
+  cut: ResultCut,
+  /**
+   * OpenBot's words after Codex's marker, where the whole result is kept to be read: its handle and
+   * the two tools that read it ({@link cutNote}). Codex has none (its own tools page themselves);
+   * kept so nothing cut on arrival becomes unreachable.
+   */
+  note?: string,
+): string {
   const maxBytes = Math.floor(cut.limit * cut.allowance) * cut.bytes_per_token;
   const bytes = UTF8.encode(text);
   if (bytes.length <= maxBytes) return text;
-  const markerRoom = UTF8.encode(cut.marker.replace("{n}", "")).length + 20;
-  if (bytes.length <= maxBytes + markerRoom && cutMarkerIn(text, cut))
+  // Already cut, by a room in front or the gateway: sent as it came.
+  if (bytes.length <= maxBytes + CUT_SLACK_BYTES && cutMarkerIn(text, cut))
     return text;
   const left = Math.floor(maxBytes / 2);
   const right = maxBytes - left;
@@ -825,7 +850,21 @@ export function cutResult(text: string, cut: ResultCut): string {
   while (end < bytes.length && isContinuation(bytes[end])) end += 1;
   const removed = Math.ceil((bytes.length - maxBytes) / cut.bytes_per_token);
   const decoder = new TextDecoder();
-  return `${decoder.decode(bytes.subarray(0, start))}${cut.marker.replace("{n}", String(removed))}${decoder.decode(bytes.subarray(end))}`;
+  const marker = cut.marker.replace("{n}", String(removed));
+  return `${decoder.decode(bytes.subarray(0, start))}${marker}${note ? `\n${note}\n` : ""}${decoder.decode(bytes.subarray(end))}`;
+}
+
+/** Room past the budget a cut result may take: the marker and OpenBot's note beside it. */
+const CUT_SLACK_BYTES = 2_048;
+
+/**
+ * What a cut result says where its middle was, after Codex's marker: the handle it is kept whole
+ * under, and the two tools every Bot holds from the start that read it, by search or by lines and
+ * parts. The same words on every engine, the gateway and every later request.
+ */
+export function cutNote(handle: string, tool: string): string {
+  const name = tool || "a tool";
+  return `[OpenBot: the middle of this result of ${name} was cut to fit. It is kept whole under handle "${handle}": search it with ${RECALL_EARLIER_RESULTS} {"handle": "${handle}", "search": "words to find"}, or read a range of lines or a part with ${READ_RESULT_PART} {"handle": "${handle}", "lines": "120-260"}.]`;
 }
 
 const UTF8 = new TextEncoder();
@@ -931,6 +970,15 @@ export function planRoom(
   held: HeldRoom | undefined,
   rule: RoomRule,
   extraChars = 0,
+  /**
+   * Where the caller keeps a cut result whole to be read (the server's store): the note naming its
+   * handle ({@link cutNote}), for a result about to be cut. Undefined: Codex's marker alone.
+   */
+  cutNoteFor?: (entry: {
+    readonly callId: string;
+    readonly tool: string;
+    readonly text: string;
+  }) => string | undefined,
 ): RoomPlan {
   const cut = rule.cut;
   if (!cut) return planCleared(entries, held, rule, extraChars);
@@ -942,8 +990,10 @@ export function planRoom(
   const cuts = new Map<string, string>();
   const sent = entries.map((entry): RoomEntry => {
     if (entry.kind !== "result") return entry;
-    const text = cutResult(entry.text, cut);
-    if (text === entry.text) return entry;
+    const plain = cutResult(entry.text, cut);
+    if (plain === entry.text) return entry;
+    const note = cutNoteFor?.(entry);
+    const text = note ? cutResult(entry.text, cut, note) : plain;
     cuts.set(entry.callId, text);
     return { ...entry, text };
   });

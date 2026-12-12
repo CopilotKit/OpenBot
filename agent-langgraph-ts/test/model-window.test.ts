@@ -93,7 +93,11 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
       each.name,
     );
     const rule = runRoomRule(each.run, each.env, undefined);
-    assert.equal(rule.kind ?? "clear", openai.has(each.name) ? "cut_once" : "clear", each.name);
+    assert.equal(
+      rule.kind ?? "clear",
+      openai.has(each.name) ? "cut_once" : "clear",
+      each.name,
+    );
     if (openai.has(each.name)) assert.equal(rule.compactAt, 450_000, each.name);
   }
 

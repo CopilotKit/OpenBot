@@ -38,7 +38,8 @@ describe("the rule each route keeps a long run's history by", () => {
       expect(sol.window).toBe(500_000);
       expect(sol.compactAt).toBe(450_000);
       expect(sol.trigger).toBe(475_000);
-      expect(sol.recall).toBe(false);
+      // A cut result's rest stays readable: by search or by parts, from the start of the run.
+      expect(sol.recall).toBe(true);
       expect(sol.cut).toEqual({
         mode: "tokens",
         limit: 10_000,

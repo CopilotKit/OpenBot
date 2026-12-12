@@ -16,6 +16,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   anthropicClearing,
+  cutNote,
   cutResult,
   forwardedRoom,
   type HeldRoom,
@@ -685,7 +686,7 @@ export function buildCases() {
     rule: codex,
   });
   cases.push({
-    name: "cut once: past the hard cap the room clears as a last resort, with no read-back",
+    name: "cut once: past the hard cap the room clears as a last resort",
     entries: [ASK, ...steps(6, 60_000), ...steps(4, 3_000, { from: 6 })],
     rule: codex,
     extraChars: 1_300_000,
@@ -992,12 +993,18 @@ export function buildCases() {
     },
     { parts: [["🚀", 30_000]] },
   ];
-  const cuts = cutTexts.map((text) => {
-    const once = cutResult(expand(text), codexRule.result_cut);
+  const cuts = cutTexts.map((text, at) => {
+    // Every other one with the note naming where the whole is kept.
+    const note =
+      at % 2 === 1
+        ? cutNote("res_0123456789abcdef01234567", "fireflies_get_transcript")
+        : undefined;
+    const once = cutResult(expand(text), codexRule.result_cut, note);
     return {
       text,
+      ...(note ? { note } : {}),
       cut: noteView(once),
-      again: cutResult(once, codexRule.result_cut) === once,
+      again: cutResult(once, codexRule.result_cut, note) === once,
       marker: /…[0-9]+ tokens truncated…/.exec(once)?.[0] ?? null,
     };
   });
