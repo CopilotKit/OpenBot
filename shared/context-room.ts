@@ -1462,6 +1462,31 @@ function planCleared(
   };
 }
 
+/**
+ * The log line an engine writes when its room made room on a Claude Code route (`compact`): the
+ * last resort where no gateway compacted the run (Claude Code itself never clears mid-run), so how
+ * often it happens is seen. Undefined where the rule is another, or nothing was made room for.
+ */
+export function compactionFallbackLine(
+  rule: RoomRule,
+  plan: RoomPlan,
+  engine: string,
+): string | undefined {
+  if (rule.kind !== "compact") return undefined;
+  if (plan.added.length === 0 && plan.leftOutAdded.length === 0)
+    return undefined;
+  return JSON.stringify({
+    type: "context-room",
+    reason: "compaction-fallback",
+    engine,
+    tokens: Math.round(plan.tokens),
+    compactAt: rule.compactAt,
+    hardCap: rule.hardCap,
+    cleared: plan.added.length,
+    leftOut: plan.leftOutAdded.length,
+  });
+}
+
 /** The room a thread keeps after this request: what it cleared and left out added, in order. */
 export function heldAfter(
   held: HeldRoom | undefined,
