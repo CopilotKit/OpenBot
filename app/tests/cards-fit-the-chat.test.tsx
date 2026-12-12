@@ -43,6 +43,11 @@ import {
   GALLERY_FIXTURES,
   REFUSALS,
 } from "./cards-fit-the-chat.data";
+import {
+  connectionBody,
+  MY_CONNECTIONS_PATH,
+  myConnectionPath,
+} from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -245,6 +250,53 @@ function answer(path: string, method: string): unknown {
     });
   if (method === "GET" && path === APPS_SETTING_PATH)
     return { lockedDown: false };
+  // The Connect card: the person's connections, Google Calendar not among them.
+  if (method === "GET" && path === MY_CONNECTIONS_PATH)
+    return { connections: [], nextCursor: null };
+  // Another account: the one Google Calendar account they hold, and room for another.
+  if (method === "GET" && path === myConnectionPath("googlecalendar"))
+    return connectionBody({ serverId: "googlecalendar", canAddAccount: true });
+  if (
+    method === "GET" &&
+    path === myConnectionPath("googlecalendar", "accounts")
+  )
+    return {
+      accounts: [
+        {
+          id: "acct_work",
+          identity: "dana.whitfield@northwind.example",
+          label: "Work",
+          isDefault: true,
+          connectedAt: "2026-11-01T09:00:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    };
+  // The activity report names the Bots it read.
+  if (method === "GET" && path === BOTS_PATH)
+    return {
+      bots: [SALES_BOT, { ...SALES_BOT, id: "cos", name: "Chief of Staff" }],
+      nextCursor: null,
+    };
+  // A look: when the morning brief comes, on by default.
+  if (method === "GET" && path === `${PEOPLE}/morning-brief`)
+    return {
+      enabled: true,
+      time: "08:00",
+      timeZone: "UTC",
+      weekdays: [1, 2, 3, 4, 5],
+      nextAt: "2026-12-14T08:12:00.000Z",
+      lastAt: "2026-12-11T08:12:00.000Z",
+      lastBriefId: "brief_1",
+    };
+  // A generated interface: the runtime the transcript is drawn under, with no agents of its own.
+  if (method === "GET" && path === "/api/copilotkit/info")
+    return {
+      version: "fixture",
+      agents: {},
+      mode: "sse",
+      telemetryDisabled: true,
+    };
   return undefined;
 }
 
