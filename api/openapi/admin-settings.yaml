@@ -2047,7 +2047,8 @@ components:
         changed since, and adding one program never takes off one added
         elsewhere. A body with enabled and apps, as apps sent before, sets
         both. apps replaces the whole list; addApps and removeApps change only
-        the programs they name, and can't be sent with apps. A server older
+        the programs they name, in apps when it is sent too: those taken off
+        first, then those added. A server older
         than this needs enabled and apps every time; getDeployment says
         partialWindowsAllowlistChanges where they may be left out.
       properties:
@@ -2674,8 +2675,8 @@ components:
       minProperties: 1
       description: >-
         What changes about a network policy: only the parts to change. A part
-        left out keeps the value it has. Send at least one of mode, rules and
-        locked; authoring goes with the change it explains.
+        left out keeps the value it has. authoring goes with the change it
+        explains; sent alone, it is recorded with the policy as it stands.
       properties:
         mode:
           $ref: '#/components/schemas/NetworkMode'

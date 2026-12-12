@@ -372,7 +372,7 @@ export const UpdateNetworkPolicyBody = zod
       ),
   })
   .describe(
-    "What changes about a network policy: only the parts to change. A part left out keeps the value it has. Send at least one of mode, rules and locked; authoring goes with the change it explains.",
+    "What changes about a network policy: only the parts to change. A part left out keeps the value it has. authoring goes with the change it explains; sent alone, it is recorded with the policy as it stands.",
   );
 
 export const updateNetworkPolicyResponseRulesItemValueMax = 253;
