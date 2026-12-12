@@ -56,6 +56,15 @@ export type SubagentResult =
        * Bots. Absent when it was the asking Bot again.
        */
       bot?: string;
+      /**
+       * OpenBot stopped it before it finished: at its budget (steps, tool calls, reading or time),
+       * or because it kept repeating itself. Its answer is what it found and what it did not get to,
+       * as Claude Code marks a subagent that reached its `maxTurns` "partial". Absent when it
+       * finished, and in a result from before subagents had a budget.
+       */
+      partial?: true;
+      /** For the model, with a partial answer: what it may do with the rest. */
+      next?: string;
     }
   /**
    * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
@@ -102,7 +111,8 @@ export function readSubagentResult(text: string): SubagentResult | null {
     typeof result.threadId !== "string" ||
     (result.steps !== undefined && typeof result.steps !== "number") ||
     (result.model !== undefined && typeof result.model !== "string") ||
-    (result.bot !== undefined && typeof result.bot !== "string")
+    (result.bot !== undefined && typeof result.bot !== "string") ||
+    (result.partial !== undefined && result.partial !== true)
   )
     return null;
   if (typeof result.answer === "string") return result as SubagentResult;
