@@ -30,6 +30,7 @@ import {
   DetailPanel,
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
+import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
@@ -47,9 +48,11 @@ import { useConnectionLost } from "@/lib/desktop/connection-lost";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
+import { cn } from "@/lib/utils";
 
 const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
@@ -270,13 +273,18 @@ function RouteComponent() {
         >
           <div className="flex flex-col">
             <div
-              // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              className={cn(
+                // A container, so what sits beside the name can give way to it when the header is narrow.
+                "@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2",
+                // In the phone app the buttons are 44px, as Back and Account are, and the bar keeps its 48px.
+                nativeShell() && "py-0.5 [&_[data-slot=button]]:size-11",
+              )}
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <SidebarToggle />
+                <ShellBackButton />
                 <motion.div
                   animate={{ opacity: 1 }}
                   className="shrink-0"

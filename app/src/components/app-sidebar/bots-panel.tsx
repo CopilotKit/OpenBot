@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -172,6 +173,7 @@ function BotConversations({ botId }: { botId: string }) {
       {conversations.hasNextPage ? (
         <Button
           className={BOT_LIST_ACTION_ROW}
+          data-bot-list-action=""
           disabled={conversations.isFetchingNextPage}
           onClick={() => void conversations.fetchNextPage()}
           size="sm"
@@ -374,6 +376,7 @@ function BotRow({
               <Link
                 activeOptions={{ exact: true, includeSearch: true }}
                 aria-label={`New conversation with ${bot.name}`}
+                data-bot-list-action=""
                 className={cn(
                   buttonVariants({ size: "sm", variant: "ghost" }),
                   BOT_LIST_ACTION_ROW,
@@ -431,7 +434,14 @@ function TemplatesRow() {
  * name and, where OpenBot offers it, lists the conversations it finds by their own words under them
  * (`BotsPanelConversations`); New Bot is in the header, and Browse templates above the Bots.
  */
-export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
+export function BotsPanel({
+  hidden = false,
+  accessory,
+}: {
+  hidden?: boolean;
+  /** At the end of the title's row, after New Bot: the phone app's account button. */
+  accessory?: ReactNode;
+}) {
   const bots = useQuery(agentListQueryOptions());
   const roster = useInfiniteQuery(channelListQueryOptions());
   const attention = useQuery(botAttentionQueryOptions());
@@ -500,6 +510,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
           <IconPlus />
         </Button>
       }
+      accessory={accessory}
       hidden={hidden}
       title="Bots"
     >

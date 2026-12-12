@@ -5,6 +5,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import type * as React from "react";
+import { createContext, useContext } from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
 import {
@@ -13,6 +14,12 @@ import {
   useBackTo,
   useOpenedFrom,
 } from "@/lib/history-trail";
+import { nativeShell } from "@/lib/native-shell/shell";
+import { rootTabOf } from "@/lib/native-shell/tab-stacks";
+import {
+  currentTabRoot,
+  goBackInShell,
+} from "@/lib/native-shell/use-tab-navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -39,6 +46,22 @@ import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
  * whichever it happened to see first.
  */
 
+/** A screen's Back link: where it goes and what it says. */
+export type PageBack = {
+  linkProps: LinkProps;
+  label: string;
+  /** Drawn, but not a link: leaving now would lose what the page is waiting on. */
+  disabled?: boolean;
+};
+
+const DefaultPageBack = createContext<PageBack | null>(null);
+
+/**
+ * The Back link a screen gets when it names none of its own. Only where there is no sidebar to go
+ * back by: Settings and Admin inside the phone app's native shell lead back to their first page.
+ */
+export const DefaultPageBackProvider = DefaultPageBack.Provider;
+
 export function PageShell({
   action,
   children,
@@ -62,16 +85,36 @@ export function PageShell({
   learnMore?: React.ReactNode;
   title: string;
   width?: ShellWidth;
-  backButton?: {
-    linkProps: LinkProps;
-    label: string;
-    /** Drawn, but not a link: leaving now would lose what the page is waiting on. */
-    disabled?: boolean;
-  };
+  backButton?: PageBack;
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
   const backButton = usePageBack(ownBackButton);
+  const fallbackBack = useContext(DefaultPageBack);
+  /*
+   * In the phone app's native shell every page under a tab's root has Back, even one that names
+   * none (Settings, Admin, opened from the Account menu): its tab's stack popped once, where the
+   * link's own address is only the fallback (`lib/native-shell/use-tab-navigation.ts`).
+   */
+  const shell = nativeShell() !== null;
+  /*
+   * Read only in the shell, and from a router only where there is one: a screen drawn without a
+   * router (a test of a settings page) draws exactly as before, outside the shell.
+   */
+  const router = useRouter({ warn: false });
+  const atTabRoot =
+    shell &&
+    rootTabOf(router?.state.location.pathname ?? window.location.pathname) !==
+      null;
+  const back: PageBack | undefined =
+    backButton ??
+    fallbackBack ??
+    (shell && !atTabRoot
+      ? {
+          label: "Back",
+          linkProps: { to: (currentTabRoot() ?? "/") as LinkProps["to"] },
+        }
+      : undefined);
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -88,7 +131,7 @@ export function PageShell({
    * provider at all, so there is nothing for a toggle to act on there.
    */
   const showToggle = useSidebarToggleVisible();
-  const bar = showToggle || !!backButton;
+  const bar = showToggle || !!back;
   /*
    * The address, without its search: another page opens at its top (`PageColumn`'s `page`). Read
    * as the shell renders, which a new address always makes it do, and from no router at all where a
@@ -110,7 +153,7 @@ export function PageShell({
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
-      {backButton ? <PageBackLink back={backButton} /> : null}
+      {back ? <PageBackLink back={back} /> : null}
     </div>
   ) : null;
 
@@ -122,7 +165,12 @@ export function PageShell({
        */
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {barRow}
-        <div className={cn("shrink-0 px-4", bar ? "pt-8" : "pt-12")}>
+        <div
+          className={cn(
+            "shrink-0 px-4",
+            nativeShell() ? (bar ? "pt-4" : "pt-6") : bar ? "pt-8" : "pt-12",
+          )}
+        >
           {header}
         </div>
         <div className={cn("mt-6 flex min-h-0 flex-1 flex-col", className)}>
@@ -182,7 +230,13 @@ export function PageBackLink({
    * goes back to it instead, so it comes back as it was left and Forward still returns here.
    */
   const backTo = useBackTo(back.linkProps as LinkOptions);
-  const backClass = cn("min-w-0 max-w-full shrink", className);
+  /*
+   * In the phone app's native shell Back is the tab's own stack popped once, which the app slides
+   * (`lib/native-shell/use-tab-navigation.ts`); the link's address is only the fallback, and the
+   * browser's history is not asked as well. A whole tap target there: 44px tall in the bar's 56.
+   */
+  const shell = nativeShell() !== null;
+  const backClass = cn("min-w-0 max-w-full shrink", shell && "h-11", className);
   const label = <span className="truncate">{back.label}</span>;
   if (back.disabled)
     return (
@@ -194,13 +248,20 @@ export function PageBackLink({
   return (
     <Button
       className={backClass}
+      onClick={
+        shell
+          ? (event: React.MouseEvent) => {
+              if (goBackInShell()) event.preventDefault();
+            }
+          : undefined
+      }
       variant="ghost"
       render={(props) => (
         <Link
           {...back.linkProps}
           {...props}
           onClick={(event) => {
-            backTo?.(event);
+            if (!shell) backTo?.(event);
             props.onClick?.(event);
           }}
         />

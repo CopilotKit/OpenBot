@@ -13,6 +13,7 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetHandedCaret } from "@/components/channels/composer/composer";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/channels/queries";
 import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { forgetAgents } from "@/lib/copilot/kept-agents";
+import { forgetNativeShellForTests } from "@/lib/native-shell/shell";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
@@ -641,3 +643,58 @@ test("the answers a step was still waiting on reach a conversation opened part w
     LOOKUPS.map((_, index) => answerOf(index)),
   );
 }, 15_000);
+
+/*
+ * Opening a conversation puts the caret in its message box in a browser and in OpenBot Desktop. In
+ * the phone app's native shell it does not: the keyboard would come up by itself over what the
+ * person came to read.
+ */
+test("opening a conversation focuses its message box, except inside the phone app's shell", async () => {
+  const turn = [
+    ...askPersonReplayStart(channel.threadId),
+    ...askPersonReplayEnd(channel.threadId),
+  ];
+  script = async (send) => {
+    sending(send, turn);
+    send("replay_complete", { latestEventId: `event-${turn.length - 1}` });
+    send("stream_idle", { latestEventId: `event-${turn.length - 1}` });
+  };
+  history = () => NativeResponse.json({ messages: askPersonStored("asked") });
+  roster("2026-11-08T00:00:01.000Z", "Ask me which colour of apple");
+
+  const inBrowser = opened();
+  const box = await inBrowser.findByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(document.activeElement).toBe(box), {
+    timeout: 4000,
+  });
+  cleanup();
+  (document.activeElement as HTMLElement | null)?.blur();
+  /*
+   * The box above went with the caret in it, which a box hands on to the next one to open. In the
+   * phone app a box never goes that way: moving to another page takes the caret off it first
+   * (`lib/native-shell/keyboard.ts`). So the shell's half starts as a page just opened does.
+   */
+  forgetHandedCaret();
+
+  const page = window as { __OPENBOT_NATIVE_SHELL__?: unknown };
+  page.__OPENBOT_NATIVE_SHELL__ = {
+    platform: "ios",
+    version: "0.1",
+    bridge: 1,
+  };
+  forgetNativeShellForTests();
+  try {
+    const inShell = opened();
+    await inShell.findByRole("textbox", { name: "Message" });
+    await waitFor(
+      () =>
+        expect(shown(inShell.container, ASKED_TEXT)).toBeGreaterThanOrEqual(1),
+      { timeout: 4000 },
+    );
+    await sleep(300);
+    expect(document.activeElement).toBe(document.body);
+  } finally {
+    delete page.__OPENBOT_NATIVE_SHELL__;
+    forgetNativeShellForTests();
+  }
+}, 20_000);

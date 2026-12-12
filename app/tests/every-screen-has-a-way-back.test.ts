@@ -46,6 +46,8 @@ const NO_BACK_NEEDED: Record<string, string> = {
   "artifacts.tsx":
     "Artifacts, in the rail; an artifact opened full page has its Back",
   "bot.tsx": "a conversation with a Bot",
+  "conversations.tsx":
+    "Conversations, the list a conversation's Back leads to: the Chats tab in the phone app's native shell, and a page at its own address in a browser",
   "channel/$channelId.tsx": "a conversation",
   "channel/new.tsx": "a new conversation",
   "group/$channelId.tsx": "a group conversation",

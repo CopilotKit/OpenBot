@@ -24,6 +24,7 @@ import {
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
+import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { buttonVariants } from "@/components/ui/button";
@@ -59,6 +60,7 @@ import {
 } from "@/lib/load-failure";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { usePickedBotModel } from "@/lib/models/run-model";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { newId } from "@/lib/new-id";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
@@ -394,6 +396,8 @@ function RouteComponent() {
       <div className="absolute inset-x-0 top-0 z-10">
         <SidebarToggleBar>
           <BusinessLink />
+          {/* Only inside the phone app's native shell, which has no sidebar. */}
+          <ShellAccountMenu />
         </SidebarToggleBar>
       </div>
       {/*
@@ -525,7 +529,8 @@ function RouteComponent() {
                         : {}),
                     }
                   : asked
-                    ? { initialValue: asked, autoFocus: true }
+                    ? // Not in the phone app: a keyboard over the first screen, unasked for.
+                      { initialValue: asked, autoFocus: nativeShell() === null }
                     : {})}
                 onSubmit={(draft) => send(draft)}
               />

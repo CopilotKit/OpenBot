@@ -1,9 +1,16 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { NativeShellPanel } from "@/components/layout/native-shell-frame";
+import { DefaultPageBackProvider } from "@/components/layout/page-shell";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/settings")({
@@ -11,6 +18,30 @@ export const Route = createFileRoute("/_authed/settings")({
 });
 
 function RouteComponent() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  /*
+   * Inside the phone app's native shell, no sidebar (`NativeShellPanel`). General lists the other
+   * pages instead (`SettingsPageRows`), and every other page leads back to it.
+   */
+  if (nativeShell()) {
+    return (
+      <NativeShellPanel>
+        <ConnectionBanner />
+        <PlanBanner />
+        <DefaultPageBackProvider
+          value={
+            pathname === "/settings" || pathname === "/settings/"
+              ? null
+              : { label: "Settings", linkProps: { to: "/settings" } }
+          }
+        >
+          <Outlet />
+        </DefaultPageBackProvider>
+      </NativeShellPanel>
+    );
+  }
   return (
     // The same inset panel as the app's shell; see `_app.tsx`.
     <SidebarShell className="h-svh overflow-hidden">

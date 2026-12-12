@@ -5,6 +5,8 @@ import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { BotsNavigation } from "@/components/bots/bots-navigation";
 import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
 import { IconChevronRight } from "@/components/icons";
+import { ShellAccountMenu } from "@/components/layout/native-shell-account";
+import { ShellBots } from "@/components/layout/native-shell-panels";
 import {
   PageAddButton,
   PageRows,
@@ -25,6 +27,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
 } from "@/lib/deployment/queries";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import {
   organizationHasOthersQueryOptions,
@@ -61,8 +64,28 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
         : []),
     ]);
   },
-  component: BotsPage,
+  component: BotsRoute,
 });
+
+/**
+ * In the phone app's native shell, the Bots tab, which is the sidebar's Bots panel itself
+ * (`ShellBots`); in a browser and OpenBot Desktop, the page below.
+ */
+function BotsRoute() {
+  return nativeShell() ? <ShellBotsRoute /> : <BotsPage />;
+}
+
+function ShellBotsRoute() {
+  const { new: creating } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <ShellBots
+      creating={creating === true}
+      // As the page below does, so the sheet closes first and Back from the new Bot lands here.
+      onClose={(replace) => void navigate({ replace, search: {} })}
+    />
+  );
+}
 
 function BotsPage() {
   const { new: creating } = Route.useSearch();
@@ -74,9 +97,13 @@ function BotsPage() {
   return (
     <PageShell
       action={
-        <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
-          New Bot
-        </PageAddButton>
+        <div className="flex items-center gap-2">
+          <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
+            New Bot
+          </PageAddButton>
+          {/* Only inside the phone app's native shell, which has no sidebar. */}
+          <ShellAccountMenu />
+        </div>
       }
       description={
         personal || alone

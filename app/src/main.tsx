@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { settleFromSetup } from "./lib/desktop/from-setup";
 import { installAppErrorReporting } from "./lib/error-reporting";
 import { guardSecondaryClicks } from "./lib/link-clicks";
+import { markNativeShell } from "./lib/native-shell/shell";
 import { markStagingIcons } from "./lib/page-icon";
 import { surviveTranslators } from "./lib/page-translators";
 import { queryClient } from "./query-client";
@@ -30,6 +31,10 @@ guardSecondaryClicks();
 // Opened by OpenBot Desktop's setup: the first paint fades up from the window's ground, and only
 // in the Desktop window (lib/desktop/from-setup.ts).
 settleFromSetup();
+
+// Inside the phone app's native shell: marked for the styles, as index.html did before the first
+// paint (lib/native-shell/shell.ts), and worked out once for the app.
+markNativeShell();
 
 const rootElement = document.getElementById("root");
 
