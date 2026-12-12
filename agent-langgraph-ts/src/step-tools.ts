@@ -29,13 +29,22 @@ type StepState = { messages: BaseMessage[] };
 /**
  * A run's tools from the ones its caller offered: a Bot with tools can read back a result cleared
  * to make room (context-room.ts), answered here unless the caller offered its own.
+ *
+ * `leftOut` are tools waiting behind `search_tools` that this run's model can't be sent marked
+ * deferred (deferred-tools.ts): a key on this engine or a plan's harness. They are left out, the
+ * same on every step, and a search's finds are called through `call_found_tool`.
  */
 export function runTools(
   offered: readonly Tool[],
+  leftOut: ReadonlySet<string> = new Set(),
 ): Pick<RunContext, "tools" | "answersRecall"> {
+  const kept =
+    leftOut.size > 0
+      ? offered.filter((tool) => !leftOut.has(tool.name))
+      : offered;
   return {
-    tools: withRecall(offered),
-    answersRecall: !offered.some((tool) => tool.name === RECALL),
+    tools: withRecall(kept),
+    answersRecall: !kept.some((tool) => tool.name === RECALL),
   };
 }
 
