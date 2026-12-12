@@ -109,6 +109,9 @@ import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import { reasoningOf } from "./reasoning.ts";
 import {
   bindsThinking,
+  boundElsewhere,
+  needsThinkingBinding,
+  recoverThinking,
   refusesThinkingBinding,
   stopThinkingBinding,
 } from "./thinking-binding.ts";
@@ -667,6 +670,13 @@ async function answer(state: StateType, config: RunnableConfig) {
         stopThinkingBinding(run.model);
         continue;
       }
+      // Claude's thinking refused as bound to a different conversation: the conversation recovers
+      // with the control from here on, as Anthropic says to (thinking-binding.ts). Once.
+      if (!bindsThinking(run.model) && boundElsewhere(error)) {
+        run.log.warn(JSON.stringify({ type: "thinking-bound-elsewhere" }));
+        recoverThinking(run.threadId);
+        if (needsThinkingBinding(run.model, true, run.threadId)) continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -892,6 +902,7 @@ export async function runAgent(
       room: startingRoom(input, runClearTrigger(choice, env, starting.window)),
       // The server made room in what it sent (models.ts, context-room.ts).
       serverMadeRoom: !!choice.room,
+      threadId: input.threadId,
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.

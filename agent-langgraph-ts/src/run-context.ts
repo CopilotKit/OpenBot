@@ -95,6 +95,11 @@ export type RunContext = {
    */
   cacheKey?: string | undefined;
   /**
+   * The conversation the run is in, for what a provider's refusal teaches about it (Claude's thinking
+   * bound elsewhere, thinking-binding.ts).
+   */
+  threadId?: string | undefined;
+  /**
    * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
    * always, but for a run the server retries itself (`openbotSendOnce`).
    */

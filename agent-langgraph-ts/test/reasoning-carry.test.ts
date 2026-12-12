@@ -171,17 +171,52 @@ test("Claude: every step's signed thinking goes back, unchanged and in order, on
   );
   assert.equal(carried.length, 3);
 
-  // A block whose prefix changed is dropped, never refused (thinking-binding.ts).
+  // Append-only, as Anthropic recommends: no request needs the binding control (thinking-binding.ts).
   for (const request of requests) {
-    assert.match(
-      String(request.headers["anthropic-beta"]),
+    assert.doesNotMatch(
+      String(request.headers["anthropic-beta"] ?? ""),
       /thinking-binding-controls-2026-08-01/,
     );
-    assert.deepEqual(
+    assert.equal(
       (request.body.thinking as { block_binding?: unknown }).block_binding,
-      { prefix_mismatch_behavior: "drop_block" },
+      undefined,
     );
   }
+});
+
+test("Claude: a block refused as bound to a different conversation recovers with the control, on that step and the conversation's later ones", async () => {
+  const bound = {
+    status: 400,
+    body: {
+      type: "error",
+      error: {
+        type: "invalid_request_error",
+        message:
+          "messages.3.content.0: The block is bound to a different conversation.",
+      },
+    },
+  };
+  const { requests } = await twoTurns(
+    { BOT_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" },
+    "claude-opus-5-5",
+    [
+      { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+      bound,
+      { thinking: [{ thinking: "", signature: "sig-2" }], text: "Rain." },
+      { thinking: [{ thinking: "", signature: "sig-3" }], text: "Dry." },
+    ],
+  );
+  const binds = (index: number) =>
+    (requests[index]?.body.thinking as { block_binding?: unknown })
+      ?.block_binding !== undefined &&
+    /thinking-binding-controls-2026-08-01/.test(
+      String(requests[index]?.headers["anthropic-beta"] ?? ""),
+    );
+  assert.deepEqual(
+    requests.map((_, index) => binds(index)),
+    [false, false, true, true],
+    "none until refused; then the step asked again, and the next turn, with it",
+  );
 });
 
 test("OpenAI Responses: stateless, and every step's encrypted reasoning goes back before its calls, on later steps and the next turn", async () => {
