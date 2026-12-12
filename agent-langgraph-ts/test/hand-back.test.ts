@@ -12,6 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { previewNote } from "../../shared/context-room.ts";
 import { always, fakeProvider, type Recorded } from "./fake-provider.ts";
 import {
   conversation,
@@ -507,8 +508,12 @@ test("A recall_earlier_results the caller offers is handed back like any other c
       conversation().messages as unknown[],
       [{ id: "call_old", name: "lookup", args: { q: "old" } }],
       {
-        call_old:
-          '[This result was cleared to make room in the conversation. Call recall_earlier_results with call_id "call_old" to read it again.]',
+        // The server's note for a result it cleared (shared/context-room.ts).
+        call_old: previewNote({
+          callId: "call_old",
+          tool: "lookup",
+          text: `The old page. ${"row ".repeat(500)}`,
+        }),
       },
     );
     const result = await withEngine({ env }, (base) =>

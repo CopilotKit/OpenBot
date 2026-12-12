@@ -56,11 +56,16 @@ from claude_agent_sdk.types import StreamEvent
 
 from .progress import ProgressLines
 from .replay import (
+    CONTEXT_WINDOW_PROP,
     INTERRUPT_SECONDS,
     RESULT_CHARS,
     as_sent_to_model,
+    clear_trigger_for,
+    context_window_for,
     cut_note,
     finish_regardless,
+    price_cliff_tokens,
+    run_model_id,
     run_replayed_query,
     system_instructions,
 )
@@ -251,6 +256,14 @@ def sends_once(forwarded_props) -> bool:
 # compaction could not help, because a replay is one first prompt and there is no earlier exchange
 # to summarise (fixed upstream in 2.1.269). With this set, the provider's window decides.
 UNKNOWN_MODEL_WINDOW = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
+
+# How full Claude Code lets a query's context get before it compacts (code.claude.com/docs/en/
+# model-config, "Set the auto-compact window"; it compacts about 33,000 short of it, 367,000 on a
+# 400K window). Set to the run's model's price cliff where it has one: Claude Code's own guide for
+# Haiku 5.5, which bills every token of a prompt over 100,000 higher and which it otherwise compacts
+# near 400K, is "set a smaller auto-compact window" ("Haiku 5.5 context window and pricing", read
+# 2026-12-11).
+AUTO_COMPACT_WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 # The largest message the SDK reads from Claude Code, in bytes (`ClaudeAgentOptions.max_buffer_size`).
 #
@@ -469,6 +482,40 @@ def run_model(forwarded_props):
     return model.strip(), effort if effort in SDK_EFFORTS else None
 
 
+def prompt_tokens_of(event):
+    """What a model request came to, from its `message_start` usage: every input token, cached ones
+    included, as the provider bills the request. 0 where it says nothing."""
+    usage = (event.get("message") or {}).get("usage") or {}
+    return sum(
+        value
+        for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        if isinstance(value := usage.get(key), int)
+    )
+
+
+def past_price_cliff(turn, input_data):
+    """Whether a running query's next step could cross its model's price cliff.
+
+    A query keeps the turn's results inside Claude Code, and each result a step brings is added to
+    what its last request sent, with nothing taken away until Claude Code compacts, near 400K on
+    Claude Haiku 5.5 (code.claude.com/docs/en/model-config). Haiku 5.5 bills every token of a
+    prompt over 100,000 at a higher rate (`price_cliffs` in shared/model-call-policy.json). Once the
+    query's last request reached where every engine clears on that model, a step below the cliff
+    (`clear_trigger_for`), the step is answered by a fresh query instead, whose replay keeps under
+    it (`replay_budget`): what Claude Code's own compaction would do there, without a model call.
+    The Claude Code this harness ships doesn't know Haiku 5.5, so the smaller auto-compact window
+    its guide gives for it (`AUTO_COMPACT_WINDOW`) doesn't hold it there yet.
+    """
+    forwarded = input_data.forwarded_props if isinstance(input_data.forwarded_props, dict) else {}
+    model = turn.model or run_model_id(forwarded)
+    cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
+    if not cliff or not turn.prompt_tokens:
+        return False
+    return turn.prompt_tokens >= clear_trigger_for(
+        context_window_for(model, forwarded.get(CONTEXT_WINDOW_PROP)), cliff
+    )
+
+
 @dataclass
 class _ClientBoundary:
     tool_ids: set[str]
@@ -520,6 +567,9 @@ class _Turn:
     # Calls on the model endpoint to a tool the step did not offer, which Claude Code answers
     # itself. See `_not_held`.
     not_held: set[str] = field(default_factory=set)
+    # What the query's latest model request came to, in the provider's own input tokens (its
+    # `message_start` usage, cached tokens included). See `_past_price_cliff`.
+    prompt_tokens: int = 0
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -891,6 +941,14 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         }
         if once:
             options.env[MAX_RETRIES] = "0"
+        # A query keeps a turn's results inside Claude Code, so only its own compaction bounds the
+        # steps after the replay: on a model with a price cliff, it compacts a step below it.
+        cliff = price_cliff_tokens(
+            provider="anthropic",
+            model=chosen[0] if chosen else run_model_id({}),
+        )
+        if cliff:
+            options.env[AUTO_COMPACT_WINDOW] = str(cliff)
         options.max_buffer_size = MESSAGE_BUFFER_BYTES
         if not self._model_only and input_data:
             # The model endpoint gets its instructions in context. A full Bot gets its standing
@@ -1101,6 +1159,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     turn = self._turns.get(thread_id)
                     if turn:
                         turn.settled = False
+                        turn.prompt_tokens = prompt_tokens_of(message.event) or turn.prompt_tokens
                 if isinstance(message, UserMessage) and isinstance(message.content, list):
                     turn = self._turns.get(thread_id)
                     for block in message.content:
@@ -1433,7 +1492,11 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             and bool(input_data.messages)
             and input_data.messages[-1].role == "user"
         )
-        if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
+        if (
+            person_spoke
+            or (turn is not None and past_price_cliff(turn, input_data))
+            or (turn is not None and not await self._hold_step(turn, input_data))
+        ):
             await self.interrupt(thread_id)
             turn = None
         if answer_only and turn is None:
