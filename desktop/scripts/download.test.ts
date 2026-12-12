@@ -82,6 +82,7 @@ async function download(url: string, retries: string) {
       stderr: "pipe",
       env: {
         ...process.env,
+        // Timed on purpose: the stall window is what these test; the server stalls until stopped.
         DOWNLOAD_STALL_SECONDS: "1",
         DOWNLOAD_RETRIES: retries,
       },

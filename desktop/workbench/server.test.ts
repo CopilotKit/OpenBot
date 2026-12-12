@@ -343,7 +343,7 @@ describe("stopAppServer", () => {
   // stops the workbench server, and stopAppServer stops the app server's group.
   test("stops an app server group that outlived the workbench server", async () => {
     const dir = tempDir();
-    const child = Bun.spawn(["sh", "-c", "trap '' TERM; sleep 30 & wait"], {
+    const child = Bun.spawn(["sh", "-c", "trap '' TERM; sleep 600 & wait"], {
       detached: true,
       stdout: "ignore",
       stderr: "ignore",

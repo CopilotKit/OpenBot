@@ -8,7 +8,10 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
-import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  ChannelChat,
+  NEWS_RETRY_DELAYS_MS,
+} from "@/components/channels/channel-chat";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -237,6 +240,8 @@ function mounting(
   snapshot: readonly Message[] = [],
   cachedActivity: ActivityFixture | null = null,
   generativeUi = false,
+  /** False: the conversation list hasn't loaded when the conversation opens, as on a reload. */
+  listed = true,
 ) {
   historyReads = [];
   historyAsked = [];
@@ -249,7 +254,7 @@ function mounting(
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
   ];
   history = read;
-  cacheChannel(channel, cachedActivity);
+  if (listed) cacheChannel(channel, cachedActivity);
   return render(tree(channel, generativeUi));
 }
 async function mounted() {
@@ -1268,19 +1273,75 @@ test("mixed history, exhausted failure, and recovery update the notice without d
   const beforeFailure = historyReads.length;
   history = async () => new NativeResponse("failed", { status: 500 });
   await announce(2);
-  await view.findByText(unavailable, {}, { timeout: 4000 });
-  expect(historyReads.length - beforeFailure).toBe(3);
-  expect(view.queryByText(oneHole)).toBeNull();
+  // What's new couldn't be read, tried again by itself first: said as that, not as history lost.
+  await view.findByRole("button", { name: "Try again" }, { timeout: 12_000 });
+  expect(historyReads.length - beforeFailure).toBe(
+    1 + NEWS_RETRY_DELAYS_MS.length,
+  );
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.getByText(oneHole)).toBeTruthy();
   history = async () => stored([initial, fresh]);
   await announce(3);
-  await waitFor(() => expect(view.queryByText(unavailable)).toBeNull());
-  expect(view.queryByText(oneHole)).toBeNull();
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Try again" })).toBeNull(),
+  );
+  await waitFor(() => expect(view.queryByText(oneHole)).toBeNull());
+  expect(view.queryByText(unavailable)).toBeNull();
   expect(currentAgent().messages.map((message) => message.id)).toEqual([
     "initial",
     "local",
     "fresh",
   ]);
-}, 10000);
+}, 20_000);
+
+/*
+ * A REPLY FROM ANOTHER TAB COMES IN EVEN WHEN THE STORE CAN'T GIVE IT AT FIRST. Found on a
+ * 3,300-message conversation: a reply sent from another tab shows here only through the read of
+ * what's new, the store was busy, the read failed, and the conversation said "Couldn't load earlier
+ * messages" under a working history and never asked again, so the reply never showed. A read of
+ * what's new is tried again by itself, waiting longer each time, as a query is and as Claude Code
+ * retries a dropped request; only when every try fails is it said, in its own words, with Try again.
+ */
+test("a reply sent from another tab comes in by itself when the store fails the first reads of what's new", async () => {
+  const view = await mounted();
+  const before = historyReads.length;
+  let reads = 0;
+  history = async () => {
+    reads += 1;
+    return reads <= 3
+      ? new NativeResponse("busy", { status: 503 })
+      : stored([initial, fresh]);
+  };
+  await announce(1, channel, { text: fresh.content });
+  await view.findByText(fresh.content, {}, { timeout: 12_000 });
+  expect(historyReads.length - before).toBe(4);
+  // Nothing said: the reads tried again by themselves did the job.
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+}, 20_000);
+
+test("a read of what's new that fails every try says so with Try again, and Try again brings the reply in", async () => {
+  const view = await mounted();
+  history = async () => new NativeResponse("busy", { status: 503 });
+  await announce(1, channel, { text: fresh.content });
+  const tryAgain = await view.findByRole(
+    "button",
+    { name: "Try again" },
+    { timeout: 12_000 },
+  );
+  // Over the view, not in the column above the box, where it took room and moved the rows.
+  expect(tryAgain.closest("[data-newer-messages]")).not.toBeNull();
+  expect(tryAgain.closest("[data-slot=message-scroller]")).not.toBeNull();
+  // The history on screen is all there: nothing says it isn't.
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.getByText(initial.content)).toBeTruthy();
+
+  history = async () => stored([initial, fresh]);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(tryAgain);
+  await view.findByText(fresh.content);
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+}, 20_000);
 
 test("a slower refresh cannot replace a newer notice or append obsolete history", async () => {
   const view = await mounted();
@@ -1334,6 +1395,11 @@ test.each(["unavailable", "unreadable", "readable"])(
     const view = mounting(() => old.promise);
     await waitFor(() => expect(historyReads).toHaveLength(1));
     history = async () => stored([fresh, broken]);
+    /*
+     * Once the opening is over, its read still out: what's heard before then is the opening's to
+     * bring in (see the reload test below), and asked for meanwhile it was a second copy of it.
+     */
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3_500)));
     await announce(1);
     await waitFor(() =>
       expect(currentAgent().messages.map((message) => message.id)).toEqual([
@@ -1357,6 +1423,7 @@ test.each(["unavailable", "unreadable", "readable"])(
       "fresh",
     ]);
   },
+  15_000,
 );
 
 test.each([false, true])(
@@ -1572,6 +1639,48 @@ test("a conversation never opened shows nothing of its history before the histor
   // Opened afresh, its history slides in (the contrast to the test above).
   expect(opened.closest(".history-arrive")).not.toBeNull();
 });
+
+/*
+ * A RELOAD OF A LONG CONVERSATION READS ITS HISTORY ONCE, AND SHOWS IT LOADING UNTIL IT IS IN. Found
+ * on a 3,300-message conversation whose store took seconds to answer: the conversation list loaded a
+ * moment after the conversation opened, its Bot's last line was taken for news, and a second read of
+ * the same newest page went out beside the opening's. That read also took the history over from the
+ * opening, which then dropped its loading state with nothing to show: an empty conversation for
+ * seconds, then the history. The list's line is the opening's to bring in, as it is when the list is
+ * there first.
+ */
+test("a reload whose conversation list loads after it opens reads the history once, and shows it loading until it is in", async () => {
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(stored([initial, fresh])), 4_000),
+      ),
+    [],
+    null,
+    false,
+    false,
+  );
+  // The list lands a moment later, with the Bot's last line, as the sidebar's read does.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await act(async () =>
+    cacheChannel(channel, {
+      text: fresh.content,
+      at: "2026-09-09T00:00:00.000Z",
+    }),
+  );
+  // Every moment until the history is in, the conversation says it is loading: never empty.
+  const loading = () =>
+    view.queryByRole("status", { name: "Loading this conversation" });
+  for (let waited = 0; !view.queryByText(fresh.content); waited += 100) {
+    if (waited > 8_000) throw new Error("the history never came in");
+    expect(loading()).not.toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+  expect(loading()).toBeNull();
+  // One read of the history, and none after it for the list's line it already holds.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
+  expect(historyReads).toEqual([channel.threadId]);
+}, 20_000);
 
 /**
  * A conversation opened again reads only what is new: it asks after the message before its newest
