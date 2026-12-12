@@ -855,7 +855,9 @@ def plan_room(
     for at in results:
         if not clear_results or not (must_fit or refused) or not over():
             break
-        if not open_(at) or at in kept:
+        # Past the ceiling, wherever it stands: an earlier turn's answer may sit before the boundary
+        # (see the TypeScript).
+        if not (open_(at) or must_fit) or at in kept:
             continue
         if not refused and at > turn_start:
             continue

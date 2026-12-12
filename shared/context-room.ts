@@ -1074,7 +1074,11 @@ export function planRoom(
   const refused = rule.keepsTurnAnswers === false;
   for (const at of results) {
     if (!clearResults || !(mustFit || refused) || !over()) break;
-    if (!open(at) || kept.has(at)) continue;
+    /*
+     * Past the ceiling, wherever it stands: kept whole through its own turn, an earlier turn's answer
+     * may sit before the boundary later clearings moved past it, and this one batch takes it there.
+     */
+    if (!(open(at) || mustFit) || kept.has(at)) continue;
     if (!refused && at > turnStart) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
