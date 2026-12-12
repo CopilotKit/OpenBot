@@ -17,65 +17,56 @@ import sys
 from pathlib import Path
 
 import httpx
-import httpx2
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
+from model_answers import answering, in_turn, reach_pinned_hosts
 from run_model_key import prompt_cache_key
 from test_model_choice import run, run_body
-from test_progress_reminder import (  # noqa: F401 (`environment` is this module's autouse fixture)
-    environment,
-    responses_answer,
-)
+from test_progress_reminder import environment  # noqa: F401 (this module's autouse fixture)
 from test_provider_boundaries import _write_synthetic_chatgpt_store
 
 STANDING_ROLE = "You are Ledger Bot. Read each record you are asked to, then add them up."
 STEPS = 3
 
 
-def steps_this_turn(body):
-    """The tool results the input carries since the person last spoke."""
-    taken = 0
-    for item in body["input"]:
-        if item.get("role") == "user":
-            taken = 0
-        elif item.get("type") == "function_call_output":
-            taken += 1
-    return taken
+def plan_answers(turns):
+    """The plan's answers for `turns` turns, each STEPS silent calls to `read_record` and then the
+    answer, request after request (aimock, `in_turn`)."""
+    answers = []
+    for turn in range(1, turns + 1):
+        for step in range(1, STEPS + 1):
+            call = {
+                "id": f"call_{turn}_{step}",
+                "name": "read_record",
+                "arguments": json.dumps({"id": f"R{step}"}),
+            }
+            answers.append({"response": {"toolCalls": [call]}})
+        answers.append({"response": {"content": "Done."}})
+    return in_turn(*answers)
 
 
 @pytest.fixture
 def chatgpt(monkeypatch, tmp_path):
-    """A deployment signed in to a ChatGPT plan, and the plan's backend, recording every call."""
+    """A deployment signed in to a ChatGPT plan; the plan's backend is aimock, which the client's
+    requests to chatgpt.com reach from its send. Yields what the backend was sent."""
     auth_file = tmp_path / "chatgpt-auth.json"
     _write_synthetic_chatgpt_store(auth_file)
     monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
-    calls = []
-    model_send = httpx2.AsyncClient.send
     tool_send = httpx.AsyncClient.send
-
-    async def codex(client, request, **kwargs):
-        if request.url.host != "chatgpt.com":
-            return await model_send(client, request, **kwargs)
-        assert request.url.path == "/backend-api/codex/responses"
-        body = json.loads(request.content)
-        calls.append({"headers": dict(request.headers), "body": body})
-        # STEPS silent tool steps a turn, then the answer.
-        taken = steps_this_turn(body)
-        response = responses_answer(body, taken + 1 if taken < STEPS else None, None)
-        response.request = request
-        return response
 
     async def tool(client, request, **kwargs):
         if request.url.host != "openbot.test":
             return await tool_send(client, request, **kwargs)
         return httpx.Response(200, json={"text": "18C and dry"}, request=request)
 
-    monkeypatch.setattr(httpx2.AsyncClient, "send", codex)
-    monkeypatch.setattr(httpx.AsyncClient, "send", tool)
-    return calls
+    # Two turns of one conversation, then one turn of another.
+    with answering(plan_answers(3)) as backend:
+        reach_pinned_hosts(monkeypatch, backend)
+        monkeypatch.setattr(httpx.AsyncClient, "send", tool)
+        yield backend
 
 
 def conversation(content):
@@ -116,12 +107,12 @@ async def test_every_call_of_a_conversation_on_a_plan_is_one_cached_session(chat
         ],
     }
     finished(await run(second))
-    ours = list(chatgpt)
+    ours = chatgpt.requests
     assert len(ours) == 2 * (STEPS + 1), "each turn: its steps, then the answer"
 
     other = conversation("Read record 9.")
     finished(await run(other))
-    theirs = chatgpt[len(ours) :]
+    theirs = chatgpt.requests[len(ours) :]
     assert theirs
 
     key = prompt_cache_key(thread)
