@@ -1,8 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-  type DecisionAnswer,
-  DecisionCard,
-} from "@/components/decisions/decision-card";
+import { DecisionCard } from "@/components/decisions/decision-card";
 import { GalleryFrame } from "@/components/gallery/frame";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { Button } from "@/components/ui/button";
@@ -13,11 +10,7 @@ import type {
 } from "@/lib/copilot/run-paused";
 import {
   PAUSE_ANSWERED,
-  PAUSE_ANSWERED_BEFORE,
-  PAUSE_ANSWERED_BEFORE_LINE,
   PAUSE_ANSWERS,
-  PAUSE_GONE,
-  PAUSE_GONE_LINE,
   PAUSE_HEADINGS,
   PAUSE_NOT_ANSWERED,
   PAUSE_NOT_ANSWERED_LINE,
@@ -45,65 +38,9 @@ import type { Failure } from "@/lib/load-failure";
 /** Where the person's answer stands. `none`: the wait is over with no choice, as when they wrote instead. */
 export type PauseAnswered = PauseChoice | "none";
 
-/**
- * A wait closed by something other than this card's answer, as the Tasks list learns when it answers:
- * answered somewhere else first (with how, when it was a choice), or nothing left to carry on.
- */
-export type PauseSettled =
-  | { kind: "before"; choice: PauseChoice | null }
-  | { kind: "gone" };
-
-/** The folded line the card shows once its wait is over, by how it ended. */
-function answerLine(
-  answered: PauseAnswered | undefined,
-  settled: PauseSettled | undefined,
-): DecisionAnswer | undefined {
-  if (settled?.kind === "gone")
-    return {
-      label: PAUSE_GONE,
-      choice: PAUSE_GONE_LINE,
-      tone: "neutral",
-      unchosen: true,
-    };
-  if (settled?.kind === "before")
-    return settled.choice
-      ? {
-          label: PAUSE_ANSWERED_BEFORE,
-          choice: PAUSE_ANSWERS[settled.choice].label,
-          tone: "neutral",
-        }
-      : {
-          label: PAUSE_ANSWERED_BEFORE,
-          choice: PAUSE_ANSWERED_BEFORE_LINE,
-          tone: "neutral",
-          unchosen: true,
-        };
-  if (answered === "keep_going")
-    return {
-      label: PAUSE_ANSWERED.keep_going,
-      choice: PAUSE_ANSWERS.keep_going.label,
-      tone: "positive",
-    };
-  if (answered === "stop")
-    return {
-      label: PAUSE_ANSWERED.stop,
-      choice: PAUSE_ANSWERS.stop.label,
-      tone: "neutral",
-    };
-  if (answered === "none")
-    return {
-      label: PAUSE_NOT_ANSWERED,
-      choice: PAUSE_NOT_ANSWERED_LINE,
-      tone: "neutral",
-      unchosen: true,
-    };
-  return undefined;
-}
-
 export function RunPausedCard({
   args,
   answered,
-  settled,
   onAnswer,
   sending = false,
   error,
@@ -112,8 +49,6 @@ export function RunPausedCard({
   args: RunPausedArgs;
   /** Set once the wait is over. */
   answered?: PauseAnswered;
-  /** Set when the wait was closed by something other than this card's answer. */
-  settled?: PauseSettled;
   /** Sends the answer; absent while the card can't answer yet. */
   onAnswer?: (choice: PauseChoice) => void;
   sending?: boolean;
@@ -125,13 +60,34 @@ export function RunPausedCard({
   return (
     <section
       aria-label={title}
-      data-answered={settled?.kind ?? answered}
+      data-answered={answered}
       data-reason={args.reason}
       data-slot="run-paused-card"
       data-verdict={args.verdict}
     >
       <DecisionCard
-        answer={answerLine(answered, settled)}
+        answer={
+          answered === "keep_going"
+            ? {
+                label: PAUSE_ANSWERED.keep_going,
+                choice: PAUSE_ANSWERS.keep_going.label,
+                tone: "positive",
+              }
+            : answered === "stop"
+              ? {
+                  label: PAUSE_ANSWERED.stop,
+                  choice: PAUSE_ANSWERS.stop.label,
+                  tone: "neutral",
+                }
+              : answered === "none"
+                ? {
+                    label: PAUSE_NOT_ANSWERED,
+                    choice: PAUSE_NOT_ANSWERED_LINE,
+                    tone: "neutral",
+                    unchosen: true,
+                  }
+                : undefined
+        }
         caption={pausedAfter(args)}
         error={error}
         onSubmit={(value) => onAnswer?.(value as PauseChoice)}

@@ -402,9 +402,6 @@ export function lastRunLine(
    */
   if (checkStopped(run))
     return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
-  // Paused at its limit: its outcome reads running, and it waits on the person's answer.
-  if (run.outcome === "running" && run.pausedRunId)
-    return `Started ${when}. Paused at its limit, waiting for you in Tasks.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;

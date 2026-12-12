@@ -295,11 +295,7 @@ export function DecisionCard({
             ) : null}
             <div className="flex justify-end gap-2 px-4 py-2.5">
               {secondary}
-              <Button
-                aria-busy={submitting || undefined}
-                disabled={!canSend}
-                onClick={send}
-              >
+              <Button disabled={!canSend} onClick={send}>
                 {submitting
                   ? "Sending…"
                   : picked === OTHER

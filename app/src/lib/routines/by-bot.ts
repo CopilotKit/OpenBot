@@ -1,7 +1,6 @@
 import type { AgentProfile } from "@/lib/agents/queries";
 import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
-import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { checkInWhen, type MergedRoutine, routineDoes } from "./merged";
 import { lastRunLabel, lastRunNeedsYou, scheduleWords } from "./words";
 
@@ -35,11 +34,7 @@ export function isRunning(row: MergedRoutine): boolean {
           routine.lastRun !== null && routine.lastRun.status === null,
       );
     case "check-in":
-      // Paused at its limit it reads running, but it waits on the person: said as a warning below.
-      return (
-        row.checkIn.lastStatus === "running" &&
-        !lookWaitsOnYou(row.checkIn.lastRun)
-      );
+      return row.checkIn.lastStatus === "running";
   }
 }
 
@@ -67,7 +62,6 @@ function warning(row: MergedRoutine): string | null {
     case "goal":
       return null;
     case "check-in":
-      if (lookWaitsOnYou(row.checkIn.lastRun)) return "Waiting for you";
       if (row.checkIn.lastStatus === "error") return "Couldn't check last time";
       // OpenBot stopped its last look before the Bot finished: said as a stop, never an error.
       return row.checkIn.lastStatus === STOPPED_STATUS ||

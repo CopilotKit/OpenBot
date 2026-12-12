@@ -5,7 +5,6 @@ import type { TaskListAsk } from "./taskListAsk";
 import type { TaskListBot } from "./taskListBot";
 import type { TaskListEntryKind } from "./taskListEntryKind";
 import type { TaskListLooksDone } from "./taskListLooksDone";
-import type { TaskListPausedRun } from "./taskListPausedRun";
 import type { TaskListSpeed } from "./taskListSpeed";
 import type { TaskListState } from "./taskListState";
 import type { TaskListWaitingOn } from "./taskListWaitingOn";
@@ -17,7 +16,7 @@ export interface TaskListEntry {
   /** The entry's id on the list, stable while it is listed: its kind and its source's id (`item:<id>`, `approval:<id>`, `question:<id>`, `task:<id>`, `handoff:<id>`, `card:<id>`). */
   id: string;
   kind: TaskListEntryKind;
-  /** The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`. */
+  /** The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`. */
   sourceId: string;
   state: TaskListState;
   speed: TaskListSpeed;
@@ -40,7 +39,7 @@ export interface TaskListEntry {
    */
   bots: TaskListBot[];
   /**
-   * The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.
+   * The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.
    * @nullable
    */
   taskId: string | null;
@@ -77,6 +76,4 @@ export interface TaskListEntry {
    * @nullable
    */
   doneAt: string | null;
-  /** On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in. */
-  pausedRun?: TaskListPausedRun | null;
 }

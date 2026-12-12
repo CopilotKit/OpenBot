@@ -26,7 +26,6 @@ import {
   useCheckInsBlocked,
 } from "@/components/suggestions/proactive-panel";
 import { TaskRow } from "@/components/tasks/task-row";
-import { TASKS_TAB } from "@/components/tasks-list/parts";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -89,17 +88,12 @@ const KIND_LABEL: Record<ActivityKind, string> = {
   follow_up: "Follow-up",
 };
 
-/**
- * Where an item opens: its conversation when it has one, otherwise the screen that owns its kind. A
- * run paused at its limit with no conversation (a scheduled check, a Chief of Staff's look) opens the
- * Tasks list, where its card is answered.
- */
+/** Where an item opens: its conversation when it has one, otherwise the screen that owns its kind. */
 function linkFor(item: ActivityItem, agentId: string) {
   if (item.channelId)
     return (
       <Link to="/channel/$channelId" params={{ channelId: item.channelId }} />
     );
-  if (item.pausedRunId) return <Link to={TASKS_TAB as never} />;
   switch (item.kind) {
     case "approval":
     case "question":

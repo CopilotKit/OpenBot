@@ -32,7 +32,6 @@ export function useTaskList(enabled: boolean) {
     inbox,
     items,
     tasks,
-    server,
     error: inbox.error || items.error || tasks.error || undefined,
     refreshes: [inbox.refresh, items.refresh, tasks.refresh, server.refresh],
   };

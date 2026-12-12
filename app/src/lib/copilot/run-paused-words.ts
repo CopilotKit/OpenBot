@@ -33,19 +33,6 @@ export const PAUSE_ANSWERED: Record<PauseChoice, string> = {
   stop: "Stopped",
 };
 
-/**
- * Answered from the Tasks list after it had been answered somewhere else (its card in the
- * conversation, Slack, Teams, another window): the badge, and the line when that answer was a reply
- * typed in the conversation rather than a choice.
- */
-export const PAUSE_ANSWERED_BEFORE = "Already answered";
-export const PAUSE_ANSWERED_BEFORE_LINE =
-  "It was answered in its conversation.";
-
-/** What it was for (its Bot, its check, routine or goal, its conversation) was deleted. */
-export const PAUSE_GONE = "Can't carry on";
-export const PAUSE_GONE_LINE = "What it was working on was deleted.";
-
 /** The wait over with no choice: the person wrote instead, or the turn was stopped. */
 export const PAUSE_NOT_ANSWERED = "Not answered";
 /** Its line, where an answer's would be. */

@@ -33,7 +33,6 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { needsYouSaid } from "@/lib/tasks-list/groups";
-import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { useNeedsYouCount } from "./needs-you-count";
@@ -90,11 +89,9 @@ export function statusLine(
   return [
     !run
       ? "Not looked yet"
-      : lookWaitsOnYou(run)
-        ? "Waiting for you"
-        : run.outcome === "running"
-          ? "Looking now"
-          : `Last looked ${clockTime(run.startedAt, clock)}`,
+      : run.outcome === "running"
+        ? "Looking now"
+        : `Last looked ${clockTime(run.startedAt, clock)}`,
     chief.paused
       ? "Paused"
       : chief.nextSweepAt
@@ -153,8 +150,7 @@ export function useChiefOfStaff() {
 /** Look now and Settings, the header's two actions. */
 function HeaderActions({ chief }: { chief: Configured | null }) {
   const look = useLookNow();
-  // A look paused at its limit waits on the person on the Tasks list; Look now starts a new one.
-  const running = lookRunning(chief?.lastRun);
+  const running = chief?.lastRun?.outcome === "running";
   /*
    * Nothing is said under the buttons: what Look now answers is a toast (`sayLookAnswer`), so the
    * header never moves. A look already running is the look the person wants: pressing opens it in

@@ -3441,12 +3441,6 @@ export const GetBotActivityResponse = zod.object({
       cancellable: zod
         .boolean()
         .describe("A follow-up that can still be cancelled."),
-      pausedRunId: zod
-        .string()
-        .nullish()
-        .describe(
-          "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
-        ),
     }),
   ),
   scheduled: zod.array(
@@ -3485,12 +3479,6 @@ export const GetBotActivityResponse = zod.object({
       cancellable: zod
         .boolean()
         .describe("A follow-up that can still be cancelled."),
-      pausedRunId: zod
-        .string()
-        .nullish()
-        .describe(
-          "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
-        ),
     }),
   ),
   onDemand: zod
@@ -3532,12 +3520,6 @@ export const GetBotActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
-        pausedRunId: zod
-          .string()
-          .nullish()
-          .describe(
-            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
-          ),
       }),
     )
     .describe("Goals that run only when somebody asks."),
@@ -3580,12 +3562,6 @@ export const GetBotActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
-        pausedRunId: zod
-          .string()
-          .nullish()
-          .describe(
-            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
-          ),
       }),
     )
     .max(getBotActivityResponseCompletedMax)
@@ -3686,12 +3662,6 @@ export const ListBotCompletedActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
-        pausedRunId: zod
-          .string()
-          .nullish()
-          .describe(
-            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
-          ),
       }),
     )
     .describe("Finished work, newest first by when it ended, then by id."),

@@ -34,15 +34,6 @@ export const PAUSE_ANSWERED: Record<PauseChoice, string> = {
   stop: "Stopped",
 };
 
-/** Answered on the Tasks tab after it had been answered somewhere else, and the line for a reply typed instead. */
-export const PAUSE_ANSWERED_BEFORE = "Already answered";
-export const PAUSE_ANSWERED_BEFORE_LINE =
-  "It was answered in its conversation.";
-
-/** What it was for was deleted, so it can't carry on. */
-export const PAUSE_GONE = "Can't carry on";
-export const PAUSE_GONE_LINE = "What it was working on was deleted.";
-
 export const PAUSE_ORDER: Record<PauseVerdict, PauseChoice[]> = {
   progressing: ["keep_going", "stop"],
   found: ["stop", "keep_going"],
@@ -53,38 +44,6 @@ export const PAUSE_REPEATED_LABEL = "What it kept doing";
 
 export function isPauseVerdict(value: unknown): value is PauseVerdict {
   return value === "progressing" || value === "found" || value === "looping";
-}
-
-/**
- * What a paused run's entry on the Tasks tab says once the person answered it there (answerPausedRun): their answer,
- * that it was answered already somewhere else (409 PAUSED_RUN_ANSWERED), or that it can't carry on (410). Null for a
- * refusal of any other kind, which is said as the screen's error.
- */
-export type PausedOutcome =
-  | { kind: "taken"; choice: PauseChoice }
-  | { kind: "before" }
-  | { kind: "gone" };
-
-export function pausedOutcomeOf(
-  failure: { status?: number; code?: string } | null,
-  choice: PauseChoice,
-): PausedOutcome | null {
-  if (!failure) return { kind: "taken", choice };
-  if (failure.status === 409 && failure.code === "PAUSED_RUN_ANSWERED")
-    return { kind: "before" };
-  if (failure.status === 410) return { kind: "gone" };
-  return null;
-}
-
-export function pausedOutcomeSaid(outcome: PausedOutcome): string {
-  switch (outcome.kind) {
-    case "taken":
-      return `${PAUSE_ANSWERED[outcome.choice]}.`;
-    case "before":
-      return `${PAUSE_ANSWERED_BEFORE}.`;
-    case "gone":
-      return `${PAUSE_GONE}. ${PAUSE_GONE_LINE}`;
-  }
 }
 
 export function pausedAfter(args: {

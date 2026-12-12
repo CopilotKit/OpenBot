@@ -15,8 +15,6 @@ import {
   decideApproval,
   respondToQuestion,
 } from "../src/api/generated/approvals/approvals";
-import { answerPausedRun } from "../src/api/generated/tasks/tasks";
-import { ApiError } from "../src/api/request";
 import {
   type ApprovalChange,
   approvalCaption,
@@ -53,15 +51,6 @@ import {
 } from "../src/icons";
 import { pushTurnedOn, registerPush } from "../src/notifications";
 import { queries } from "../src/queries";
-import {
-  isPauseVerdict,
-  PAUSE_ANSWERS,
-  PAUSE_ORDER,
-  type PauseChoice,
-  pausedAfter,
-  pausedOutcomeOf,
-  pausedOutcomeSaid,
-} from "../src/run-paused";
 import {
   NOTHING_NEEDS_YOU,
   sectionHeading,
@@ -135,8 +124,6 @@ export default function TasksScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  // What each paused run answered here says, by its id, until the list read again drops it.
-  const [pausedSaid, setPausedSaid] = useState<Record<string, string>>({});
   // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
   const [pushOn, setPushOn] = useState<boolean>();
   const [turningOn, setTurningOn] = useState(false);
@@ -193,34 +180,6 @@ export default function TasksScreen() {
     } finally {
       setBusy("");
     }
-  }
-  /**
-   * Keep going or Stop here for a run paused at its limit (answerPausedRun). Its answer, or that it was answered
-   * already or can't carry on, is said on its entry until the list read again drops it.
-   */
-  async function answerPaused(id: string, choice: PauseChoice) {
-    setBusy(id);
-    setError("");
-    let failure: unknown = null;
-    try {
-      await answerPausedRun(ORGANIZATION_ID, id, { choice });
-    } catch (caught) {
-      failure = caught;
-    }
-    const outcome = pausedOutcomeOf(
-      failure instanceof ApiError ? failure : failure ? {} : null,
-      choice,
-    );
-    if (outcome) {
-      setPausedSaid((said) => ({ ...said, [id]: pausedOutcomeSaid(outcome) }));
-      await tasks.server.refresh();
-    } else
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
-    setBusy("");
   }
   async function respond(id: string) {
     setBusy(id);
@@ -467,84 +426,6 @@ export default function TasksScreen() {
       const said = entry.record;
       const holder = said.bots?.[0];
       const conversationId = said.conversationId;
-      const paused = said.state === "needs_you" ? said.pausedRun : null;
-      if (paused) {
-        // A run nobody was watching, paused at its limit: how far it got, and Keep going and Stop here on the entry,
-        // as an approval's answers are, whether or not it has a conversation to open.
-        const verdict = isPauseVerdict(paused.verdict)
-          ? paused.verdict
-          : "progressing";
-        const outcome = pausedSaid[paused.id];
-        return (
-          <Item
-            first={first}
-            highlighted={said.sourceId === itemId}
-            seed={holder?.avatarSeed || holder?.id || said.sourceId}
-            name={holder?.name ?? "Bot"}
-          >
-            {entry.speed === "now" ? <NowMark /> : null}
-            <Text variant="label">{said.title}</Text>
-            {paused.summary || said.detail ? (
-              <Text tone="muted" className="text-sm leading-5">
-                {paused.summary || said.detail}
-              </Text>
-            ) : null}
-            <Text variant="caption" tone="muted">
-              {[
-                paused.host.title,
-                pausedAfter({
-                  steps: paused.steps,
-                  reason:
-                    paused.reason === "cost_limit"
-                      ? "cost_limit"
-                      : "step_limit",
-                }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            {outcome ? (
-              <Text className="mt-1 text-sm leading-5">{outcome}</Text>
-            ) : (
-              <View className="mt-2 flex-row gap-2">
-                {PAUSE_ORDER[verdict].map((choice, index) => (
-                  <Button
-                    key={choice}
-                    size="sm"
-                    className="flex-1"
-                    variant={index === 0 ? "primary" : "secondary"}
-                    isDisabled={Boolean(busy)}
-                    accessibilityState={{ busy: busy === paused.id }}
-                    onPress={() => {
-                      void answerPaused(paused.id, choice);
-                    }}
-                  >
-                    {PAUSE_ANSWERS[choice].label}
-                  </Button>
-                ))}
-              </View>
-            )}
-            {conversationId ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="self-start"
-                onPress={() =>
-                  router.push({
-                    pathname: "/conversation",
-                    params: {
-                      channelId: conversationId,
-                      ...(holder ? { agentId: holder.id } : {}),
-                    },
-                  })
-                }
-              >
-                Look at it
-              </Button>
-            ) : null}
-          </Item>
-        );
-      }
       return (
         <Item
           first={first}
@@ -607,7 +488,7 @@ export default function TasksScreen() {
         data={rows}
         keyExtractor={(row) => row.key}
         // Typed answers, the decision on its way and a hide waiting redraw the rows they belong to.
-        extraData={`${busy}:${JSON.stringify(answers)}:${JSON.stringify(pausedSaid)}:${bots.updatedAt}:${[...hidden].join(",")}:${doneOpen}`}
+        extraData={`${busy}:${JSON.stringify(answers)}:${bots.updatedAt}:${[...hidden].join(",")}:${doneOpen}`}
         ListHeaderComponent={
           problem || pushOn === false ? (
             <View>

@@ -2559,14 +2559,6 @@ components:
         cancellable:
           type: boolean
           description: A follow-up that can still be cancelled.
-        pausedRunId:
-          type: [string, 'null']
-          description: >-
-            On a run of this Bot's that paused at its limit and waits on the
-            caller to say whether it goes on, the id answerPausedRun takes. It
-            is on the caller's Tasks list too, answered there or in its
-            conversation when `channelId` names one. Null otherwise, and
-            absent from a server that predates it.
     BotActivity:
       type: object
       required: [inProgress, scheduled, onDemand, completed]
