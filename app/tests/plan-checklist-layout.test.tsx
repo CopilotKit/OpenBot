@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -211,13 +212,15 @@ describe.skipIf(!asked)("a Bot's plan in a finished turn", () => {
             try {
               await shoot(page, `plan-${name}`);
               const plans = page.locator('[data-slot="plan"]');
-              expect(await plans.count()).toBe(1);
-              expect(await plans.first().textContent()).toContain(
+              await expectSettled(() => plans.count()).toBe(1);
+              await expectSettled(() => plans.first().textContent()).toContain(
                 EXPECTED[state].count,
               );
-              expect(await stepStates(page)).toEqual(EXPECTED[state].states);
-              expect(
-                await page.evaluate(
+              await expectSettled(() => stepStates(page)).toEqual(
+                EXPECTED[state].states,
+              );
+              await expectSettled(() =>
+                page.evaluate(
                   () => document.documentElement.scrollWidth > innerWidth,
                 ),
               ).toBe(false);
