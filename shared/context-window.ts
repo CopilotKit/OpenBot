@@ -47,10 +47,14 @@ import {
 export const UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000;
 
 /**
- * The most input tokens a run sends on a step before it clears, however large the window:
- * Anthropic's default compaction trigger.
+ * The most input tokens a run sends on a step before it clears, however large the window. HELD AT
+ * 100,000 FOR NOW (12 Dec 2026), the unknown window's trigger, so a thread's growth stays under the
+ * run-shape gate's 100,000 now that the shared table knows most models' windows. 150,000, Anthropic's
+ * default compaction trigger, is the one-line change if it is picked: on the through-gateway long run
+ * (context-room-append-only.test.ts) it rewrites history on 9 and 8 calls of 81 against 15 and 15
+ * here, with a thread growing about 125,000.
  */
-export const MOST_TRIGGER_TOKENS = 150_000;
+export const MOST_TRIGGER_TOKENS = 100_000;
 
 /**
  * Claude Code's `auto` window on a model with a 1M window (code.claude.com, Model configuration).

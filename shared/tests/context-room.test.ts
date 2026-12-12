@@ -805,15 +805,16 @@ describe("the provider's own room", () => {
     const rule = roomRule(MOST_TRIGGER_TOKENS, CONTEXT_ROOM, "clearing");
     expect(rule.clearResults).toBe(false);
     // The provider read its placeholders (about 100 characters) for all but the newest results: its
-    // count of the request before this step, as it reported it, is past the trigger on those alone.
+    // count of the request before this step, as it reported it, is past the trigger on those alone,
+    // and under the ceiling past which the room would clear them itself.
     const before = entries.slice(0, -2);
     const ownChars = before.reduce(
       (sum, entry) =>
         sum + (entry.kind === "result" ? entry.text.length : entry.chars),
       0,
     );
-    const providerSaw =
-      48_000 + (1_999 * 160 + CONTEXT_ROOM.keep_recent_results * 10_000) / 3.4;
+    const providerSaw = rule.trigger + 5_000;
+    expect(providerSaw).toBeLessThan(rule.ceiling - 3_500);
     const plan = planRoom(
       entries,
       withCount(undefined, ownChars, providerSaw),

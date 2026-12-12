@@ -40,8 +40,11 @@ def test_every_runs_invocation_compacts_past_the_token_threshold(monkeypatch):
     runner = agent._create_runner(agent._adk_agent, "openbot", "openbot")
     config = runner.app.events_compaction_config
     assert config is not None
-    # Where every OpenBot engine makes room: gpt-4.1-mini's window is about 1M, so 150,000.
-    assert config.token_threshold == 150_000
+    # Where every OpenBot engine makes room: gpt-4.1-mini's window is about 1M, so the most a run
+    # sends (shared/context-window.ts, held at 100,000 for now).
+    from context_window import MOST_TRIGGER_TOKENS
+
+    assert config.token_threshold == MOST_TRIGGER_TOKENS
     assert config.event_retention_size == 20
     # On a model litellm does not know, where nobody says the window.
     assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
@@ -65,7 +68,10 @@ def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(m
     """Claude, Gemini or Grok through OpenBot's gateway or a router, on the OpenAI wire, is a model
     litellm has no entry for ('openai/claude-sonnet-5-5'), and compacted at the unknown window's
     100,000. The shared table (`windows` in shared/model-call-policy.json) knows each family's
-    window by the id inside any prefix, so each compacts at 150,000. A model nobody names stays."""
+    window by the id inside any prefix, so each compacts at the most a run sends. A model nobody
+    names stays at the unknown window's."""
+    from context_window import MOST_TRIGGER_TOKENS, context_window_for
+
     main = _main(monkeypatch)
     for model_id, base_url in [
         ("openai/claude-sonnet-5-5", f"{GATEWAY}/v1"),
@@ -75,7 +81,8 @@ def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(m
         ("openai/us.anthropic.claude-opus-5-5", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"),
     ]:
         monkeypatch.setenv("OPENAI_BASE_URL", base_url)
-        assert main.compaction_threshold(model_id) == 150_000, model_id
+        assert context_window_for(model_id) is not None, model_id
+        assert main.compaction_threshold(model_id) == MOST_TRIGGER_TOKENS, model_id
     monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
     assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
 

@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import cases from "../fixtures/model-windows.json";
 import {
   clearTriggerFor,
   contextWindowFor,
   MOST_TRIGGER_TOKENS,
 } from "../context-window";
+import cases from "../fixtures/model-windows.json";
 import {
+  familyOf,
   MODEL_CALL_ROUTES,
   MODEL_WINDOWS,
   ROUTE_IDS,
-  familyOf,
   tableWindow,
   windowEntry,
 } from "../model-call-policy";
@@ -29,11 +29,13 @@ describe("a model's window, read from its listing, else the shared table", () =>
       const listed = "listed" in one ? one.listed : undefined;
       const window = contextWindowFor(one.model, listed);
       expect(window ?? null).toBe(one.window);
-      expect(clearTriggerFor(window)).toBe(one.trigger);
+      expect(clearTriggerFor(window)).toBe(
+        one.trigger === "most" ? MOST_TRIGGER_TOKENS : one.trigger,
+      );
     },
   );
 
-  test("gpt-6.1-sol, a Claude 5.5 model, a Gemini model and a Bedrock Claude profile clear at 150,000, not at the unknown window's 100,000", () => {
+  test("gpt-6.1-sol, a Claude 5.5 model, a Gemini model and a Bedrock Claude profile have a known window, so they clear at the most a run sends, not as unknown", () => {
     for (const model of [
       "gpt-6.1-sol",
       "claude-opus-5-5",

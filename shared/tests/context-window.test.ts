@@ -17,13 +17,14 @@ import { MODEL_CALL_ROUTES } from "../model-call-policy";
  * every one of its 384 steps, because the trigger followed the window up to 367,000.
  */
 describe("where a long run clears its old tool results", () => {
-  test("at 150,000 input tokens on any large window, never later", () => {
-    expect(MOST_TRIGGER_TOKENS).toBe(150_000);
+  test("at the most a run sends on any large window, never later", () => {
+    // Held at 100,000 for now; 150,000 (Anthropic's default compaction trigger) is the one-line change.
+    expect(MOST_TRIGGER_TOKENS).toBe(100_000);
     // Opus 5.5, Sonnet 5.5, Gemini: 1M. GPT on a 400K or 1.05M window. A listing's 10M window.
     for (const window of [1_000_000, 1_050_000, 400_000, 272_000, 10_000_000])
-      expect(clearTriggerFor(window)).toBe(150_000);
-    // A 200K window: 150,000 too, below its limit less the turn's room.
-    expect(clearTriggerFor(200_000)).toBe(150_000);
+      expect(clearTriggerFor(window)).toBe(MOST_TRIGGER_TOKENS);
+    // A 200K window: the most too, below its limit less the turn's room.
+    expect(clearTriggerFor(200_000)).toBe(MOST_TRIGGER_TOKENS);
   });
 
   test("earlier on a window too small for that: near its limit, never past half of it", () => {
@@ -90,13 +91,13 @@ describe("no step crosses a model's price cliff", () => {
     ).toBe(100_000);
   });
 
-  test("a Grok call on xAI clears by 150,000 today, and stays under the cliff wherever it moves", () => {
+  test("a Grok call on xAI clears by the most a run sends today, and stays under the cliff wherever it moves", () => {
     const grok = priceCliffTokens({
       baseUrl: "https://api.x.ai/v1",
       model: "grok-4.7",
     });
     expect(grok).toBe(200_000);
-    expect(clearTriggerFor(1_000_000, grok)).toBe(150_000);
+    expect(clearTriggerFor(1_000_000, grok)).toBe(MOST_TRIGGER_TOKENS);
     for (const moved of [100_000, 120_000, 160_000, 180_000, 200_000, 300_000])
       expect(clearTriggerFor(2_000_000, moved) + STEP).toBeLessThanOrEqual(
         moved,
