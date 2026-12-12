@@ -114,6 +114,7 @@ export type RunModel = {
    * it (`native: "clearing"`), so a request is not made room in twice (context-room.ts).
    */
   room?: ForwardedRoom;
+  /**
    * The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts): sent through the
    * model gateway marked `defer_loading`, which the gateway loads each provider's own way.
    */
