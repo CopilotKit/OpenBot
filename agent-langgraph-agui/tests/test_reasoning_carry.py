@@ -28,6 +28,7 @@ from reasoning_contract import (
     WEATHER,
     check_reasoning_carry,
     fake_reasoning_provider,
+    opaque,
     reasoning_environment,
     run_two_turns,
 )
@@ -131,7 +132,7 @@ def test_a_value_from_another_provider_is_never_sent_on(app_for, earlier, now):
     sent = json.dumps(request["body"])
     assert "openbot.reasoning" not in sent
     for mark in ("sig-1", "sig-2", "sig-3", "sig-4", "enc-1", "enc-2", "enc-3", "enc-4"):
-        assert mark not in sent, f"{mark} reached {now}"
+        assert opaque(mark) not in sent, f"{mark} reached {now}"
     if now == "anthropic":
         blocks = [
             block
