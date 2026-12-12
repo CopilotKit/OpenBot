@@ -361,6 +361,44 @@ export function actionsAfterSteps(
   return after;
 }
 
+/**
+ * Where a finished reply's actions are drawn when its turn ends on a card after its last words: by
+ * the card's row id, the id of the reply's last words. The same rule as `actionsAfterSteps`, for a
+ * card: found in dogfooding (11 Dec 2026), "Here's your morning brief." had Copy under it, and the
+ * brief's card under that, so the toolbar sat between a line and the card it introduces. Only a
+ * turn whose rows after its words are all cards drawn in view (not folded into a line of steps).
+ */
+export function actionsAfterCards(
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, string>,
+  folds: TurnWorkFolds,
+): Map<string, string> {
+  const after = new Map<string, string>();
+  for (const id of replies.keys()) {
+    const at = items.findIndex((item) => item.id === id);
+    if (at < 0) continue;
+    let end = at + 1;
+    while (end < items.length) {
+      const item = items[end];
+      if (item && (isPersons(item) || originTurn(item) !== null)) break;
+      end += 1;
+    }
+    if (end - 1 === at) continue;
+    const rest = items.slice(at + 1, end);
+    if (
+      rest.every(
+        (item) =>
+          (item.kind === "tool" || item.kind === "tools") &&
+          !folds.inside.has(item.id),
+      )
+    ) {
+      const last = rest.at(-1);
+      if (last) after.set(last.id, id);
+    }
+  }
+  return after;
+}
+
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */
 export function stepsIn(work: TurnWork): number {
   return work.rows.reduce(

@@ -268,7 +268,6 @@ paths:
   /api/v2/organizations/{organizationId}/computer-actions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computer-actions' }
   /api/v2/organizations/{organizationId}/setup-checklist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist' }
   /api/v2/organizations/{organizationId}/setup-checklist/check: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist~1check' }
-  /api/v2/organizations/{organizationId}/openbot-update: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1openbot-update' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1join-tokens' }
   /api/v2/organizations/{organizationId}/conversations: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations' }
   /api/v2/organizations/{organizationId}/conversations/route: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1route' }
@@ -547,6 +546,9 @@ paths:
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1clear' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins/sign-out: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins~1sign-out' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/console: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1console' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network/{requestId}: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network~1{requestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/open: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1open' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/tabs: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1tabs' }
@@ -1338,7 +1340,6 @@ components:
     ComputerAction: { $ref: './admin-settings.yaml#/components/schemas/ComputerAction' }
     ComputerActionPage: { $ref: './admin-settings.yaml#/components/schemas/ComputerActionPage' }
     SetupChecklist: { $ref: './admin-settings.yaml#/components/schemas/SetupChecklist' }
-    OpenBotUpdate: { $ref: './admin-settings.yaml#/components/schemas/OpenBotUpdate' }
     Problem:
       type: object
       description: >-

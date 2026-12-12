@@ -786,8 +786,6 @@ export * from "./noTrailToReplayResponse";
 export * from "./onboardingResponse";
 export * from "./onboardingStatus";
 export * from "./onOff";
-export * from "./openBotUpdate";
-export * from "./openBotUpdateUnavailableResponse";
 export * from "./organization";
 export * from "./organizationAiSummary";
 export * from "./organizationComputerNotFoundResponse";
