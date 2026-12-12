@@ -21,6 +21,7 @@ import {
   WIDE,
 } from "./answers-at-once-vault-computers";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin → Computers in a real browser, pressing Stop browser, Update computer and a folder's
@@ -141,13 +142,13 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await row(page, SAM)
           .getByRole("button", { name: "Working…" })
           .waitFor();
-        expect(
-          await row(page, PRIYA)
+        await expectSettled(() =>
+          row(page, PRIYA)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(false);
         // Still running until the server says otherwise.
-        expect(await row(page, SAM).innerText()).toContain(
+        await expectSettled(() => row(page, SAM).innerText()).toContain(
           "Browser running since",
         );
         // The server stops it, and the list's read again is held: the row says so on the answer.
@@ -157,12 +158,12 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await row(page, SAM)
           .getByText("No browser running", { exact: false })
           .waitFor();
-        expect(
-          await row(page, SAM)
+        await expectSettled(() =>
+          row(page, SAM)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(true);
-        expect(await row(page, PRIYA).innerText()).toContain(
+        await expectSettled(() => row(page, PRIYA).innerText()).toContain(
           "Browser running since",
         );
         read.release();
@@ -190,7 +191,7 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await row(page, SAM)
           .getByRole("button", { name: "Update computer" })
           .waitFor({ state: "detached" });
-        expect(await row(page, SAM).innerText()).not.toContain(
+        await expectSettled(() => row(page, SAM).innerText()).not.toContain(
           "Update available",
         );
         read.release();
@@ -213,11 +214,11 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await page
           .getByText("Sam Lee's computer is restoring a saved copy right now.")
           .waitFor();
-        expect(await row(page, SAM).innerText()).toContain(
+        await expectSettled(() => row(page, SAM).innerText()).toContain(
           "Browser running since",
         );
-        expect(
-          await row(page, SAM)
+        await expectSettled(() =>
+          row(page, SAM)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(false);
@@ -259,7 +260,9 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           { name: "Receipts", says: "Revoking…", off: true },
         ]);
         // Still there: the folder is the Bot's until the server has revoked it.
-        expect(await page.getByText("Invoices 2026").isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByText("Invoices 2026").isVisible(),
+        ).toBe(true);
         const read = deferred();
         state.read = () => read.promise;
         write.release();
@@ -289,8 +292,8 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await page
           .getByText("OpenBot Desktop is reading that folder right now.")
           .waitFor();
-        expect(
-          await folder(page, "Invoices 2026")
+        await expectSettled(() =>
+          folder(page, "Invoices 2026")
             .getByRole("button", { name: "Revoke" })
             .isDisabled(),
         ).toBe(false);

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
@@ -206,8 +207,10 @@ async function driving(page: Page, name: string, step: string) {
   await shoot(page, step, name);
   // The conversation stays.
   expect(new URL(page.url()).pathname).toBe("/");
-  expect(await page.getByText("The Bot's own page").count()).toBe(0);
-  expect(await page.getByText("Sign in by hand").count()).toBe(0);
+  await expectSettled(() => page.getByText("The Bot's own page").count()).toBe(
+    0,
+  );
+  await expectSettled(() => page.getByText("Sign in by hand").count()).toBe(0);
   return screen;
 }
 
@@ -240,16 +243,16 @@ describe.concurrent.skipIf(!asked)(
                 .waitFor();
               await style(page);
               await shoot(page, "dialog", name);
-              expect(await dialog.getByText(GOOGLE).count()).toBe(1);
+              await expectSettled(() => dialog.getByText(GOOGLE).count()).toBe(
+                1,
+              );
               for (const control of [
                 "Cancel",
                 "Open the Bot's browser",
                 "I've signed in",
               ])
-                expect(
-                  await dialog
-                    .getByRole("button", { name: control })
-                    .isVisible(),
+                await expectSettled(() =>
+                  dialog.getByRole("button", { name: control }).isVisible(),
                 ).toBe(true);
 
               await dialog
@@ -314,7 +317,9 @@ describe.concurrent.skipIf(!asked)(
               await dialog.locator("form").getByRole("alert").waitFor();
               await style(page);
               await shoot(page, "refused", name);
-              expect(await dialog.getByText(REFUSED).count()).toBe(1);
+              await expectSettled(() => dialog.getByText(REFUSED).count()).toBe(
+                1,
+              );
             } finally {
               await page.close();
             }
@@ -344,8 +349,12 @@ describe.concurrent.skipIf(!asked)(
                   .waitFor();
                 // Past the form's own poll of the request, which brings the outcome back.
                 await page.waitForTimeout(3_500);
-                expect(await dialog.getByText(REFUSED).count()).toBe(1);
-                expect(await dialog.getByRole("alert").count()).toBe(1);
+                await expectSettled(() =>
+                  dialog.getByText(REFUSED).count(),
+                ).toBe(1);
+                await expectSettled(() =>
+                  dialog.getByRole("alert").count(),
+                ).toBe(1);
               }
               await style(page);
               await shoot(page, "fresh-refused", name);
@@ -389,9 +398,9 @@ describe.concurrent.skipIf(!asked)(
               const back = screen.getByRole("button", {
                 name: "Back to private sign-in",
               });
-              expect(await back.isVisible()).toBe(true);
-              expect(
-                await screen
+              await expectSettled(() => back.isVisible()).toBe(true);
+              await expectSettled(() =>
+                screen
                   .getByRole("button", { name: "I've signed in" })
                   .isVisible(),
               ).toBe(true);
@@ -403,10 +412,8 @@ describe.concurrent.skipIf(!asked)(
               await dialog.getByLabel("Password").waitFor();
               await style(page);
               await shoot(page, "back-form-again", name);
-              expect(
-                await dialog
-                  .getByRole("button", { name: "I've signed in" })
-                  .count(),
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: "I've signed in" }).count(),
               ).toBe(0);
               expect(await sideways(page)).toBe(false);
 
@@ -437,9 +444,11 @@ describe.concurrent.skipIf(!asked)(
                 .waitFor({ timeout: 15_000 });
               await style(page);
               await shoot(page, "ended", name);
-              expect(await page.getByText("Sign-in ended").count()).toBe(1);
-              expect(
-                await page.getByText("Waiting for you to sign in").count(),
+              await expectSettled(() =>
+                page.getByText("Sign-in ended").count(),
+              ).toBe(1);
+              await expectSettled(() =>
+                page.getByText("Waiting for you to sign in").count(),
               ).toBe(0);
               expect(await sideways(page)).toBe(false);
             } finally {

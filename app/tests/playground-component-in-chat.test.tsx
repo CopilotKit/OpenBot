@@ -7,6 +7,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one
@@ -295,7 +296,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
           "Invoice 1043 2 hours of design review, due Monday.",
         ]);
         const card = page.locator(`[data-component=${INVOICE.name}] iframe`);
-        expect(await card.count()).toBe(1);
+        await expectSettled(() => card.count()).toBe(1);
         expect((await card.boundingBox())?.height ?? 0).toBeGreaterThan(40);
       } finally {
         await page.close();

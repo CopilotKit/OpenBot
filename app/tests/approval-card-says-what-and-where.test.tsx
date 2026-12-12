@@ -7,6 +7,7 @@ import { compile } from "tailwindcss";
 import { approvalInboxResponse } from "./approvals-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An approval card says what the action does and where it goes, and only a click or a key picks an
@@ -364,18 +365,16 @@ describe.skipIf(!asked)("an approval card", () => {
             }
 
             // Nothing was picked by it: the first answer is still the one, and the button says so.
-            expect(
-              await first
-                .getByRole("radio", { name: "Allow once" })
-                .isChecked(),
+            await expectSettled(() =>
+              first.getByRole("radio", { name: "Allow once" }).isChecked(),
             ).toBe(true);
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("radio", { name: "Allow for this conversation" })
                 .isChecked(),
             ).toBe(false);
-            expect(
-              await first.getByRole("button", { name: "Allow once" }).count(),
+            await expectSettled(() =>
+              first.getByRole("button", { name: "Allow once" }).count(),
             ).toBe(1);
             // And nothing looks picked by it: the row under the pointer is painted as the rows
             // nobody has picked, and only the picked row stands out.
@@ -397,8 +396,8 @@ describe.skipIf(!asked)("an approval card", () => {
             await first
               .locator("label", { hasText: "Allow for this conversation" })
               .click();
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("button", { name: "Allow for this conversation" })
                 .count(),
             ).toBe(1);
@@ -406,8 +405,8 @@ describe.skipIf(!asked)("an approval card", () => {
               .getByRole("radio", { name: "Allow for this conversation" })
               .focus();
             await page.keyboard.press("ArrowDown");
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("radio", {
                   name: APPROVAL_CHOICES.allow_always.label,
                 })

@@ -14,6 +14,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Carry on while the server carries a turn on, in a real browser.
@@ -638,9 +639,9 @@ describe.concurrent.skipIf(!asked)(
               const stopped = page.getByTestId("transcript-stopped");
               await stopped.waitFor({ timeout: 15_000 });
               await shoot(page, name("1-cut-off"));
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_CUT_OFF,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_CUT_OFF);
               await stopped
                 .getByRole("button", { name: "Carry on", exact: true })
                 .waitFor();
@@ -658,16 +659,16 @@ describe.concurrent.skipIf(!asked)(
                 .waitFor({ state: "detached", timeout: 5_000 })
                 .catch(() => undefined);
               await shoot(page, name("2-carrying"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
-                0,
-              );
-              expect(
-                await page
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
-              expect(
-                await page.getByRole("log").getAttribute("aria-busy"),
+              await expectSettled(() =>
+                page.getByRole("log").getAttribute("aria-busy"),
               ).toBe("true");
               await fits(page);
 
@@ -704,11 +705,11 @@ describe.concurrent.skipIf(!asked)(
                 .waitFor({ state: "detached", timeout: 5_000 })
                 .catch(() => undefined);
               await shoot(page, name("3-answered"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
-                0,
-              );
-              expect(
-                await page
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
@@ -763,16 +764,16 @@ describe.concurrent.skipIf(!asked)(
                   { timeout: 15_000 },
                 );
               await shoot(page, name("1-gap"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
-                0,
-              );
-              expect(
-                await page
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
-              expect(
-                await page.getByRole("log").getAttribute("aria-busy"),
+              await expectSettled(() =>
+                page.getByRole("log").getAttribute("aria-busy"),
               ).toBe("true");
               await page
                 .getByRole("button", { name: "Stop the Bot" })
@@ -787,11 +788,11 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Stop the Bot" })
                 .waitFor({ state: "detached", timeout: 15_000 });
               await shoot(page, name("2-answered"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
-                0,
-              );
-              expect(
-                await page
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
@@ -828,9 +829,9 @@ describe.concurrent.skipIf(!asked)(
               const stopped = page.getByTestId("transcript-stopped");
               await stopped.waitFor({ timeout: 15_000 });
               await shoot(page, name("1-interrupted"));
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_INTERRUPTED);
               await stopped
                 .getByRole("button", { name: "Carry on", exact: true })
                 .waitFor();
@@ -896,13 +897,15 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Stop the Bot" })
                 .waitFor({ state: "detached", timeout: 15_000 });
               await shoot(page, name("1-answered"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              // One answer: the half the cut-off run drew is not left above the one that was redone.
+              await expectSettled(() => page.getByText(DIED_PART).count()).toBe(
                 0,
               );
-              // One answer: the half the cut-off run drew is not left above the one that was redone.
-              expect(await page.getByText(DIED_PART).count()).toBe(0);
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
@@ -942,15 +945,17 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Stop the Bot" })
                 .waitFor({ state: "detached", timeout: 15_000 });
               await shoot(page, name("1-answered"));
-              expect(await page.getByTestId("transcript-stopped").count()).toBe(
-                0,
-              );
-              expect(
-                await page
+              await expectSettled(() =>
+                page.getByTestId("transcript-stopped").count(),
+              ).toBe(0);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);
-              expect(await page.getByText(DIED_PART).count()).toBe(0);
+              await expectSettled(() => page.getByText(DIED_PART).count()).toBe(
+                0,
+              );
               expect(scene.runs).toHaveLength(1);
               await fits(page);
             } finally {
@@ -997,9 +1002,9 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Allow once" })
                 .waitFor({ timeout: 15_000 });
               await shoot(page, name("1-interrupted"));
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_INTERRUPTED);
 
               // Allowed: the server carries the conversation on, and the Bot has the turn.
               await page.getByRole("button", { name: "Allow once" }).click();
@@ -1019,9 +1024,9 @@ describe.concurrent.skipIf(!asked)(
               // clock: a look for something that may not come, so it stops looking after this long.
               await waiting.waitFor({ timeout: 5_000 }).catch(() => undefined);
               await shoot(page, name("2-queued"));
-              expect(await waiting.count()).toBe(1);
-              expect(
-                await page
+              await expectSettled(() => waiting.count()).toBe(1);
+              await expectSettled(() =>
+                page
                   .getByRole("button", { name: "Carry on", exact: true })
                   .count(),
               ).toBe(0);

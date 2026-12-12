@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The composer's model picker names every model whole, on a phone as on a laptop.
@@ -432,7 +433,7 @@ describe.skipIf(!asked)("the composer's model picker on a phone", () => {
             .getByRole("combobox", { name: /Search models/ })
             .fill("Opus 5.5");
           await models.getByRole("option").first().waitFor();
-          expect(await models.getByRole("option").count()).toBe(1);
+          await expectSettled(() => models.getByRole("option").count()).toBe(1);
           await still(page);
           // Counted scrolled to the last level, as `before` was: the search leaves the column
           // where it was, and where that is depends on the font's line heights.

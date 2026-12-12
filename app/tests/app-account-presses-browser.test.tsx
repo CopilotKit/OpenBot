@@ -25,6 +25,7 @@ import {
   disconnectPreviewResponse,
 } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * THE PERSON'S ACCOUNTS AT AN APP ANSWER A PRESS AT ONCE.
@@ -264,7 +265,7 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           expect(await rowSays(page, SECOND)).toStartWith("Default.");
           await harness.ready(page);
           await harness.shot(page, "make-default-after", engine, theme);
-          expect(await page.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => page.getByRole("alert").count()).toBe(0);
           expect(unanswered).toEqual([]);
         } finally {
           write.release();
@@ -316,10 +317,8 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           await page.getByRole("button", { name: "Disconnect" }).click();
           // Until the server answers, the account is still connected.
           await wait(300);
-          expect(
-            await page
-              .getByRole("button", { name: "Connect", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Connect", exact: true }).count(),
           ).toBe(0);
           write.release();
           // The server has answered; the person's connections are held: the row says so anyway.

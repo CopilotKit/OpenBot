@@ -9,6 +9,7 @@ import { selectedEngines } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The template library, in a real browser, on the whole app (bot-templates-library.fixture.tsx: the
@@ -299,9 +300,9 @@ async function createFromTemplate(page: Page, id: string) {
   await name.waitFor();
   await style(page);
   // New Bot, filled in from the template, and saying which.
-  expect(await name.inputValue()).toBe(template.name);
-  expect(
-    await page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
+  await expectSettled(() => name.inputValue()).toBe(template.name);
+  await expectSettled(() =>
+    page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
   ).toBe(template.instructions);
   await page
     .getByTestId("new-bot-template")
@@ -464,14 +465,16 @@ for (const engine of engines)
           const name = page.getByRole("textbox", { name: "Name" });
           await name.waitFor();
           await style(page);
-          expect(await name.inputValue()).toBe("");
-          expect(
-            await page
-              .getByRole("textbox", { name: /^Instructions/ })
-              .inputValue(),
+          await expectSettled(() => name.inputValue()).toBe("");
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: /^Instructions/ }).inputValue(),
           ).toBe("");
-          expect(await page.getByTestId("new-bot-template").count()).toBe(0);
-          expect(await page.getByText("Start from a template").count()).toBe(0);
+          await expectSettled(() =>
+            page.getByTestId("new-bot-template").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.getByText("Start from a template").count(),
+          ).toBe(0);
           await page.getByRole("button", { name: "Browse templates" }).click();
           await page.waitForURL(`${ORIGIN}/bots/templates`);
           await showing(page, ids(BOT_TEMPLATES));
