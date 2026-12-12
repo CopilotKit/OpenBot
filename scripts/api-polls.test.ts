@@ -14,7 +14,9 @@ describe("GitHub API polls in CI", () => {
   test("no workflow, action or CI script polls GitHub's API more often than every 60 seconds, or without backing off", () => {
     const files = covered(ROOT);
     // The rule reads the files CI runs: the workflows and the scripts.
-    expect(files.some((path) => path.startsWith(".github/workflows/"))).toBe(true);
+    expect(files.some((path) => path.startsWith(".github/workflows/"))).toBe(
+      true,
+    );
     expect(files.some((path) => path.startsWith("scripts/"))).toBe(true);
     expect(
       files.flatMap((path) =>

@@ -82,11 +82,18 @@ export function spendOf(options: {
   const rows = [...byFile]
     .map(([file, n]) => {
       const each = perRun[file]?.rest;
-      return { file, n, each, total: each === undefined ? undefined : each * n };
+      return {
+        file,
+        n,
+        each,
+        total: each === undefined ? undefined : each * n,
+      };
     })
     .sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || b.n - a.n);
   const declared = rows.reduce((sum, row) => sum + (row.total ?? 0), 0);
-  const undeclared = rows.filter((row) => row.each === undefined).map((row) => row.file);
+  const undeclared = rows
+    .filter((row) => row.each === undefined)
+    .map((row) => row.file);
   const measured =
     previous && previous.reset === count.reset
       ? Math.max(0, count.used - previous.used)
@@ -95,7 +102,9 @@ export function spendOf(options: {
   const into = Math.max(1, 60 - Math.ceil((count.reset * 1000 - now) / 60_000));
   const pace = Math.round((count.used * 60) / into);
   const unattributed =
-    measured !== undefined && measured > declared * (1 + UNATTRIBUTED_SHARE) && measured - declared >= 20;
+    measured !== undefined &&
+    measured > declared * (1 + UNATTRIBUTED_SHARE) &&
+    measured - declared >= 20;
   const top = rows
     .filter((row) => row.total)
     .slice(0, 5)
@@ -115,7 +124,8 @@ export function spendOf(options: {
     "| Workflow | Runs | REST a run | REST |",
     "| --- | ---: | ---: | ---: |",
     ...rows.map(
-      (row) => `| ${row.file} | ${row.n} | ${row.each ?? "?"} | ${row.total ?? "?"} |`,
+      (row) =>
+        `| ${row.file} | ${row.n} | ${row.each ?? "?"} | ${row.total ?? "?"} |`,
     ),
     `| **Declared** | ${runs.length} | | **${declared}** |`,
     `| **Measured** | | | **${measured ?? "?"}** |`,

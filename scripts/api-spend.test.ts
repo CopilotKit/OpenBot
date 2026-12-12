@@ -7,7 +7,13 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { carriedFrom, perRunOf, spendOf } from "./api-spend";
-import { type Annotation, carriedIn, NOTE_TITLE, noteFor, sweptTo } from "./ci-sweep";
+import {
+  type Annotation,
+  carriedIn,
+  NOTE_TITLE,
+  noteFor,
+  sweptTo,
+} from "./ci-sweep";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -84,7 +90,10 @@ describe("each tick's API spend", () => {
     expect(carriedIn([note])).toEqual({ used: 3900, reset });
     expect(carriedFrom(message)).toEqual({ used: 3900, reset });
     // A tick from before this change left no count: it still says where it stopped.
-    const old: Annotation = { title: NOTE_TITLE, message: "Swept to 2026-12-12T01:42:00Z." };
+    const old: Annotation = {
+      title: NOTE_TITLE,
+      message: "Swept to 2026-12-12T01:42:00Z.",
+    };
     expect(sweptTo([old])).toBe("2026-12-12T01:42:00Z");
     expect(carriedIn([old])).toBeUndefined();
   });
@@ -92,20 +101,28 @@ describe("each tick's API spend", () => {
 
 describe("every caller declares its cost", () => {
   test("every workflow that hands the Actions token to GitHub's API, itself or through an action, has a `per run` line", () => {
-    const actions = readdirSync(join(ROOT, ".github/actions")).filter((name) => {
-      try {
-        return USES_TOKEN.test(
-          readFileSync(join(ROOT, ".github/actions", name, "action.yml"), "utf8"),
-        );
-      } catch {
-        return false;
-      }
-    });
+    const actions = readdirSync(join(ROOT, ".github/actions")).filter(
+      (name) => {
+        try {
+          return USES_TOKEN.test(
+            readFileSync(
+              join(ROOT, ".github/actions", name, "action.yml"),
+              "utf8",
+            ),
+          );
+        } catch {
+          return false;
+        }
+      },
+    );
     const perRun = perRunOf(ROOT);
     const callers = readdirSync(join(ROOT, ".github/workflows"))
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) => {
-        const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+        const text = readFileSync(
+          join(ROOT, ".github/workflows", file),
+          "utf8",
+        );
         return (
           USES_TOKEN.test(text) ||
           actions.some((name) => text.includes(`.github/actions/${name}`))

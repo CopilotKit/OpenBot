@@ -624,9 +624,7 @@ describe("each tick", () => {
       budgets["ci-sweep per tick, the spend report, per 100 runs created"]
         ?.rest ?? -1,
     );
-    expect(
-      sweep.length - listings.length - report.length,
-    ).toBeLessThanOrEqual(
+    expect(sweep.length - listings.length - report.length).toBeLessThanOrEqual(
       budgets["ci-sweep per tick, finding its window"]?.rest ?? -1,
     );
     expect(listings.length).toBeLessThanOrEqual(

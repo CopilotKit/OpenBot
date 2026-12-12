@@ -38,7 +38,8 @@ const MARK = /(#|\/\/)\s*api poll: \S/;
 export const COVERED =
   /^(\.github\/.+\.ya?ml|\.github\/.+\.(sh|ts)|scripts\/.+\.(sh|ts))$/;
 /** Not CI: tests (they drive fakes with no clock), and this file. */
-export const NOT_COVERED = /(\.test\.ts|\/fake-[\w-]+\.ts|^scripts\/api-polls\.ts)$/;
+export const NOT_COVERED =
+  /(\.test\.ts|\/fake-[\w-]+\.ts|^scripts\/api-polls\.ts)$/;
 
 type Loop = { start: number; end: number; header: string; body: string[] };
 
@@ -62,7 +63,9 @@ function shellSeconds(arg: string, text: string): number | undefined {
   ).exec(text);
   if (set) return Number(set[1]);
   // A workflow step's env: `NAME: "30"`.
-  const env = new RegExp(`^\\s*${name}:\\s*["']?(\\d+)["']?\\s*$`, "m").exec(text);
+  const env = new RegExp(`^\\s*${name}:\\s*["']?(\\d+)["']?\\s*$`, "m").exec(
+    text,
+  );
   return env ? Number(env[1]) : undefined;
 }
 
@@ -82,7 +85,9 @@ function tsMillis(arg: string, text: string): number | undefined {
   if (direct !== undefined) return direct;
   const name = /^([A-Za-z_$][\w$]*)$/.exec(arg.trim())?.[1];
   if (!name) return undefined;
-  const def = new RegExp(`(?:const|let)\\s+${name}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`).exec(text);
+  const def = new RegExp(
+    `(?:const|let)\\s+${name}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`,
+  ).exec(text);
   return def ? literal(def[1] as string) : undefined;
 }
 
@@ -99,10 +104,20 @@ function shellLoops(lines: string[]): Loop[] {
     for (const m of line.matchAll(
       /(?:^\s*|[;&|(]\s*|\b(?:do|then|else)\s+)(while|until|for)\s|(?:^\s*|[;&|]\s*)(done)\b/g,
     )) {
-      if (m[1]) open.push({ start: i, header: raw.trim().replace(/^.*?\b(while|until|for)\s/, "$1 ") });
+      if (m[1])
+        open.push({
+          start: i,
+          header: raw.trim().replace(/^.*?\b(while|until|for)\s/, "$1 "),
+        });
       else {
         const top = open.pop();
-        if (top) loops.push({ start: top.start, end: i, header: top.header, body: lines.slice(top.start, i + 1) });
+        if (top)
+          loops.push({
+            start: top.start,
+            end: i,
+            header: top.header,
+            body: lines.slice(top.start, i + 1),
+          });
       }
     }
   });
@@ -118,7 +133,9 @@ function tsLoops(lines: string[]): Loop[] {
     let depth = 0;
     let seen = false;
     for (let j = i; j < lines.length; j++) {
-      const line = (lines[j] as string).replace(/\/\/.*$/, "").replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "''");
+      const line = (lines[j] as string)
+        .replace(/\/\/.*$/, "")
+        .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "''");
       for (const ch of line) {
         if (ch === "{") {
           depth++;
@@ -126,7 +143,12 @@ function tsLoops(lines: string[]): Loop[] {
         } else if (ch === "}") depth--;
       }
       if (seen && depth <= 0) {
-        loops.push({ start: i, end: j, header: raw.trim(), body: lines.slice(i, j + 1) });
+        loops.push({
+          start: i,
+          end: j,
+          header: raw.trim(),
+          body: lines.slice(i, j + 1),
+        });
         return;
       }
       if (!seen && j > i + 3) return; // a one-line loop with no braces
@@ -136,11 +158,14 @@ function tsLoops(lines: string[]): Loop[] {
 }
 
 const UNBOUNDED_SHELL = /^(while\s+(:|true)\b|until\b)/;
-const UNBOUNDED_TS = /^(while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;\s*;\s*\)|do\s*\{)/;
-const LIST_SHELL = /^(for\s+\w+\s+in\b(?!\s+\$\(seq\b)|while\s+(IFS=\S*\s+)?read\b)/;
+const UNBOUNDED_TS =
+  /^(while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;\s*;\s*\)|do\s*\{)/;
+const LIST_SHELL =
+  /^(for\s+\w+\s+in\b(?!\s+\$\(seq\b)|while\s+(IFS=\S*\s+)?read\b)/;
 const LIST_TS = /^for\s*\(\s*(const|let|var)\s+[^;]+\s+(of|in)\s/;
 /** A loop that walks the pages of one answer. */
-const PAGES = /hasNextPage|endCursor|\bnext_page\b|\bpage\s*(\+\+|\+=)|\bpage=\$\(\(|rel="?next/;
+const PAGES =
+  /hasNextPage|endCursor|\bnext_page\b|\bpage\s*(\+\+|\+=)|\bpage=\$\(\(|rel="?next/;
 /** A wait that grows each turn. */
 const BACKOFF =
   /\w+\s*=\s*\$\(\(\s*\w+\s*\*\s*\d|\*\s*2\s*\*\*|\w+\s*\*=\s*\d|\w+\s*<<=|Math\.min\([^)]*\*\s*\d|\*\s*2\s*\*\*\s*\(?\s*\w+|2\s*\*\*\s*\(?\s*\w+/;
@@ -152,21 +177,36 @@ export function pollProblems(path: string, text: string): string[] {
   const loops = ts ? tsLoops(lines) : shellLoops(lines);
   const problems: string[] = [];
   for (const loop of loops) {
-    const calls = loop.body.some((line) => !comment(line) && API_CALL.test(line));
+    const calls = loop.body.some(
+      (line) => !comment(line) && API_CALL.test(line),
+    );
     if (!calls) continue;
     // An inner loop is judged on its own: only this loop's own lines count for its sleep.
-    const inner = loops.filter((other) => other !== loop && other.start > loop.start && other.end < loop.end);
-    const own = loop.body.filter((_, k) => !inner.some((o) => loop.start + k > o.start && loop.start + k < o.end));
-    const before = lines.slice(Math.max(0, loop.start - 3), loop.start + 1).join("\n");
+    const inner = loops.filter(
+      (other) =>
+        other !== loop && other.start > loop.start && other.end < loop.end,
+    );
+    const own = loop.body.filter(
+      (_, k) =>
+        !inner.some((o) => loop.start + k > o.start && loop.start + k < o.end),
+    );
+    const before = lines
+      .slice(Math.max(0, loop.start - 3), loop.start + 1)
+      .join("\n");
     if (MARK.test(before)) continue;
     const header = loop.header;
     if ((ts ? LIST_TS : LIST_SHELL).test(header)) continue;
     const sleeps = own.flatMap((line) => {
       if (comment(line)) return [];
       if (ts) {
-        return [...line.matchAll(/(?:Bun\.sleep(?:Sync)?|sleep|wait|setTimeout)\(\s*(?:[^,()]*,\s*)?([^(),]+(?:\([^)]*\))?)\s*\)/g)].map(
-          (m) => ({ arg: (m[1] as string).trim(), seconds: (tsMillis(m[1] as string, text) ?? Number.NaN) / 1000 }),
-        );
+        return [
+          ...line.matchAll(
+            /(?:Bun\.sleep(?:Sync)?|sleep|wait|setTimeout)\(\s*(?:[^,()]*,\s*)?([^(),]+(?:\([^)]*\))?)\s*\)/g,
+          ),
+        ].map((m) => ({
+          arg: (m[1] as string).trim(),
+          seconds: (tsMillis(m[1] as string, text) ?? Number.NaN) / 1000,
+        }));
       }
       return [...line.matchAll(/(?:^|[\s;&|(])sleep\s+(\S+)/g)].map((m) => ({
         arg: m[1] as string,

@@ -211,7 +211,9 @@ export type Annotation = { title: string | null; message: string };
 export function sweptTo(annotations: Annotation[]): string | undefined {
   for (const annotation of annotations) {
     if (annotation.title !== NOTE_TITLE) continue;
-    const at = /^Swept to ([^\s;]+?)\.?(?:;.*)?$/.exec(annotation.message.trim())?.[1];
+    const at = /^Swept to ([^\s;]+?)\.?(?:;.*)?$/.exec(
+      annotation.message.trim(),
+    )?.[1];
     if (at && !Number.isNaN(Date.parse(at))) return at;
   }
   return undefined;
