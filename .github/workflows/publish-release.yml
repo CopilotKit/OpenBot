@@ -325,6 +325,8 @@ jobs:
       contents: read
       # To read the CI runs that stand in.
       actions: read
+      # To read the tests set aside (the open flaky-test issues) for `release tests`.
+      issues: read
     outputs:
       full_checks: ${{ steps.decide.outputs.full_checks }}
       mode: ${{ steps.decide.outputs.mode }}
@@ -332,6 +334,8 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
+      # The tests set aside, as JSON, for `release tests`' flaky-tests-quarantine step.
+      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       # The release commit and the history it is compared with: its own first parents, and main's
       # for a release branch. Without file contents, which the decision fetches for the few files it
@@ -393,6 +397,12 @@ jobs:
       - name: The 12-month support window holds on the day this is published
         if: steps.decide.outputs.full_checks == 'false'
         run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
+      # The tests set aside (the open flaky-test issues), read once with one request when the changed
+      # tests run, and handed to `release tests`, whose steps hold no token, as CI's `changes` hands
+      # them to its test jobs (.github/actions/flaky-tests-list).
+      - id: flaky
+        if: steps.decide.outputs.mode == 'tests'
+        uses: $/.github/actions/flaky-tests-list
 
   # The test files the release commit changed from the tree whose CI passed, with every test that
   # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
@@ -421,6 +431,11 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, as `gate` read them, as in CI's `tests (changed files)`
+      # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail this job.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.gate.outputs.flaky_tests }}
       # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
       # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
       # before a test ran (scripts/playwright-apt.test.ts).

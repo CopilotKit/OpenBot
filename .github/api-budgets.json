@@ -58,7 +58,7 @@
     "ci-sweep.yml": { "rest": 25, "graphql": 2 },
     "ci.yml": { "rest": 53, "graphql": 2 },
     "commit-images.yml": { "rest": 1, "graphql": 0 },
-    "date-bomb.yml": { "rest": 3, "graphql": 0 },
+    "date-bomb.yml": { "rest": 4, "graphql": 0 },
     "desktop-build.yml": { "rest": 1, "graphql": 0 },
     "desktop-macos-signing.yml": { "rest": 3, "graphql": 0 },
     "desktop-shell-updates.yml": { "rest": 2, "graphql": 0 },
