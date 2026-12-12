@@ -34,7 +34,9 @@
  *
  * WHAT FAILS (exit 1): a shipped ID that is retired, closed to new users, or missing from its
  * provider's catalogue, anywhere; a default that has any deprecation or shutdown date; a provider
- * with a key whose catalogue could not be read (a blind check must not pass). A model the lock
+ * with a key whose catalogue could not be read (a blind check must not pass), unless the provider
+ * refused the check's own key for that key's limits (out of credit, a daily quota, a rate limit):
+ * that is the provider's, listed under "refused" and never a failure (`refusedTheKey`). A model the lock
  * verifies with a future date is listed as a warning: people may pick it until the date, and the
  * lock refresh refuses it (scripts/model-compat.ts `lock --lifecycle`) the day it is retired.
  * A deprecations page that can't be read or yields no rows fails too, as a catalogue does.
@@ -63,7 +65,8 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENDPOINT_PRESETS } from "../shared/ai-providers";
 import type { LockProvider, ModelLock } from "../shared/model-lock";
-import { fetchWithRetry } from "./fetch-retry";
+import { sortProviderAnswer } from "../shared/model-retry";
+import { fetchWithRetry, type RetryOptions } from "./fetch-retry";
 import {
   cell,
   modelVendor,
@@ -724,7 +727,17 @@ export type Report = {
   notes: string[];
   /** Catalogues that could not be read with a key that was there: the check is blind there. */
   errors: string[];
+  /**
+   * Catalogues the provider would not serve the check's own key for that key's limits (out of
+   * credit, a daily quota, a rate limit): the provider's, so listed and never failed (`refusedTheKey`).
+   */
+  refused: string[];
 };
+
+/** Whether the check fails: a failing row, or a catalogue it could not read for a reason of its own. */
+export function isRed(report: Report): boolean {
+  return report.rows.some(failing) || report.errors.length > 0;
+}
 
 /** Whether a row fails the check: see the header. */
 export function failing(row: Row): boolean {
@@ -818,6 +831,15 @@ export function renderReport(report: Report): string {
       ...table(warned),
       "",
     );
+  if (report.refused.length)
+    lines.push(
+      "### The provider refused the check's own key",
+      "",
+      "The provider's limit on this key, not OpenBot's: these models are unchecked until it serves the key again. Not a failure.",
+      "",
+      ...report.refused.map((line) => `- ${cell(line)}`),
+      "",
+    );
   if (report.notes.length)
     lines.push(
       "### Not checked",
@@ -849,6 +871,9 @@ export function alertLine(report: Report): string {
       ? `Model lifecycle: ${failed.length} shipped model ID${failed.length === 1 ? "" : "s"} retired or going: ${shown}.`
       : "",
     report.errors.length ? `Could not read: ${report.errors.join("; ")}.` : "",
+    report.refused.length
+      ? `Unchecked, the provider's limit on the check's key (not a failure): ${report.refused.join("; ")}.`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -860,23 +885,74 @@ export function alertLine(report: Report): string {
 
 const LISTED = "listed by the provider";
 
-async function getJson(
+/**
+ * Why a provider turned the check's own key away for its account's limits, or undefined when it
+ * did not: out of credit or at its spending limit, its daily quota used up, or rate limited. Sorted
+ * by OpenBot's one reader of a provider's answer (shared/model-retry.ts, tested on real answers).
+ *
+ * That is the provider's day for this key, not a fact about any model OpenBot ships, so it is
+ * reported and never fails the check. On 2026-12-12 xAI's "used all available credits" 403 on the
+ * CI key turned four unrelated pull requests red. A key the provider
+ * won't take at all (401, 403 without a limit) is the check's own setup, and stays an error.
+ */
+export function refusedTheKey(
+  status: number | undefined,
+  text: string,
+): string | undefined {
+  if (status === undefined) return undefined;
+  const sorted = sortProviderAnswer({ status, text });
+  if (sorted.class === "needs_person") {
+    if (sorted.reason === "spend" || sorted.reason === "billing")
+      return "out of credit or at its spending limit";
+    if (sorted.reason === "daily_quota") return "its daily quota is used up";
+    return undefined;
+  }
+  if (sorted.class === "temporary" && sorted.kind === "throttled")
+    return "rate limited";
+  return undefined;
+}
+
+export type Got =
+  | { ok: true; body: unknown }
+  | { ok: false; error: string; refused?: string };
+
+export async function getJson(
   url: string,
   headers: Record<string, string>,
   scrub: (text: string) => string,
-): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
+  retry: RetryOptions = {},
+): Promise<Got> {
   try {
-    const response = await fetchWithRetry(url, { headers });
+    const response = await fetchWithRetry(url, { headers }, retry);
     const text = await response.text();
-    if (!response.ok)
+    if (!response.ok) {
+      const refused = refusedTheKey(response.status, text);
       return {
         ok: false,
         error: scrub(`HTTP ${response.status}: ${text.slice(0, 300)}`),
+        ...(refused ? { refused } : {}),
       };
+    }
     return { ok: true, body: JSON.parse(text) };
   } catch (error) {
     return { ok: false, error: scrub(String(error)) };
   }
+}
+
+/**
+ * A catalogue that could not be read: an error (the check is blind there, and fails), or, when the
+ * provider refused the check's own key for its limits, a line under `refused`, which does not fail.
+ */
+export function blindTo(
+  label: string,
+  got: Extract<Got, { ok: false }>,
+  report: Pick<Report, "errors" | "refused">,
+): void {
+  if (got.refused)
+    report.refused.push(
+      `${label}: the provider refused the check's own key (${got.refused}): ${got.error}`,
+    );
+  else report.errors.push(`${label}: ${got.error}`);
 }
 
 async function countTokens(key: string, id: string): Promise<CountTokens> {
@@ -907,7 +983,7 @@ async function googleListing(
       ok: true;
       models: { name: string; supportedGenerationMethods?: string[] }[];
     }
-  | { ok: false; error: string }
+  | Extract<Got, { ok: false }>
 > {
   const models: { name: string; supportedGenerationMethods?: string[] }[] = [];
   let token = "";
@@ -985,6 +1061,7 @@ export async function run(options: {
       `\`${model}\` (${where}): no provider catalogue checked here serves this name.`,
   );
   const errors: string[] = [];
+  const refused: string[] = [];
   const rows: Row[] = [];
   const byProvider = (provider: LockProvider) =>
     shipped.filter((row) => row.provider === provider);
@@ -1022,7 +1099,7 @@ export async function run(options: {
       scrub,
     );
     if (!got.ok) {
-      errors.push(`${label} model list: ${got.error}`);
+      blindTo(`${label} model list`, got, { errors, refused });
       unknown(byProvider(provider), got.error);
       continue;
     }
@@ -1063,7 +1140,7 @@ export async function run(options: {
       errors,
     );
     if (!listing.ok) {
-      errors.push(`Google model list: ${listing.error}`);
+      blindTo("Google model list", listing, { errors, refused });
       unknown(byProvider("google"), listing.error);
     } else {
       const chat = listing.models
@@ -1112,7 +1189,7 @@ export async function run(options: {
       scrub,
     );
     if (!got.ok) {
-      errors.push(`xAI model list: ${got.error}`);
+      blindTo("xAI model list", got, { errors, refused });
       unknown(byProvider("xai"), got.error);
     } else
       for (const model of byProvider("xai"))
@@ -1134,6 +1211,7 @@ export async function run(options: {
     rows,
     notes,
     errors,
+    refused,
   };
 }
 
@@ -1169,7 +1247,7 @@ if (import.meta.main) {
     );
   if (summary) writeFileSync(summary, `${markdown}\n`);
   else console.log(markdown);
-  const red = report.rows.some(failing) || report.errors.length > 0;
+  const red = isRed(report);
   if (alert) writeFileSync(alert, red ? `${alertLine(report)}\n` : "");
   process.exit(red && !exitZero ? 1 : 0);
 }

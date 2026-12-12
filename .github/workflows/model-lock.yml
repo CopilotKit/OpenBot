@@ -1,30 +1,22 @@
 name: Model lock
 
-# A pull request that changes a harness's model client (its requirements, its package.json or
-# lockfile, its Dockerfile, or the ChatGPT plan's Codex client version) must not break a model the
-# model lock (shared/model-lock.json) says that harness runs: a person set to it would get the
-# provider's refusal on every message. This builds the changed harnesses from the pull request,
-# sends each listed model one request through them (scripts/model-compat.ts), and fails when a
-# model the lock verifies no longer answers. See docs/releasing.md, "Model lock".
+# A change to a harness's model client (its requirements, its package.json or lockfile, its
+# Dockerfile, or the ChatGPT plan's Codex client version) must not break a model the model lock
+# (shared/model-lock.json) says that harness runs: a person set to it would get the provider's
+# refusal on every message. On a push to main this builds the changed harnesses, sends each listed
+# model one request through them (scripts/model-compat.ts), and fails when a model the lock
+# verifies no longer answers; a failure posts one line with the run's link to #staging-alerts the
+# same day. See docs/releasing.md, "Model lock".
 #
-# A fork's pull request is never given the provider keys, so it is skipped. On 2026-12-09 a fork's
-# pull request (#2636) re-pinned CrewAI to a release that drops Gemini's replies, and merged with
-# this check skipped. So the same check runs again on main, with the keys, for the harnesses whose
-# client the push changed, and a failure there posts one line with the run's link to
-# #staging-alerts the same day.
+# Never on a pull request: a live call to a provider spends the CI keys' shared quota and answers
+# for the provider's day, not the change. On 2026-12-11 this ran 107 harness jobs on pull requests,
+# each one request per model through two images, about 5,800 calls to Gemini alone, and used up
+# Google's per-model daily quota (2,000 requests) by the evening. No workflow a pull request starts
+# is given a provider's key (scripts/no-live-provider-on-pull-requests.test.ts). On 2026-12-09 a fork's pull request (#2636), which is never given
+# the keys, merged a CrewAI pin that drops Gemini's replies: this run on main is what saw it.
 on:
-  pull_request:
-    paths:
-      - "agent-*/requirements.in"
-      - "agent-*/requirements.txt"
-      - "agent-*/Dockerfile"
-      - "agent-*/package.json"
-      - "agent-*/bun.lock"
-      - "agent-*/package-lock.json"
-      - "agent-langgraph-agui/src/chatgpt_models.py"
-      - "shared/model-lock.json"
-      - "scripts/model-compat.ts"
-      - ".github/workflows/model-lock.yml"
+  # By hand on a branch whose pin moved, for the results its lock is written from.
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -42,18 +34,18 @@ on:
 permissions: {}
 
 concurrency:
-  group: model-lock-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: model-lock-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   changed:
     name: Harnesses whose client changed
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'CopilotKit/OpenBot'
     # The 16-core pool, not the shared standard one: a lock change starts a job per harness, and on
     # the standard runners they queued behind every other workflow's jobs.
     # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
-    # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
+    # repository variable picks another runner.
+    runs-on: &pool-linux depot-ubuntu-24.04-16
     timeout-minutes: 5
     permissions:
       contents: read
@@ -69,12 +61,18 @@ jobs:
           bun-version: 1.4.5
       - id: list
         env:
-          # A pull request's base and head; on main, the commit before the push and the push's own.
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The commit before the push and the push's own.
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          # Run by hand on a branch (a pin change needs the lock written from its own results):
+          # every harness the lock names.
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            changed="shared/model-lock.json"
+          else
+            changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          fi
           # The harnesses the check runs: the published ones, and every engine the lock names,
           # published yet or not, that has a row in shared/harnesses.json.
           checked=$(bun scripts/model-compat.ts harnesses)
@@ -99,8 +97,6 @@ jobs:
     permissions:
       contents: read
     strategy:
-      # A pull request holds at most 16 of the 16-core pool at once (scripts/runner-class.test.ts).
-      max-parallel: ${{ github.event_name == 'pull_request' && 16 || 256 }}
       fail-fast: false
       matrix:
         harness: ${{ fromJSON(needs.changed.outputs.harnesses) }}
@@ -111,7 +107,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
-      - name: One request per model through this pull request's harness
+      - name: One request per model through this push's harness
         env:
           HARNESS: ${{ matrix.harness }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -140,12 +136,11 @@ jobs:
           code=$?
           cat "$RUNNER_TEMP/guard.md" >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" -ne 0 ]; then
-            echo "::error::A model the lock verifies for $HARNESS no longer answers through this change's client. See the summary."
+            echo "::error::A model the lock verifies for $HARNESS no longer answers through this push's client. See the summary."
           fi
           exit "$code"
 
-  # On main only: a client change that merged without this check (a fork's pull request) and
-  # breaks a verified model is posted the same day.
+  # A client change on main that breaks a verified model is posted the same day.
   alert:
     name: "Post to #staging-alerts"
     needs: [changed, check]

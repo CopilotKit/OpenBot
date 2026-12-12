@@ -40,11 +40,10 @@ const VARIABLES = {
 };
 /**
  * The jobs a draft still runs on the 16-core pool: the unit tests (the shards, or only the tests the
- * change reaches), the build, the lock checks.
+ * change reaches), the build.
  */
 const DRAFT_FAST_SET: Record<string, string[]> = {
   "ci.yml": ["test", "changed-tests", "build"],
-  "model-lock.yml": ["changed", "check"],
 };
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */
 const CALL_INPUTS: Record<string, Record<string, unknown>> = {

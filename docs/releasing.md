@@ -1394,26 +1394,32 @@ the harness is hidden, and a conversation already set to one runs on the default
   still gets an answer. So is a model the provider's own catalogue says is retired or closed to new
   users (Model lifecycle, below): CI's keys are older accounts, which a provider may keep answering
   after it has closed a model to everyone new.
-- **A client bump** is held to the lock: a pull request from this repository that changes a
-  harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
-  the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
-  through it and through the published image, and fails when a model the lock verifies no longer
-  answers through the change's image but still does through the published one. Models the bump
-  newly fixes are added by the next daily refresh. A fork's pull request gets no keys, so the
-  check is skipped there; the same check runs again on `main` for the harnesses each push
-  changed, and a failure posts one line to #staging-alerts.
+- **A client bump** is held to the lock on `main`: a push that changes a harness's
+  `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or the Codex
+  client version runs the **Model lock** workflow, which builds that harness, sends every listed
+  model a request through it and through the published image, fails when a model the lock
+  verifies no longer answers through the new image but still does through the published one, and
+  posts one line to #staging-alerts. Models the bump newly fixes are added by the next daily
+  refresh. It never runs on a pull request: a live call spends the CI keys' shared quota and
+  answers for the provider's day, not the change (on 2026-12-11 pull request runs used up
+  Google's daily quota for a model). `scripts/no-live-provider-on-pull-requests.test.ts`
+  fails on any workflow a pull request starts that hands a model provider's key to a step.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
   `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
-  other clients may hide models that now work. Write it again from the change's own **Model lock**
-  run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+  other clients may hide models that now work. Write it again from a **Model lock** run started by
+  hand on the change's branch (Actions, Model lock, Run workflow), whose results each harness
+  uploads as `model-lock-<harness>`: download them and run `lock`.
 
 ### Model lifecycle
 
 A provider retires models on its own schedule, and an older key may keep getting answers after a
 new person's can't. **Model lifecycle** (`.github/workflows/model-lifecycle-live.yml`) runs
-[`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a pull request that
-changes the lock or a default. It asks each provider's own catalogue about every model ID OpenBot
+[`scripts/model-lifecycle.ts`](../scripts/model-lifecycle.ts) daily, and on a push to `main` that
+changes the lock or a default (never on a pull request; `scripts/retired-model-ids.test.ts` holds a
+pull request to the lock's recorded verdicts). A provider that refuses the check's own key for
+that key's limits (out of credit, a daily quota, a rate limit) is listed as the provider's and
+never fails the check; a key it won't take at all still does. It asks each provider's own catalogue about every model ID OpenBot
 ships (every model the lock verifies, and every default: `shared/model-providers.json`, the named
 address rows in `shared/ai-providers.ts`, the Desktop's learning model, the sign-in model and the
 example Bots):

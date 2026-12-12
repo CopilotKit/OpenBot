@@ -98,7 +98,7 @@ const carriesStop = (file: string) =>
 
 /**
  * Every workflow a pull request's push starts, but an advisory one that carries no stop at all (the
- * model lock, the release note). A workflow whose failure stops the head is always held to it.
+ * release note). A workflow whose failure stops the head is always held to it.
  */
 const ALL_PUSHED = readdirSync(join(ROOT, WORKFLOWS))
   .filter((name) => /\.ya?ml$/.test(name))
@@ -116,11 +116,9 @@ describe("only a required workflow's failure stops a pull request's checks", () 
     for (const file of STOPPING) expect(ALL_PUSHED).toContain(file);
   });
 
-  test("a workflow that carries no stop never stops the head: the model lock, and the release note (which reads the description, not the code)", () => {
+  test("a workflow that carries no stop never stops the head: the release note (which reads the description, not the code)", () => {
     const without = ALL_PUSHED.filter((file) => !carriesStop(file));
-    expect(without).toEqual(
-      expect.arrayContaining(["model-lock.yml", "release-note.yml"]),
-    );
+    expect(without).toEqual(expect.arrayContaining(["release-note.yml"]));
     for (const file of without)
       expect({ file, stops: STOPPING.has(file) }).toEqual({
         file,

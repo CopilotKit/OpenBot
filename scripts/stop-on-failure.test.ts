@@ -90,8 +90,6 @@ const LARGER_RUNNER_WORKFLOWS = [
   `${WORKFLOWS}/desktop-signing.yml`,
   // Upgrades a Desktop install end to end.
   `${WORKFLOWS}/desktop-upgrade.yml`,
-  // Locks each harness's model list, a job per harness.
-  `${WORKFLOWS}/model-lock.yml`,
 ];
 
 describe("stopping at the first failure holds no runner of its own", () => {

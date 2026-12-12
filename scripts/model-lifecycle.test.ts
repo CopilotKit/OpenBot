@@ -6,6 +6,7 @@ import { MODEL_LOCK, replacementOf } from "../shared/model-lock";
 import { retiredByProvider } from "./model-compat";
 import {
   alertLine,
+  blindTo,
   type CountTokens,
   classifyAnthropic,
   classifyGoogle,
@@ -13,6 +14,8 @@ import {
   classifyXai,
   defaultsIn,
   failing,
+  getJson,
+  isRed,
   parseDeprecationTables,
   parseGoogleDeprecations,
   type Report,
@@ -215,6 +218,7 @@ test("the summary and the alert name what failed", () => {
     ],
     notes: [],
     errors: [],
+    refused: [],
   };
   expect(renderReport(report)).toContain("`gemini-2.5-flash`");
   expect(alertLine(report)).toContain("gemini-2.5-flash (retired)");
@@ -496,9 +500,107 @@ test("a deprecations page that can't be read, or no longer parses, is an error: 
       ),
     ).toEqual([]);
     expect(errors).toHaveLength(2);
-    expect(alertLine({ checkedAt: "", rows: [], notes: [], errors })).toContain(
-      "Could not read",
-    );
+    expect(
+      alertLine({ checkedAt: "", rows: [], notes: [], errors, refused: [] }),
+    ).toContain("Could not read");
+  } finally {
+    await server.stop(true);
+  }
+});
+
+/*
+ * What the providers answered the CI keys on 2026-12-11/12, word for word from the runs' logs:
+ * xAI's team out of credit, and Google's per-model daily quota. Neither
+ * says anything about a model OpenBot ships; both turned pull requests red as if the change had.
+ */
+const XAI_OUT_OF_CREDIT =
+  '{"code":"permission-denied","error":"Your team 00000000-0000-0000-0000-000000000000 has either used all available credits or reached its monthly spending limit. To continue making API requests, please purchase more credits or raise your spending limit."}';
+const GOOGLE_DAILY_QUOTA = JSON.stringify({
+  error: {
+    code: 429,
+    message:
+      "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_3_requests, limit: 2000, model: gemini-omni-1.2-flash, description: Generate content requests per day limit exceeded on Tier 3. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 7h16m58.707827184s.",
+    status: "RESOURCE_EXHAUSTED",
+    details: [
+      {
+        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+        violations: [
+          {
+            quotaMetric:
+              "generativelanguage.googleapis.com/generate_content_paid_tier_3_requests",
+            quotaId: "GenerateRequestsPerDayPerProjectPerModel-PaidTier3",
+            quotaDimensions: {
+              location: "global",
+              model: "gemini-omni-1.2-flash",
+            },
+            quotaValue: "2000",
+          },
+        ],
+      },
+    ],
+  },
+});
+
+test("a provider that refuses the check's own key for its limits is the provider's: listed, never red; a key it won't take is still an error", async () => {
+  const answers: Record<string, [number, string]> = {
+    "/xai": [403, XAI_OUT_OF_CREDIT],
+    "/google": [429, GOOGLE_DAILY_QUOTA],
+    "/throttled": [
+      429,
+      '{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization of 50 requests per minute."}}',
+    ],
+    "/wrong-key": [
+      401,
+      '{"error":{"message":"Incorrect API key provided: xai-****. You can obtain an API key from https://console.x.ai.","type":"invalid_request_error","code":"invalid_api_key"}}',
+    ],
+    "/down": [500, '{"error":"internal"}'],
+  };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const [status, body] = answers[new URL(request.url).pathname] ?? [
+        404,
+        "",
+      ];
+      return new Response(body, {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const report: Report = {
+      checkedAt: "2026-12-12",
+      rows: [],
+      notes: [],
+      errors: [],
+      refused: [],
+    };
+    for (const path of Object.keys(answers)) {
+      // The real retry (five tries), without its waits.
+      const got = await getJson(`${base}${path}`, {}, (text) => text, {
+        wait: async () => {},
+      });
+      expect(got.ok).toBe(false);
+      if (!got.ok) blindTo(path, got, report);
+    }
+    expect(report.refused.map((line) => line.split(":")[0])).toEqual([
+      "/xai",
+      "/google",
+      "/throttled",
+    ]);
+    expect(report.errors.map((line) => line.split(":")[0])).toEqual([
+      "/wrong-key",
+      "/down",
+    ]);
+    // The provider's limits alone never fail the check, and the summary still says what went unchecked.
+    const providersOnly = { ...report, errors: [] };
+    expect(isRed(providersOnly)).toBe(false);
+    expect(renderReport(providersOnly)).toContain("/xai");
+    // A key the provider won't take, or a provider that is down, leaves the check blind: red.
+    expect(isRed(report)).toBe(true);
   } finally {
     await server.stop(true);
   }

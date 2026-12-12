@@ -9,10 +9,13 @@ name: Model lifecycle
 # retired, closed to new users, missing, or a default with a shutdown date. See docs/releasing.md,
 # "Model lifecycle".
 #
-# Daily, and on a pull request that changes the lock, the defaults or the check, so a pull request
-# can't ship a retired ID. A daily run that fails posts one line with the run's link to
-# #staging-alerts. A fork's pull request is never given the provider keys, so it is skipped and the
-# daily run covers it once it merges.
+# Daily, and on a push to main that changes the lock, the defaults or the check. A run on main that
+# fails posts one line with the run's link to #staging-alerts. Never on a pull request: the answer is
+# the provider's catalogue today, which a pull request does not change, and a provider that refused
+# the CI key (xAI's "used all available credits", 2026-12-12) turned pull requests red that had
+# nothing to do with it. A pull request is held to the lock's recorded verdicts instead
+# (scripts/retired-model-ids.test.ts refuses a retired ID; scripts/no-live-provider-on-pull-requests.test.ts
+# keeps every live provider call off pull requests).
 on:
   schedule:
     - cron: "23 7 * * *"
@@ -22,7 +25,8 @@ on:
         description: "Post to #staging-alerts if it fails, as the daily run does."
         type: boolean
         default: false
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - "shared/model-lock.json"
       - "shared/model-providers.json"
@@ -38,13 +42,13 @@ on:
 permissions: {}
 
 concurrency:
-  group: model-lifecycle-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: model-lifecycle-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check:
     name: Every shipped model ID is current with its provider
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'CopilotKit/OpenBot'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -94,7 +98,7 @@ jobs:
   alert:
     name: "Post to #staging-alerts"
     needs: check
-    if: failure() && (github.event_name == 'schedule' || inputs.alert)
+    if: failure() && (github.event_name != 'workflow_dispatch' || inputs.alert)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
