@@ -754,6 +754,64 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
+  /*
+   * Found while checking imports (12 Dec): with a Bot open in the panel, narrowing the window to the
+   * sheet and widening it again closed the Bot. A narrow window draws the panels in the sheet
+   * instead, which made them anew and dropped what they held. What the panels hold (the open Bot,
+   * the searches) is kept above the sidebar now (lib/kept-state.tsx), as React's own guide keeps state
+   * a component loses when it moves in the tree.
+   */
+  test("the open Bot and the search stay as they were through a narrow window and back", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        const chief = botItem(page, "Chief of Staff");
+        await botLink(page, "Chief of Staff").click();
+        await chief.getByText("Weekly priorities").waitFor();
+        const search = panel(page).getByRole("searchbox", {
+          name: "Search Bots",
+        });
+        await search.fill("chief");
+        await expectSettled(async () => ({
+          engine,
+          others: await botItem(page, "Knowledge").count(),
+        })).toEqual({ engine, others: 0 });
+
+        // Narrowed: the sidebar is a sheet, shut until the person opens it.
+        await page.setViewportSize({ width: 400, height: 820 });
+        await page
+          .locator('[data-slot="sidebar"][data-mobile="true"]')
+          .waitFor({ state: "detached" });
+        await page
+          .getByRole("button", { name: "Show sidebar" })
+          .filter({ visible: true })
+          .first()
+          .click();
+        await chief.getByText("Weekly priorities").waitFor();
+        await page.keyboard.press("Escape");
+        await page
+          .locator('[data-slot="sidebar"][data-mobile="true"]')
+          .waitFor({ state: "detached" });
+
+        // Wide again: the panel beside the page, as it was left.
+        await page.setViewportSize({ width: 1000, height: 640 });
+        await chief.getByText("Weekly priorities").waitFor();
+        await expectSettled(async () => ({
+          engine,
+          open: await botLink(page, "Chief of Staff").getAttribute(
+            "aria-expanded",
+          ),
+          search: await panel(page)
+            .getByRole("searchbox", { name: "Search Bots" })
+            .inputValue(),
+          others: await botItem(page, "Knowledge").count(),
+        })).toEqual({ engine, open: "true", search: "chief", others: 0 });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   test.skipIf(!videos)(
     "videos of the Bots panel opening, switching and closing Bots, light and dark",
     async () => {
