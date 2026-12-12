@@ -23,6 +23,7 @@
  * `// api poll: <reason>`). Nothing in either repository needs it today.
  *
  * Usage: bun scripts/api-polls.ts [paths...]   (no paths: every tracked file the rule covers)
+ * ci-reads: .github/** scripts/** (every file the rule covers, found by git ls-files)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
