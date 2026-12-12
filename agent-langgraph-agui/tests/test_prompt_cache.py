@@ -32,7 +32,12 @@ from test_progress_updates import (  # noqa: F401 (`environment` is this module'
 )
 
 EPHEMERAL = {"type": "ephemeral"}
-LIVE_KEY = (os.environ.get("OPENBOT_LIVE_ANTHROPIC_KEY") or "").strip()
+# A by-hand check only: CI never reaches a real provider, whatever its environment holds.
+LIVE_KEY = (
+    ""
+    if os.environ.get("CI")
+    else (os.environ.get("OPENBOT_LIVE_ANTHROPIC_KEY") or "").strip()
+)
 
 
 @pytest.fixture(autouse=True)

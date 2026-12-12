@@ -1653,8 +1653,11 @@ describe("OpenBot Mastra progress reminder", () => {
   }, 60_000);
 
   // On Anthropic's own API, with OPENBOT_LIVE_ANTHROPIC_KEY set (a few cents): the second step reads back
-  // the prefix the first wrote.
-  const LIVE_KEY = process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
+  // the prefix the first wrote. A by-hand check only: CI never reaches a real provider, whatever its
+  // environment holds.
+  const LIVE_KEY = process.env.CI
+    ? undefined
+    : process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
   test.skipIf(!LIVE_KEY)(
     "live: the second step of a job reads the first step's prefix back from Anthropic's cache",
     async () => {

@@ -334,7 +334,9 @@ export async function modelGateway(
 
 /** Real providers behind the gateway, when this run asked for them and holds their keys. */
 export function liveUpstreams(): Record<Provider, Upstream> | undefined {
-  if (process.env.OPENBOT_LIVE_PROVIDERS !== "1") return undefined;
+  // A by-hand check only: CI never reaches a real provider, whatever its environment holds.
+  if (process.env.CI || process.env.OPENBOT_LIVE_PROVIDERS !== "1")
+    return undefined;
   const openai = process.env.OPENAI_API_KEY?.trim();
   const anthropic = process.env.ANTHROPIC_API_KEY?.trim();
   if (!openai || !anthropic)

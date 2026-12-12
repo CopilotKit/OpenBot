@@ -17,7 +17,10 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
 
-const KEY = process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
+// A by-hand check only: CI never reaches a real provider, whatever its environment holds.
+const KEY = process.env.CI
+  ? undefined
+  : process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
 const MODEL = "claude-sonnet-5-5";
 
 type Usage = {
