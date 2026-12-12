@@ -329,6 +329,7 @@ for (const engine of engines) {
         // Ameri…" in WebKit on Linux when the column kept the fallback's width).
         const ticks =
           '[data-generative-ui-chat-surface="quarters"] .recharts-yAxis-tick-labels text';
+        // clock: a look for something that may not come, so it stops looking after this long.
         await page
           .waitForFunction(
             (selector) =>

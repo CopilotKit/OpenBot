@@ -725,7 +725,7 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
              * goes on: the first answer is not finished, and the thread's history doesn't hold them.
              */
             // On the turn's line, the Bot's latest words, and among its steps inside it.
-            await page.getByText(POSTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(POSTED).first().waitFor();
             await shoot(page, shot("live", "2-carrying-on"));
             expect(
               scene.requests.find((request) => request.id === "approval-launch")

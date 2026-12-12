@@ -394,7 +394,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             engine,
             WIDE,
           );
-          await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/bots`);
           // What only the Bots page says: whose each Bot is.
           await botsPageSection(page, "Yours").waitFor();
           await botsPageSection(page, "Shared with you").waitFor();
@@ -417,7 +417,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           );
           // And on to Routines: its page, with the panel folded away, as before.
           await stripSection(page, "Routines").click();
-          await page.waitForURL(`${ORIGIN}/routines`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/routines`);
           await botsPanel(page).waitFor({ state: "hidden" });
           expect(
             await page
@@ -475,24 +475,18 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await page
           .locator("main")
           .getByText("New Bot", { exact: true })
-          .click({ timeout: 3_000 });
+          .click();
         const sheet = page.getByRole("dialog");
-        await sheet
-          .getByLabel("Name", { exact: true })
-          .fill("Expense Review", { timeout: 3_000 });
+        await sheet.getByLabel("Name", { exact: true }).fill("Expense Review");
         // Styled for the sheet's own classes, which the page had none of before it opened.
         await style(page);
         await shot(page, "newest-sheet", engine, WIDE);
         listDelayMs = 4_000;
-        await sheet
-          .getByRole("button", { name: "Create Bot" })
-          .click({ timeout: 3_000 });
-        await page.waitForURL(`${ORIGIN}/bots/expense-review`, {
-          timeout: 5_000,
-        });
+        await sheet.getByRole("button", { name: "Create Bot" }).click();
+        await page.waitForURL(`${ORIGIN}/bots/expense-review`);
 
         await stripSection(page, "Bots").click();
-        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/bots`);
         // On top at once, well before the list the server is still answering.
         await page.waitForFunction(
           () =>
@@ -505,7 +499,6 @@ describe.skipIf(!asked)("Bots on the strip", () => {
               ?.querySelector('[data-slot="item-title"]')?.textContent ===
             "Expense Review",
           undefined,
-          { timeout: 1_500 },
         );
         await shot(page, "newest-after", engine, WIDE);
         // Only then did the server answer the lists it was holding.
@@ -597,7 +590,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
               sheetOrPanel.x + sheetOrPanel.width + 0.5,
             );
           await row.click();
-          await page.waitForURL(`${ORIGIN}/channel/q3`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/channel/q3`);
         } finally {
           conversationSearchWords = false;
           await page.close();
@@ -619,7 +612,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         await shot(page, "narrow-pressed", engine, NARROW);
-        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/bots`);
         await sheet.waitFor({ state: "hidden" });
         await botsPageSection(page, "Shared with you").waitFor();
         await shot(page, "narrow-after", engine, NARROW);

@@ -63,11 +63,17 @@ test("the rule, on the shapes it meets", () => {
   expect(at(`await page.waitForURL(url, { timeout: 3_000 });`)).toEqual([
     { ms: 3000, explained: false, probing: false },
   ]);
+  // Behind a name of the file's own, it counts the same.
+  expect(
+    at(
+      `const AT_ONCE_MS = 1_000;\nawait locator.waitFor({ timeout: AT_ONCE_MS });`,
+    ),
+  ).toEqual([{ ms: 1000, explained: false, probing: false }]);
   // As long as the test's, none, or no number: not a clock of its own.
   expect(at(`await locator.waitFor({ timeout: 15_000 });`)).toEqual([]);
   expect(at(`await locator.waitFor({ timeout: 0 });`)).toEqual([]);
   expect(at(`await locator.waitFor({ state: "hidden" });`)).toEqual([]);
-  expect(at(`await locator.waitFor({ timeout: LONG });`)).toEqual([]);
+  expect(at(`await locator.waitFor({ timeout: fromElsewhere });`)).toEqual([]);
   // A look for something that may not come, and one that says why.
   expect(
     at(`await locator.waitFor({ timeout: 2_000 }).catch(() => undefined);`),

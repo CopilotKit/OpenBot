@@ -6,13 +6,15 @@
  * still had most of its own time left. On 12 December artifact-page-fullscreen-browser failed both
  * its attempts that way: Chromium had not settled the page's `requestFullscreen` within its 5 s
  * `waitFor` (job 150441431780). Playwright gives actions and navigations no timeout of their own, so
- * the test's timeout bounds them (https://playwright.dev/docs/test-timeouts), and its guidance is to
- * wait on the event, not on a clock. Our tests run under bun, with playwright-core's 30-second default
- * for a wait and the test's own limit (15 s in CI, `TEST_TIMEOUT_MS`, or the test's own) around it.
+ * the test's timeout bounds them (https://playwright.dev/docs/test-timeouts). So a wait here waits on
+ * what it waits for, with playwright-core's 30-second default for a wait and the test's own limit
+ * (15 s in CI, `TEST_TIMEOUT_MS`, or the test's own) around it.
  *
- * A short clock stays only where it is the point: a test that a press answers within a second, or a
- * look for something that may never come (`.catch`, a `try`, a race). Such a wait says why on a
- * `// clock:` comment above it. scripts/browser-clocks.test.ts fails on any other.
+ * A short clock stays only where it is the point: a named bar a test holds the screen to
+ * (`AT_ONCE_MS`), or a look for something that may never come (caught and let go, or raced). Such a
+ * wait says why on a `// clock:` comment above it. A clock behind a server the test holds with a
+ * deferred promise is not the point: the screen answers before the server whatever the clock.
+ * scripts/browser-clocks.test.ts fails on any other.
  */
 import ts from "typescript";
 
@@ -74,10 +76,6 @@ export type Clock = {
   options: ts.ObjectLiteralExpression;
   call: ts.CallExpression;
 };
-
-function number(node: ts.Expression): number | undefined {
-  return ts.isNumericLiteral(node) ? Number(node.text) : undefined;
-}
 
 /** Whether `node` throws again, outside any function of its own: a catch that only says more. */
 function rethrows(node: ts.Node | undefined): boolean {
@@ -154,6 +152,29 @@ export function shortClocks(file: string, text: string): Clock[] {
     true,
     file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+  // The file's own named numbers (`const AT_ONCE_MS = 1_000`), so a clock behind a name counts too.
+  const named = new Map<string, number>();
+  const collect = (node: ts.Node) => {
+    if (ts.isVariableDeclarationList(node) && node.flags & ts.NodeFlags.Const)
+      for (const declaration of node.declarations)
+        if (
+          ts.isIdentifier(declaration.name) &&
+          declaration.initializer &&
+          ts.isNumericLiteral(declaration.initializer)
+        )
+          named.set(
+            declaration.name.text,
+            Number(declaration.initializer.text),
+          );
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const number = (node: ts.Expression): number | undefined =>
+    ts.isNumericLiteral(node)
+      ? Number(node.text)
+      : ts.isIdentifier(node)
+        ? named.get(node.text)
+        : undefined;
   const clocks: Clock[] = [];
   const visit = (node: ts.Node) => {
     if (

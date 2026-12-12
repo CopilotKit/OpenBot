@@ -239,6 +239,7 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
               .getByRole("button", { name: "Reconnect Gmail" })
               .click();
             // The sign-in is being asked for: the conversation stays, and the card says so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await drawn
               .getByRole("button", { name: "Opening sign-in…" })
               .waitFor({ timeout: 5_000 })
@@ -285,6 +286,7 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
 
             await tile.click();
             // On Notion's page, its sign-in asked for on arrival and saying so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .getByRole("button", { name: "Connecting…" })
               .waitFor({ timeout: 5_000 })
@@ -313,10 +315,8 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await style(page);
             await shoot(page, "app-page", name);
             expect(await sideways(page)).toBe(false);
-            await reconnect.click({ timeout: 5_000 });
-            await page
-              .getByRole("button", { name: "Connecting…" })
-              .waitFor({ timeout: 5_000 });
+            await reconnect.click();
+            await page.getByRole("button", { name: "Connecting…" }).waitFor();
             await style(page);
             await shoot(page, "app-page-connecting", name);
             expect(await appEvents(page, "notion")).toEqual([

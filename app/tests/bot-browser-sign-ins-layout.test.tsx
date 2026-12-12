@@ -235,10 +235,8 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
             await hubspot.click();
             await page
               .locator('[data-site="https://app-na2.hubspot.com"]')
-              .waitFor({ state: "detached", timeout: 10_000 });
-            await page
-              .getByText("Signed out of app-na2.hubspot.com")
-              .waitFor({ timeout: 5_000 });
+              .waitFor({ state: "detached" });
+            await page.getByText("Signed out of app-na2.hubspot.com").waitFor();
             await style(page);
             await shoot(page, "signed-out", name);
             expect(await rows.count()).toBe(2);
@@ -259,7 +257,7 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
             const row = page.locator(
               '[data-site="https://app-na2.hubspot.com"]',
             );
-            await row.getByRole("alert").waitFor({ timeout: 10_000 });
+            await row.getByRole("alert").waitFor();
             await style(page);
             await shoot(page, "refused", name);
             expect(await row.getByText(REFUSED).count()).toBe(1);

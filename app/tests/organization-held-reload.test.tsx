@@ -64,7 +64,7 @@ describe.skipIf(!asked)("reloading while the organization is held", () => {
             await page
               .getByRole("status")
               .filter({ hasText: hold.said })
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             // Shot while it holds, before anything else is asserted.
             await shoot(
               page,
@@ -87,9 +87,7 @@ describe.skipIf(!asked)("reloading while the organization is held", () => {
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
 
             // Nothing pressed: once OpenBot answers again, the page is back.
-            await page
-              .getByText("Northwind check", { exact: true })
-              .waitFor({ timeout: 8_000 });
+            await page.getByText("Northwind check", { exact: true }).waitFor();
             expect(
               await page
                 .getByRole("heading", { name: "Back in a moment" })

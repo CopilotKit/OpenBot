@@ -856,7 +856,6 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
             ?.closest("[data-slot=artifact-tile]")
             ?.textContent?.includes("Launch countdown") ?? false,
         undefined,
-        { timeout: 5_000 },
       );
       expect(await unanswered(page)).toEqual([]);
     } finally {

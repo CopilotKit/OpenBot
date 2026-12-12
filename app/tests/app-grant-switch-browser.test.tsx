@@ -253,7 +253,6 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
                 .querySelector(selector)
                 ?.getAttribute("data-disabled") === null,
             SWITCH,
-            { timeout: 3_000 },
           );
           for (let frame = 0; frame < 20; frame += 1) {
             expect(
@@ -294,7 +293,7 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
                 .querySelector(selector)
                 ?.getAttribute("data-disabled") === null,
             SWITCH,
-            { polling: "raf", timeout: 10_000 },
+            { polling: "raf" },
           )
           .then(() =>
             page.evaluate(() =>

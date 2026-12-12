@@ -248,7 +248,7 @@ function invoiceShows(page: Page, words: string) {
   return page
     .frameLocator(`[data-component=${INVOICE.name}] iframe`)
     .getByText(words)
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** Waits until the Bot's grants have been drawn: the component it is held back from is refused. */
@@ -258,7 +258,7 @@ function grantsDrawn(page: Page) {
       hasText: "not available to this Bot",
     })
     .first()
-    .waitFor({ timeout: 8000 });
+    .waitFor();
 }
 
 /** The refusals the conversation shows, as a person reads them. */
@@ -331,10 +331,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
         }
         const { page } = await open(engine, "light", 1440, "?playground");
         try {
-          await page
-            .frameLocator("iframe")
-            .getByText("Invoice 1043")
-            .waitFor({ timeout: 8000 });
+          await page.frameLocator("iframe").getByText("Invoice 1043").waitFor();
           await styled(page);
           await page.screenshot({
             path: join(shots, `playground-component-preview-${engine}.png`),

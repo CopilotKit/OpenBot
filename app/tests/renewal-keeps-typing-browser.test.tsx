@@ -326,7 +326,6 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
               ) as HTMLInputElement | null
             )?.value === wanted,
           SEARCH,
-          { timeout: 10_000 },
         );
         expect(await search(page).inputValue()).toBe(SEARCH);
         // The page's own state heard it: it searches the members for it again, as it did before.

@@ -55,7 +55,7 @@ async function saidCalmly(
   look: Look,
 ): Promise<void> {
   const alert = page.getByRole("alert").filter({ hasText: UNAVAILABLE });
-  await alert.first().waitFor({ timeout: 8_000 });
+  await alert.first().waitFor();
   await shoot(page, "organization-held", where, engine, look);
   expect({ where, said: await alert.count() }).toEqual({ where, said: 1 });
   const color = await drawnColor(page, UNAVAILABLE);
@@ -138,7 +138,7 @@ describe.skipIf(!asked)(
               .getByRole("alert")
               .filter({ hasText: NOT_FOUND })
               .first()
-              .waitFor({ timeout: 8_000 });
+              .waitFor();
             await shoot(
               page,
               "organization-held",

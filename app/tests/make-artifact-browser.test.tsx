@@ -697,7 +697,7 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
             await shoot(page, name("1-drawn"));
 
             // Each drawn answer has the action, the newest in sight; nothing else has one.
-            await actionIn(page, "budget-surface").waitFor({ timeout: 5_000 });
+            await actionIn(page, "budget-surface").waitFor();
             expect(await actionIn(page, "budget-surface").count()).toBe(1);
             expect(await actionIn(page, "packing-surface").count()).toBe(1);
             expect(await actionIn(page, "sintra-answer").count()).toBe(0);
@@ -725,7 +725,7 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
               })
               .waitFor({ timeout: 15_000 });
             await page.getByText(MADE_SAID).waitFor({ timeout: 15_000 });
-            await page.getByText(ASK).waitFor({ timeout: 5_000 });
+            await page.getByText(ASK).waitFor();
             await shoot(page, name("2-made"));
             expect(scene.runs).toHaveLength(2);
             expect(scene.runs[1]?.messages.at(-1)).toMatchObject({
@@ -865,7 +865,6 @@ describe.skipIf(!asked)(
               .click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("2-card-opened"));
 
@@ -878,7 +877,6 @@ describe.skipIf(!asked)(
             await link.click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("3-link-opened"));
             expect(new URL(page.url()).pathname).toBe(

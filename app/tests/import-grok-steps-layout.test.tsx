@@ -220,9 +220,7 @@ describe.skipIf(!asked)("the Grok and Grok Bot steps", () => {
             expect(await copy.isVisible()).toBe(true);
             if (engine === "chromium") {
               await copy.click();
-              await copy
-                .filter({ hasText: "Copied" })
-                .waitFor({ timeout: 5_000 });
+              await copy.filter({ hasText: "Copied" }).waitFor();
               expect(
                 await page.evaluate(() => navigator.clipboard.readText()),
               ).toBe(GROK_BOT_EXPORT_PROMPT);
