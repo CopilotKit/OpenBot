@@ -43,11 +43,18 @@ READ_RESULT_PART = "read_result_part"
 SUBAGENT_TOOL = "run_subagent"
 
 # Steps never left out, and results the provider's own clearing never clears (see the TypeScript).
+# The tools that read a guide or a skill's instructions: kept whole like an answer (see the TypeScript).
+GUIDE_READS: tuple[str, ...] = (
+    "read_ui_guide",
+    "read_skill",
+    "copilotkit_read_skill_file",
+)
 NEVER_CLEARED: tuple[str, ...] = (
     SEARCH_TOOLS,
     SUBAGENT_TOOL,
     "message_bot",
     "ask_person",
+    *GUIDE_READS,
 )
 # Answers the room clears last: what costs a run or the person's time to get again.
 KEPT_WHOLE: tuple[str, ...] = tuple(

@@ -94,7 +94,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -225,7 +228,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -384,7 +390,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -585,7 +594,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -814,7 +826,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -1071,7 +1086,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -1356,7 +1374,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -1669,7 +1690,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]
@@ -2000,7 +2024,10 @@
               "search_tools",
               "run_subagent",
               "message_bot",
-              "ask_person"
+              "ask_person",
+              "read_ui_guide",
+              "read_skill",
+              "copilotkit_read_skill_file"
             ]
           }
         ]

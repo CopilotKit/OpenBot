@@ -68,12 +68,28 @@ export const IMAGE_TOKENS = 1_600;
  * FOUND IN THE ROOM'S LONG-RUN TEST: kept whole, a 300-step task's sixty searches came to about 50,000
  * tokens that nothing could ever take out.
  */
+/** The tools that read a guide or a skill's instructions: kept whole like an answer ({@link KEPT_WHOLE}). */
+export const GUIDE_READS: readonly string[] = [
+  "read_ui_guide",
+  "read_skill",
+  "copilotkit_read_skill_file",
+];
+
 export const NEVER_CLEARED: readonly string[] = [
   SEARCH_TOOLS,
   // Every answer below too (`KEPT_WHOLE`).
   SUBAGENT_TOOL,
   "message_bot",
   "ask_person",
+  /*
+   * And the guides a Bot reads to know how to do the job in front of it: how to draw an interface,
+   * a skill's instructions. Cleared, they are read again, step after step. FOUND ON CANDIDATE 3
+   * (PX-53): the drawing guide read back 8 times once cleared. Claude Code keeps a skill's
+   * instructions in its context once invoked, and Anthropic's own clearing leaves a tool's results
+   * alone when `exclude_tools` names it (platform.claude.com/docs/en/build-with-claude/context-editing,
+   * read 12 Dec 2026).
+   */
+  ...GUIDE_READS,
 ];
 
 /**
