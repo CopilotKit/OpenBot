@@ -81,6 +81,8 @@ def as_typescript(rule):
         "lowShare": rule.low_share,
         "ceiling": rule.ceiling,
         "nativeLeast": rule.native_least,
+        # Written only where it is False, as the TypeScript's harder rule writes it.
+        **({} if rule.keeps_turn_answers else {"keepsTurnAnswers": False}),
     }
 
 
