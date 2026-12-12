@@ -32,7 +32,7 @@ def provider():
 
 
 def _seen(mock):
-    """Each request the providers received, oldest first, as `(provider, model)`.
+    """Each request the providers received, oldest first, as `(API, model)`.
 
     A model that needs the Responses API (`openai_api` in shared/model_providers.py) reaches it
     through `OpenAIChatClient`; every other model, an OpenAI-compatible endpoint's included, reaches
@@ -44,11 +44,14 @@ def _seen(mock):
         route = entry["path"].split("?")[0]
         body = entry.get("requestBody") or entry.get("body") or {}
         if route.endswith("/v1/messages"):
-            seen.append(("anthropic", body.get("model")))
-        elif route.endswith(("/chat/completions", "/responses")):
-            seen.append(("openai", body.get("model")))
+            api = "anthropic"
+        elif route.endswith("/chat/completions"):
+            api = "openai-chat"
+        elif route.endswith("/responses"):
+            api = "openai-responses"
         else:
-            seen.append((route, body.get("model")))
+            api = route
+        seen.append((api, body.get("model")))
     return seen
 
 
@@ -88,7 +91,7 @@ CHOICES = {
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", "local-model"),
+        ("openai-chat", "local-model"),
     ),
     "an OpenAI key": (
         lambda base: {
@@ -98,7 +101,7 @@ CHOICES = {
             "OPENAI_BASE_URL": f"{base}/v1",
             "ANTHROPIC_API_KEY": "",
         },
-        ("openai", "gpt-5.5"),
+        ("openai-responses", "gpt-5.5"),
     ),
 }
 
@@ -187,7 +190,7 @@ def test_an_openai_key_uses_the_official_endpoint_when_compose_sets_a_blank_url(
         provider_seen = _seen(mock)
 
     assert seen == [("https", "api.openai.com", "/v1/responses", "Bearer test-key")]
-    assert provider_seen == [("openai", "gpt-5.5")]
+    assert provider_seen == [("openai-responses", "gpt-5.5")]
     assert response.status_code == 200
     assert '"RUN_FINISHED"' in response.text
     assert '"RUN_ERROR"' not in response.text
