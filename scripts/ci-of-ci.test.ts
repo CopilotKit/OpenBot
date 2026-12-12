@@ -62,9 +62,11 @@ describe("the CI-of-CI set is derived from what each test reads", () => {
 
   test("this repository's set holds the tests outside scripts/ that read CI, and the workflow guards", () => {
     const set = ciOfCi(ROOT);
+    // app/tests/browser-engines.test.ts read ci.yml's cross-browser list until the lists were found
+    // in the tree (scripts/browser-files.ts); scripts/browser-files.test.ts holds that list now.
     for (const file of [
-      "app/tests/browser-engines.test.ts",
       "desktop/scripts/signing-workflows.test.ts",
+      "scripts/browser-files.test.ts",
       "scripts/runner-class.test.ts",
       "scripts/ci-budgets.test.ts",
       "scripts/workflow-concurrency.test.ts",
@@ -380,6 +382,20 @@ describe("`run` checks the format, lint and types of what changed", () => {
     checks(root, "base");
     expect(snapshot()).toBe(before);
     expect(before).toBe("");
+  });
+
+  // A run stopped part way left its type-check config at the root, and the next run failed on it as a
+  // changed, unformatted file (11 December 2026).
+  test("a type-check config left behind by a stopped run is not part of the change", () => {
+    const root = change(
+      { "package.json": JSON.stringify({ name: "repo" }) },
+      { "scripts/clean.ts": "export const a = 1;\n" },
+    );
+    writeFileSync(
+      join(root, "tsconfig.ci-of-ci.json"),
+      '{"extends":"x","files":["/a.ts"],"include":[]}',
+    );
+    expect(failed(checks(root, "base"))).toEqual([]);
   });
 });
 

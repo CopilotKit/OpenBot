@@ -53,6 +53,12 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import {
+  type BrowserJob,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  browserJobOf,
+  discoveryLine,
+} from "./browser-files";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
@@ -838,7 +844,7 @@ export function narrowPullRequest(
       reasons.push(
         `Fast path: the real-browser jobs run whole, ${appWhole} is a module no test reaches but the app loads.`,
       );
-    } else if (webkitList.size === 0) {
+    } else if (!webkitList.known) {
       reasons.push(
         "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
       );
@@ -1080,7 +1086,7 @@ function decideSuite(
     browser: boolean,
     fullJob = false,
     forceWebKit = false,
-    covered?: Set<string>,
+    covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
     const named = changes
@@ -1184,17 +1190,24 @@ const BROWSER_JOBS: Record<string, string[]> = {
   app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
-/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+/** Whether a full browser job runs a file, by its path from the repository root. */
+type BrowserCoverage = {
+  has: (file: string) => boolean;
+  /** False when no job's list could be read: then nothing is proven covered. */
+  known: boolean;
+};
+
+/**
+ * Only full lists in the current browser jobs prove file coverage: a literal array, or the one
+ * discovery line (scripts/browser-files.ts, discoveryLine), whose files are worked out here with the
+ * same function on this checkout, the tree the job runs. Unknown is no proof.
+ */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = [
-    "app-browser",
-    "app-browser-webkit",
-    "app-browser-soak",
-    "app-browser-desktop",
-  ],
-): Set<string> {
+  jobs: readonly string[] = BROWSER_JOB_IDS,
+): BrowserCoverage {
   const files = new Set<string>();
+  const discovered = new Set<string>();
   try {
     const workflow = Bun.YAML.parse(
       deps.read(".github/workflows/ci.yml") ?? "",
@@ -1206,7 +1219,11 @@ function fullBrowserFiles(
           if?: unknown;
           strategy?: { matrix?: Record<string, unknown> };
           env?: Record<string, unknown>;
-          steps?: { run?: string; if?: unknown }[];
+          steps?: {
+            run?: string;
+            if?: unknown;
+            "working-directory"?: unknown;
+          }[];
         }
       >;
     } | null;
@@ -1280,8 +1297,25 @@ function fullBrowserFiles(
           })
         )
           continue;
-        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+        const assignments = (
+          run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []
+        ).length;
+        const reads = run
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /\b(?:mapfile|readarray|unset)\b/.test(line));
+        // Read from the tree, by exactly the job's own discovery line from the repository root.
+        if (
+          assignments === 0 &&
+          reads.length === 1 &&
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          reads[0] === discoveryLine(id as BrowserJob) &&
+          step["working-directory"] === undefined
+        ) {
+          discovered.add(id);
           continue;
+        }
+        if (assignments !== 1 || reads.length > 0) continue;
         const body = run.match(
           /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
         )?.[1];
@@ -1304,10 +1338,16 @@ function fullBrowserFiles(
         for (const path of paths) files.add(`${root}${path}`);
       }
     }
-    return files;
+    return {
+      has: (file) =>
+        files.has(file) ||
+        (discovered.size > 0 &&
+          discovered.has(browserJobOf(file, deps.read) ?? "")),
+      known: files.size > 0 || discovered.size > 0,
+    };
   } catch {
     // An unreadable or unrecognised manifest must leave every changed browser file owed.
-    return new Set();
+    return { has: () => false, known: false };
   }
 }
 
