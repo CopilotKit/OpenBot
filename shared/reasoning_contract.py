@@ -468,6 +468,16 @@ def sent_back(request: dict[str, Any]) -> list[str]:
     return []
 
 
+def unmarked(value: Any) -> Any:
+    """`value` without its cache marks (`cache_control`): they say where to cache, and are not
+    content the prefix check or the prompt cache compares."""
+    if isinstance(value, list):
+        return [unmarked(item) for item in value]
+    if isinstance(value, dict):
+        return {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+    return value
+
+
 def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any]:
     """Every step's reasoning goes back, unchanged and in order, on later steps and the next turn,
     and the thread holds it the AG-UI way, on each step's message.
@@ -491,6 +501,17 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
         [f"{mark}-1", f"{mark}-2"],
         [f"{mark}-1", f"{mark}-2", f"{mark}-3"],
     ], [sent_back(r) for r in requests]
+    # Every later request repeats the one before it as it was sent, and adds to its end: the
+    # thinking carried is bound to what came before it (Anthropic's prefix check), and the prompt
+    # cache keys on the same prefix on every provider. Cache marks say where to cache, not content.
+    history = "messages" if family == "anthropic" else "input"
+    for earlier, later in zip(requests, requests[1:]):
+        before = unmarked(earlier["body"].get(history) or [])
+        assert unmarked(later["body"].get(history) or [])[: len(before)] == before, (
+            f"{later['path']} changed the {history} it repeats",
+            before,
+            later["body"].get(history),
+        )
     if family == "anthropic":
         # Sent back on the conversation it was made in: none of it dropped as a changed one's.
         assert [r.get("dropped") for r in requests if r.get("dropped")] == [], [r.get("dropped") for r in requests]
