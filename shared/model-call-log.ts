@@ -28,6 +28,12 @@ export type ModelCallFailure = {
   readonly requestId?: string;
   /** The refusal's category, where the provider declined (`refusalInError`). */
   readonly refusal?: string;
+  /** Which try at the call this was (1 is the first), where it was sent again after a refusal. */
+  readonly attempt?: number;
+  /** How many reasoning items carried from earlier steps the request sent, for the provider's support. */
+  readonly reasoningItems?: number;
+  /** How many of those repeat one sent before in the same request (`carriedReasoning`). */
+  readonly duplicateReasoningItems?: number;
   readonly route?: string;
   readonly provider?: string;
   readonly run?: string;
