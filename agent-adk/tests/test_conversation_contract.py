@@ -12,9 +12,7 @@ import json
 import sys
 import time
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 from types import SimpleNamespace
 
 import httpx
@@ -22,7 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from harness_contract import (
+from aimock import aimock  # noqa: E402
+from harness_contract import (  # noqa: E402
     check_prompt_cache_key,
     BOT,
     EARLIER_QUESTION,
@@ -322,62 +321,52 @@ TOOL_TRIGGER = "CONTRACT_CALL_THE_TOOL_adk"
 ANSWERED_ELSEWHERE = "CONTRACT_ANSWERED_ELSEWHERE_adk"
 
 
+class _Bodies:
+    """Every request body the model received, oldest first, read from aimock's journal each time
+    it is looked at."""
+
+    def __init__(self, mock):
+        self._mock = mock
+
+    def _all(self):
+        return [entry.get("requestBody") or entry.get("body") or {} for entry in self._mock.journal()]
+
+    def __len__(self):
+        return len(self._all())
+
+    def __bool__(self):
+        return bool(self._all())
+
+    def __getitem__(self, index):
+        return self._all()[index]
+
+
 @contextmanager
-def _tool_provider(parallel=1, rounds=1):
-    """A Chat Completions model that calls `TOOL_NAME` when asked to, until it has `rounds` results.
+def _tool_provider(parallel=1, answered_by=None):
+    """A Chat Completions model (aimock, strict) that calls `TOOL_NAME` when the person's latest
+    message asks for it, `parallel` calls at once, until this turn brings a tool result back.
 
-    It makes `parallel` calls at once. Yields `(base_url, bodies)`, every request body in arrival
-    order.
+    With `answered_by`, only a last result containing it ends the calls: any other result gets
+    the next round. aimock mints a new id for every call, as a real model does. Any message
+    other than the contract's own is refused, so a run the Bot sends that the test did not expect
+    fails it. Yields `(base_url, bodies)`.
     """
-    bodies = []
-
-    class Provider(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            bodies.append(body)
-            messages = body["messages"]
-            asked = TOOL_TRIGGER in json.dumps([m for m in messages if m["role"] == "user"][-1:])
-            answered = len([m for m in messages if m["role"] == "tool"]) >= rounds * parallel
-            delta, reason = {"role": "assistant", "content": "ok"}, "stop"
-            if asked and not answered:
-                delta = {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "index": n,
-                            # A new id on every response, as a real model mints one.
-                            "id": f"call_probe_{len(bodies)}_{n}",
-                            "type": "function",
-                            "function": {"name": TOOL_NAME, "arguments": f'{{"request_id":"probe-{n}"}}'},
-                        }
-                        for n in range(parallel)
-                    ],
-                }
-                reason = "tool_calls"
-            base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
-            chunks = [
-                {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]},
-            ]
-            data = ("".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}", bodies
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    calls = {
+        "toolCalls": [
+            {"name": TOOL_NAME, "arguments": json.dumps({"request_id": f"probe-{n}"})}
+            for n in range(parallel)
+        ]
+    }
+    done = {"toolResultContains": answered_by} if answered_by else {"hasToolResult": True}
+    fixtures = [
+        {"match": {"userMessage": TOOL_TRIGGER, **done}, "response": {"content": "ok"}},
+        {"match": {"userMessage": TOOL_TRIGGER, "toolName": TOOL_NAME}, "response": calls},
+        # Turns that ask for nothing: the contract's earlier question, and the next one.
+        {"match": {"userMessage": NEWER_QUESTION}, "response": {"content": "ok"}},
+        {"match": {"userMessage": EARLIER_QUESTION}, "response": {"content": "ok"}},
+    ]
+    with aimock(fixtures) as mock:
+        yield mock.url, _Bodies(mock)
 
 
 def _after_a_tool_call(monkeypatch, thread, *runs):
@@ -715,7 +704,8 @@ def test_a_call_made_after_resuming_elsewhere_is_answered_where_it_lands(monkeyp
     Each call runs once: A's session, still waiting on the first, is rebuilt waiting on the second.
     """
     thread = "replica-chain"
-    with _tool_provider(rounds=2) as (base, bodies):
+    # The second call's result, `{"value": 2}`, is the one that ends the calls.
+    with _tool_provider(answered_by='"value": 2') as (base, bodies):
         app_a, _ = _replica(monkeypatch, base)
         app_b, _ = _replica(monkeypatch, base)
 
