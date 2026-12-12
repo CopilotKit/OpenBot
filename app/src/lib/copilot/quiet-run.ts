@@ -212,11 +212,19 @@ export async function askRunGoing(
  * said "The Bot stopped before it finished" with Carry on. The server keeps a run that ended to ask a
  * person as `interrupted` (getConversationRun), and this page read that as a run that stopped. The
  * card on the screen is the turn's state then; when the person answers, the server carries it on.
+ *
+ * NOR IS A RUN THAT WAS STOPPED A RUN THAT FAILED. Found in the ChatGPT parity run on staging
+ * (2026-12-12, NX-23 and NX-14): the person pressed Stop on two turns. One was the page's own run and
+ * said nothing; the other was a run the page followed, which the server then kept as `cancelled`, and
+ * the page read that as a run cut off and said "The Bot stopped before it finished", with Carry on. A
+ * run the server keeps as `cancelled` is `cancelled` here, said as a stop, quietly, as every other
+ * stop is (`TURN_STOPPED`).
  */
 export type RunEnding =
   | "finished"
   | "waiting"
   | "stopped"
+  | "cancelled"
   | "going"
   | "unknown";
 
@@ -373,7 +381,9 @@ export async function askRunEnding(
       if (outcome === "succeeded") return "finished";
       // It stopped to ask a person (an approval, a missing value): the turn waits on them.
       if (outcome === "interrupted") return "waiting";
-      if (outcome === "failed" || outcome === "cancelled") return "stopped";
+      if (outcome === "failed") return "stopped";
+      // Stopped, by the person or on the server: no failure (`RunEnding`).
+      if (outcome === "cancelled") return "cancelled";
       // Going still, or ended without saying how; any other word is one this app doesn't know.
       return outcome === null ? "none" : "unknown";
     } catch (error) {

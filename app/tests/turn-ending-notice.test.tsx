@@ -222,6 +222,11 @@ function work(runId: string): unknown[] {
   ];
 }
 
+/** Whether the next run's end reaches no browser: the server ends it, and nothing of that arrives. */
+let endUnheard = false;
+/** Every join still open, closed after each test so none carries into the next. */
+const openJoins = new Set<ReadableStreamDefaultController<Uint8Array>>();
+
 /**
  * A run going in the thread: it works at once, and ends when the test lets it (`finish`), or when
  * it is stopped. `own` is the stream of the browser that asked for it; a run the server started by
@@ -250,12 +255,15 @@ function begin(
   for (const event of work(runId)) emit(event);
   const close = (last: unknown, failWith?: string) => {
     if (live !== going) return;
-    emit(last);
+    // The run's end reaches the store; with `endUnheard`, no browser hears it (a socket that dropped).
+    if (endUnheard) going.events.push(last);
+    else emit(last);
     recorded = [...recorded, ...going.events];
     // This page load's agent heard the whole run, down its own stream or a join.
     delivered = recorded.length;
     live = null;
-    for (const follower of going.followers) follower.close();
+    // A socket that dropped stays open and says nothing more.
+    if (!endUnheard) for (const follower of going.followers) follower.close();
     // The runtime's client fails a run after its RUN_ERROR, in the same words.
     if (failWith) own?.error(new Error(failWith));
     else own?.close();
@@ -327,6 +335,7 @@ function connect(): Response {
         for (const event of [...missed, ...going.events])
           controller.enqueue(frame(event));
         going.followers.add(controller);
+        openJoins.add(controller);
       },
     }),
     { headers: { "content-type": "text/event-stream" } },
@@ -489,6 +498,14 @@ beforeAll(() => {
 afterEach(async () => {
   cleanup();
   live?.end();
+  for (const join of openJoins) {
+    try {
+      join.close();
+    } catch {
+      // Closed already.
+    }
+  }
+  openJoins.clear();
   await settleReactWork();
   queryClient.clear();
   localStorage.clear();
@@ -500,6 +517,7 @@ afterEach(async () => {
   lastRunId = null;
   live = null;
   delivered = 0;
+  endUnheard = false;
   stops = [];
   bot = "a built-in Bot";
 });
@@ -721,6 +739,48 @@ for (const kind of Object.keys(BOTS) as BotKind[])
     // The server lets the turn go once its run has ended.
     view.rerender(conversation(channel));
     says(await endedOnce(view), "declined", "alert");
+  }, 40_000);
+
+/*
+ * STOP, AS THE CHATGPT PARITY RUN PRESSED IT AT ITS TIME CAP (staging, 2026-12-12). NX-14 stopped
+ * the page's own turn and was told nothing; NX-23 stopped a run the page was following, whose end
+ * never reached it, and was told "The Bot stopped before it finished" with Carry on: the server keeps
+ * a stopped run as `cancelled`, and the page read that as a run cut off. Both are a stop, said once,
+ * quietly. The first is the "person stopped" cases above; this is the second.
+ */
+for (const kind of Object.keys(BOTS) as BotKind[])
+  test(`with ${kind}, Stop on a run followed after coming back, whose end never arrives, says it was stopped once`, async () => {
+    const { quietRunPeriod } = await import("@/lib/copilot/quiet-run");
+    const period = quietRunPeriod.ms;
+    quietRunPeriod.ms = 200;
+    try {
+      bot = kind;
+      endings = ["waits"];
+      const view = open();
+      await send(view, ASK);
+      view.rerender(conversation(other));
+      await view.findByRole("textbox", { name: "Message" });
+      view.rerender(conversation(channel));
+      await view.findAllByText(SAID, {}, { timeout: 5000 });
+      // The server stops the run, and its socket to this page says nothing more.
+      endUnheard = true;
+      const user = userEvent.setup({ document: view.container.ownerDocument });
+      await user.click(
+        await view.findByRole("button", { name: "Stop the Bot" }),
+      );
+      live?.end();
+      says(await endedOnce(view), "stopped", "status");
+      expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+      // The turn the first chat sent goes on away from it until its own quiet watch ends it.
+      const { turnsGoingAway } = await import(
+        "@/lib/channels/turns-finished-away"
+      );
+      await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
+        timeout: 20_000,
+      });
+    } finally {
+      quietRunPeriod.ms = period;
+    }
   }, 40_000);
 
 test("the next turn takes the last one's notice away", async () => {
