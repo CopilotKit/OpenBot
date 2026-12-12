@@ -1,12 +1,11 @@
-"""The real Langroid/AG-UI stack, with only provider HTTP replaced."""
+"""The real Langroid/AG-UI stack; the model is aimock (`shared/aimock.py`), strict, answering in
+OpenAI's Chat Completions wire format. What the model received is read from aimock's journal."""
 
 import importlib
 import json
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 ARGUMENTS = {"selection": {"labels": ["first", "second"], "enabled": True}}
 TOOL = {
@@ -39,75 +40,72 @@ TOOL = {
 }
 
 
+CALL_ID = "provider-call"
+# A result that asks the model for another call.
+CALL_AGAIN = "CALL_AGAIN"
+
+
+def _call(name, call_id=CALL_ID):
+    return {"toolCalls": [{"id": call_id, "name": name, "arguments": json.dumps(ARGUMENTS)}]}
+
+
+def _fixtures(result):
+    """The model, as fixtures matched in order: each answer only for the input that earns it.
+
+    A result is matched by its text: Langroid sends a call back under an id of its own, which the
+    tests check against the call the browser saw.
+    """
+    return [
+        # A result asking for more: call the tool again.
+        {"match": {"toolResultContains": CALL_AGAIN}, "response": _call(TOOL["name"], "provider-call-2")},
+        # The result of its call: say what it observed.
+        {"match": {"toolResultContains": result}, "response": {"content": "Observed: " + result}},
+        # A tool offered under the name a run gave it, with that run's own message: call it.
+        *(
+            {"match": {"toolName": name, "userMessage": name, "hasToolResult": False}, "response": _call(name)}
+            for name in ("first", "second")
+        ),
+        {"match": {"toolName": TOOL["name"], "hasToolResult": False}, "response": _call(TOOL["name"])},
+        # No tool offered: answer in words.
+        {"match": {"userMessage": "Independent current history."}, "response": {"content": "No tools offered."}},
+    ]
+
+
+class _Requests:
+    """Every request body the model received, in arrival order, read from aimock's journal."""
+
+    def __init__(self, mock):
+        self._mock = mock
+
+    def _bodies(self):
+        return [entry.get("requestBody") or entry.get("body") or {} for entry in self._mock.journal()]
+
+    def __getitem__(self, index):
+        return self._bodies()[index]
+
+    def __iter__(self):
+        return iter(self._bodies())
+
+    def __len__(self):
+        return len(self._bodies())
+
+
 @pytest.fixture
 def boundary(monkeypatch):
-    requests = []
-
-    class Provider(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            requests.append(body)
-            last = body["messages"][-1]
-            if last["role"] == "tool" and last["content"] != "CALL_AGAIN":
-                message = {"role": "assistant", "content": "Observed: " + last["content"]}
-                finish = "stop"
-            elif body.get("tools"):
-                name = body["tools"][0]["function"]["name"]
-                message = {
-                    "role": "assistant",
-                    "tool_calls": [{"id": "provider-call", "type": "function", "function": {
-                        "name": name, "arguments": json.dumps(ARGUMENTS),
-                    }}],
-                }
-                finish = "tool_calls"
-            else:
-                message = {"role": "assistant", "content": "No tools offered: " + last["content"]}
-                finish = "stop"
-            if body.get("stream"):
-                delta = deepcopy(message)
-                for call in delta.get("tool_calls", []):
-                    call["index"] = 0
-                base = {"id": "chat", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
-                chunks = [
-                    {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                    {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
-                ]
-                data = ("".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
-                content_type = "text/event-stream"
-            else:
-                data = json.dumps({"id": "chat", "object": "chat.completion", "created": 0, "model": body["model"],
-                    "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
-                content_type = "application/json"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
-    thread = threading.Thread(target=provider.serve_forever, daemon=True)
-    thread.start()
-    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key")
-    monkeypatch.setenv("BOT_PROVIDER", "openai")
-    monkeypatch.setenv("BOT_MODEL", "gpt-4.1-mini")
-    # Each test owns a different HTTP server; don't reuse a client for a closed port.
-    monkeypatch.setenv("OPENAI_USE_CACHED_CLIENT", "false")
-    monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{provider.server_port}/v1")
-    monkeypatch.setenv("MANAGED_AGENT_TOKEN", "test-token")
-    monkeypatch.delenv("OPENAI_API_BASE", raising=False)
-    try:
+    result = "returned-value-" + str(uuid4())
+    with aimock(_fixtures(result)) as mock:
+        monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key")
+        monkeypatch.setenv("BOT_PROVIDER", "openai")
+        monkeypatch.setenv("BOT_MODEL", "gpt-4.1-mini")
+        # Each test owns a different aimock; don't reuse a client for a closed port.
+        monkeypatch.setenv("OPENAI_USE_CACHED_CLIENT", "false")
+        monkeypatch.setenv("OPENAI_BASE_URL", f"{mock.url}/v1")
+        monkeypatch.setenv("MANAGED_AGENT_TOKEN", "test-token")
+        monkeypatch.delenv("OPENAI_API_BASE", raising=False)
         from src import main
 
         main = importlib.reload(main)
-        yield TestClient(main.app), requests
-    finally:
-        provider.shutdown()
-        provider.server_close()
-        thread.join(timeout=5)
+        yield TestClient(main.app), _Requests(mock), result
 
 
 def body(*, tools=None, messages=None, thread=None):
@@ -146,14 +144,13 @@ def result_history(request, start, arguments, result):
 def test_dynamic_nested_schema_and_real_result_reach_the_sdk(boundary):
     from langroid.utils.object_registry import ObjectRegistry
 
-    client, requests = boundary
+    client, requests, result = boundary
     registered_before = set(ObjectRegistry.registry)
     request = body()
     start, arguments = tool_call(run(client, request))
     assert requests[0]["tools"][0]["function"]["parameters"] == TOOL["parameters"]
     assert requests[0]["parallel_tool_calls"] is False
     assert arguments == ARGUMENTS
-    result = "returned-value-" + str(uuid4())
     followup = body(thread=request["threadId"], messages=result_history(request, start, arguments, result))
     events = run(client, followup)
     assert requests[1]["messages"][-1] == {"role": "tool", "content": result, "tool_call_id": start["toolCallId"]}
@@ -163,18 +160,18 @@ def test_dynamic_nested_schema_and_real_result_reach_the_sdk(boundary):
 
 
 def test_followup_can_request_another_tool(boundary):
-    client, requests = boundary
+    client, requests, _ = boundary
     request = body()
     start, arguments = tool_call(run(client, request))
-    followup = body(thread=request["threadId"], messages=result_history(request, start, arguments, "CALL_AGAIN"))
+    followup = body(thread=request["threadId"], messages=result_history(request, start, arguments, CALL_AGAIN))
     next_start, next_arguments = tool_call(run(client, followup))
     assert next_start["toolCallName"] == TOOL["name"]
     assert next_arguments == ARGUMENTS
-    assert requests[1]["messages"][-1]["content"] == "CALL_AGAIN"
+    assert requests[1]["messages"][-1] == {"role": "tool", "content": CALL_AGAIN, "tool_call_id": start["toolCallId"]}
 
 
 def test_current_input_replaces_tools_and_history_even_on_the_same_thread(boundary):
-    client, requests = boundary
+    client, requests, _ = boundary
     thread = str(uuid4())
     run(client, body(thread=thread))
     run(client, body(thread=thread, tools=[], messages=[{"id": "new", "role": "user", "content": "Independent current history."}]))
@@ -184,7 +181,7 @@ def test_current_input_replaces_tools_and_history_even_on_the_same_thread(bounda
 
 
 def test_concurrent_runs_do_not_share_tool_schemas_or_messages(boundary):
-    client, requests = boundary
+    client, requests, _ = boundary
     thread = str(uuid4())
     inputs = []
     for name in ["first", "second"]:
