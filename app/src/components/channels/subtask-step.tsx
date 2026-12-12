@@ -190,7 +190,14 @@ export function SubtaskStep({
           {step.output ? (
             <StepOutput output={step.output} stepId={step.id} />
           ) : null}
-          {steps.length ? (
+          {/*
+           * Its steps only once it is opened. Read closed to count them, its thread's steps are not
+           * drawn: a step that is itself a subtask would read its own thread, and so on down, for rows
+           * nobody opened. FOUND IN CI (12 Dec 2026): with every closed row counting from its thread,
+           * a conversation whose store answered every thread with its own messages drew rows inside
+           * rows until the test's worker ran out of memory.
+           */}
+          {open && steps.length ? (
             <ol className="space-y-2 text-sm">
               {foldRereads(steps).map((inner, _, rows) => (
                 <StepRow
