@@ -49,6 +49,14 @@ function register<T extends Record<string, unknown>>(
     registered.push(tool as unknown as Registered);
 }
 
+/**
+ * A page's query client, as TanStack Query's testing guide has one: no retries. Its three retries
+ * with backoff (1 s, 2 s, 4 s) outlast a test, and a test whose server refuses a read waited them
+ * out; it passed only when a handler kept from an earlier test answered from that test's client.
+ */
+const pageQueries = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
 beforeAll(() => GlobalRegistrator.register());
 beforeEach(() => {
   registered.length = 0;
@@ -119,7 +127,7 @@ test("a change goes to the server's gate even when nothing about approvals has l
     { preconnect: originalFetch.preconnect },
   );
   try {
-    const queries = new QueryClient();
+    const queries = pageQueries();
     const invalidated: unknown[] = [];
     const invalidate = queries.invalidateQueries.bind(queries);
     queries.invalidateQueries = ((filters?: unknown) => {
@@ -216,14 +224,20 @@ async function clickAgainstGate(
   answer: (init?: RequestInit) => Promise<Response>,
 ): Promise<unknown> {
   const originalFetch = global.fetch;
+  // The conversation doesn't ask before every step, as the server says when asked; `answer` is the
+  // gate's. Said here for every test, not left to whatever an earlier test's handler had read.
   global.fetch = Object.assign(
     async (url: unknown, init?: RequestInit) =>
-      isDeployment(url) ? deploymentAnswer() : answer(init),
+      isDeployment(url)
+        ? deploymentAnswer()
+        : String(url).includes("/approval-modes/")
+          ? Response.json({ asksEveryStep: false })
+          : answer(init),
     { preconnect: originalFetch.preconnect },
   );
   try {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={pageQueries()}>
         <Tools />
       </QueryClientProvider>,
     );
@@ -430,7 +444,7 @@ function LookTools() {
  * One client for every look: the SDK keeps the handler from the first render, and the client with
  * it, as the app's one client is kept.
  */
-const lookQueries = new QueryClient();
+const lookQueries = pageQueries();
 async function navigateWith(
   answer: (path: string) => Promise<Response>,
   { observed = true }: { observed?: boolean } = {},
@@ -668,7 +682,7 @@ function TypeTools() {
   return null;
 }
 /** The client the SDK keeps with the handler from its first render; emptied before each test. */
-const referenceQueries = new QueryClient();
+const referenceQueries = pageQueries();
 
 const TYPE_ARGS = { ref: "e3", text: "Quarterly figures, 第三季度" };
 
