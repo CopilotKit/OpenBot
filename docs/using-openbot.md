@@ -352,6 +352,10 @@ zip file as it came. In the team edition, an admin can bring everyone's Claude E
 Enterprise history in, and keep it up to date every hour, under Admin → Enterprise history. Each
 person sees only their own.
 
+An import whose file arrived but that never started says **Not started** under **Your imports**.
+Open it and press **Start**. When OpenBot can't take the file, such as a Claude organization's
+export that holds everyone's chats, the page says why.
+
 Once a source is connected, an admin can also ask their Bot to sync it now, pause or resume the
 hourly sync, or disconnect it. Each change waits for the admin to approve it on a card, and only
 happens when an admin asked for it in a conversation, never from a routine or a hand-off.

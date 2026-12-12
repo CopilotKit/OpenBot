@@ -53,7 +53,7 @@ import {
   receivedPercent,
   SUMMARY_KINDS,
 } from "@/lib/imports/words";
-import { loadFailure } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useOnePress } from "@/lib/one-press";
 import { queryClient } from "@/query-client";
 
@@ -118,6 +118,8 @@ function ImportPage() {
         <Stopped one={one} />
       ) : one.status === "waiting-for-file" || one.status === "receiving" ? (
         <UploadStopped one={one} />
+      ) : one.status === "ready" ? (
+        <NotStarted one={one} />
       ) : (
         <Running one={one} />
       )}
@@ -134,15 +136,49 @@ function Running({ one }: { one: AssistantImport }) {
       data-slot="import-progress"
     >
       <Progress value={percent}>
-        <ProgressLabel>
-          {one.status === "ready" ? "Starting" : progressSaid(one)}
-        </ProgressLabel>
+        <ProgressLabel>{progressSaid(one)}</ProgressLabel>
         {percent === null ? null : <ProgressValue />}
       </Progress>
       <p className="text-muted-foreground text-sm text-pretty">
         You can leave this page. The import carries on by itself, and your
         conversations appear as they come in.
       </p>
+    </div>
+  );
+}
+
+function NotStarted({ one }: { one: AssistantImport }) {
+  const start = useMutation(retryImportMutationOptions(queryClient));
+  const once = useOnePress();
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-lg border border-border p-4"
+      data-slot="import-not-started"
+    >
+      <p className="text-sm text-pretty">
+        The whole file arrived, and the import hasn't started.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          disabled={start.isPending}
+          onClick={() =>
+            once.press((done) =>
+              start.mutate(
+                { importId: one.id, key: once.keyFor(one.id) },
+                { onSettled: done },
+              ),
+            )
+          }
+          size="sm"
+        >
+          {start.isPending ? "Starting…" : "Start"}
+        </Button>
+        {start.error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {failureSaid(start.error)}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
