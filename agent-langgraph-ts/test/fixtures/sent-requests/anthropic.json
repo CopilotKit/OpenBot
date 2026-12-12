@@ -72,10 +72,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -201,10 +198,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -358,10 +352,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -557,10 +548,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -784,10 +772,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -1039,10 +1024,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -1322,10 +1304,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -1633,10 +1612,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
@@ -1962,10 +1938,7 @@
       ],
       "thinking": {
         "type": "adaptive",
-        "display": "updates",
-        "block_binding": {
-          "prefix_mismatch_behavior": "drop_block"
-        }
+        "display": "updates"
       },
       "context_management": {
         "edits": [
