@@ -21,7 +21,7 @@
     "@langchain/openai": "1.8.4"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "1.50.0",
+    "@copilotkit/aimock": "1.51.3",
     "@types/node": "22.20.5",
     "@typescript/native": "npm:typescript@7.0.2",
     "rxjs": "7.8.1"
