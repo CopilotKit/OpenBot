@@ -83,8 +83,10 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const compiled = spyOn(gallery, "galleryComponent").mockReturnValue(undefined);
-afterAll(() => compiled.mockRestore());
+// Each test's own spy, restored after it (tests/support/each-test-starts-clean.ts).
+beforeEach(() => {
+  spyOn(gallery, "galleryComponent").mockReturnValue(undefined);
+});
 
 /** Drive one write through react-query, as a screen's press does. */
 async function press(

@@ -55,6 +55,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
           ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.all }}
+          # The sweep waits out a rate limit itself, against its own reserve, so scripts/gh.sh hands
+          # each refusal straight back (exit 75 and a warning) rather than waiting inside a call.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
         run: |
           set -euo pipefail
           all=()

@@ -13,6 +13,13 @@
 > updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists every field that
 > leaves your cluster.
 
+> **An OpenBot your company runs checks GitHub for a newer release.** Once a day the server reads
+> the newest release of the repository it was built from, and that release's signed security floor,
+> so Admin can tell its admins when to update. Nothing about the installation is sent: no version,
+> no id, and a plain User-Agent. It never runs on OpenBot Cloud, on OpenBot Desktop, or on a build
+> that isn't a release. `OPENBOT_UPDATE_CHECK=off` turns it off. See [Checking for a newer
+> OpenBot](configuration.md#checking-for-a-newer-openbot).
+
 OpenBot forwards bounded usage events through the public `@copilotkit/shared` telemetry sender and the existing CopilotKit telemetry sink to PostHog. It adds no analytics database, migration, identity store, queue, replay service or administrator health endpoint. Local audit remains authoritative and independent of product analytics.
 
 Bug reports are separate from these events. From OpenBot 1.2.14, a report a person sends with Report a bug goes to CopilotKit; `OPENBOT_BUG_REPORTS=off` turns that off. See [Bug reports](configuration.md#bug-reports).

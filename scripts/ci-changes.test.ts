@@ -37,6 +37,7 @@ import {
   rulesOf,
   SHARDS,
   SUITE_RULE,
+  TESTED_CHECKOUT_STEP,
   testedCheckout,
   WEBKIT_SHARDS,
 } from "./ci-changes";
@@ -177,31 +178,37 @@ const responseFile = (endpoint: string) =>
 
 /**
  * The fake `gh`: it answers from files written before the run, so a call costs one shell, not a
- * runtime's start. It keeps the real CLI's contract: `run download` writes the named artifact's
- * file or fails, `api` prints the endpoint's JSON (an array with `--slurp`) or fails.
+ * runtime's start. It keeps the real CLI's contract: `api` prints the endpoint's JSON (an array of
+ * every page with `--paginate --slurp`) or fails, and `run download` (an artifact: the run's
+ * artifacts, then the archive) fails, as for a run with no such artifact. Each REST request the real
+ * CLI would make is a line in `requests`: one a call, one a page with `--paginate`, two for
+ * `run download`.
  */
 const FAKE_GH = `#!/bin/bash
 F="$CI_FIXTURE"
 if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
 if [ "$1" = run ] && [ "$2" = download ]; then
-  name=""; dir=""
-  while [ $# -gt 0 ]; do
-    case "$1" in --name) name="$2"; shift ;; --dir) dir="$2"; shift ;; esac
-    shift
-  done
-  [ -f "$F/proofs/$name" ] || exit 1
-  cp "$F/proofs/$name" "$dir/ci-tested-tree.txt"
-  exit 0
+  printf 'run download %s\\nrun download %s\\n' "$3" "$3" >> "$F/requests"
+  exit 1
 fi
-endpoint=""; slurp=""
+endpoint=""; slurp=""; paginate=""
 for arg in "$@"; do
   case "$arg" in
     repos/*) [ -z "$endpoint" ] && endpoint="$arg" ;;
     --slurp) slurp=".slurp" ;;
+    --paginate) paginate=1 ;;
   esac
 done
 case "$endpoint" in */actions/runs*) : > "$F/history-called" ;; esac
 file="$F/responses/\${endpoint//[^A-Za-z0-9._-]/_}$slurp.json"
+if [ -n "$endpoint" ] && [ -f "$file" ] && [ -n "$paginate" ] && [ -n "$slurp" ]; then
+  # One request a page: the slurped file is the array of pages.
+  pages=$(grep -o '"jobs":' "$file" | wc -l)
+  [ "$pages" -gt 0 ] || pages=1
+  for _ in $(seq 1 "$pages"); do echo "$endpoint" >> "$F/requests"; done
+else
+  echo "$endpoint" >> "$F/requests"
+fi
 [ -n "$endpoint" ] && [ -f "$file" ] || exit 1
 cat "$file"
 `;
@@ -253,6 +260,13 @@ async function runActionsDecision(options: {
    * (`ci-tested-tree-1`) is a commit only the remote has, with the head's tree.
    */
   remote?: Remote;
+  /**
+   * CI checks out GitHub's merge of the head into `base` (its first parent), as a pull request's
+   * run does: GITHUB_SHA is that merge, a commit no run is listed under.
+   */
+  merge?: boolean;
+  /** Filled with the REST requests the run made, as the fake `gh` counts them. */
+  requests?: string[];
 }): Promise<Record<string, string>> {
   const root = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
@@ -351,11 +365,48 @@ exec ${JSON.stringify(realGit)} "$@"
       options.remote.contacts = [];
     }
 
-    for (const [name, proof] of Object.entries(proofs))
-      writeFileSync(join(fixture, "proofs", name), proof);
-    for (const [endpoint, response] of Object.entries(
-      options.responses(sha, commits),
-    )) {
+    // A run's proof is its `changes` job's step name (ci.yml, `Tested checkout <sha>`), in the job
+    // list the API answers for that run: added to the first page of a run whose list is answered.
+    const responses = options.responses(sha, commits);
+    for (const [name, proof] of Object.entries(proofs)) {
+      const run = name.replace(/^ci-tested-tree-/, "");
+      const endpoint = `repos/CopilotKit/OpenBot/actions/runs/${run}/jobs?filter=all&per_page=100`;
+      const listed = responses[endpoint] as
+        | { jobs: unknown[] }
+        | { jobs: unknown[] }[]
+        | undefined;
+      if (!listed) continue;
+      const pages = Array.isArray(listed) ? [...listed] : [listed];
+      const first = pages[0] as { jobs: unknown[] };
+      pages[0] = {
+        ...first,
+        jobs: [
+          ...first.jobs,
+          {
+            name: "changes",
+            conclusion: "success",
+            steps: [{ name: `${TESTED_CHECKOUT_STEP} ${proof}` }],
+          },
+        ],
+      };
+      responses[endpoint] = Array.isArray(listed) ? pages : pages[0];
+    }
+    let checkout = sha;
+    if (options.merge) {
+      const base = options.base ?? commits[options.baseIndex ?? 0];
+      checkout = await git(
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-p",
+        base as string,
+        "-p",
+        sha,
+        "-m",
+        "Merge head into base",
+      );
+    }
+    for (const [endpoint, response] of Object.entries(responses)) {
       const file = join(fixture, "responses", responseFile(endpoint));
       writeFileSync(
         `${file}.json`,
@@ -396,7 +447,7 @@ exec ${JSON.stringify(realGit)} "$@"
           GITHUB_EVENT_NAME: options.event,
           GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: repository,
-          GITHUB_SHA: sha,
+          GITHUB_SHA: checkout,
           GITHUB_REF:
             options.event === "push" ? "refs/heads/main" : "refs/pull/7/merge",
           GITHUB_RUN_ID: "2",
@@ -414,6 +465,14 @@ exec ${JSON.stringify(realGit)} "$@"
       new Response(cli.stderr).text(),
       cli.exited,
     ]);
+    if (options.requests) {
+      const requests = join(fixture, "requests");
+      options.requests.push(
+        ...(existsSync(requests)
+          ? readFileSync(requests, "utf8").split("\n").filter(Boolean)
+          : []),
+      );
+    }
     if (options.remote) {
       const contacts = join(root, "remote-contacts");
       options.remote.contacts = existsSync(contacts)
@@ -2165,7 +2224,7 @@ describe("the checkout a passing run proves", () => {
     }
   });
 
-  test("missing or malformed artifacts cannot stand in for a tested checkout", async () => {
+  test("a missing or malformed proof cannot stand in for a tested checkout", async () => {
     const results = await Promise.all(
       [false, "not a commit"].map((proof) =>
         actionsDecision({
@@ -2186,20 +2245,87 @@ describe("the checkout a passing run proves", () => {
     }
   });
 
-  test("the proof uploader uses the same run-scoped name across attempts", () => {
+  test("ci.yml's `changes` names the commit it checked out in a step, on every event, and checks it", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
       jobs: {
-        changes: { steps: { uses?: string; with?: { name?: string } }[] };
+        changes: {
+          steps: {
+            name?: string;
+            if?: string;
+            run?: string;
+            uses?: string;
+            env?: Record<string, string>;
+          }[];
+        };
       };
     };
-    const artifact = workflow.jobs.changes.steps.find((step) =>
-      step.uses?.startsWith("actions/upload-artifact@"),
+    const steps = workflow.jobs.changes.steps;
+    const proof = steps.find(
+      (step) =>
+        step.name === `${TESTED_CHECKOUT_STEP} ${expression("github.sha")}`,
     );
-    expect(artifact?.with?.name).toBe(
-      `ci-tested-tree-${expression("github.run_id")}`,
+    expect(proof).toBeDefined();
+    expect(proof?.if).toBeUndefined();
+    expect(proof?.env?.TESTED).toBe(expression("github.sha"));
+    expect(proof?.run).toContain("git rev-parse HEAD");
+    // It comes after the checkout it names.
+    expect(steps.indexOf(proof as (typeof steps)[number])).toBeGreaterThan(
+      steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
     );
+  });
+
+  /**
+   * What one pull request run's `changes` asks of the Actions token's REST hour, read through the
+   * fake `gh` that counts each request the real CLI makes: a new head on an earlier head whose run
+   * passed, over a base whose push run passed. 12 Dec 2026, before: 8 (the merge commit's empty
+   * listing, and two a pull request run read for its proof artifact), measured against GitHub at
+   * 5 to 10 a run. Held to .github/api-budgets.json.
+   */
+  test("a pull request run's history costs its budget's REST requests: no listing of the merge, no artifact", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number; graphql: number }>;
+    const budget =
+      budgets[
+        "ci-changes per pull request run, a new head on an earlier head and a base that passed"
+      ];
+    expect(budget).toBeDefined();
+    const requests: string[] = [];
+    const run = (id: number, event: string) => ({
+      id,
+      event,
+      head_branch: event === "push" ? "main" : "fix",
+      path: ".github/workflows/ci.yml",
+      run_attempt: 1,
+      head_repository: { full_name: "CopilotKit/OpenBot" },
+    });
+    const result = await actionsDecision({
+      event: "pull_request",
+      merge: true,
+      requests,
+      commits: [{ "README.md": "earlier head" }, { "docs/a.md": "new head" }],
+      // The earlier head's run tested its own merge with the base: here, the earlier head itself.
+      proofs: (commits) => ({ "ci-tested-tree-5": commits[1] as string }),
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          { workflow_runs: [run(5, "pull_request")] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+          { workflow_runs: [run(6, "push")] },
+        "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+        "repos/CopilotKit/OpenBot/actions/runs/6/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    // The earlier head's run stood in: nothing it covers runs again.
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("false");
+    expect(requests.filter((r) => r.startsWith("run download"))).toEqual([]);
+    expect(requests.length).toBeLessThanOrEqual(budget?.rest ?? 0);
   });
 
   const head = "a".repeat(40);
@@ -2735,16 +2861,34 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
     }
-    // And every other place a workflow names the image (the changed tests, the release's tests).
-    for (const file of ["ci.yml", "publish-release.yml"]) {
+    // And every other place any workflow names the image (the changed tests, the release's tests,
+    // the scheduled date-bomb run), so a bump that misses one workflow fails here, not on a
+    // schedule weeks later.
+    const workflows = readdirSync(join(ROOT, ".github/workflows")).filter(
+      (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+    );
+    const naming: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       const named = [
-        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
-          /PLAYWRIGHT_IMAGE: (\S+)/g,
+        ...text.matchAll(
+          /(?:PLAYWRIGHT_IMAGE: |image: )(mcr\.microsoft\.com\/playwright\S*)/g,
         ),
       ].map((match) => match[1]);
-      expect(named.length).toBeGreaterThan(0);
-      for (const image of named) expect(image ?? "").toMatch(pinned);
+      if (named.length > 0) naming.push(file);
+      for (const image of named)
+        expect({ file, image }).toEqual({
+          file,
+          image: expect.stringMatching(pinned),
+        });
     }
+    expect(naming).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "publish-release.yml",
+        "date-bomb.yml",
+      ]),
+    );
   });
 
   test("ci.yml: runs on main's pushes and on pull requests, with no merge queue, and `verify` reports", () => {
@@ -3060,8 +3204,16 @@ describe("the rules name the jobs the workflows run", () => {
     const platforms = JSON.parse(parsed.jobs.app.with.platforms) as string[];
     const live = names.filter((name) => name.startsWith("live ("));
     expect(live.length).toBeGreaterThan(0);
+    // Windows' Rust tests run beside its build, in two jobs (desktop-build.yml's `tests`).
+    const windowsTests = platforms.includes("windows")
+      ? ["app / tests (windows, rust)", "app / tests (windows, window)"]
+      : [];
     expect(DESKTOP_RULES.find((rule) => rule.output === "app")?.checks).toEqual(
-      [...platforms.map((platform) => `app / app (${platform})`), ...live],
+      [
+        ...platforms.map((platform) => `app / app (${platform})`),
+        ...windowsTests,
+        ...live,
+      ],
     );
     // The live jobs stand on the app's gate, so a commit that skips the builds skips them too.
     expect(parsed.jobs.live.if).toBe(

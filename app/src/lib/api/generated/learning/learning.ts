@@ -362,7 +362,7 @@ export const getUpdateLearningSettingsUrl = (organizationId: string) => {
 };
 
 /**
- * Change the settings sent and keep the rest. bots replaces every Bot's own space at once. At least one is required. Only an administrator may change them. Recorded on the audit trail.
+ * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
 export const updateLearningSettings = async (

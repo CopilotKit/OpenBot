@@ -18,7 +18,7 @@
  *
  * Env: GITHUB_REPOSITORY and GH_TOKEN (actions: write, pull-requests: write).
  */
-import { GH } from "./gh";
+import { GH, RATE_LIMITED } from "./gh";
 
 /** How long a CopilotKit job may wait for a runner before contributor CI makes way. */
 export const WAIT_MINUTES = 3;
@@ -256,11 +256,21 @@ export function planWatching(
 
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * `gh api` through scripts/gh.sh. The sweep keeps its reserve of the token's hour there
+ * (GH_RESERVE_PERCENT); reaching it, or a rate limit, ends this tick green: the next looks again.
+ */
 function gh(args: string[], allowFailure = false): string {
   const result = Bun.spawnSync([...GH, "api", ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });
+  if (result.exitCode === RATE_LIMITED) {
+    console.log(
+      `::warning title=Contributor CI::Stopped for GitHub's quota; the next tick looks again: ${result.stderr.toString().trim().split("\n")[0]}`,
+    );
+    process.exit(0);
+  }
   if (result.exitCode !== 0 && !allowFailure) {
     throw new Error(
       `gh api ${args.join(" ")}: ${result.stderr.toString().trim()}`,

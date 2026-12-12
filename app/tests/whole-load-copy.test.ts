@@ -5,6 +5,7 @@ import type { Browser, BrowserType } from "playwright-core";
 import { ownCopyForWholeLoads } from "../vite.config";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A package the app imports by name and also loads whole with `import()` keeps out of the page what
@@ -147,9 +148,9 @@ describe.skipIf(!asked)("A package loaded whole as well as by name", () => {
           const chart = page.locator(`#${id} svg.recharts-surface`);
           await chart.waitFor();
           // Each chart draws one bar for each of the three figures.
-          await expect(
+          await expectSettled(() =>
             chart.locator(".recharts-bar-rectangle").count(),
-          ).resolves.toBe(3);
+          ).toBe(3);
         }
         expect(errors).toEqual([]);
       } finally {

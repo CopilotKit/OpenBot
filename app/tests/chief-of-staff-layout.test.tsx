@@ -13,6 +13,8 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -31,7 +33,8 @@ import { addStyle } from "./page-style";
  * Chromium alone unless OPENBOT_APP_ENGINES names WebKit too, as CI's WebKit job has it. With
  * OPENBOT_APP_SHOTS=<dir> it also saves every screen, light and dark, at each width, as
  * <engine>-<theme>-<width>-<screen>.png (the column as <engine>-<theme>-<width>-column.png), and the
- * Schedule screen with its picker open as `schedule-picker`.
+ * Schedule screen with its picker open as `schedule-picker`, and the Tasks tab's paused runs closed
+ * and opened in every state as `tasks-paused-closed` and `tasks-paused-open`.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -56,11 +59,13 @@ type Screen = {
 };
 
 const visible = async (page: Page, role: "combobox" | "button", name: string) =>
-  expect(await page.getByRole(role, { name, exact: true }).isVisible()).toBe(
-    true,
-  );
+  await expectSettled(() =>
+    page.getByRole(role, { name, exact: true }).isVisible(),
+  ).toBe(true);
 const absent = async (page: Page, role: "combobox" | "button", name: string) =>
-  expect(await page.getByRole(role, { name, exact: true }).count()).toBe(0);
+  await expectSettled(() =>
+    page.getByRole(role, { name, exact: true }).count(),
+  ).toBe(0);
 
 /**
  * Every row of a section that is out of place, by its title.
@@ -156,14 +161,14 @@ const header = async (page: Page) => {
   expect(below).not.toBeNull();
   expect(below ?? 0).toBeLessThanOrEqual(40);
   // The header's own Look now (an empty Tasks tab offers a second one).
-  expect(
-    await page
+  await expectSettled(() =>
+    page
       .getByRole("banner")
       .getByRole("button", { name: "Look now", exact: true })
       .isVisible(),
   ).toBe(true);
-  expect(
-    await page
+  await expectSettled(() =>
+    page
       .getByRole("button", { name: "Chief of Staff settings" })
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
@@ -174,27 +179,27 @@ const SCREENS: Record<string, Screen> = {
     ready: "Draft the Q4 renewal forecast",
     check: async (page) => {
       await header(page);
-      expect(
-        await page.getByRole("button", { name: "Work on it" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Work on it" }).count(),
       ).toBeGreaterThan(0);
       // Cards a run is stopped on open where they are answered: Review for an approval card,
       // Answer for any other.
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", {
             name: "Review: Post the launch note to #general",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-launch");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", {
             name: "Answer: Keep going with the competitor pricing scan?",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-scan");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", { name: /^Show done/ })
           .getAttribute("aria-expanded"),
       ).toBe("false");
@@ -208,10 +213,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Q4 pipeline review",
     check: async (page) => {
       await header(page);
-      expect(
-        await page
-          .getByRole("link", { name: /Monday brief/ })
-          .getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("link", { name: /Monday brief/ }).getAttribute("href"),
       ).toBe("/artifacts/a1");
     },
   },
@@ -222,18 +225,18 @@ const SCREENS: Record<string, Screen> = {
   settings: {
     ready: "Bots you start using join switched on.",
     check: async (page) => {
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("link", { name: "Sales proactivity" })
           .getAttribute("href"),
       ).toBe("/bots/sales/proactivity");
-      expect(
-        await page.locator('[data-proactivity-setting="proactivity"]').count(),
+      await expectSettled(() =>
+        page.locator('[data-proactivity-setting="proactivity"]').count(),
       ).toBe(1);
       // Pause and its Bot, there by name, and Your apps naming the apps it reads.
       await visible(page, "combobox", "Which Bot is your Chief of Staff");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("switch", {
             name: "Pause your Chief of Staff",
             exact: true,
@@ -241,10 +244,12 @@ const SCREENS: Record<string, Screen> = {
           .isVisible(),
       ).toBe(true);
       const apps = page.locator('[data-settings-row="your-apps"]');
-      expect(await apps.getAttribute("href")).toBe(
+      await expectSettled(() => apps.getAttribute("href")).toBe(
         "/chief-of-staff/settings/apps",
       );
-      expect(await apps.textContent()).toContain("Gmail, Google Drive, Slack");
+      await expectSettled(() => apps.textContent()).toContain(
+        "Gmail, Google Drive, Slack",
+      );
       // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
       // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
       const looking = async (bot: string) => {
@@ -269,16 +274,16 @@ const SCREENS: Record<string, Screen> = {
         "Read Notion",
         "Read Slack",
       ])
-        expect(
-          await page.getByRole("switch", { name, exact: true }).isVisible(),
+        await expectSettled(() =>
+          page.getByRole("switch", { name, exact: true }).isVisible(),
         ).toBe(true);
     },
   },
   "settings-off": {
     ready: "Bots you start using join switched on.",
     check: async (page) => {
-      expect(
-        await page.locator('[data-off-by="admin"]').count(),
+      await expectSettled(() =>
+        page.locator('[data-off-by="admin"]').count(),
       ).toBeGreaterThan(0);
     },
   },
@@ -286,8 +291,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Next look",
     check: async (page) => {
       await visible(page, "combobox", "How often it looks");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("combobox", { name: "How often it looks" })
           .textContent(),
       ).toBe("Every 4 hours");
@@ -295,7 +300,14 @@ const SCREENS: Record<string, Screen> = {
   },
   activity: {
     ready: "Held back",
-    check: async () => {},
+    // A look paused at its limit reads as waiting on the person, in the app's waiting badge, never as looking.
+    check: async (page) => {
+      const paused = page.locator('[data-row="look-row"][data-waiting="true"]');
+      await expectSettled(() => paused.count()).toBe(1);
+      await expectSettled(() =>
+        paused.locator('[data-slot="badge"]').getAttribute("data-variant"),
+      ).toBe("warning");
+    },
   },
   instructions: {
     ready: "History",
@@ -305,7 +317,9 @@ const SCREENS: Record<string, Screen> = {
     ready: "Proactivity and your Chief of Staff",
     check: async (page) => {
       const row = page.locator("[data-chief-of-staff-row]");
-      expect(await row.getAttribute("href")).toBe("/chief-of-staff/settings");
+      await expectSettled(() => row.getAttribute("href")).toBe(
+        "/chief-of-staff/settings",
+      );
       // A row of the list: its card starts where the section's title does, and its words sit 16px
       // inside the card's edge, as every row's do.
       const lefts = await page.evaluate(() =>
@@ -330,8 +344,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Remove proactive check",
     check: async (page) => {
       await visible(page, "button", "Change");
-      expect(
-        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
       /*
@@ -354,8 +368,8 @@ const SCREENS: Record<string, Screen> = {
     ready: "Create routine",
     check: async (page) => {
       await page.getByRole("button", { name: "Change" }).waitFor();
-      expect(
-        await page.getByRole("button", { name: "Change" }).getAttribute("href"),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
     },
@@ -520,6 +534,21 @@ async function open(
   return page;
 }
 
+/**
+ * The stylesheet again, for what was drawn after the page loaded: a row's card, opened with a press,
+ * has classes the first sheet was never built for, and drew with the browser's own radios and no
+ * padding until they were styled too.
+ */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await addStyle(page, await stylesheet([...new Set(classes)]));
+  await still(page);
+}
+
 /** Whether anything in `selector` runs past its own box or the window. */
 async function overflowing(page: Page, selector: string) {
   return page.evaluate((within) => {
@@ -571,6 +600,7 @@ for (const engine of engines)
   describe.concurrent.skipIf(!asked)(
     `the Chief of Staff, laid out in ${engine}`,
     () => {
+      endWaitsAfterAll();
       for (const width of COLUMN_WIDTHS)
         test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
           for (const theme of shots ? THEMES : (["light"] as const)) {
@@ -599,18 +629,18 @@ for (const engine of engines)
                * the Bot's own message and its cards, and Work on it opens with the item as the app's
                * chip.
                */
-              expect(
-                await page.locator('[data-slot="live-check-in"]').count(),
+              await expectSettled(() =>
+                page.locator('[data-slot="live-check-in"]').count(),
               ).toBe(0);
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .locator('[data-slot="turn-origin"][data-kind="item"]')
                   .count(),
               ).toBe(1);
               // The row, and the two cards raised from the same two Bots.
-              expect(await page.getByText("From Sales, Support").count()).toBe(
-                3,
-              );
+              await expectSettled(() =>
+                page.getByText("From Sales, Support").count(),
+              ).toBe(3);
               const path = shot(engine, theme, width, "column");
               if (path) {
                 mkdirSync(dirname(path), { recursive: true });
@@ -702,6 +732,134 @@ for (const engine of engines)
           }
       }, 240_000);
 
+      /*
+       * EVERY PAUSED RUN LANDS IN NEEDS YOU WITH A WAY TO ANSWER. A run nobody was watching that
+       * paused at its limit is a row on the Tasks tab; Answer opens its own card under the row, where
+       * it is answered. Each state the card settles in (waiting, what it found with Look at it,
+       * sending, kept going, stopped, answered already, can't carry on) and a row left closed, beside
+       * the app's approval row: inside the window and its row, on a phone and a desktop.
+       */
+      test("a paused run's row opens its card and settles there in every state, on a phone and a desktop", async () => {
+        const row = (page: Page, id: string) =>
+          page.locator(`[data-paused-run="${id.padEnd(32, "0")}"]`);
+        const card = (page: Page, id: string) =>
+          row(page, id).locator('[data-slot="run-paused-card"]');
+        for (const width of PAGE_WIDTHS)
+          for (const theme of shots ? THEMES : (["light"] as const)) {
+            const page = await open(
+              engine,
+              "tasks-paused",
+              width,
+              "Read 40 of the 120 renewal emails",
+              theme,
+            );
+            try {
+              // Closed, every row is the app's own row: an icon, the heading, its line, Answer.
+              expect(await rowsOffTheColumn(page)).toEqual([]);
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              const closed = shot(engine, theme, width, "tasks-paused-closed");
+              if (closed) {
+                mkdirSync(dirname(closed), { recursive: true });
+                await page.screenshot({
+                  path: closed,
+                  fullPage: true,
+                  animations: "disabled",
+                });
+              }
+              for (const id of ["a1", "b2", "c3", "d4", "e5", "f6", "a7"]) {
+                const answer = row(page, id).getByRole("button", {
+                  name: /^Answer/,
+                });
+                await answer.click();
+                await expectSettled(() =>
+                  answer.getAttribute("aria-expanded"),
+                ).toBe("true");
+                await card(page, id).waitFor();
+              }
+              // What it found leads, with Look at it to its conversation; none without one.
+              await expectSettled(() =>
+                card(page, "b2")
+                  .getByRole("button", { name: "Look at it" })
+                  .getAttribute("href"),
+              ).toBe("/channel/c-scan");
+              await expectSettled(() =>
+                card(page, "a1")
+                  .getByRole("button", { name: "Look at it" })
+                  .count(),
+              ).toBe(0);
+              await card(page, "c3")
+                .getByRole("radio", { name: "Stop here" })
+                .check();
+              await card(page, "c3")
+                .getByRole("button", { name: "Stop here" })
+                .click();
+              for (const id of ["d4", "e5", "f6", "a7"])
+                await card(page, id)
+                  .getByRole("button", { name: "Keep going" })
+                  .click();
+              const settled = (id: string, state: string) =>
+                page.waitForFunction(
+                  ([selector, want]) =>
+                    document
+                      .querySelector(selector as string)
+                      ?.getAttribute("data-answered") === want,
+                  [
+                    `[data-paused-run="${id.padEnd(32, "0")}"] [data-slot="run-paused-card"]`,
+                    state,
+                  ],
+                );
+              await settled("c3", "stop");
+              await settled("d4", "keep_going");
+              await settled("e5", "before");
+              await settled("f6", "gone");
+              // In flight: busy, and nothing to press twice.
+              const sending = card(page, "a7").locator(
+                "button[aria-busy=true]",
+              );
+              await sending.waitFor();
+              await expectSettled(() => sending.isDisabled()).toBe(true);
+              await restyle(page);
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              expect(await rowsOffTheColumn(page)).toEqual([]);
+              // Each card sits inside its row.
+              const outside = await page.evaluate(() =>
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    "[data-paused-run] [data-slot=run-paused-card]",
+                  ),
+                ]
+                  .filter((one) => {
+                    const box = one.getBoundingClientRect();
+                    const edge = (
+                      one.closest("[data-paused-run]") as HTMLElement
+                    ).getBoundingClientRect();
+                    return (
+                      box.left < edge.left - 0.5 ||
+                      box.right > edge.right + 0.5 ||
+                      one.scrollWidth > one.clientWidth + 1
+                    );
+                  })
+                  .map(
+                    (one) =>
+                      one
+                        .closest("[data-paused-run]")
+                        ?.getAttribute("data-paused-run") ?? "?",
+                  ),
+              );
+              expect(outside).toEqual([]);
+              const open = shot(engine, theme, width, "tasks-paused-open");
+              if (open)
+                await page.screenshot({
+                  path: open,
+                  fullPage: true,
+                  animations: "disabled",
+                });
+            } finally {
+              await page.close();
+            }
+          }
+      }, 240_000);
+
       for (const [name, screen] of Object.entries(SCREENS))
         test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
           for (const width of PAGE_WIDTHS)
@@ -742,7 +900,7 @@ for (const engine of engines)
                   ))
                     await page
                       .getByRole("option", { name: choice, exact: true })
-                      .waitFor({ state: "visible", timeout: 5_000 });
+                      .waitFor({ state: "visible" });
                   await still(page);
                   expect((await pastTheWindow(page)).out).toEqual([]);
                   const picker = shot(engine, theme, width, "schedule-picker");

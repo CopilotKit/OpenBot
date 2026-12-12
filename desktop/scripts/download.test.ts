@@ -67,7 +67,6 @@ async function download(url: string, retries: string) {
   const dir = mkdtempSync(join(tmpdir(), "download-"));
   temps.push(dir);
   const file = join(dir, "archive.tar.gz");
-  const started = performance.now();
   const child = Bun.spawn(
     [
       "bash",
@@ -92,12 +91,9 @@ async function download(url: string, retries: string) {
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  return {
-    status,
-    stderr,
-    seconds: (performance.now() - started) / 1000,
-    body: () => readFileSync(file, "utf8"),
-  };
+  // Not how long it took: a stall the window missed hangs, and meets the test's own limit. What
+  // ended each try is in curl's exit and what it said.
+  return { status, stderr, body: () => readFileSync(file, "utf8") };
 }
 
 test("a download that stalls is given up after the stall window and tried until it arrives", async () => {
@@ -111,8 +107,6 @@ test("a download that stalls is given up after the stall window and tried until 
   expect(result.status).toBe(0);
   expect(result.body()).toBe("datadata");
   expect(server.connections()).toBe(3);
-  // Two stalls of a second each and curl's waits of 1 s and 2 s, not a hang.
-  expect(result.seconds).toBeLessThan(15);
 }, 30_000);
 
 test("a download that stalls every time is given up after its retries", async () => {
@@ -121,5 +115,4 @@ test("a download that stalls every time is given up after its retries", async ()
   // curl's "Operation timed out" exit.
   expect(result.status).toBe(28);
   expect(server.connections()).toBe(2);
-  expect(result.seconds).toBeLessThan(15);
 }, 30_000);

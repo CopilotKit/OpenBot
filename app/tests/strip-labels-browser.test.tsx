@@ -10,6 +10,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every section's name on the strip is written in full, at every width and zoom, in light and dark.
@@ -265,7 +266,7 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
                 exact: true,
               });
               await chief.waitFor();
-              expect(await chief.isVisible()).toBe(true);
+              await expectSettled(() => chief.isVisible()).toBe(true);
               await shot(nav, `${engine}-${theme}-${width}-${zoom}`);
               const measured = await measure(nav);
               // The whole main menu is there: Chats and every primary destination.
@@ -277,7 +278,7 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
                   .or(
                     nav.getByRole("button", { name: label.text, exact: true }),
                   );
-                expect(await item.isVisible()).toBe(true);
+                await expectSettled(() => item.isVisible()).toBe(true);
                 expect({ label: label.text, cut: label.cut }).toEqual({
                   label: label.text,
                   cut: false,
