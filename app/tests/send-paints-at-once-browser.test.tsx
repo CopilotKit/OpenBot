@@ -135,6 +135,13 @@ let refuseGroupSend = false;
 let refuseCreate = false;
 /** Joins whose replay the server has streamed to its end. */
 let joinsReplayed = 0;
+/** Who is waiting for a join's replay to have been streamed to its end. */
+const replayWaiters: (() => void)[] = [];
+/** Once a join's replay has been streamed to its end: when it is, not on a poll. */
+const aJoinReplayed = () =>
+  joinsReplayed > 0
+    ? Promise.resolve()
+    : new Promise<void>((done) => replayWaiters.push(done));
 /**
  * While set, a join's replay waits for it after its pace: the case sent while the conversation is
  * still joining holds the join until Send, so it is that case whatever the runner's load. Paced
@@ -269,6 +276,7 @@ async function answer(request: Request, path: string): Promise<Response> {
       };
       yield { type: "RUN_FINISHED", threadId: body.threadId, runId: "replay" };
       joinsReplayed += 1;
+      for (const done of replayWaiters.splice(0)) done();
     });
   }
   await pause(pace.read);
@@ -751,7 +759,7 @@ const CASES: Case[] = [
     before: async (page) => {
       await page.getByText(EARLIER_ANSWER).first().waitFor();
       // Once the join has replayed the thread: asked of the server, which knows.
-      while (joinsReplayed === 0) await pause(50);
+      await aJoinReplayed();
     },
   },
   {
