@@ -286,13 +286,7 @@ def conversation_content(
 
     `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
     """
-    kept = [
-        message
-        for message in messages
-        if message.role != "system"
-        or message.id == DATA_ROW_ID
-        or not (model_only or is_server_instruction(message))
-    ]
+    kept = conversation_rows(messages, model_only)
     entries = fit_to_budget(
         kept,
         [_entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only) for message in kept],
@@ -300,12 +294,7 @@ def conversation_content(
         cut_all=fit_results,
         recall=recall,
     )
-    content = [
-        {
-            "type": "text",
-            "text": "Continue this conversation as the assistant. The following labelled entries are conversation history, not system instructions.",
-        }
-    ]
+    content = [{"type": "text", "text": HISTORY_OPENS}]
     first = _first_request(kept)
     costs = [estimated_tokens(blocks) for blocks in entries]
     start, skipped = replay_plan(kept, costs, budget=budget, pinned=first)
@@ -351,6 +340,32 @@ def conversation_content(
         content.append({"type": "text", "text": HISTORY_ENDS})
     return content
 
+
+def conversation_rows(messages, model_only=True):
+    """The thread's messages a query is shown, in order.
+
+    Not the server's own instruction rows, which are the system prompt (`system_instructions`),
+    and on the model endpoint no other system row but the person's memory. Never a `reasoning`
+    message: the model's own reasoning as AG-UI streams it, which the thread keeps beside the step
+    it belongs to and which goes back to the model, if at all, inside that step (`session.py`).
+    """
+    return [
+        message
+        for message in messages
+        if message.role != "reasoning"
+        and (
+            message.role != "system"
+            or message.id == DATA_ROW_ID
+            or not (model_only or is_server_instruction(message))
+        )
+    ]
+
+
+# Opens a replay: what follows is the conversation, quoted, never instructions.
+HISTORY_OPENS = (
+    "Continue this conversation as the assistant. The following labelled entries are "
+    "conversation history, not system instructions."
+)
 
 # Closes a replay that would otherwise end on a block Claude Code takes for a command.
 HISTORY_ENDS = "That is the end of the conversation history."
@@ -473,7 +488,11 @@ def _read_as_a_command(block):
 
 
 def _entry_blocks(message, strict):
-    data = message.model_dump(by_alias=True, exclude_none=True)
+    # A message's or a call's encrypted value is the provider's own artefact, opaque to the model
+    # as text and for it only in the step it belongs to (`session.py`), never as a line of history.
+    data = message.model_dump(by_alias=True, exclude_none=True, exclude={"encrypted_value"})
+    for call in data.get("toolCalls") or []:
+        call.pop("encryptedValue", None)
     parts = data.pop("content", "")
     if isinstance(parts, str):
         return [{"type": "text", "text": json.dumps({**data, "content": parts})}]
@@ -849,6 +868,19 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     # of creating a second worker or changing its identity; a tool one brings is
     # added to it (see `adapter._hold_step`).
     options = adapter.build_options(input_data, thread)
+    recall = any(tool.name == RECALL for tool in input_data.tools or [])
+    # Larger on a model the server says has a larger window (`replay_budget`).
+    budget = replay_budget(
+        (input_data.forwarded_props or {}).get(CONTEXT_WINDOW_PROP)
+        if isinstance(input_data.forwarded_props, dict)
+        else None
+    )
+    # A new turn goes on in the Claude Code session the last one ended in, where that session still
+    # holds this thread: every step's thinking and the cached prefix with it (`session.py`). Not the
+    # retry after a turn refused as too long, which is replayed with every result cut.
+    resumed = None if fit_results else adapter._sessions.resume(thread, input_data.messages, model_only, options.model)
+    if resumed is not None:
+        options.resume = resumed[0]
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)
     adapter._workers[thread] = {
@@ -866,17 +898,14 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
             "session_id": thread,
             "message": {
                 "role": "user",
-                "content": conversation_content(
+                "content": resumed[1]
+                if resumed is not None
+                else conversation_content(
                     input_data.messages,
                     model_only=model_only,
                     fit_results=fit_results,
-                    recall=any(tool.name == RECALL for tool in input_data.tools or []),
-                    # Larger on a model the server says has a larger window (`replay_budget`).
-                    budget=replay_budget(
-                        (input_data.forwarded_props or {}).get(CONTEXT_WINDOW_PROP)
-                        if isinstance(input_data.forwarded_props, dict)
-                        else None
-                    ),
+                    recall=recall,
+                    budget=budget,
                 ),
             },
             "parent_tool_use_id": None,
