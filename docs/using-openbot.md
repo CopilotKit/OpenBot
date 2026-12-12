@@ -425,6 +425,24 @@ You can also ask your Bot, for example "How many tokens have I used this month?"
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
 
+## Change the agents your Bots work with
+
+A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
+address. Ask any of your Bots, for example "Which agents can my Bots hand work to?", "Rename my
+research agent to Research desk", "Let Scout hand research to the research desk" or "Remove the agent
+I added last week". The Bot shows the change on a card, before and after.
+
+- Choosing which agents a Bot works with, sharing an agent with everyone's Bots and removing an agent
+  ask you every time, and never happen in a routine or anything else you didn't start by asking.
+- Any other change to an agent, such as a new name, follows your approval settings, like any other
+  change a Bot makes for you.
+- You can change or remove an agent you added; an admin can also change or remove one shared with
+  everyone. Only an admin can share an agent with everyone.
+- An agent a Bot runs on alone stays until that Bot works with another one.
+- Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
+  you for a key. Nor does it give a new address to an agent behind a key, since the address is
+  checked with the key.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account

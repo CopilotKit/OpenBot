@@ -38,6 +38,7 @@ import {
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
+import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
@@ -525,6 +526,7 @@ const ROUTINES_TOOLS = new Set([
 const CARD_ANSWERS: { name: string; result: string }[] = [
   ...[
     ...ADMIN_CALLS,
+    ...AGENTS_CALLS.map((call) => ({ ...call, tool: "manage_agents" })),
     ...BOTS_CALLS,
     ...GOVERNANCE_CALLS,
     ...SKILLS_CALLS,

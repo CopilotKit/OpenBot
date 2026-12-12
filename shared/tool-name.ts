@@ -390,6 +390,8 @@ function settingsAsk(
       return "get code from GitHub";
     case "manage_bot":
       return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "manage_agents":
+      return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
     case "share_bot":
@@ -664,6 +666,43 @@ function botNamed(target: unknown): string {
       ? (target as { change?: { bot?: { name?: unknown } } }).change
       : undefined;
   return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
+ * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
+ * agents Scout works with".
+ */
+function manageAgentsAsk(
+  asked: unknown,
+  args: unknown,
+  target: unknown,
+): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { before?: { name?: unknown } } }).change
+      : undefined;
+  const name =
+    typeof change?.before?.name === "string" ? change.before.name.trim() : "";
+  const agent = name ? `the agent ${name}` : "an agent";
+  const visibility =
+    args && typeof args === "object"
+      ? (args as { visibility?: unknown }).visibility
+      : undefined;
+  switch (asked) {
+    case "change":
+      return visibility === "public"
+        ? `share ${agent} with everyone's Bots`
+        : `change ${agent}`;
+    case "delete":
+      return `remove ${agent}`;
+    case "set_delegation": {
+      const bot = botNamed(target);
+      return `change which agents ${bot || "a Bot"} works with`;
+    }
+    default:
+      return "change your agents";
+  }
 }
 
 /**
