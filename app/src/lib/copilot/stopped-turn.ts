@@ -679,47 +679,171 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   failure: () => string | null;
   /** The code the last run's RUN_ERROR carried, so a reload draws the way on a live turn drew. */
   failureCode: () => string | undefined;
+  /**
+   * How the last run ended, when it ended without finishing: it failed, its model declined, or it
+   * was stopped. Null when it finished, is still going, or the replay broke. See `TurnEnding`.
+   */
+  ending: () => TurnEnding | null;
+  /**
+   * The person's message the last run answered, as the agent held it when the run ended: the turn
+   * `ending` is about. Null when it ended with no message of the person's before it.
+   */
+  endedAfter: () => string | null;
   /** Whether the last run the join has heard of started and has not ended yet. */
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
   runId: () => string | null;
+  /** Hear each change to the above, for a screen that draws it (`useSyncExternalStore`). */
+  subscribe: (listener: () => void) => () => void;
+  /** Changes with every change to the above. */
+  version: () => number;
   stop: () => void;
 } {
   let failure: string | null = null;
   let code: string | undefined;
+  let kind: EndingKind | null = null;
+  // The words of the RUN_ERROR that ended the last run, as it came: see `onRunFailed` below.
+  let said: string | null = null;
   let broken = false;
   let running = false;
   let runId: string | null = null;
+  let after: string | null = null;
+  let version = 0;
+  const listeners = new Set<() => void>();
+  const asked = (messages: unknown): string | null =>
+    Array.isArray(messages)
+      ? ((
+          messages.findLast(
+            (message: { role?: unknown }) => message?.role === "user",
+          ) as { id?: string } | undefined
+        )?.id ?? null)
+      : null;
+  const changed = () => {
+    version += 1;
+    for (const listener of [...listeners]) listener();
+  };
   const subscription = agent.subscribe({
+    // A new run or join: a replay that broke before says nothing about this one.
+    onRunInitialized: () => {
+      if (!broken) return;
+      broken = false;
+      changed();
+    },
     onRunStartedEvent: ({ event }) => {
       failure = null;
       code = undefined;
+      kind = null;
+      said = null;
       running = true;
       runId = startedRunId(event) ?? runId;
+      changed();
     },
-    onRunFinishedEvent: () => {
+    onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
       code = undefined;
+      said = null;
+      // Stopped on the server, by the person or by anybody else: the runtime ends it so.
+      kind = cancelled(event) ? "stopped" : null;
+      after = asked(messages);
       running = false;
+      changed();
     },
-    onRunErrorEvent: ({ event }) => {
+    onRunErrorEvent: ({ event, messages }) => {
       const refused = refusedRun(event);
       failure = refused ? null : stoppedReason(event?.message);
       code = refused ? undefined : runErrorCode(event);
+      kind = refused ? null : runErrorEnding(event);
+      said = typeof event?.message === "string" ? event.message : "";
+      after = asked(messages);
       running = false;
+      changed();
     },
-    onRunFailed: () => {
+    onRunFailed: ({ error }) => {
+      /*
+       * THE RUNTIME'S CLIENT FAILS A RUN AFTER ITS RUN_ERROR, IN THE SAME WORDS (`@copilotkit/core`,
+       * `createThreadNotifications`: a run's stream errors with the RUN_ERROR's message once it is
+       * through). That is the same ending heard twice, not a replay that broke part way. Taken for
+       * one, it threw the RUN_ERROR away, and a conversation opened again, whose join is sent only
+       * what is new, had nothing to say about how its last run ended. Found on staging in the
+       * ChatGPT parity run (DB52): a refusal at the end of a five-minute turn, and nothing on screen.
+       */
+      if (!running && said !== null && errorText(error) === said) return;
       broken = true;
       running = false;
+      changed();
     },
   });
+  const ending = (): TurnEnding | null => {
+    if (broken || kind === null) return null;
+    if (kind === "stopped") return { message: TURN_STOPPED, ending: "stopped" };
+    if (failure === null) return null;
+    return { message: failure, ending: kind, ...(code ? { code } : {}) };
+  };
   return {
     failure: () => (broken ? null : failure),
     failureCode: () => (broken || failure === null ? undefined : code),
+    ending,
+    endedAfter: () => after,
     running: () => !broken && running,
     runId: () => runId,
-    stop: () => subscription.unsubscribe(),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    version: () => version,
+    stop: () => {
+      listeners.clear();
+      subscription.unsubscribe();
+    },
   };
+}
+
+/**
+ * The kinds of ending a turn can have, each said its own way under the turn: the run failed, the
+ * model declined to answer, or the run was stopped (by the person, or on the server).
+ */
+export type EndingKind = "failed" | "declined" | "stopped";
+
+/**
+ * How a turn ended, as the notice under it says: the sentence, the RUN_ERROR's code where it carried
+ * one, and the kind of ending. A failure with no kind is a failure.
+ */
+export type TurnEnding = RunFailure & { readonly ending?: EndingKind };
+
+/**
+ * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
+ * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
+ * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
+ * typing.
+ */
+export const TURN_STOPPED =
+  "The Bot was stopped before it finished. What it saved is shown here.";
+
+/**
+ * What kind of ending a RUN_ERROR is. The model declining to answer (its provider's safety checks
+ * refused the request) is said as the model declining, never as the Bot being interrupted: the
+ * server says so in the RUN_ERROR's `metadata.refusalKind`, whatever Bot ran it. Anything else is
+ * the run failing.
+ */
+export function runErrorEnding(event: unknown): EndingKind {
+  const metadata =
+    event && typeof event === "object"
+      ? (event as { metadata?: unknown }).metadata
+      : undefined;
+  return metadata &&
+    typeof metadata === "object" &&
+    (metadata as { refusalKind?: unknown }).refusalKind === "declined"
+    ? "declined"
+    : "failed";
+}
+
+/** Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome). */
+function cancelled(event: unknown): boolean {
+  const outcome =
+    event && typeof event === "object"
+      ? (event as { outcome?: { type?: unknown } }).outcome
+      : undefined;
+  return outcome?.type === "cancelled";
 }
 
 /**

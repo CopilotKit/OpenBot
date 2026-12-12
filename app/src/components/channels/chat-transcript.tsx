@@ -71,8 +71,10 @@ import {
   IconDownload,
   IconHandStop,
   IconPhoto,
+  IconPlayerStop,
   IconPlug,
   IconRadar,
+  IconShieldExclamation,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -160,6 +162,7 @@ import {
   retryingAnnouncement,
   useRetryingLine,
 } from "@/lib/copilot/reconnecting";
+import type { TurnEnding } from "@/lib/copilot/stopped-turn";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -740,6 +743,15 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * WHAT KIND OF ENDING IT WAS, said the same way for every Bot: the run failed, the model declined
+   * to answer, or the run was stopped. A refusal reads as the model declining, never as a fault in
+   * OpenBot; a stop is no failure at all, so it is said quietly, as a status, with no warning.
+   */
+  const ending: "failed" | "declined" | "stopped" | "held" = held
+    ? "held"
+    : ((reason as TurnEnding).ending ?? "failed");
+  const quiet = ending === "held" || ending === "stopped";
+  /*
    * A card under the row that says the row's own sentence, with its way on, takes the row's place
    * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
    */
@@ -772,15 +784,22 @@ function Stopped({
    */
   const row = (
     <Item
+      aria-label="How the turn ended"
       className="w-full bg-card"
+      data-ending={ending}
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
+      role="group"
       size="sm"
       variant="outline"
     >
       <ItemMedia variant="icon">
-        {held ? (
+        {ending === "held" ? (
           <IconClock className="text-muted-foreground" />
+        ) : ending === "stopped" ? (
+          <IconPlayerStop className="text-muted-foreground" />
+        ) : ending === "declined" ? (
+          <IconShieldExclamation className="text-muted-foreground" />
         ) : (
           <IconAlertTriangle className="text-destructive" />
         )}
@@ -788,7 +807,7 @@ function Stopped({
       <ItemContent className="min-w-0">
         <ItemDescription
           className="line-clamp-none text-foreground text-sm"
-          role="alert"
+          role={quiet ? "status" : "alert"}
         >
           {failureSaid(reason)}
         </ItemDescription>

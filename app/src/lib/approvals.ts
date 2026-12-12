@@ -493,8 +493,11 @@ export function finishedInConversation(
     .join(" ");
 }
 
-/** A call whose decision the server could not carry the conversation on from, with its answer. */
-export type LeftCall = { toolCallId: string; answer: string };
+/**
+ * A call whose decision the server could not carry the conversation on from, with its answer, and
+ * the server's sentence for what came of it and why the turn went no further (`left.message`).
+ */
+export type LeftCall = { toolCallId: string; answer: string; message: string };
 
 /**
  * The calls in this conversation whose decision the server could not carry the conversation on
@@ -509,9 +512,40 @@ export function leftInConversation(
     request.left &&
     request.action.threadId === threadId &&
     request.action.toolCallId
-      ? [{ toolCallId: request.action.toolCallId, answer: request.left.answer }]
+      ? [
+          {
+            toolCallId: request.action.toolCallId,
+            answer: request.left.answer,
+            message: request.left.message,
+          },
+        ]
       : [],
   );
+}
+
+/**
+ * The call the conversation stopped on, of those the server could not carry the conversation on
+ * from: the last such call since the person last spoke. Null when there is none (`stoppedOnLeft`).
+ */
+export function leftStoppedOn(
+  messages: readonly {
+    role: string;
+    toolCalls?: readonly { id: string }[];
+    toolCallId?: string;
+  }[],
+  left: readonly LeftCall[],
+): LeftCall | null {
+  if (left.length === 0) return null;
+  const byId = new Map(left.map((call) => [call.toolCallId, call]));
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message || message.role === "user") return null;
+    if (message.toolCallId !== undefined && byId.has(message.toolCallId))
+      return byId.get(message.toolCallId) ?? null;
+    const call = message.toolCalls?.findLast((each) => byId.has(each.id));
+    if (call) return byId.get(call.id) ?? null;
+  }
+  return null;
 }
 
 /** A transcript message, as far as these read one. */
