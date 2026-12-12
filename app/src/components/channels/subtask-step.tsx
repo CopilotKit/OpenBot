@@ -4,7 +4,10 @@ import {
   ANSWERED_DIRECTLY,
   type SubagentLimit,
 } from "@openbot/shared/subagent";
-import type { SubtaskEndingKind } from "@openbot/shared/subtask-ending";
+import type {
+  SubtaskEnding,
+  SubtaskEndingKind,
+} from "@openbot/shared/subtask-ending";
 import { humanise, readToolName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -104,11 +107,16 @@ export function SubtaskStep({
   const resultSteps =
     result?.modelSteps ??
     (result && "worked" in result && result.worked ? 0 : undefined);
+  // One that was blocked or not started never ran: it has no thread, to count from or to open to.
+  const neverRan = step.refused || ending === "not-started";
   const countsFromThread =
-    !running && !step.pending && !step.refused && resultSteps === undefined;
+    !running && !step.pending && !neverRan && resultSteps === undefined;
   const thread = useQuery({
     ...options,
-    enabled: (open || running || countsFromThread) && options.enabled !== false,
+    enabled:
+      (open || running || countsFromThread) &&
+      !neverRan &&
+      options.enabled !== false,
   });
   const neverStarted =
     ending === "stopped" &&
@@ -172,7 +180,9 @@ export function SubtaskStep({
   };
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
-  const said = running ? undefined : endingSentence(ending, neverStarted);
+  const said = running
+    ? undefined
+    : endingSentence(ending, neverStarted, step.subtask?.notStarted);
 
   return (
     <li className="min-w-0">
@@ -383,11 +393,82 @@ function endingWord(
   return undefined;
 }
 
+/**
+ * WHY OPENBOT DIDN'T START A SUBTASK, IN THE PERSON'S WORDS, beside its row ("Not started: one round
+ * per task") and as a sentence once it is opened. The server's own words are written for the Bot
+ * ("Start another only for a part that needs their answers, and say in needs ..."), so a row with a
+ * code says why in these instead. None is a block: those read "Blocked".
+ */
+const NOT_STARTED_WORDS: Record<
+  NonNullable<SubtaskEnding["notStarted"]>,
+  { short: string; sentence: string }
+> = {
+  "one-round": {
+    short: "one round per task",
+    sentence:
+      "OpenBot runs one round of subtasks per task, so this one didn't start. The Bot does the rest itself.",
+  },
+  "task-cap": {
+    short: "limit per task",
+    sentence:
+      "This task had already started as many subtasks as one task can, so this one didn't start. The Bot does the rest itself.",
+  },
+  "answer-cap": {
+    short: "limit per reply",
+    sentence:
+      "This reply had already started as many subtasks as one reply can, so this one didn't start. The Bot does the rest itself.",
+  },
+  "check-cap": {
+    short: "limit per check",
+    sentence:
+      "This check had already asked as many Bots as one check can, so this one didn't start.",
+  },
+  "asks-each-step": {
+    short: "you approve each step",
+    sentence:
+      "Each step of this task is checked with you in this conversation, so this subtask didn't start. The Bot does this part itself.",
+  },
+  "no-task": {
+    short: "no task given",
+    sentence: "The Bot didn't say what this subtask was, so it didn't start.",
+  },
+  "check-needs-bot": {
+    short: "checks only ask Bots",
+    sentence:
+      "A proactive check can only ask another Bot to look, so this subtask didn't start.",
+  },
+  "check-own-model": {
+    short: "Bots use their own model",
+    sentence:
+      "A Bot asked during a proactive check runs on its own model, so this subtask didn't start.",
+  },
+  "unknown-bot": {
+    short: "Bot not available",
+    sentence:
+      "The Bot named for this subtask isn't one this Bot can give work to, so it didn't start.",
+  },
+  "bots-unread": {
+    short: "couldn't read Bots",
+    sentence:
+      "OpenBot couldn't read which Bots can be asked just then, so this subtask didn't start.",
+  },
+  "unknown-model": {
+    short: "model not connected",
+    sentence:
+      "The model named for this subtask isn't connected, so it didn't start. You can connect it in Settings under AI providers.",
+  },
+};
+
 /** What an opened subtask says of how it ended, when its answer says nothing a person can read. */
 function endingSentence(
   ending: SubtaskEndingKind | undefined,
   neverStarted: boolean,
+  notStarted?: SubtaskEnding["notStarted"],
 ): string | undefined {
+  if (ending === "not-started")
+    return notStarted
+      ? NOT_STARTED_WORDS[notStarted].sentence
+      : "OpenBot didn't start this subtask.";
   if (ending === "stopped")
     return neverStarted
       ? "The turn was stopped before this subtask started."
@@ -476,7 +557,30 @@ function SubtaskStatus({
     );
   // Never ran: no steps to count.
   if (step.refused)
-    return <span className="shrink-0 text-destructive">Blocked</span>;
+    return bot ? (
+      <span className="shrink-0 text-muted-foreground">
+        {`${bot} · `}
+        <span className="text-destructive">Blocked</span>
+      </span>
+    ) : (
+      <span className="shrink-0 text-destructive">Blocked</span>
+    );
+  /*
+   * NOT STARTED, IN THE LINE'S OWN MUTED COLOUR, NEVER RED. FOUND IN CANDIDATE 3 (EBNX14): helpers
+   * OpenBot's one-round rule declined read "Blocked" in red, though nothing was blocked. Claude Code
+   * names the same thing as the limit it is ("Concurrent subagent limit reached").
+   */
+  if (step.subtask?.ending === "not-started") {
+    const why = step.subtask.notStarted;
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {line(
+          bot,
+          why ? `Not started: ${NOT_STARTED_WORDS[why].short}` : "Not started",
+        )}
+      </span>
+    );
+  }
   if (handedBack)
     return (
       <span className="shrink-0 text-muted-foreground">

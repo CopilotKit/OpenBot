@@ -55,7 +55,12 @@ const STATUSES: Record<string, string> = {
   "Read the Tailspin": "Stopped · 3 steps",
   "Read the Wingtip": "Not started",
   "Read the Northwind": "Interrupted · 3 steps",
-  "Read the Adventure": "Blocked",
+  "Read the Adventure": "Field Desk · Blocked",
+  // OpenBot's own rules and limits: not started, never blocked (EBNX14).
+  "Loss review deals 18": "Not started: one round per task",
+  "Loss review deals 36": "Not started",
+  "Read the Litware": "Not started: limit per task",
+  "Read the Proseware": "Not started: model not connected",
   // Stored before every ending named its model steps: its thread's three, not its nine calls.
   "Closed-lost deals in May": "Done · 3 steps",
   "Ask Field Desk": "Field Desk · Done · 5 steps",
@@ -312,6 +317,23 @@ describe.if(asked)("every way a subtask can end, in a real browser", () => {
               .filter({ hasText: "Stopped at its limit: tool calls" });
             await stopped.click();
             await page.locator("li details[open]").first().waitFor();
+            // And the one OpenBot's one-round rule didn't start (EBNX14): why, in a sentence.
+            await page
+              .locator("li details > summary")
+              .filter({ hasText: "Not started: one round per task" })
+              .click();
+            await page
+              .locator("li details[open]")
+              .filter({ hasText: "one round of subtasks per task" })
+              .waitFor();
+            // Neither it nor any other row OpenBot didn't start is drawn in the block's red.
+            expect(
+              await page.evaluate(() =>
+                [...document.querySelectorAll(".text-destructive")].map(
+                  (element) => element.textContent,
+                ),
+              ),
+            ).toEqual(["Blocked"]);
             await still(page);
             if (shots)
               await page.screenshot({

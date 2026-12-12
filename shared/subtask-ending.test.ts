@@ -14,7 +14,11 @@ import {
   WITHDRAWN_RULE_ALLOWS,
 } from "./approval-outcomes";
 import { ANSWERED_DIRECTLY } from "./subagent";
-import { type SubtaskEndingKind, subtaskEnding } from "./subtask-ending";
+import {
+  NOT_STARTED_REASONS,
+  type SubtaskEndingKind,
+  subtaskEnding,
+} from "./subtask-ending";
 
 /*
  * EVERY ANSWER A `run_subagent` CALL CAN BE GIVEN, AS ITS PRODUCER WRITES IT, READ AS HOW IT ENDED.
@@ -98,24 +102,64 @@ const PRODUCERS: readonly {
     reason:
       "Your model provider turned down the request. Try again, or ask an admin if it keeps happening.",
   },
+  // A server before the codes: no code, and still not started, never blocked.
   {
-    from: "subagent.ts, refused: no task",
+    from: "subagent.ts before the codes, no task",
     answer:
       "Refused. No subagent was started: say what the task is and what answer you want back.",
-    kind: "refused",
+    kind: "not-started",
   },
   {
-    from: "subagent.ts, refused: the most one answer may",
+    from: "subagent.ts before the codes, the most one answer may",
     answer: JSON.stringify(
       "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
     ),
-    kind: "refused",
+    kind: "not-started",
   },
   {
-    from: "subagent.ts, refused: a task from a check-in",
+    from: "subagent.ts before the codes, the one-round rule (EBNX14)",
     answer:
-      "Refused. No subagent was started: in a task from a check-in, every step is checked with the person in this conversation. Do this part yourself.",
+      "Refused. No subagent was started: this task has already had a round of subagents. Start another only for a part that needs their answers, and say in needs what it needs from them; otherwise finish the work yourself in this conversation.",
+    kind: "not-started",
+  },
+  {
+    from: "subagent.ts before the codes, the person's leave",
+    answer:
+      "Refused. No subagent was started: the work was not given to Designer",
+    kind: "not-started",
+  },
+  // A server with the codes (agents/not-started.ts `notStarted`), as each engine stores it.
+  ...NOT_STARTED_REASONS.filter((code) => code !== "blocked").map((code) => ({
+    from: `subagent.ts, not started (${code})`,
+    answer: `Refused. No subagent was started (${code}): the server's words for the Bot.`,
+    kind: "not-started" as const,
+    reason: /^the server's words for the Bot\.$/,
+  })),
+  {
+    from: "subagent.ts, not started, through the headless middleware's encoding",
+    answer: JSON.stringify(
+      "Refused. No subagent was started (one-round): this task has already had a round of subagents.",
+    ),
+    kind: "not-started",
+  },
+  {
+    from: "subagent.ts, not started, behind a built-in Bot's Error:",
+    answer:
+      "Error: Refused. No subagent was started (task-cap): this task has started 6 subagents, the most one task may.",
+    kind: "not-started",
+  },
+  {
+    from: "subagent.ts, a code added after this app",
+    answer:
+      "Refused. No subagent was started (a-later-reason): the server's words for the Bot.",
+    kind: "not-started",
+  },
+  {
+    from: "subagent.ts, blocked: the person's leave",
+    answer:
+      "Refused. No subagent was started (blocked): the work was not given to Designer",
     kind: "refused",
+    reason: "No subagent was started: the work was not given to Designer",
   },
   // the server: the headless middleware's answers.
   {
@@ -290,6 +334,37 @@ test("no answer a real producer gives falls through to unrecognised", () => {
     ({ answer }) => subtaskEnding(answer).kind === "unrecognised",
   ).map(({ from }) => from);
   expect(unread).toEqual([]);
+});
+
+/*
+ * NOT STARTED IS NEVER BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's own
+ * one-round rule declined were drawn as a red "Blocked". Only the person's or an admin's rule saying
+ * no (`blocked`) is a block; every other code, no code (a server before them), and a code this app
+ * doesn't know are not started, and a code it knows is handed on for the row's words.
+ */
+test("a subagent the server didn't start reads as not started with its reason's code, and only a real block as refused", () => {
+  for (const code of NOT_STARTED_REASONS) {
+    const ending = subtaskEnding(
+      `Refused. No subagent was started (${code}): why.`,
+    );
+    expect({ code, ending }).toEqual({
+      code,
+      ending:
+        code === "blocked"
+          ? { kind: "refused", reason: "No subagent was started: why." }
+          : { kind: "not-started", reason: "why.", notStarted: code },
+    });
+  }
+  expect(
+    subtaskEnding("Refused. No subagent was started: why.").notStarted,
+  ).toBeUndefined();
+  expect(
+    subtaskEnding("Refused. No subagent was started (a-later-reason): why."),
+  ).toEqual({ kind: "not-started", reason: "why." });
+  // A refusal of anything else is still a refusal.
+  expect(subtaskEnding("Refused. No task was started: why.").kind).toBe(
+    "refused",
+  );
 });
 
 test("a person's stop is never read as a failure, and an answer nobody gives is unrecognised, never failed", () => {

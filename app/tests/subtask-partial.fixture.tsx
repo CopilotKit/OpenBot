@@ -112,10 +112,38 @@ const PARTS: { task: string; result: string; bot?: string }[][] = [
           "The Bot stopped part way because OpenBot restarted. Ask the Bot to carry on.",
       }),
     },
+    // A real block: the person's leave to share the work with another person's Bot said no.
     {
       task: "Read the Adventure Works deal's notes.",
+      bot: "Field Desk",
       result:
-        "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
+        "Refused. No subagent was started (blocked): the work was not given to Field Desk",
+    },
+  ],
+  /*
+   * NOT STARTED, NEVER BLOCKED (EBNX14): OpenBot's own rules and limits declined these, each said in
+   * the muted colour with its reason, and one from a server before the codes says only Not started.
+   */
+  [
+    {
+      task: "Loss review deals 18 to 36: read the missing evidence in the existing workspace.",
+      result:
+        "Refused. No subagent was started (one-round): this task has already had a round of subagents. Start another only for a part that needs their answers, and say in needs what it needs from them; otherwise finish the work yourself in this conversation.",
+    },
+    {
+      task: "Loss review deals 36 to 54: read the missing evidence in the existing workspace.",
+      result:
+        "Refused. No subagent was started: this task has already had a round of subagents. Start another only for a part that needs their answers, and say in needs what it needs from them; otherwise finish the work yourself in this conversation.",
+    },
+    {
+      task: "Read the Litware deal's call notes.",
+      result:
+        "Refused. No subagent was started (task-cap): this task has started 6 subagents, the most one task may. Do the rest yourself in this conversation.",
+    },
+    {
+      task: "Read the Proseware deal's notes on another model.",
+      result:
+        "Refused. No subagent was started (unknown-model): gpt-9 isn't one of the models connected here.",
     },
   ],
   [

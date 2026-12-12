@@ -1,5 +1,6 @@
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import {
   TURN_ORIGIN_ACTIVITY,
   turnOfOriginMessage,
@@ -143,6 +144,16 @@ function hasVisibleOutcome(item: TranscriptItem): boolean {
     item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
   return steps.some(({ result, toolCall }) => {
     if (result === undefined) return false;
+    /*
+     * A SUBTASK OPENBOT DIDN'T START IS NOT AN ISSUE (EBNX14): its own limit or rule, not a step that
+     * went wrong, so it folds with the rest of the work: Claude Code's subagent panel lists only
+     * subagents that ran (code.claude.com/docs/en/sub-agents). A real block still stays in view.
+     */
+    if (
+      toolCall.function.name === SUBAGENT_TOOL &&
+      subtaskEnding(asText(result)).kind === "not-started"
+    )
+      return false;
     return (
       cutOffStep(result) ||
       refusalOf(asText(result)) !== undefined ||
