@@ -219,6 +219,11 @@ type State = {
     shortfall?: Shortfall;
     /** Stopped renewing the evaluation licence, which has ended: what the person does renews it. */
     renewal?: boolean;
+    /**
+     * The person pressed Accept and renew, and the CopilotKit sign-in had ended: the sign-in starts
+     * at once, and the renewal carries on with their acceptance once it is done.
+     */
+    signInNow?: boolean;
   } | null;
   problem: Problem | null;
   /**
@@ -798,7 +803,13 @@ export function useLocalSequence({
     backEndWaitEnded(ended);
     update({
       refused: reason === "eula-acceptance-required" ? carried : null,
-      blocked: { said: ended, reason: asks ? reason : null, renewal: true },
+      blocked: {
+        said: ended,
+        reason: asks ? reason : null,
+        renewal: true,
+        // One press: the person already said renew. Their acceptance is kept (`accepted`).
+        signInNow: carried !== null && reason === "authentication-required",
+      },
     });
     return "stopped";
   }
@@ -1684,7 +1695,13 @@ export function LocalNeeds({
   const reason = sequence.blocked?.reason;
   const renewal = sequence.blocked?.renewal === true;
   if (reason === "authentication-required")
-    return <SignInToCopilotKit onSignedIn={sequence.retry} renewal={renewal} />;
+    return (
+      <SignInToCopilotKit
+        onSignedIn={sequence.retry}
+        renewal={renewal}
+        now={sequence.blocked?.signInNow === true}
+      />
+    );
   if (reason === "stack-lost" || reason === "backend-gone")
     return (
       <StartFresh
@@ -1748,10 +1765,13 @@ function StartFresh({
 function SignInToCopilotKit({
   onSignedIn,
   renewal = false,
+  now = false,
 }: {
   onSignedIn: () => void;
   /** Signing in renews the licence that ended, rather than finishing setup. */
   renewal?: boolean;
+  /** Starts the sign-in on arrival: the person's last press already asked for what it leads to. */
+  now?: boolean;
 }) {
   /** The sign-in being waited on, if one is. */
   const [waiting, setWaiting] = useState<string | null>(null);
@@ -1789,6 +1809,17 @@ function SignInToCopilotKit({
       }
     }
   }
+
+  // Once, on arrival, when the person's last press already asked for this: Accept and renew with
+  // the sign-in ended goes straight on to it, as a signed-in app re-authenticates and carries on.
+  const startedOnArrival = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on arrival.
+  useEffect(() => {
+    if (now && !startedOnArrival.current) {
+      startedOnArrival.current = true;
+      void signIn();
+    }
+  }, []);
 
   /** Stop the CLI's sign-in and offer it again. */
   function cancel() {

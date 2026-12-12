@@ -44,6 +44,8 @@ let connected: boolean;
 /** What `local renew` answers: with no acceptance, and with one. */
 let renewWithout: Record<string, unknown>;
 let renewAccepted: Record<string, unknown>;
+/** The CopilotKit sign-in has ended, as it does 30 days after setup, until `licence_sign_in`. */
+let signedOut: boolean;
 
 /** A `local_eval::Report`, as it serializes. */
 function report(
@@ -88,6 +90,8 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
   if (connected) throw "unavailable";
   if (name === "licence") return licence;
   if (name === "renew_licence") {
+    // The CLI asks for the sign-in before it reads an acceptance (local_eval_ipc_tests.rs).
+    if (signedOut) return report("blocked", "authentication-required");
     const answer = args?.acceptedEulaVersion ? renewAccepted : renewWithout;
     // Renewed: the shell forgets the license it read until its next status.
     if (answer.outcome === "completed") licence = null;
@@ -101,7 +105,10 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
       url: AGREEMENT,
       organizationName: "Acme",
     };
-  if (name === "licence_sign_in") return { signedIn: true };
+  if (name === "licence_sign_in") {
+    signedOut = false;
+    return { signedIn: true };
+  }
   throw `command ${command} not found`;
 }
 
@@ -128,6 +135,7 @@ beforeEach(() => {
   licence = endsIn(14);
   renewWithout = report("completed", null);
   renewAccepted = report("completed", null);
+  signedOut = false;
   sessionStorage.clear();
 });
 afterEach(() => {
@@ -226,21 +234,42 @@ test("when CopilotKit asks for its agreement again, the banner links it and Acce
   });
 });
 
-test("signed out of CopilotKit, Sign in to renew signs in through the desktop app, then renews", async () => {
+/**
+ * One press, the way a signed-in app re-authenticates and carries on: the CopilotKit sign-in made at
+ * setup lasts 30 days, as the licence does, so Renew usually finds it ended. Renew signs in through
+ * the desktop app at once and renews, with no Sign in to press.
+ */
+test("signed out of CopilotKit, Renew signs in by itself, then renews: one press", async () => {
   inDesktop();
-  renewWithout = report("blocked", "authentication-required");
+  signedOut = true;
   const view = show();
   fireEvent.click(await view.findByRole("button", { name: "Renew" }));
-  const signIn = await view.findByRole("button", { name: "Sign in to renew" });
-  renewWithout = report("completed", null);
-  fireEvent.click(signIn);
   await waitFor(() =>
     expect(view.queryByRole("complementary", banner)).toBeNull(),
   );
+  expect(view.queryByRole("button", { name: "Sign in to renew" })).toBeNull();
   const asked = commands();
   expect(asked.indexOf("plugin:openbot-desktop|licence_sign_in")).toBeLessThan(
     asked.lastIndexOf("plugin:openbot-desktop|renew_licence"),
   );
+});
+
+test("Accept and renew with the sign-in ended signs in, then renews with that acceptance: one press", async () => {
+  inDesktop();
+  renewWithout = report("blocked", "eula-acceptance-required");
+  const view = show();
+  fireEvent.click(await view.findByRole("button", { name: "Renew" }));
+  const accept = await view.findByRole("button", { name: "Accept and renew" });
+  signedOut = true;
+  fireEvent.click(accept);
+  await waitFor(() =>
+    expect(view.queryByRole("complementary", banner)).toBeNull(),
+  );
+  const renewals = calls.filter(
+    (call) => call.command === "plugin:openbot-desktop|renew_licence",
+  );
+  expect(renewals.at(-1)?.args).toEqual({ acceptedEulaVersion: VERSION });
+  expect(commands()).toContain("plugin:openbot-desktop|licence_sign_in");
 });
 
 test("a renewal that fails says so and offers Renew again", async () => {
