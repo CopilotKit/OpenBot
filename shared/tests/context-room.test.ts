@@ -1,0 +1,348 @@
+import { describe, expect, test } from "bun:test";
+import {
+  anthropicClearing,
+  type HeldRoom,
+  heldAfter,
+  isRoomNote,
+  leftOutNote,
+  levelOf,
+  planRoom,
+  type RoomPlan,
+  previewNote,
+  readHeldRoom,
+  type RoomEntry,
+  roomRule,
+  stepsAside,
+  withCount,
+  withLevel,
+} from "../context-room";
+import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
+import { MOST_TRIGGER_TOKENS } from "../context-window";
+
+/**
+ * Tool results shaped like the parity runs' (20 office tasks on staging, 11 Dec 2026, tool_sizes.tsv:
+ * the median and the 90th percentile of each tool's results, in characters, and about how often each
+ * was called: search_tools was 270 of about 3,900 calls).
+ */
+const SHAPES: ReadonlyArray<[string, number, number, number]> = [
+  ["slack__SLACK_SEARCH_MESSAGES", 10_030, 20_037, 3],
+  ["hubspot__HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA", 11_112, 19_536, 2],
+  ["fireflies-fireflies_get_transcript", 18_868, 18_944, 2],
+  ["gmail__GMAIL_FETCH_EMAILS", 2_218, 11_055, 3],
+  ["notion__notion-fetch", 6_621, 18_936, 1],
+  ["search_tools", 2_387, 3_684, 1],
+  ["update_plan", 23, 23, 2],
+];
+const PICKS = SHAPES.flatMap(([tool, , , weight]) =>
+  Array.from({ length: weight }, () => tool),
+);
+
+/** The provider's own count: the parity runs' results came to 3.4 characters a token. */
+const REAL_CHARS_PER_TOKEN = 3.4;
+/** The instructions and tools every request carries, as the provider counts them. */
+const FIXED_TOKENS = 48_000;
+
+function lcg(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state * 1_103_515_245 + 12_345) % 2 ** 31;
+    return state / 2 ** 31;
+  };
+}
+
+type Message =
+  | { role: "user"; id: string; text: string }
+  | { role: "assistant"; calls: { id: string; tool: string; args: string }[] }
+  | { role: "tool"; callId: string; tool: string; text: string };
+
+/** A long task: `steps` model steps, each one to five calls, results shaped like the runs'. */
+function longTask(steps: number, seed = 7): Message[] {
+  const next = lcg(seed);
+  const thread: Message[] = [
+    { role: "user", id: "ask-1", text: "Pull together the quarter's pipeline review." },
+  ];
+  for (let step = 0; step < steps; step += 1) {
+    const count = 1 + Math.floor(next() * 5);
+    const calls = Array.from({ length: count }, (_, at) => {
+      const tool = PICKS[Math.floor(next() * PICKS.length)] ?? "update_plan";
+      return { id: `call-${step}-${at}`, tool, args: `{"query":"q${step}-${at}"}` };
+    });
+    thread.push({ role: "assistant", calls });
+    for (const call of calls) {
+      const shape = SHAPES.find(([tool]) => tool === call.tool) ?? SHAPES[0];
+      const size = Math.floor(shape[1] + next() * (shape[2] - shape[1]));
+      const words = `{"id":"${call.id}","rows":[${"{\"name\":\"Acme\",\"stage\":\"won\",\"amount\":1200},".repeat(60)}]}`;
+      thread.push({
+        role: "tool",
+        callId: call.id,
+        tool: call.tool,
+        text: words.repeat(Math.ceil(size / words.length)).slice(0, size),
+      });
+    }
+  }
+  return thread;
+}
+
+function entriesOf(thread: readonly Message[]): RoomEntry[] {
+  return thread.map((message): RoomEntry => {
+    if (message.role === "tool")
+      return { kind: "result", callId: message.callId, tool: message.tool, text: message.text };
+    if (message.role === "user")
+      return { kind: "other", chars: message.text.length, fromPerson: true, id: message.id };
+    return {
+      kind: "other",
+      chars: message.calls.reduce((sum, call) => sum + call.tool.length + call.args.length, 0),
+      callIds: message.calls.map((call) => call.id),
+    };
+  });
+}
+
+/**
+ * What a request sends, as text, in order: a result as its note where it is cleared, a step left out
+ * gone, and the note on left-out steps right after the person's latest message.
+ */
+function sent(thread: readonly Message[], plan: RoomPlan): string[] {
+  const parts = thread.flatMap((message) => {
+    if (message.role === "tool")
+      return plan.leftOut.has(message.callId)
+        ? []
+        : [`tool ${message.callId}: ${plan.notes.get(message.callId) ?? message.text}`];
+    if (message.role === "user") return [`user: ${message.text}`];
+    return message.calls.every((call) => plan.leftOut.has(call.id))
+      ? []
+      : [`assistant: ${JSON.stringify(message.calls)}`];
+  });
+  if (plan.leftOutSteps === 0) return parts;
+  const ask = parts.findLastIndex((part) => part.startsWith("user: "));
+  return [...parts.slice(0, ask + 1), `user: ${leftOutNote(plan.leftOutSteps)}`, ...parts.slice(ask + 1)];
+}
+
+function providerTokens(parts: readonly string[]): number {
+  return FIXED_TOKENS + parts.join("").length / REAL_CHARS_PER_TOKEN;
+}
+
+/**
+ * A long run, step by step, the way an engine drives the room: plan, send, record what the provider
+ * counted, keep the room with the thread. `copies` server copies take the steps in turn, each with
+ * nothing in memory but the room read back from where the thread keeps it (JSON).
+ */
+function drive(thread: readonly Message[], trigger: number, copies = 1) {
+  const rule = roomRule(trigger);
+  const store: string[] = [JSON.stringify({ v: 1, cleared: [] })];
+  const requests: {
+    parts: string[];
+    tokens: number;
+    added: string[];
+    leftOut: string[];
+  }[] = [];
+  const stepEnds = thread
+    .map((message, at) => (message.role === "assistant" ? at : -1))
+    .filter((at) => at > 0);
+  stepEnds.push(thread.length);
+  for (const [step, end] of stepEnds.entries()) {
+    const copy = step % copies;
+    const held = readHeldRoom(JSON.parse(store[store.length - 1] ?? "{}"));
+    const view = thread.slice(0, end);
+    const plan = planRoom(entriesOf(view), held, rule);
+    const parts = sent(view, plan);
+    const tokens = providerTokens(parts);
+    let kept = heldAfter(held, plan);
+    kept = withCount(kept, plan.chars, tokens);
+    store.push(JSON.stringify(kept));
+    requests.push({
+      parts,
+      tokens,
+      added: plan.added.map((each) => each.callId),
+      leftOut: [...plan.leftOutAdded],
+    });
+    void copy;
+  }
+  return requests;
+}
+
+describe("the one context room, on a long run shaped like the parity runs", () => {
+  const thread = longTask(300);
+  const trigger = MOST_TRIGGER_TOKENS;
+
+  test("every request stays under the trigger, counted as the provider counts", () => {
+    const requests = drive(thread, trigger);
+    expect(requests.length).toBeGreaterThan(250);
+    // Counted before it is sent: the provider's last count is exact, the newest step an estimate.
+    for (const request of requests) expect(request.tokens).toBeLessThanOrEqual(trigger * 1.01);
+    // It does clear, and lets the conversation grow close to the trigger first (not at 2.3 a token).
+    const clearings = requests.filter((request) => request.added.length > 0);
+    expect(clearings.length).toBeGreaterThan(0);
+    const firstClearing = requests.findIndex((request) => request.added.length > 0);
+    expect(requests[firstClearing - 1]?.tokens ?? 0).toBeGreaterThan(trigger * 0.85);
+  });
+
+  test("clearings pay for their miss: what they make the provider write again is under 5% of input", () => {
+    const requests = drive(thread, trigger);
+    /*
+     * A prefix cache reads what a request shares, from its start, with the one before it. What a
+     * step adds at the end is new whatever the room does; what the room costs is the part of the
+     * request before that it rewrites.
+     */
+    let input = 0;
+    let rewritten = 0;
+    for (let at = 1; at < requests.length; at += 1) {
+      const before = requests[at - 1]?.parts ?? [];
+      const now = requests[at]?.parts ?? [];
+      let same = 0;
+      while (same < before.length && now[same] === before[same]) same += 1;
+      // The newest step, from its call on, is new to the provider whatever the room does.
+      const newest = now.findLastIndex((part) => part.startsWith("assistant: "));
+      input += requests[at]?.tokens ?? 0;
+      rewritten += now.slice(same, Math.max(same, newest)).join("").length / REAL_CHARS_PER_TOKEN;
+    }
+    expect(rewritten / input).toBeLessThan(0.05);
+  });
+
+  test("after a clearing, every request begins with the one before it, word for word", () => {
+    const requests = drive(thread, trigger);
+    for (let at = 1; at < requests.length; at += 1) {
+      const before = requests[at - 1]?.parts ?? [];
+      const now = requests[at]?.parts ?? [];
+      const firstCleared = requests[at]?.added[0];
+      const firstLeftOut = requests[at]?.leftOut[0];
+      // Where the prefix may change: at the oldest step this request left out (right after the
+      // person's message, where the note on left-out steps goes), else at the first result it
+      // cleared, else nowhere.
+      const limit = firstLeftOut
+        ? before.findIndex((part) => part.startsWith("user: ")) + 1
+        : firstCleared
+          ? now.findIndex((part) => part.startsWith(`tool ${firstCleared}:`))
+          : before.length;
+      expect(now.slice(0, limit)).toEqual(before.slice(0, limit));
+    }
+  });
+
+  test("a cleared result says how to read it whole in one step, and keeps its start", () => {
+    const requests = drive(thread, trigger);
+    const last = requests.at(-1)?.parts ?? [];
+    const cleared = last.filter((part) => part.includes("cleared to make room"));
+    expect(cleared.length).toBeGreaterThan(0);
+    for (const part of cleared) {
+      const callId = /^tool (\S+):/.exec(part)?.[1];
+      expect(part).toContain(`recall_earlier_results with call_id "${callId}"`);
+      expect(part).toContain(`"{"id":"${callId}"`);
+    }
+  });
+
+  test("the newest results and the latest step's stay whole", () => {
+    const requests = drive(thread, trigger);
+    const last = requests.at(-1)?.parts ?? [];
+    const results = last.filter((part) => part.startsWith("tool "));
+    const newest = results.slice(-CONTEXT_ROOM.keep_recent_results);
+    for (const part of newest) expect(part).not.toContain("cleared to make room");
+  });
+
+  test("a search's step is never left out, and its first line, naming the tools found, stays whole", () => {
+    const searching = longTask(300).map((message) =>
+      message.role === "tool" && message.tool === "search_tools"
+        ? { ...message, text: `Tools found: slack__SEND, hubspot__READ\n${message.text}` }
+        : message,
+    );
+    const requests = drive(searching, trigger);
+    const last = requests.at(-1)?.parts ?? [];
+    const searches = searching.filter(
+      (message) => message.role === "tool" && message.tool === "search_tools",
+    );
+    expect(searches.length).toBeGreaterThan(10);
+    for (const search of searches) {
+      const part = last.find((each) => each.startsWith(`tool ${search.role === "tool" ? search.callId : ""}:`));
+      expect(part).toBeDefined();
+      expect(part?.split(": ").slice(1).join(": ").split("\n")[0]).toBe("Tools found: slack__SEND, hubspot__READ");
+    }
+  });
+
+  test("taken in turn by three server copies, from the kept room alone, the run is the same", () => {
+    const one = drive(thread, trigger, 1);
+    const three = drive(thread, trigger, 3);
+    expect(three.map((request) => request.parts)).toEqual(one.map((request) => request.parts));
+  });
+});
+
+describe("counting", () => {
+  test("with no provider count, the table's characters per token", () => {
+    const entries: RoomEntry[] = [{ kind: "other", chars: 34_000 }];
+    const plan = planRoom(entries, undefined, roomRule(150_000));
+    expect(plan.counted).toBe("estimate");
+    expect(plan.tokens).toBeCloseTo(34_000 / CONTEXT_ROOM.chars_per_token_fallback, 0);
+  });
+
+  test("with a provider count, that count plus only what was added since", () => {
+    const entries: RoomEntry[] = [{ kind: "other", chars: 40_000 }];
+    const held = withCount(undefined, 30_000, 61_000);
+    const plan = planRoom(entries, held, roomRule(150_000));
+    expect(plan.counted).toBe("usage");
+    expect(plan.tokens).toBeCloseTo(61_000 + 10_000 / CONTEXT_ROOM.chars_per_token_fallback, 0);
+  });
+});
+
+describe("previews and handles", () => {
+  test("a preview keeps the start, the length and the call's handle", () => {
+    const note = previewNote({ callId: "c1", tool: "gmail__GMAIL_FETCH_EMAILS", text: `Subject:   Renewal\n\n${"x".repeat(5_000)}` });
+    expect(note).toContain("gmail__GMAIL_FETCH_EMAILS");
+    expect(note).toContain("Subject: Renewal");
+    expect(note).toContain('call_id "c1"');
+    expect(note.length).toBeLessThan(CONTEXT_ROOM.preview_chars + 220);
+    expect(isRoomNote(note)).toBe(true);
+  });
+
+  test("a result kept whole behind a res_ handle keeps that handle's note word for word", () => {
+    const line = '[OpenBot: this answer is 120,000 characters long (2,400 lines), more than one result shows, so it is kept whole under handle "res_0123456789abcdef01234567". Read a part with recall_earlier_results.]';
+    const text = `${"row,".repeat(8_000)}\n${line}`;
+    const note = previewNote({ callId: "c2", tool: "slack__SLACK_SEARCH_MESSAGES", text });
+    expect(note).toContain(line);
+    expect(note).not.toContain('call_id "c2"');
+  });
+
+  test("a JSON result's res_ note in openbot_note is kept too", () => {
+    const line = '[OpenBot: this answer is 90,000 characters long (1 lines), more than one result shows, so it is kept whole under handle "res_abcdefabcdefabcdefabcdef".]';
+    const text = JSON.stringify({ rows: "y".repeat(9_000), openbot_note: line });
+    const note = previewNote({ callId: "c3", tool: "hubspot", text });
+    expect(note).toContain(line);
+  });
+});
+
+describe("the turn's level after a refusal", () => {
+  test("kept for the same turn, through JSON, and let go of by a new message", () => {
+    const held = withLevel(undefined, "ask-1", { stage: 2, trigger: 40_000, accepted: 30_000 });
+    const back = readHeldRoom(JSON.parse(JSON.stringify(held)));
+    expect(levelOf(back, "ask-1", 150_000)).toEqual({ stage: 2, trigger: 40_000, accepted: 30_000 });
+    expect(levelOf(back, "ask-2", 150_000)).toEqual({ stage: 0, trigger: 150_000, accepted: 0 });
+  });
+
+  test("a room that can't be read is a thread with nothing cleared", () => {
+    expect(readHeldRoom({ v: 2 })).toBeUndefined();
+    expect(readHeldRoom({ v: 1, cleared: [{ callId: 3 }] })).toBeUndefined();
+    expect(readHeldRoom(null)).toBeUndefined();
+    const room: HeldRoom = { v: 1, cleared: [{ callId: "a", note: "n" }] };
+    expect(readHeldRoom(room)).toEqual(room);
+  });
+});
+
+describe("the provider's own room", () => {
+  test("Anthropic routes carry clear_tool_uses with the room's numbers, and the room steps aside", () => {
+    const route = routePolicy("anthropic-api");
+    const edit = anthropicClearing(route, 150_000, 6);
+    expect(edit?.beta).toBe("context-management-2025-06-27");
+    expect(edit?.contextManagement.edits[0]).toEqual({
+      type: "clear_tool_uses_20250919",
+      trigger: { type: "input_tokens", value: 150_000 },
+      keep: { type: "tool_uses", value: 6 },
+      clear_at_least: { type: "input_tokens", value: CONTEXT_ROOM.clear_at_least_tokens },
+      exclude_tools: ["search_tools"],
+    });
+    expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe("clearing");
+    expect(stepsAside(route, { clearingSent: false, compactionOn: false })).toBeUndefined();
+  });
+
+  test("OpenAI routes step aside only where compaction is on; others never", () => {
+    expect(anthropicClearing(routePolicy("openai-api"), 150_000)).toBeUndefined();
+    expect(stepsAside(routePolicy("openai-api"), { clearingSent: false, compactionOn: true })).toBe("compaction");
+    expect(stepsAside(routePolicy("openai-api"), { clearingSent: false, compactionOn: false })).toBeUndefined();
+    expect(stepsAside(routePolicy("gemini-api"), { clearingSent: true, compactionOn: true })).toBeUndefined();
+  });
+});
