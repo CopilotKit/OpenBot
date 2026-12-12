@@ -1,5 +1,7 @@
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { z } from "zod";
+import type { SkillChange } from "@/lib/api/generated/model";
+import { changedFields } from "@/lib/changed-fields";
 
 /**
  * The four things a person decides about a skill.
@@ -49,6 +51,36 @@ export const skillFormSchema = z.object({
 });
 
 export type SkillFormValues = z.infer<typeof skillFormSchema>;
+
+/**
+ * What a save of an existing skill sends (`updateSkill`): only what the person changed since the form
+ * opened, never a field as the form read it (changed-fields.ts). Another tab, a teammate or a Bot may
+ * have changed the skill since; sent back, this form's copy would undo theirs (a lost update).
+ *
+ * The tools it needs go one at a time, the ones ticked and the ones unticked here, not the whole list:
+ * two people ticking different tools both keep theirs, as Jira's add and remove, GitHub's labels and
+ * Microsoft Graph's assignments keep one person's item from another's.
+ *
+ * Text compares trimmed, as the server keeps it, so a space typed and taken out again is no change.
+ */
+export function skillChange(
+  opened: SkillFormValues,
+  now: SkillFormValues,
+): SkillChange {
+  const text = (values: SkillFormValues) => ({
+    title: values.title.trim(),
+    summary: values.summary.trim(),
+    instructions: values.instructions.trim(),
+  });
+  const change: SkillChange = changedFields(text(opened), text(now));
+  const before = new Set(opened.tools);
+  const after = new Set(now.tools);
+  const addTools = [...after].filter((ref) => !before.has(ref));
+  const removeTools = [...before].filter((ref) => !after.has(ref));
+  if (addTools.length > 0) change.addTools = addTools;
+  if (removeTools.length > 0) change.removeTools = removeTools;
+  return change;
+}
 
 export const emptySkillForm: SkillFormValues = {
   slug: "",

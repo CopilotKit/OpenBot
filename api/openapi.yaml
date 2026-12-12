@@ -10455,7 +10455,7 @@ paths:
         - Skills
       operationId: replaceSkill
       summary: Save a skill
-      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.'
+      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.'
       security:
         - webSession: []
         - appOAuth:
@@ -10500,6 +10500,68 @@ paths:
           $ref: '#/components/responses/SkillForbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Skills
+      operationId: updateSkill
+      summary: Change a skill
+      description: 'Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn''t. Recorded on the audit trail.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - skills:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillChange'
+            examples:
+              retitle:
+                summary: Only the title changes
+                value:
+                  title: Morning standup
+              tools:
+                summary: One tool more, one fewer
+                value:
+                  addTools:
+                    - github/list_pull_requests
+                  removeTools:
+                    - google-calendar/list_events
+      responses:
+        '200':
+          description: The skill as it is now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+              examples:
+                changed:
+                  $ref: '#/components/examples/SkillExample'
+        '400':
+          $ref: '#/components/responses/InvalidSkill'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SkillForbidden'
+        '404':
+          $ref: '#/components/responses/SkillNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -37236,6 +37298,9 @@ components:
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        partialSkillChanges:
+          type: boolean
+          description: 'Whether updateSkill is served, which changes only the fields it is sent and a skill''s tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.'
         partialAppChanges:
           type: boolean
           description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
@@ -44038,6 +44103,41 @@ components:
           type: boolean
           default: false
           description: 'Make a new skill the organization''s. Only an admin may. It applies when the skill is made: rewriting one keeps whose it is.'
+    SkillChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a skill: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it.'
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        summary:
+          type: string
+          description: One line, shown in the / menu. Empty clears it.
+        instructions:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        addTools:
+          type: array
+          maxItems: 2000
+          description: Actions the skill needs from now on, as appId/toolName, each one OpenBot has seen. One it names already stays as it is. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        removeTools:
+          type: array
+          maxItems: 2000
+          description: Actions the skill no longer needs, as appId/toolName. One it doesn't name is no change. An action can't be in both lists.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
     SkillTeamGrants:
       type: object
       description: The teams the skill is granted to.

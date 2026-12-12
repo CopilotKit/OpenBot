@@ -202,6 +202,12 @@ export type DeploymentCapabilities = {
    */
   partialBotChanges?: boolean;
   /**
+   * Whether a skill may be changed naming only what changes (`partialSkillChanges`, `updateSkill`),
+   * its tools one at a time. False from a server that doesn't say, which answers 405 to it: a change
+   * there saves the whole skill with `replaceSkill`, as before.
+   */
+  partialSkillChanges?: boolean;
+  /**
    * Whether replaceApp on a server already here may leave out its title and url, each kept as the
    * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
    * every replaceApp: a change there sends them as the server was last read.
@@ -581,6 +587,7 @@ export function deploymentCapabilitiesQueryOptions() {
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
         partialBotChanges: body.partialBotChanges === true,
+        partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)

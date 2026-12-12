@@ -960,6 +960,7 @@ export * from "./shortenedToolNamesNames";
 export * from "./signInUnavailableResponse";
 export * from "./signOutUnfinishedResponse";
 export * from "./skill";
+export * from "./skillChange";
 export * from "./skillFile";
 export * from "./skillForbiddenResponse";
 export * from "./skillInput";
