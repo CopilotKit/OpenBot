@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,15 +29,16 @@ import {
 
 type Registered = Parameters<typeof ReactCoreV2.useFrontendTool>[0];
 const registered: Registered[] = [];
-const useCopilotKitSpy = spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
-  () => ({ copilotkit: { stopAgent: () => undefined } }) as never,
-);
-const useFrontendToolSpy = spyOn(
-  ReactCoreV2,
-  "useFrontendTool",
-).mockImplementation((tool) => {
-  if (!registered.some((entry) => entry.name === tool.name))
-    registered.push(tool as unknown as Registered);
+// Each test's own spies and registrations, restored after it (tests/support/each-test-starts-clean.ts).
+beforeEach(() => {
+  registered.length = 0;
+  spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
+    () => ({ copilotkit: { stopAgent: () => undefined } }) as never,
+  );
+  spyOn(ReactCoreV2, "useFrontendTool").mockImplementation((tool) => {
+    if (!registered.some((entry) => entry.name === tool.name))
+      registered.push(tool as unknown as Registered);
+  });
 });
 
 const FAILED = {
@@ -156,8 +165,6 @@ afterEach(() => {
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
-  useCopilotKitSpy.mockRestore();
-  useFrontendToolSpy.mockRestore();
   GlobalRegistrator.unregister();
 });
 

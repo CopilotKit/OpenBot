@@ -18,7 +18,9 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
@@ -57,6 +59,9 @@ beforeAll(async () => {
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   const realFetch = globalThis.fetch;
   const statusUrl = internalReleaseUrl(agent().config);
   internalStatus = spyOn(globalThis, "fetch").mockImplementation(((
@@ -69,8 +74,8 @@ beforeAll(async () => {
     return realFetch(input, init);
   }) as typeof fetch);
 });
+afterEach(() => internalStatus.mockRestore());
 afterAll(() => {
-  internalStatus.mockRestore();
   for (const api of apis) api.stop();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
