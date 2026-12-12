@@ -11,6 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot asked one question, and the message box under its card says the next message answers it.
@@ -384,11 +385,11 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
 
             // The box says the next message is the answer, and a screen reader hears the same.
             const box = page.getByRole("textbox", { name: "Type your answer" });
-            await box.waitFor({ timeout: 5_000 });
+            await box.waitFor();
             expect(await shown(page)).toContain("Type your answer…");
             expect(await shown(page)).not.toContain("Ask anything");
-            expect(
-              await page.getByRole("textbox", { name: "Message" }).count(),
+            await expectSettled(() =>
+              page.getByRole("textbox", { name: "Message" }).count(),
             ).toBe(0);
 
             // The question reads whole, above the box, with nothing sideways.

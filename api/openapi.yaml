@@ -2513,6 +2513,132 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/model-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateModelAllowlist
+      summary: Change the allowed models an entry at a time
+      description: 'Turn the organization''s model allowlist (modelAllowlist in OrganizationSettings) on or off, and put models on it or take them off, worked out from the list as it is stored now: every model not named keeps its place, so turning the list on never writes back a list read before another admin''s save, and allowing one model never takes off one allowed elsewhere. A model added that is on the list already, or one taken off that isn''t, changes nothing. Recorded on the audit trail with what it was before, as updateOrganizationSettings records it. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAllowlistChange'
+            examples:
+              allowOne:
+                summary: One model allowed; every other one stays.
+                value:
+                  addModels:
+                    - anthropic/claude-sonnet-5
+      responses:
+        '200':
+          description: The model allowlist, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAllowlist'
+              examples:
+                allowed:
+                  value:
+                    enabled: true
+                    models:
+                      - openai/gpt-5.6-terra
+                      - anthropic/claude-sonnet-5
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateMcpAllowlist
+      summary: Change the approved connectors an entry at a time
+      description: 'Turn the organization''s list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin''s save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpAllowlistChange'
+            examples:
+              approveOne:
+                summary: One app approved; every other entry stays.
+                value:
+                  addServers:
+                    - linear
+      responses:
+        '200':
+          description: The list of approved apps, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpAllowlist'
+              examples:
+                approved:
+                  value:
+                    enabled: true
+                    servers:
+                      - linear
+                      - https://mcp.example.com/mcp
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/windows-allowlist:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -2563,7 +2689,7 @@ paths:
         - Organization settings
       operationId: updateWindowsAllowlist
       summary: Choose the programs Bots may use on Windows computers
-      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+      description: Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
       security:
         - webSession: []
         - appOAuth:
@@ -2583,6 +2709,11 @@ paths:
                   enabled: true
                   apps:
                     - notepad.exe
+              add:
+                summary: Add one program; every other one stays.
+                value:
+                  addApps:
+                    - excel.exe
       responses:
         '200':
           description: The list, as saved.
@@ -3089,6 +3220,61 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Network policies
+      operationId: updateNetworkPolicy
+      summary: Change part of a network policy
+      description: 'Change only the parts of a network policy that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new mode never writes back a list another admin saved since. The list, when sent, replaces the policy''s list, and is checked as the computers read it. The policy reaches every running computer it covers, and the audit trail records it, with the sentence it was written from when it was described in English. A policy that was never set is not found: make it with replaceNetworkPolicy. Only an administrator may change one. getDeployment says partialNetworkPolicyChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - network-policies:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkPolicyChange'
+            examples:
+              mode:
+                summary: Only the mode changes; the list and the lock stay.
+                value:
+                  mode: allowlist_only
+      responses:
+        '200':
+          description: The policy, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPolicy'
+              examples:
+                answer:
+                  $ref: '#/components/examples/NetworkPolicyExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/NetworkPolicyNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -9307,6 +9493,62 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Bot grants
+      operationId: updateAppTeamGrants
+      summary: Grant an app to some teams, or take it from some
+      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamGrantsChange'
+            examples:
+              addOne:
+                summary: One team granted it; every other team stays as it is.
+                value:
+                  addTeams:
+                    - Tm4Qx8LpV2nWc7RbY1sKd0Ze
+      responses:
+        '200':
+          description: The teams the app is now granted to.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/AppTeamGrantsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/AppOrTeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/giveable-apps:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -9929,6 +10171,61 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Components
+      operationId: updateComponentDraft
+      summary: Change part of a component's draft
+      description: 'Change only the parts of a component''s draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft''s source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn''t exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - components:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComponentDraftChange'
+            examples:
+              description:
+                summary: Only the description changes; the title and source stay.
+                value:
+                  description: Show today's weather for one city, in Celsius.
+      responses:
+        '200':
+          description: The component, with its draft as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+              examples:
+                saved:
+                  $ref: '#/components/examples/ComponentExample'
+        '400':
+          $ref: '#/components/responses/InvalidComponent'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ComponentNotFound'
+        '409':
+          $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/components/{componentId}/publish:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -10511,7 +10808,7 @@ paths:
         - Skills
       operationId: replaceSkill
       summary: Save a skill
-      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.'
+      description: 'Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller''s own, or the organization''s when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization''s, or anybody else''s. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.'
       security:
         - webSession: []
         - appOAuth:
@@ -10556,6 +10853,68 @@ paths:
           $ref: '#/components/responses/SkillForbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Skills
+      operationId: updateSkill
+      summary: Change a skill
+      description: 'Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn''t. Recorded on the audit trail.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - skills:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillChange'
+            examples:
+              retitle:
+                summary: Only the title changes
+                value:
+                  title: Morning standup
+              tools:
+                summary: One tool more, one fewer
+                value:
+                  addTools:
+                    - github/list_pull_requests
+                  removeTools:
+                    - google-calendar/list_events
+      responses:
+        '200':
+          description: The skill as it is now.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+              examples:
+                changed:
+                  $ref: '#/components/examples/SkillExample'
+        '400':
+          $ref: '#/components/responses/InvalidSkill'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SkillForbidden'
+        '404':
+          $ref: '#/components/responses/SkillNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -10667,6 +11026,62 @@ paths:
               oneTeam:
                 value:
                   teams:
+                    - Tm4Qx8LpV2nWc7RbY1sKd0Ze
+      responses:
+        '200':
+          description: The teams the skill is now granted to.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/SkillTeamGrantsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/SkillOrTeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Skills
+      operationId: updateSkillTeamGrants
+      summary: Grant a skill to some teams, or take it from some
+      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth:
+            - skills:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamGrantsChange'
+            examples:
+              removeOne:
+                summary: One team loses it; every other team stays as it is.
+                value:
+                  removeTeams:
                     - Tm4Qx8LpV2nWc7RbY1sKd0Ze
       responses:
         '200':
@@ -11298,6 +11713,13 @@ paths:
                   routing:
                     appAccessRequest:
                       - email
+              slackOffForProgress:
+                summary: One way turned off for one kind; every other way stays.
+                value:
+                  routingChanges:
+                    progress:
+                      remove:
+                        - slack
       responses:
         '200':
           description: The person's notification settings, as saved.
@@ -15387,6 +15809,62 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Teams
+      operationId: updateTeamModels
+      summary: Add or take off some of a team's models
+      description: 'Put the models named in addModels on a team''s list and take the ones named in removeModels off it, worked out from the list as it is stored now, so a model another admin added or took off since the caller read the list stays as they left it. A team that sets none starts from an empty list. Each model added is one the organization''s model catalogue offers (getModelCatalogue with view=all); one taken off may be any. One added that is already on the list, or one taken off that isn''t, changes nothing. A list left with no model is refused: clear it with deleteTeamModels instead. Only an owner or an admin of the organization can. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamModelsChange'
+            examples:
+              addOne:
+                summary: One model added; every other one stays.
+                value:
+                  addModels:
+                    - anthropic/claude-sonnet-5
+      responses:
+        '200':
+          description: The team's models, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamModels'
+              examples:
+                limited:
+                  $ref: '#/components/examples/LimitedTeamModels'
+        '400':
+          $ref: '#/components/responses/InvalidTeamModels'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/TeamModelsAdminOnly'
+        '404':
+          $ref: '#/components/responses/TeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
     delete:
       tags:
         - Teams
@@ -17104,6 +17582,239 @@ paths:
           $ref: '#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Boundaries
+      operationId: updateBoundaries
+      summary: Change the boundaries' mode
+      description: 'Change what is sent and keep the rest: today, the mode. The rules are left exactly as they are, whoever changed them last, so switching Trial mode never writes back a rule list read before another administrator''s change. To change the rules, add, change or remove one at a time. The audit trail records who changed it. Only an administrator may change it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - boundaries:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundariesChange'
+            examples:
+              trial:
+                value:
+                  mode: dry-run
+      responses:
+        '200':
+          description: The boundaries, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/boundaries/rules:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Boundaries
+      operationId: addBoundaryRule
+      summary: Add a boundary rule
+      description: Add one rule after the rules in force, and keep every other rule and the mode exactly as they are, whoever changed them last. The rule must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. It applies to every Bot's next action. The audit trail records who added it, and the sentence it was written from when it was described in English. Only an administrator may add one.
+      security:
+        - webSession: []
+        - appOAuth:
+            - boundaries:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundaryRuleNew'
+            examples:
+              cedar:
+                value:
+                  effect: forbid
+                  cedar: |-
+                    forbid (principal, action == OpenBot::Action::"run_command", resource)
+                    when { context.initiator.kind != "person" };
+                  name: No commands when nobody is watching
+                  description: Stops a Bot running a shell command in a run nobody started by hand.
+                  english: No shell commands when nobody is watching.
+                  authoring:
+                    source: english
+                    text: No shell commands when nobody is watching.
+      responses:
+        '200':
+          description: The boundaries, as saved, with the new rule last.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BoundaryRuleId'
+    patch:
+      tags:
+        - Boundaries
+      operationId: updateBoundaryRule
+      summary: Change a boundary rule
+      description: Change the fields sent on one rule and keep the rest of it, its place, every other rule and the mode exactly as they are. At least one field is required. A new text must be one OpenBot can evaluate, so a rule with a mistake in it is refused and nothing is saved. The audit trail records who changed it. Only an administrator may change one.
+      security:
+        - webSession: []
+        - appOAuth:
+            - boundaries:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BoundaryRuleChange'
+            examples:
+              rewritten:
+                value:
+                  cedar: |-
+                    forbid (principal, action == OpenBot::Action::"run_command", resource)
+                    when { context.initiator.kind == "routine" };
+                  english: null
+      responses:
+        '200':
+          description: The boundaries, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BoundaryRuleNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BoundariesNotSaved'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Boundaries
+      operationId: deleteBoundaryRule
+      summary: Remove a boundary rule
+      description: Remove one rule, and keep every other rule and the mode exactly as they are. Bots can do what it stopped from their next action. The audit trail records who removed it. Only an administrator may remove one.
+      security:
+        - webSession: []
+        - appOAuth:
+            - boundaries:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The boundaries, as saved, without the rule.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Boundaries'
+              examples:
+                boundaries:
+                  $ref: '#/components/examples/BoundariesExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/BoundaryRuleNotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
         '429':
@@ -24471,7 +25182,7 @@ paths:
         - Learning
       operationId: updateLearningSettings
       summary: Change the organization's Learning settings
-      description: Change the settings sent and keep the rest. bots replaces every Bot's own space at once. At least one is required. Only an administrator may change them. Recorded on the audit trail.
+      description: Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
       security:
         - webSession: []
         - appOAuth:
@@ -33817,6 +34528,72 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/paused-runs/{pausedRunId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - name: pausedRunId
+        in: path
+        required: true
+        description: 'The paused run''s id: the `pausedRun.id` of its entry on the Tasks list, an Activity item''s `pausedRunId`, or a check-in''s `lastRun.pausedRunId`.'
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+    post:
+      tags:
+        - Tasks
+      operationId: answerPausedRun
+      summary: Answer a run paused at its limit
+      description: 'The person''s answer to a run nobody was watching that paused at its step or spending limit to ask whether to go on: a scheduled check, a Chief of Staff''s look, a routine, a goal or a task. Keep going gives it a fresh allowance and it carries on from where it stopped, to its own end. Stop here gives it one last step with no tools, to write its answer from what it has, and it ends as stopped short. Either way the run carries on on the server, whether or not any app stays open, and the entry leaves the Tasks list. It is the same answer as the one given on the run''s card in its conversation, or from Slack or Teams: whichever comes first is the answer, and the rest are told it was answered. A paused run that is another person''s is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - tasks:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerPausedRunBody'
+            examples:
+              keepGoing:
+                value:
+                  choice: keep_going
+      responses:
+        '202':
+          description: The answer is taken, and the run is carrying on or wrapping up on the server.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PausedRunAnswer'
+              examples:
+                answer:
+                  $ref: '#/components/examples/PausedRunAnswerExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PausedRunNotFound'
+        '409':
+          $ref: '#/components/responses/PausedRunConflict'
+        '410':
+          $ref: '#/components/responses/PausedRunGone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/morning-brief:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -33826,7 +34603,7 @@ paths:
         - Tasks
       operationId: getMorningBriefSettings
       summary: Read a person's morning brief settings
-      description: 'Whether the person''s Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person''s time zone, Monday to Friday. The brief is the workday''s first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.'
+      description: 'Whether the person''s Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person''s time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person''s own, so briefs set for the same time don''t all start at once. nextAt is that minute. The brief is the workday''s first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -35133,6 +35910,17 @@ components:
         minimum: 1
         maximum: 50
         default: 25
+    BoundaryRuleId:
+      name: boundaryRuleId
+      in: path
+      required: true
+      description: The boundary rule's id, as a read of the boundaries answers it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: \S
+      example: rule_no_unattended_commands
     WhatIfVocabularyOmit:
       name: omit
       in: query
@@ -35969,6 +36757,12 @@ components:
             - 'null'
           format: date-time
           description: When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.
+        lastTalkedToAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
         builtIn:
           type: boolean
           description: Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.
@@ -37289,12 +38083,27 @@ components:
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        listEntryChanges:
+          type: boolean
+          description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        partialSkillChanges:
+          type: boolean
+          description: 'Whether updateSkill is served, which changes only the fields it is sent and a skill''s tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.'
         partialAppChanges:
           type: boolean
           description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
+        partialNetworkPolicyChanges:
+          type: boolean
+          description: Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.
+        partialWindowsAllowlistChanges:
+          type: boolean
+          description: 'Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them.'
+        partialComponentDraftChanges:
+          type: boolean
+          description: Whether updateComponentDraft is served, changing only the parts of a component's draft that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app saves the whole draft with replaceComponentDraft, as it last read it.
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
@@ -37335,6 +38144,9 @@ components:
         tokenUsage:
           type: boolean
           description: Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.
+        learning:
+          type: boolean
+          description: 'Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots'' Learning tools. False, an app shows none of Learning''s screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered.'
         hostedSignIn:
           type: boolean
           description: Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say.
@@ -39487,6 +40299,82 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    ModelAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about the model allowlist: only the parts sent. Every model not named keeps its place.'
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        addModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to allow, as provider/model, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    ModelAllowlist:
+      type: object
+      description: The model allowlist (modelAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - models
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        models:
+          type: array
+          description: The models Bots may run on, as provider/model.
+          items:
+            type: string
+    McpAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about the list of approved apps: only the parts sent. Every entry not named keeps its place.'
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed. On, every app already added is approved too.
+        addServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to approve, by id or by address, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to take off the list, by id or by address. An address takes off every entry at the same address.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    McpAllowlist:
+      type: object
+      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - servers
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed.
+        servers:
+          type: array
+          description: The apps Bots may use, by id or by address.
+          items:
+            type: string
     WindowsAllowlistApps:
       type: array
       maxItems: 200
@@ -39514,15 +40402,41 @@ components:
     UpdateWindowsAllowlistRequest:
       type: object
       additionalProperties: false
-      required:
-        - enabled
-        - apps
+      minProperties: 1
+      description: 'What changes: only the parts sent. A part left out keeps the value it has, so turning the list on never writes back a list another admin changed since, and adding one program never takes off one added elsewhere. A body with enabled and apps, as apps sent before, sets both. apps replaces the whole list; addApps and removeApps change only the programs they name, in apps when it is sent too: those taken off first, then those added. A server older than this needs enabled and apps every time; getDeployment says partialWindowsAllowlistChanges where they may be left out.'
       properties:
         enabled:
           type: boolean
           description: True uses OpenBot's list, false hands each computer back its own.
         apps:
           $ref: '#/components/schemas/WindowsAllowlistApps'
+        addApps:
+          description: Programs to put on the list, each kept once, after the ones on it. One already on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
+        removeApps:
+          description: Programs to take off the list. One not on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
+    NetworkPolicyChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a network policy: only the parts to change. A part left out keeps the value it has. authoring goes with the change it explains; sent alone, it is recorded with the policy as it stands.'
+      properties:
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+        rules:
+          type: array
+          maxItems: 5000
+          description: The whole list, which replaces the policy's list.
+          items:
+            $ref: '#/components/schemas/EgressRule'
+        locked:
+          type: boolean
+          description: For the organization's, whether it applies to every team and group too. A team's or group's is never locked.
+        authoring:
+          $ref: '#/components/schemas/Authoring'
     ConversationRun:
       type: object
       description: One of a Bot's runs in a conversation, and how it ended.
@@ -43551,6 +44465,32 @@ components:
             minLength: 1
             maxLength: 200
             pattern: ^[A-Za-z0-9_-]+$
+    TeamGrantsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: The teams to grant an app or a skill to, and the teams to take it from. Every team not named stays as it is, so a change never writes back a list read before another admin's save.
+      properties:
+        addTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team of this organization to grant it to.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        removeTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team to take it from.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
     GiveableApp:
       type: object
       description: An app a person could give Bots they own.
@@ -43895,6 +44835,24 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlaygroundDraftSource'
             - type: 'null'
+    ComponentDraftChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a component''s draft: only the parts to change. A part left out keeps the value it has.'
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed. Only a Playground component's can change.
+        description:
+          type: string
+          description: Trimmed. A component that comes with OpenBot needs one; a Playground draft may leave it empty until it is published.
+        source:
+          description: A Playground component's whole source, which replaces the draft's.
+          allOf:
+            - $ref: '#/components/schemas/PlaygroundDraftSource'
     DataFunction:
       type: object
       description: Data a component may read for itself, so the figures it shows come from OpenBot and not from the model.
@@ -44139,7 +45097,7 @@ components:
           description: Trimmed.
         tools:
           type: array
-          description: Every action the skill needs, as appId/toolName, each one OpenBot has seen. Replaces what it named before; empty names none.
+          description: Every action the skill needs, as appId/toolName. Replaces what it named before; empty names none. An action it adds must be one OpenBot has seen; one it already named is kept as it is.
           items:
             type: string
             minLength: 1
@@ -44148,6 +45106,41 @@ components:
           type: boolean
           default: false
           description: 'Make a new skill the organization''s. Only an admin may. It applies when the skill is made: rewriting one keeps whose it is.'
+    SkillChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about a skill: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it.'
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        summary:
+          type: string
+          description: One line, shown in the / menu. Empty clears it.
+        instructions:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed.
+        addTools:
+          type: array
+          maxItems: 2000
+          description: Actions the skill needs from now on, as appId/toolName, each one OpenBot has seen. One it names already stays as it is. Repeats count once.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        removeTools:
+          type: array
+          maxItems: 2000
+          description: Actions the skill no longer needs, as appId/toolName. One it doesn't name is no change. An action can't be in both lists.
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
     SkillTeamGrants:
       type: object
       description: The teams the skill is granted to.
@@ -44644,12 +45637,68 @@ components:
           description: 'The ways this deployment can tell an admin about a request for access to an app, each only once it is set up where OpenBot runs: push, email (a mail server), and Slack, Microsoft Teams and text messages as for every update. Slack, Teams and text messages reach an admin who has connected one. In the order push, email, Slack, Microsoft Teams, text messages.'
           items:
             $ref: '#/components/schemas/AppAccessRequestChannelOption'
+    UpdateRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.
+      properties:
+        add:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+        remove:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+    AppAccessRequestRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Ways to turn on and off for hearing about requests for apps. Every way not named keeps what it has, as UpdateRouteChange does.
+      properties:
+        add:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
+        remove:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
     UpdateNotificationSettingsRequest:
       type: object
       additionalProperties: false
-      required:
-        - routing
+      minProperties: 1
+      description: 'What changes: routing sets a kind''s whole route; routingChanges turns single ways on or off for a kind, worked out from its route as stored now, so a way turned on or off on another device since stays as it was left. A kind named in both has its route set from routing, then changed by routingChanges. A server older than routingChanges needs routing; getDeployment says listEntryChanges where routingChanges is served.'
       properties:
+        routingChanges:
+          type: object
+          description: The ways to turn on or off for each kind of update named. At least one kind.
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            progress:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            decision:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            question:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            attention:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            appAccessRequest:
+              $ref: '#/components/schemas/AppAccessRequestRouteChange'
         routing:
           type: object
           description: The kinds of update to change. At least one.
@@ -45220,7 +46269,7 @@ components:
             - raised
             - failed
             - skipped
-          description: quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).
+          description: quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.
         trigger:
           type: string
           enum:
@@ -45255,6 +46304,11 @@ components:
             - 'null'
           format: date-time
           description: When it ended, or null while it runs.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.
     CheckIn:
       type: object
       description: One thing a Bot checks in on for a person, and how often.
@@ -47603,6 +48657,26 @@ components:
           description: The models the team's people may run, as provider/model. Each one the organization's model catalogue offers.
           items:
             $ref: '#/components/schemas/TeamModelId'
+    TeamModelsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: The models to put on a team's list and to take off it. Every model not named keeps its place, so a change never writes back a list read before another admin's save.
+      properties:
+        addModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Models to put on the list, after the ones on it, as provider/model. Each one the organization's model catalogue offers.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
+        removeModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
     ApprovalStatus:
       type: string
       description: Where an approval stands. pending waits for the person. approved and denied are decided, and consumed is started; the server then carries the conversation on. completed is finished.
@@ -49290,6 +50364,87 @@ components:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: '#/components/schemas/Authoring'
+    BoundariesChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: What to change about the boundaries as a whole. A field left out keeps its value. The rules are changed one at a time, never here.
+      properties:
+        mode:
+          $ref: '#/components/schemas/BoundaryMode'
+    BoundaryRuleNew:
+      type: object
+      additionalProperties: false
+      description: One rule to add after the rules in force. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.
+      required:
+        - effect
+      properties:
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type: string
+          minLength: 1
+          description: The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.
+        cel:
+          type: string
+          minLength: 1
+          description: The rule in CEL, for a rule written by hand in it. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Left out, the rule has no name.
+        description:
+          type: string
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed. Left out, the rule has none.
+        english:
+          type: string
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: The English the rule was written from. Left out, it has none.
+        authoring:
+          $ref: '#/components/schemas/Authoring'
+    BoundaryRuleChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: What to change on one rule. A field left out keeps its value. A new `cedar` or `cel` replaces the text that decides the rule; its effect, id and place stay.
+      properties:
+        cedar:
+          type: string
+          minLength: 1
+          description: The rule's new text, as one Cedar policy whose effect matches the rule's. It must be one OpenBot can check against its schema.
+        cel:
+          type: string
+          minLength: 1
+          description: The rule's new text in CEL, which OpenBot moves to Cedar when the result decides the same. Sent beside `cedar`, it is ignored.
+        name:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Null takes the rule's name away.
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed. Null, like an empty string, takes it away.
+        english:
+          type:
+            - string
+            - 'null'
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: The English the rule's text was written from. Null, like an empty string, says it has none, as for a text typed by hand.
+        authoring:
+          $ref: '#/components/schemas/Authoring'
     BoundaryRuleLanguage:
       type: string
       enum:
@@ -50610,6 +51765,11 @@ components:
         cancellable:
           type: boolean
           description: A follow-up that can still be cancelled.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.
     BotActivity:
       type: object
       required:
@@ -54124,11 +55284,26 @@ components:
             - type: 'null'
         bots:
           type: object
-          description: Replaces every Bot's own space.
+          description: Replaces every Bot's own space. To change some Bots and keep the others as they are, send botChanges and botsToDefault instead.
           additionalProperties:
             oneOf:
               - $ref: '#/components/schemas/LearningTarget'
               - type: 'null'
+        botChanges:
+          type: object
+          description: 'The Bots whose own space changes, by Bot id: a space of its own, or null to keep it out of Learning. Every Bot not named keeps what it has, so a change made since this one was read is not undone. Applied after bots when both are sent.'
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/LearningTarget'
+              - type: 'null'
+        botsToDefault:
+          type: array
+          description: The Bots that go back to learning into the default space, by Bot id. Every Bot not named keeps what it has. A Bot named here may not also be in botChanges.
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
         personalReview:
           type: string
           enum:
@@ -59313,7 +60488,7 @@ components:
         - skipped
         - failed
         - not_woken
-      description: 'How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
+      description: 'How the look ended. running: still looking, or paused at its limit and waiting on the person, with the outcome''s `pausedRunId` set. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.'
     ProactivitySkipReason:
       type: string
       x-extensible-enum:
@@ -59355,6 +60530,11 @@ components:
             - string
             - 'null'
           description: One sentence on why it was skipped, could not finish, or was not woken; or null.
+        pausedRunId:
+          type:
+            - string
+            - 'null'
+          description: While the look is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list, and its state reads running. Null otherwise, and absent from a server that predates it.
     ProactivityHeldBackItem:
       type: object
       description: Something a Bot raised that the Chief of Staff weighed in this look and kept from the person.
@@ -60326,7 +61506,7 @@ components:
         - task
         - handoff
         - card
-      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A client that doesn''t know a kind reads it as other and opens its conversation.'
+      description: 'What the entry is: an item a Bot raised (a check-in item), an action waiting for the person''s approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task''s own conversation is never an entry of its own: the task is listed, needing the person''s input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff''s look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task''s `taskId`. A client that doesn''t know a kind reads it as other and opens its conversation.'
     TaskListState:
       type: string
       x-extensible-enum:
@@ -60403,6 +61583,79 @@ components:
           type: string
           format: date-time
           description: When it said so.
+    TaskListPausedRunReason:
+      type: string
+      x-extensible-enum:
+        - step_limit
+        - cost_limit
+      description: 'Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn''t know a reason reads it as a limit.'
+    TaskListPausedRunVerdict:
+      type: string
+      x-extensible-enum:
+        - progressing
+        - found
+        - looping
+      description: 'How the run was going, as OpenBot''s check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry''s title is the heading for it. A client that doesn''t know one reads it as progressing.'
+    TaskListPausedRunHostKind:
+      type: string
+      x-extensible-enum:
+        - check-in
+        - routine
+        - goal
+        - task
+        - turn
+      description: 'What the run was: a scheduled or event-woken check (a Chief of Staff''s look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.'
+    TaskListPausedRunHost:
+      type: object
+      description: What the paused run was doing it for.
+      required:
+        - kind
+        - title
+      properties:
+        kind:
+          $ref: '#/components/schemas/TaskListPausedRunHostKind'
+        title:
+          type:
+            - string
+            - 'null'
+          description: The check's focus, the routine's or the goal's title, or the task's; null when it has none.
+    TaskListPausedRun:
+      type: object
+      description: A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).
+      required:
+        - id
+        - reason
+        - verdict
+        - steps
+        - host
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: The paused run's id, for answerPausedRun.
+        reason:
+          $ref: '#/components/schemas/TaskListPausedRunReason'
+        verdict:
+          $ref: '#/components/schemas/TaskListPausedRunVerdict'
+        steps:
+          type: integer
+          minimum: 0
+          description: The steps it took since it was started or last kept going.
+        host:
+          $ref: '#/components/schemas/TaskListPausedRunHost'
+        summary:
+          type: string
+          description: 'How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry''s `detail`.'
+        found:
+          type:
+            - string
+            - 'null'
+          description: What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.
+        repeated:
+          type:
+            - string
+            - 'null'
+          description: What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.
     TaskListEntry:
       type: object
       description: One entry on a person's Tasks list.
@@ -60435,7 +61688,7 @@ components:
           $ref: '#/components/schemas/TaskListEntryKind'
         sourceId:
           type: string
-          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.'
+          description: 'The id of what it is, for the operations that act on it: a check-in item''s id (startCheckInItem, dismissCheckInItem), an approval''s (decideApproval), a question''s (respondToQuestion), a task''s (resolveTask, keepTaskOpen, retryTask). For a card, the card''s own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.'
         state:
           $ref: '#/components/schemas/TaskListState'
         speed:
@@ -60464,7 +61717,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.'
+          description: 'The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task''s run paused at its limit on, which stands for the task.'
         conversationId:
           type:
             - string
@@ -60510,6 +61763,11 @@ components:
             - 'null'
           format: date-time
           description: When it was done, for an entry in Done; null otherwise.
+        pausedRun:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListPausedRun'
+            - type: 'null'
+          description: 'On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.'
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -60552,6 +61810,60 @@ components:
             - string
             - 'null'
           description: Pass as cursor for the next page; null on the last.
+    PausedRunChoice:
+      type: string
+      enum:
+        - keep_going
+        - stop
+      description: 'The person''s answer. keep_going: it carries on from where it stopped, with a fresh allowance. stop: one last step with no tools, its answer written from what it has, and it ends as stopped short.'
+    AnswerPausedRunBody:
+      type: object
+      additionalProperties: false
+      required:
+        - choice
+      properties:
+        choice:
+          $ref: '#/components/schemas/PausedRunChoice'
+    PausedRunChoiceAnswer:
+      type: string
+      x-extensible-enum:
+        - keep_going
+        - stop
+      description: The answer given, as PausedRunChoice says it. A client that doesn't know one reads it as answered.
+    PausedRunAnswer:
+      type: object
+      description: The answer, as taken.
+      required:
+        - id
+        - choice
+        - answeredAt
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The paused run's id.
+        choice:
+          $ref: '#/components/schemas/PausedRunChoiceAnswer'
+        answeredAt:
+          type: string
+          format: date-time
+          description: When the answer was taken.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: 'The conversation the run carries on in, where its answer will be, or null for a run with no conversation (a scheduled check, a Chief of Staff''s look): what it finds reaches the Tasks list.'
+    PausedRunAnsweredProblem:
+      description: 'The paused run was already answered: here, on its card in the conversation, or from Slack or Teams. Nothing changed.'
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            choice:
+              oneOf:
+                - $ref: '#/components/schemas/PausedRunChoiceAnswer'
+                - type: 'null'
+              description: How it was answered, or null when it was answered by a reply typed in its conversation. Only on PAUSED_RUN_ANSWERED.
     MorningBriefSettings:
       type: object
       description: The person's morning brief.
@@ -60570,10 +61882,10 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+          description: The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
-          description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs yet. While it doesn''t, no brief comes and nextAt is null: the person is never briefed at UTC''s time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person''s Slack or Teams profile; or the person sets it here.'
+          description: 'The IANA time zone the time is read in: the person''s own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person''s Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person''s newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization''s most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person''s zone: the first real zone replaces it at once, and a day already briefed isn''t briefed again.'
         weekdays:
           type: array
           description: The days it briefs on, ISO numbered (1 Monday to 7 Sunday). Monday to Friday.
@@ -60586,7 +61898,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
+          description: 'When the next brief starts: the person''s own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn''t know their time zone yet too, in the zone timeZone names.'
         lastAt:
           type:
             - string
@@ -60609,7 +61921,7 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time to brief at, 24-hour HH:MM.
+          description: The local time to brief at, 24-hour HH:MM. The brief starts within half an hour after it, at the same minute every day.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
           description: 'The person''s own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn''t know is refused.'
@@ -64295,7 +65607,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     InvalidSkill:
-      description: A field is missing, blank once trimmed or holds text that can't be kept, or a tool is one OpenBot hasn't seen.
+      description: A field is missing, blank once trimmed or holds text that can't be kept, or a tool the save adds is one OpenBot hasn't seen.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -66085,6 +67397,27 @@ components:
                 code: SERVICE_UNAVAILABLE
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+    BoundaryRuleNotFound:
+      description: There is no such boundary rule in force, because it was removed or never existed, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/boundary-rule-not-found
+                title: Boundary rule not found.
+                status: 404
+                detail: This rule isn't in place anymore. It may have been removed.
+                code: BOUNDARY_RULE_NOT_FOUND
+                category: not_found
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     WhatIfActionNotUnderstood:
@@ -70604,6 +71937,86 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    PausedRunNotFound:
+      description: 'No paused run of the person''s has this id: it is unknown or another person''s, or the organization does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/paused-run-not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that paused run.
+                code: PAUSED_RUN_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PausedRunConflict:
+      description: 'The paused run was already answered (PAUSED_RUN_ANSWERED, with how in `choice`): nothing changed. Or the Idempotency-Key was used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/PausedRunAnsweredProblem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/paused-run-answered
+                title: Already answered.
+                status: 409
+                detail: This was already answered.
+                code: PAUSED_RUN_ANSWERED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                choice: keep_going
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PausedRunGone:
+      description: What the paused run was for is gone (its Bot, its check, routine or goal, or its conversation), so nothing can carry on. The wait is closed by this call and leaves the Tasks list.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            gone:
+              value:
+                type: https://open.bot/errors/paused-run-gone
+                title: It can't carry on.
+                status: 410
+                detail: What this run was for was deleted, so it can't carry on.
+                code: PAUSED_RUN_GONE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     MorningBriefNotFound:
       description: The brief does not exist or is another person's, or the organization does not exist.
       headers:
@@ -71069,6 +72482,7 @@ components:
         authProviders:
           - google
           - microsoft
+        learning: true
         ssoConfigured: true
         ssoRequired: false
         builtInBots: true
@@ -77896,11 +79310,47 @@ components:
             raisedAt: '2026-12-09T09:10:00Z'
             updatedAt: '2026-12-09T09:30:00Z'
             doneAt: null
+            pausedRun: null
+          - id: card:thread_7d2e:call_5b1f
+            kind: card
+            sourceId: thread_7d2e:call_5b1f
+            state: needs_you
+            speed: now
+            rank: 3
+            title: Keep going?
+            detail: Read 40 of the 120 renewal emails and drafted replies to 12.
+            ask: decision
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: null
+            conversationId: null
+            link: null
+            sourceApp: null
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-09T09:12:00Z'
+            updatedAt: '2026-12-09T09:12:00Z'
+            doneAt: null
+            pausedRun:
+              id: 3f0c9a7e2b5d41c8a6e91d04b7f2c853
+              reason: step_limit
+              verdict: progressing
+              steps: 100
+              host:
+                kind: check-in
+                title: Renewals due this month
+              summary: Read 40 of the 120 renewal emails and drafted replies to 12.
+              found: null
+              repeated: null
         counts:
-          needsYou: 2
+          needsYou: 3
           beingHandled: 0
           done: 0
-          now: 2
+          now: 3
         nextCursor: null
     TaskListTaskEntryExample:
       summary: A task a Bot says looks finished.
@@ -77932,6 +79382,13 @@ components:
         raisedAt: '2026-12-09T09:40:00Z'
         updatedAt: '2026-12-09T10:12:00Z'
         doneAt: null
+    PausedRunAnswerExample:
+      summary: A scheduled check kept going.
+      value:
+        id: 3f0c9a7e2b5d41c8a6e91d04b7f2c853
+        choice: keep_going
+        answeredAt: '2026-12-11T09:14:00Z'
+        conversationId: null
     MorningBriefSettingsExample:
       summary: On, at 8:00 on weekdays.
       value:

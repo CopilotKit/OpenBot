@@ -133,8 +133,8 @@ jobs:
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # The start check, which costs no API request outside CI: CI's own start stops the pull
+      # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
@@ -215,4 +215,6 @@ jobs:
       - if: failure() && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure')
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: upgrade from ${{ matrix.release }}
           runner: depot-ubuntu-24.04-4

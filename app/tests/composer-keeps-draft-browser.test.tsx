@@ -10,6 +10,8 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An unsent reply, and the files attached to it, stay with their conversation, in a real browser.
@@ -460,7 +462,7 @@ const message = (page: Page) =>
 async function draftShown(page: Page) {
   await page.getByRole("button", { name: "Remove brief.png" }).waitFor();
   await page.getByRole("button", { name: "Remove notes.txt" }).waitFor();
-  expect(await message(page).innerText()).toContain(REPLY);
+  await expectSettled(() => message(page).innerText()).toContain(REPLY);
   // Send opens only once nothing is still uploading.
   await page.waitForFunction(
     () =>
@@ -482,6 +484,7 @@ async function switchTo(page: Page, summary: string) {
 describe.concurrent.skipIf(!asked)(
   "an unsent reply stays with its conversation",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const theme of ["light", "dark"] as const)
         test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {
@@ -521,9 +524,11 @@ describe.concurrent.skipIf(!asked)(
             // Another conversation: its own box, empty.
             await switchTo(page, "Meeting notes");
             await page.getByText("Here are the notes.").first().waitFor();
-            expect((await message(page).innerText()).trim()).toBe("");
-            expect(
-              await page.getByRole("button", { name: /^Remove / }).count(),
+            await expectSettled(async () =>
+              (await message(page).innerText()).trim(),
+            ).toBe("");
+            await expectSettled(() =>
+              page.getByRole("button", { name: /^Remove / }).count(),
             ).toBe(0);
             await shoot(page, "2-other", name);
 

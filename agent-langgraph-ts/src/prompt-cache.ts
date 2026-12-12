@@ -6,7 +6,8 @@
  * of the input price, only where the request marks where the prefix ends (`cache_control`); nothing
  * on the way adds a mark (OpenBot's model gateway passes the body through as it came). MEASURED ON
  * ANTHROPIC'S API before this: a two-step tool turn with a built-in Bot's size of instructions sent
- * 18,796 and 18,864 input tokens and read none of them from a cache (test/prompt-cache.live.test.ts).
+ * 18,796 and 18,864 input tokens and read none of them from a cache (test/prompt-cache-anthropic.test.ts
+ * replays Anthropic's answers to the same turn, recorded with the marks, which read it back).
  *
  * WHERE THE MARKS GO, as Anthropic lays them out for an agent loop
  * (https://platform.claude.com/docs/en/build-with-claude/prompt-caching):
