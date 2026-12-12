@@ -267,7 +267,7 @@ export async function xaiFake(
         encrypted_content: encrypted,
       });
     }
-    (turn.calls ?? []).forEach((call, n) =>
+    for (const [n, call] of (turn.calls ?? []).entries())
       output.push({
         type: "function_call",
         id: `fc_${responseId.slice(5)}_${n}`,
@@ -275,8 +275,7 @@ export async function xaiFake(
         name: call.name,
         arguments: call.arguments,
         status: "completed",
-      }),
-    );
+      });
     if (turn.text !== undefined)
       output.push({
         type: "message",
