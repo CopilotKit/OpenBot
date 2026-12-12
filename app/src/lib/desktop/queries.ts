@@ -307,6 +307,21 @@ export function desktopAppUpdateQueryOptions() {
 }
 
 /**
+ * OpenBot Desktop's own version, as it says it with its update offer (`update_offer`'s `current`):
+ * what the page shows beside the person's name inside the Desktop window
+ * (components/layout/openbot-version.tsx). Undefined in a browser, and from a desktop app from
+ * before the command said it.
+ */
+export function desktopAppVersion(
+  offer: Pick<DesktopAppUpdate, "current"> | undefined,
+): string | undefined {
+  const current = offer?.current;
+  return typeof current === "string" && current.trim()
+    ? current.trim()
+    : undefined;
+}
+
+/**
  * Settings' AI model row. Asked only inside the Desktop window. An older desktop app has no such
  * command and refuses it every time, so a refusal is not retried: there is just no row.
  */
