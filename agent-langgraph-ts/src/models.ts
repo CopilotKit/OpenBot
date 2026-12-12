@@ -38,6 +38,7 @@ import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
 import { withPromptCache } from "./prompt-cache.ts";
+import { withThinkingBinding } from "./thinking-binding.ts";
 import { ChatCompletionsWithSignatures } from "./thought-signatures.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -292,9 +293,16 @@ function openAIModel(
   // THE MODEL DECIDES, NOT THE ADDRESS: a gateway in front of OpenAI cannot say which API a model
   // takes. An operator who set COPILOTKIT_OPENAI_API=chat has decided.
   if (requiresResponsesApi(model) && !chatOnly) {
+    // STATELESS, WITH THE REASONING HANDED BACK: nothing kept at the provider (`store: false`), and
+    // each step's reasoning items returned with their encrypted content, which the step's message
+    // carries to the next run (reasoning.ts), as Codex does
+    // (https://openai.com/index/unrolling-the-codex-agent-loop/). Without them every step after
+    // the first planned again from nothing: 2.6x the time on GPT-6.1 Sol, measured live.
     return new ChatOpenAI({
       ...fields,
       useResponsesApi: true,
+      zdrEnabled: true,
+      modelKwargs: { include: ["reasoning.encrypted_content"] },
       ...(run.effort ? { reasoning: { effort: run.effort as never } } : {}),
     });
   }
@@ -341,10 +349,13 @@ function anthropicModel(
   // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
   // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
   // proxy at this address has already refused it.
+  // And each thinking block sent back whose prefix changed is dropped, not refused
+  // (thinking-binding.ts).
   return withPromptCache(
     withContextEditing(
-      withProgressUpdates(
-        new ChatAnthropic({
+      withThinkingBinding(
+        withProgressUpdates(
+          new ChatAnthropic({
           model,
           apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
           maxRetries: retries(run),
@@ -358,7 +369,8 @@ function anthropicModel(
           // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
           // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
           ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
-        }),
+          }),
+        ),
       ),
       // Late on a large window, as Claude Code compacts (shared/context-window.ts).
       clearTriggerFor(run.contextWindow),

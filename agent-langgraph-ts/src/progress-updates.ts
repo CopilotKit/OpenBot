@@ -107,7 +107,11 @@ export function refusesProgressUpdates(error: unknown): boolean {
 export function stopProgressUpdates(model: BaseChatModel): void {
   if (!(model instanceof ChatAnthropic)) return;
   updatesRefused.add(addressOf(model));
-  model.thinking = ADAPTIVE;
+  // Whatever else the thinking says (thinking-binding.ts) stays; only `display` goes.
+  const { display: _display, ...rest } = (model.thinking ?? {}) as {
+    display?: unknown;
+  };
+  model.thinking = { ...rest, ...ADAPTIVE } as ChatAnthropic["thinking"];
   model.betas = (model.betas ?? []).filter(
     (beta) => beta !== PROGRESS_UPDATES_BETA,
   );

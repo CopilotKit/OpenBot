@@ -121,6 +121,12 @@ import {
   WindowTooSmallError,
 } from "./errors.ts";
 import { forGemini, modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
+import { reasoningOf } from "./reasoning.ts";
+import {
+  bindsThinking,
+  refusesThinkingBinding,
+  stopThinkingBinding,
+} from "./thinking-binding.ts";
 import {
   chatModel,
   type Env,
@@ -618,7 +624,7 @@ async function streamStep(
     // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
     // items), so a tool step continues the way it began. All but a nameless call's own block, which
     // the provider would refuse on the next step of this run.
-    return new AIMessage({
+    const step = new AIMessage({
       id: messageId,
       content: carriedOn(
         before,
@@ -629,6 +635,20 @@ async function streamStep(
       response_metadata: whole.response_metadata,
       ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
     });
+    // And for every later run: the step's reasoning, on its message, the AG-UI way (reasoning.ts).
+    // Only on a message the caller holds, one with words or a call.
+    const reasoning =
+      carry.textOpen || calls.length > 0
+        ? reasoningOf(step, run.model)
+        : undefined;
+    if (reasoning)
+      run.emit({
+        type: "REASONING_ENCRYPTED_VALUE",
+        subtype: "message",
+        entityId: messageId,
+        encryptedValue: reasoning,
+      } as BaseEvent);
+    return step;
   }
 }
 
@@ -926,6 +946,12 @@ async function answer(state: StateType, config: RunnableConfig) {
         run.cacheKey = undefined;
         continue;
       }
+      // One that does not take the thinking binding control: asked as before (thinking-binding.ts).
+      if (bindsThinking(run.model) && refusesThinkingBinding(error)) {
+        run.log.warn(JSON.stringify({ type: "thinking-binding-refused" }));
+        stopThinkingBinding(run.model);
+        continue;
+      }
       // One that does not take Claude's progress updates: asked as before, with no lines.
       if (run.progressUpdates && refusesProgressUpdates(error)) {
         stopProgressUpdates(run.model);
@@ -1188,14 +1214,18 @@ export const graph = new StateGraph(State)
 function asAgui(
   message: BaseMessage,
   progressUpdates: boolean,
+  model: BaseChatModel,
 ): Message | undefined {
   const type = message.getType();
   if (type === "ai") {
     const ai = message as AIMessage;
     const calls = ai.tool_calls ?? [];
+    // A snapshot restates a message whole: its reasoning with it, or the caller loses it (AG-UI).
+    const reasoning = reasoningOf(ai, model);
     return {
       id: ai.id ?? randomUUID(),
       role: "assistant",
+      ...(reasoning ? { encryptedValue: reasoning } : {}),
       content: progressUpdates ? progressWords(ai.content) : ai.text,
       ...(calls.length
         ? {
@@ -1373,7 +1403,12 @@ export async function runAgent(
         ? { cacheKey: promptCacheKey(input.threadId) }
         : {}),
     };
-    const thread = modelMessages(input.messages ?? [], input.context ?? []);
+    // Each step's reasoning goes back to the model whose provider wrote it (reasoning.ts).
+    const thread = modelMessages(
+      input.messages ?? [],
+      input.context ?? [],
+      model,
+    );
     const final = await graph.invoke(
       { messages: thread },
       {
@@ -1398,7 +1433,7 @@ export async function runAgent(
           ...(input.messages ?? []),
           ...all
             .slice(thread.length)
-            .map((message) => asAgui(message, run.progressUpdates))
+            .map((message) => asAgui(message, run.progressUpdates, run.model))
             .filter((message): message is Message => !!message),
         ],
       } as BaseEvent);
