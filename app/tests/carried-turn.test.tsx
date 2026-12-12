@@ -1394,7 +1394,11 @@ test("Stop between two runs of a turn the server carries stops the turn, and the
     { timeout: 5_000 },
   );
   expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
-  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  // Said once as stopped, quietly: a status, never an alert (turn-ending-notice.test.tsx).
+  const said = await view.findByRole("group", { name: "How the turn ended" });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
+  expect(within(said).queryByRole("alert")).toBeNull();
+  expect(view.getAllByTestId("transcript-stopped")).toHaveLength(1);
   expect(runs).toHaveLength(1);
 }, 30_000);
 
