@@ -145,7 +145,15 @@ import {
   keptTranscript,
   transcriptEra,
 } from "@/lib/copilot/kept-transcripts";
-import { holdLiveWindow } from "@/lib/copilot/live-window";
+import {
+  forgetSettled,
+  holdLiveWindow,
+  isSettled,
+  onSettled,
+  settledCount,
+  settleOlderPage,
+  withSettled,
+} from "@/lib/copilot/live-window";
 import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
@@ -402,6 +410,16 @@ export function historyIsLoading({
  * this join the transcript where they belong.
  */
 export const VOICE_WAIT_MS = 1500;
+
+/**
+ * How long a failed read of what's new waits before each try again: doubling from a second, three
+ * times, as TanStack Query retries a failed query by default (1 s, 2 s, 4 s). Only then is the
+ * failure said, with Try again.
+ */
+export const NEWS_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+
+/** How long a read that answered without the line the list announced waits to ask again, twice. */
+const LAG_RETRY_DELAYS_MS = [750, 1_500] as const;
 
 /** Whether `VOICE_WAIT_MS` has passed since `waiting` became true. Reset whenever it is false. */
 function useWaitedOut(waiting: boolean, key: string): boolean {
@@ -1069,6 +1087,12 @@ export function ChannelChat({
       }),
     [agent, channel.threadId, runtimeAgentId],
   );
+  /*
+   * ITS OLDER STEPS SETTLE OFF THE AGENT once a turn has made many of them, and are drawn in front of
+   * what the agent holds (`live-window.ts`, `withSettled`): drawn again when they change, and let go
+   * when this screen closes.
+   */
+  useSyncExternalStore(onSettled, settledCount);
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);
   /*
@@ -1089,11 +1113,16 @@ export function ChannelChat({
       const meets =
         first !== undefined && held.some((message) => message.id === first.id);
       if (meets && held.length > 0) return merged;
+      // Or meets the steps settled before what the agent holds (`live-window.ts`).
+      if (first !== undefined && isSettled(channel.threadId, first.id))
+        return merged;
       olderUnreadable.current = 0;
+      // A newest page apart from the steps settled before it: read back from as a fresh opening is.
+      forgetSettled(channel.threadId);
       setOlderThan(stored.olderThan);
       return meetingNewestPage(merged, held, stored.messages);
     },
-    [setOlderThan],
+    [setOlderThan, channel.threadId],
   );
   const voiceArchive = useVoiceArchive(channel.id);
   const [voiceContextNotice, setVoiceContextNotice] = useState<string | null>(
@@ -1150,6 +1179,12 @@ export function ChannelChat({
     "ready" | "unavailable"
   >("ready");
   const [historyReadFailed, setHistoryReadFailed] = useState(false);
+  /**
+   * Every try at reading what's new failed, with the history on screen: said over the bottom of the
+   * view with Try again (`newsRetry`), never as earlier messages lost. See `pull`.
+   */
+  const [newerReadFailed, setNewerReadFailed] = useState(false);
+  const newsRetry = useRef<(() => void) | null>(null);
   /**
    * Why the last run ended without an answer, drawn under the transcript.
    *
@@ -1590,8 +1625,15 @@ export function ChannelChat({
         // EXCEPT A READ STILL ON ITS WAY, which the refresh below waits for: the history of a long
         // conversation is coming, and the placeholder says so until it is here or every try has
         // failed (`pull`). Taken down here, the conversation showed as empty in the meantime.
-        if (current) {
-          earlyUp = false;
+        /*
+         * NOR WHEN A LATER READ HAS TAKEN THE HISTORY OVER: it puts what it reads on the agent and
+         * takes the placeholder and the stored copy down itself (`pull`). Taken down here, a reload of
+         * a long conversation showed it empty until that read landed: the line the conversation list
+         * brought in a moment after the conversation opened was read for while this read was out.
+         */
+        const takenOver = version !== historyReadVersion.current;
+        if (current) earlyUp = false;
+        if (current && !takenOver) {
           if (!(askAgain && pullHistoryRef.current)) setRestoring(false);
           setEarlyHistory(null);
         }
@@ -1840,7 +1882,22 @@ export function ChannelChat({
         };
         if (ownTurnGoing()) return;
         let sawReady = false;
-        for (const delayMs of [0, 750, 1500]) {
+        /*
+         * A READ FOR WHAT'S NEW, WITH THE HISTORY ON SCREEN ALREADY, THAT FAILS IS TRIED AGAIN BY ITSELF.
+         * Found on a 3,300-message conversation: a reply sent from another tab came in only through
+         * this read, the store was busy and gave no answer in its 15 seconds, and the conversation said
+         * "Couldn't load earlier messages" under a working history, never read again, and the reply
+         * never showed. Nothing earlier was missing: what failed was the read of what's new. So it is
+         * tried again after a wait that doubles each time ({@link NEWS_RETRY_DELAYS_MS}), as a query is
+         * and as Claude Code retries a request that dropped, and only once every try has failed does
+         * the conversation say so, in its own words and with Try again (`newerReadFailed`), floating
+         * over the view so no row moves. A read with nothing on screen yet is the opening's: said as
+         * the history it is, as before.
+         */
+        const forNews = !opening && agentRef.current.messages.length > 0;
+        let failures = 0;
+        let lagTry = 0;
+        for (let delayMs = 0; ; ) {
           if (delayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           }
@@ -1884,16 +1941,32 @@ export function ChannelChat({
           // A turn of this tab's began while the read was out: it is read again once that ends.
           if (ownTurnGoing()) return;
           if (stored.availability === "unavailable") {
+            if (forNews && !sawReady) {
+              const wait = NEWS_RETRY_DELAYS_MS[failures];
+              failures += 1;
+              if (wait !== undefined) {
+                delayMs = wait;
+                continue;
+              }
+              // Every try failed: said over the view, with Try again, and asked again on reconnect.
+              newsRetry.current = () => pull(news ? { news } : {});
+              setNewerReadFailed(true);
+              unanswered.current = true;
+              return;
+            }
             // Only an exhausted refresh with no successful read is a failure to announce. Keep the
             // last known ready notice when the store already answered this refresh cycle. A store
             // that gave no answer in all that time is not asked again at once: it would only build
             // the same history again, behind the one it is still building.
-            if ((delayMs === 1500 || stored.noAnswer) && !sawReady) {
+            const lastTry = lagTry >= LAG_RETRY_DELAYS_MS.length;
+            if ((lastTry || stored.noAnswer) && !sawReady) {
               setHistoryAvailability("unavailable");
               setHistoryReadFailed(true);
               unanswered.current = true;
             }
-            if (stored.noAnswer) return;
+            if (stored.noAnswer || lastTry) return;
+            delayMs = LAG_RETRY_DELAYS_MS[lagTry] ?? 0;
+            lagTry += 1;
             continue;
           }
           sawReady = true;
@@ -1901,6 +1974,7 @@ export function ChannelChat({
           setUnreadable(stored.unreadable + olderUnreadable.current);
           setHistoryAvailability("ready");
           setHistoryReadFailed(false);
+          setNewerReadFailed(false);
           const current = agentRef.current;
           const held = withCurrentA2uiVersions(current.messages);
           const messages = mergeRead(
@@ -1918,6 +1992,10 @@ export function ChannelChat({
           }
           // Nothing new, and the line it was for is on screen already: nothing more to read.
           if (!news || holdsLine(news)) return;
+          // The store can be a beat behind the list: asked again, a little later, twice.
+          if (lagTry >= LAG_RETRY_DELAYS_MS.length) return;
+          delayMs = LAG_RETRY_DELAYS_MS[lagTry] ?? 0;
+          lagTry += 1;
         }
       };
       void (async () => {
@@ -1925,25 +2003,48 @@ export function ChannelChat({
           await refresh();
         } finally {
           // The placeholder an opening left up for this read (see the join's `finally`) comes
-          // down with it, whatever it found. A later read that took over takes it down itself.
-          if (isCurrent()) setRestoring(false);
+          // down with it, whatever it found. A later read that took over takes it down itself. So
+          // does the stored copy, when this read took the history over from the opening's.
+          if (isCurrent()) {
+            setRestoring(false);
+            setEarlyHistory(null);
+          }
         }
       })();
     };
 
+    /*
+     * NEWS HEARD BEFORE THE OPENING IS OVER IS THE OPENING'S TO BRING IN. On a reload the conversation
+     * list loads a moment after the conversation opens, and the Bot's last line it carries looked
+     * like news: a second read of the same newest page went out beside the opening's, and took the
+     * history over from it, so the opening dropped its loading state with nothing to show (an empty
+     * conversation for seconds on a long one). So anything heard before the opening is over waits for
+     * it, the newest of it kept, and is read for only if the opening didn't bring it, joining a read of
+     * the opening's still on its way (see `openedWith` below).
+     */
+    let openingOver = false;
+    let heardWhileOpening: ChannelActivitySignature | null = initialActivity;
+    let finishedAwayWhileOpening = false;
+    const hear = (activity: ChannelActivitySignature) => {
+      if (sameActivity(selfReportedBotActivity.current, activity)) return;
+      if (!openingOver) heardWhileOpening = activity;
+      else pull({ news: activity });
+    };
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       const activity = authoredActivity();
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
-        if (sameActivity(selfReportedBotActivity.current, activity)) return;
-        pull({ news: activity });
+        hear(activity);
       }
     });
     /*
      * A turn of this channel that outlived the chat it was started in, finished now. Its reply was stored and never
      * streamed here, so it is read: see `turns-finished-away.ts`.
      */
-    const offFinishedAway = onTurnFinishedAway(channel.id, () => pull());
+    const offFinishedAway = onTurnFinishedAway(channel.id, () => {
+      if (!openingOver) finishedAwayWhileOpening = true;
+      else pull();
+    });
     /*
      * A Bot's line in this conversation that the list has no row to carry: a task's thread, kept
      * out of the list. Read as a listed conversation's is, and not when it is this tab's own
@@ -1952,8 +2053,7 @@ export function ChannelChat({
     const offSaidOffTheList = onBotSaidOffTheList(channel.id, (line) => {
       if (sameActivity(line, lastSeen)) return;
       lastSeen = line;
-      if (sameActivity(selfReportedBotActivity.current, line)) return;
-      pull({ news: line });
+      hear(line);
     });
     pullHistoryRef.current = pull;
     /*
@@ -1970,13 +2070,17 @@ export function ChannelChat({
     const openedWith = holdsLine;
     void (async () => {
       await joinGatePromise;
+      if (cancelled) return;
+      openingOver = true;
+      const heard = heardWhileOpening;
       if (
-        !cancelled &&
-        initialActivity &&
-        !sameActivity(selfReportedBotActivity.current, initialActivity) &&
-        !openedWith(initialActivity)
+        heard &&
+        !sameActivity(selfReportedBotActivity.current, heard) &&
+        !openedWith(heard)
       ) {
-        pull({ opening: true, news: initialActivity });
+        pull({ opening: true, news: heard });
+      } else if (finishedAwayWhileOpening) {
+        pull({ opening: true });
       }
     })();
     return () => {
@@ -2032,7 +2136,10 @@ export function ChannelChat({
   // The calls in what was kept are drawn for this Bot only once it is the one declared (`useActiveBotIs`).
   const declared = useActiveBotIs(runtimeAgentId);
   // And what they did there is what the Activity pane beside its screen lists, whichever way they ran.
-  useConversationActivity(runtimeAgentId, agent.messages);
+  useConversationActivity(
+    runtimeAgentId,
+    withSettled(channel.threadId, agent.messages),
+  );
 
   const skillCommands = useSkillCommands(runtimeAgentId);
   const attachmentLimits = useAttachmentLimits();
@@ -2101,7 +2208,9 @@ export function ChannelChat({
       if (!historyInRef.current) return;
       keepTranscript(
         threadId,
-        workingRef.current ? [] : agentRef.current.messages,
+        workingRef.current
+          ? []
+          : [...withSettled(threadId, agentRef.current.messages)],
         {
           openedIn,
           unreadable: unreadableRef.current,
@@ -2112,6 +2221,8 @@ export function ChannelChat({
       );
     };
   }, [channel.threadId]);
+  // The steps settled off the agent are let go once this screen closes, after it kept what it drew.
+  useEffect(() => () => forgetSettled(channel.threadId), [channel.threadId]);
   // While the connection line shows, it says why the history is missing; this does not repeat it.
   const historyNotice = connection.lost
     ? null
@@ -2289,7 +2400,9 @@ export function ChannelChat({
         setOlderRead("idle");
         return;
       }
-      target.setMessages(withOlderPage(target.messages, page.messages));
+      // In front of the steps settled off the agent, where there are some; on the agent otherwise.
+      if (!settleOlderPage(channel.threadId, page.messages))
+        target.setMessages(withOlderPage(target.messages, page.messages));
       olderUnreadable.current += page.unreadable;
       if (page.unreadable > 0)
         setUnreadable((count) => count + page.unreadable);
@@ -4174,7 +4287,10 @@ export function ChannelChat({
    * before even that read is in, what was kept from the last time this conversation was open.
    */
   const shown = shownTranscript({
-    live: earlyShown ? earlyHistory : agent.messages,
+    // With the older steps settled off the agent in front (`live-window.ts`).
+    live: earlyShown
+      ? earlyHistory
+      : (withSettled(channel.threadId, agent.messages) as Message[]),
     kept: declared ? (kept?.messages ?? null) : null,
     loading: historyLoading,
   });
@@ -4641,6 +4757,17 @@ export function ChannelChat({
                     load: loadOlder,
                   }
             }
+            // What's new couldn't be read after every try: said over the view, never as history lost.
+            {...(newerReadFailed && !copyShown
+              ? {
+                  newer: {
+                    retry: () => {
+                      setNewerReadFailed(false);
+                      newsRetry.current?.();
+                    },
+                  },
+                }
+              : {})}
             /*
              * Read-only, because one place that stops every renderer from acting on the stored copy
              * is safer than guarding each one: an A2UI surface's button sends its press straight to

@@ -45,6 +45,8 @@ const mySettings = answered({
     { kind: "decision", reaches: ["slack", "push"] },
     { kind: "question", reaches: ["slack"] },
     { kind: "attention", reaches: [] },
+    // An admin's requests for apps, which reach them by email too.
+    { kind: "appAccessRequest", reaches: ["email", "slack"] },
   ],
   approvals: { askBeforeChanges: true, autoReview: false, hostCommands: "ask" },
 });

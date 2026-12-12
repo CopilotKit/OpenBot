@@ -662,6 +662,39 @@ describe.skipIf(!asked)("a long conversation", () => {
       }
     }, 90_000);
 
+  /*
+   * A CONVERSATION AT ITS NEWEST MESSAGE STAYS AT THE VERY END WHEN THE COLUMN UNDER IT CHANGES. Found
+   * in Safari on a 3,300-message conversation: it opened 26 px short of the end, the newest line cut
+   * off under the box. A notice above the box went as the conversation opened, which gave the view
+   * its height back; the browser had already kept the end in view by moving the view up, and the
+   * view was then moved up again by the same height to keep its bottom edge (`keepTheBottomEdge`).
+   */
+  for (const engine of engines)
+    test(`a conversation at its newest message stays at the very end as a notice under it comes and goes, in ${engine}`, async () => {
+      const page = await open(engine, "light", 1440, "total=1000&notice=1");
+      /** How far the view is from the very end of the conversation. */
+      const fromEnd = () =>
+        page.evaluate((selector) => {
+          const view = document.querySelector(selector) as HTMLElement;
+          return view.scrollHeight - view.scrollTop - view.clientHeight;
+        }, VIEWPORT);
+      try {
+        await page.getByText("Answer 999.", { exact: false }).waitFor();
+        await still(page);
+        await settled(page, VIEWPORT);
+        expect(await fromEnd()).toBeLessThanOrEqual(1);
+        for (const shown of [false, true, false]) {
+          await page.evaluate((now) => window.showNotice(now), shown);
+          await still(page);
+          await settled(page, VIEWPORT);
+          expect(await fromEnd()).toBeLessThanOrEqual(1);
+        }
+        await shoot(page, `long-notice-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   for (const engine of engines)
     for (const theme of THEMES)
       test(`a page that couldn't be read says so with Try again, and Try again reads it, in ${engine}, ${theme}`, async () => {

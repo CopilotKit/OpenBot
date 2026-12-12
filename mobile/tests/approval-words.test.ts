@@ -397,6 +397,10 @@ test("every Routines screen tool reads exactly as the web names it", () => {
     routines("update_check_in"),
     routines("delete_check_in", named("Vendor renewal")),
     routines("delete_check_in"),
+    routines("update_trigger", named("Triage new issues")),
+    routines("update_trigger"),
+    routines("disconnect_github_events", named("acme/storefront")),
+    routines("disconnect_github_events"),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
