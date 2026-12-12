@@ -16,6 +16,8 @@ import {
   IN_NO_JOB,
 } from "./browser-files";
 import { LONG_BY_DESIGN } from "./browser-timings";
+import { resolver } from "./ci-affected";
+import { isBunTest } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): git and the CLI, at least 15 s.
 setDefaultTimeout(15_000);
@@ -92,6 +94,77 @@ describe("each real-browser job's files, found in this tree", () => {
     }
     expect(CHROMIUM_ONLY.size).toBeLessThanOrEqual(25);
     for (const file of Object.keys(IN_NO_JOB))
+      expect({ file, job: browserJobOf(file, read) }).toEqual({
+        file,
+        job: undefined,
+      });
+  });
+
+  test("a test that runs through the browser switch is found as a browser test", () => {
+    // FOUND ON #3688 (12 December 2026): a test that took `asked` and `test` from the shared browser
+    // helpers, and never named OPENBOT_APP_BROWSER itself, was found in no browser job. It ran only
+    // in the suite, where the switch is off, and every test in it skipped, with every check green.
+    // Tests that import a module reading the switch, but open no browser themselves, say why here.
+    const NOT_BROWSER: Record<string, string> = {
+      "app/tests/browser-engines.test.ts":
+        "checks how the switch and the engines are read; opens no browser",
+    };
+    const readsSwitch =
+      /\benv(?:\.OPENBOT_APP_BROWSER\b|\[\s*["']OPENBOT_APP_BROWSER["']\s*\])/;
+    const resolve = resolver(ROOT);
+    const transpilers = {
+      ts: new Bun.Transpiler({ loader: "ts" }),
+      tsx: new Bun.Transpiler({ loader: "tsx" }),
+    };
+    /** The repository modules a file imports; none for one that does not parse as its kind. */
+    const importsOf = (path: string) => {
+      try {
+        return transpilers[path.endsWith(".tsx") ? "tsx" : "ts"]
+          .scanImports(read(path) ?? "")
+          .flatMap(({ path: specifier }) => {
+            const module = resolve(specifier, path)?.path;
+            return module === undefined ? [] : [module];
+          });
+      } catch {
+        return [];
+      }
+    };
+    const reaching = new Map<string, boolean>();
+    const reachesSwitch = (path: string, seen: Set<string>): boolean => {
+      const known = reaching.get(path);
+      if (known !== undefined) return known;
+      // CI's own scripts name the switch in the fixtures their tests write, and open no browser.
+      if (
+        seen.has(path) ||
+        path.startsWith("scripts/") ||
+        path.split("/").includes("node_modules")
+      )
+        return false;
+      seen.add(path);
+      const found =
+        readsSwitch.test(read(path) ?? "") ||
+        importsOf(path).some((module) => reachesSwitch(module, seen));
+      reaching.set(path, found);
+      return found;
+    };
+    const tests = Bun.spawnSync(
+      ["git", "ls-files", "-z", "--", "*.test.ts", "*.test.tsx"],
+      { cwd: ROOT },
+    )
+      .stdout.toString()
+      .split("\0")
+      .filter((file) => file && isBunTest(file));
+    const missed = tests.filter(
+      (file) =>
+        browserJobOf(file, read) === undefined &&
+        !(file in IN_NO_JOB) &&
+        !(file in NOT_BROWSER) &&
+        importsOf(file).some((module) => reachesSwitch(module, new Set())),
+    );
+    // Name the switch where the file says how to run it, as every browser test does:
+    //   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test <file>
+    expect(missed).toEqual([]);
+    for (const file of Object.keys(NOT_BROWSER))
       expect({ file, job: browserJobOf(file, read) }).toEqual({
         file,
         job: undefined,
