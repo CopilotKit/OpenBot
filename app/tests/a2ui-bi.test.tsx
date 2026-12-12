@@ -7,6 +7,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The business-intelligence answer a Bot draws with OpenBot's catalog reads right: the headline
@@ -396,20 +397,18 @@ for (const engine of engines) {
         },
       ]);
 
-      expect(
-        (await bookings.locator("[data-slot='source-note']").textContent())
+      await expectSettled(async () => (await bookings.locator("[data-slot='source-note']").textContent())
           ?.replace(/\s+/g, " ")
-          .trim(),
-      ).toBe(
+          .trim()).toBe(
         "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
       );
 
       // Each filter says what it is set to, and picking another sends the Bot the new filters.
       const segment = bookings.getByRole("combobox", { name: "Segment" });
-      expect((await segment.textContent())?.trim()).toBe("SegmentAll");
+      await expectSettled(async () => (await segment.textContent())?.trim()).toBe("SegmentAll");
       await segment.click();
       await page.getByRole("option", { name: "Enterprise" }).click();
-      expect((await segment.textContent())?.trim()).toBe("SegmentEnterprise");
+      await expectSettled(async () => (await segment.textContent())?.trim()).toBe("SegmentEnterprise");
       const event = await waitUntil(
         () =>
           sent
@@ -432,7 +431,7 @@ for (const engine of engines) {
       try {
         const pipeline = answer(page, "pipeline");
         // −34.59% read "−35%" on the card while the table under it read "−34.6%".
-        expect(
+        await expectSettled(async () =>
           (await pipeline.locator("[data-slot='kpi-change']").textContent())
             ?.replace(/\s+/g, " ")
             .trim(),

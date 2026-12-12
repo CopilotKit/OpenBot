@@ -23,6 +23,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -514,10 +515,10 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
         // Unticked, and Continue waits for it. Sign out is the only other way.
-        expect(await agree(page).isChecked()).toBe(false);
-        expect(await primary(page).isDisabled()).toBe(true);
-        expect(
-          await page.locator("[data-onboarding-secondary]").textContent(),
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
+        await expectSettled(() =>
+          page.locator("[data-onboarding-secondary]").textContent(),
         ).toBe("Sign out");
         // Both names link to their page, in a new tab.
         for (const [name, href] of [
@@ -525,8 +526,8 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
           ["Acceptable Use Policy", "https://open.bot/legal/acceptable-use"],
         ]) {
           const link = page.getByRole("link", { name });
-          expect(await link.getAttribute("href")).toBe(href);
-          expect(await link.getAttribute("target")).toBe("_blank");
+          await expectSettled(() => link.getAttribute("href")).toBe(href);
+          await expectSettled(() => link.getAttribute("target")).toBe("_blank");
         }
         // Pressing Continue while unticked does nothing.
         await primary(page).click({ force: true });
@@ -541,8 +542,8 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
 
         // The sentence is the box's label.
         await tick(page);
-        expect(await agree(page).isChecked()).toBe(true);
-        expect(await primary(page).isDisabled()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(false);
         await primary(page).click();
         await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/onboarding");
@@ -562,7 +563,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       try {
         await heading(page, "The terms have changed");
         expect(at(page)).toBe("/terms");
-        expect(await agree(page).isChecked()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
         await tick(page);
         await primary(page).click();
         await page.locator("[data-app-settings]").waitFor();
@@ -584,7 +585,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await primary(page).click();
         const alert = page.getByRole("alert");
         await alert.waitFor();
-        expect(await alert.textContent()).toBe(
+        await expectSettled(() => alert.textContent()).toBe(
           "The terms have changed since you opened them. Read the new version and agree again.",
         );
         // The new version, unticked: the tick was for the one they saw.
@@ -594,9 +595,9 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
               .querySelector("[data-terms-agree]")
               ?.getAttribute("aria-checked") === "false",
         );
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         await tick(page);
-        expect(await alert.count()).toBe(0);
+        await expectSettled(() => alert.count()).toBe(0);
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(server.accepts).toEqual([
@@ -650,8 +651,8 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         await page
           .getByText("Couldn't load the terms. Try again to continue.")
           .waitFor();
-        expect(await agree(page).count()).toBe(0);
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => agree(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         server.termsAnswer = null;
         await page.getByRole("button", { name: "Try again" }).click();
         await page.locator("label[for=terms-agree]").waitFor();
@@ -798,10 +799,8 @@ describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
             // Tick, and Continue: its spinner goes in beside the word the translator moved.
             // The box's name is in Thai now: found by the mark the screen gives it.
             await tick(page);
-            expect(
-              await page
-                .locator("[data-terms-agree]")
-                .getAttribute("aria-checked"),
+            await expectSettled(() =>
+              page.locator("[data-terms-agree]").getAttribute("aria-checked"),
             ).toBe("true");
             await primary(page).click();
             await page
@@ -860,7 +859,9 @@ describe.concurrent.skipIf(!asked)(
           // Wherever the gate sends them, the first page they see is the terms.
           const first = page.getByRole("heading", { level: 1 }).first();
           await first.waitFor();
-          expect(await first.textContent()).toBe("Agree to the terms");
+          await expectSettled(() => first.textContent()).toBe(
+            "Agree to the terms",
+          );
           expect(at(page)).toBe("/terms");
           // Once the read answers, the person agrees and goes on, as after any failed read.
           server.termsAnswer = null;

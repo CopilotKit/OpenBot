@@ -12,6 +12,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An approval card in a long conversation, answered in a real browser: the answer picked is the one
@@ -739,7 +740,9 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
               .getByRole("button", { name: "Allow once" })
               .waitFor({ timeout: 15_000 });
             await shoot(page, shot("live", "3-next-card"));
-            expect(await card(page).textContent()).toContain("#press");
+            await expectSettled(() => card(page).textContent()).toContain(
+              "#press",
+            );
             // In view, where the person is looking: the conversation followed it in.
             expect(
               await card(page)
@@ -754,7 +757,7 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
                   return box.top >= room.top && box.bottom <= room.bottom;
                 }),
             ).toBe(true);
-            expect(await page.getByText(POSTED).count()).toBe(1);
+            await expectSettled(() => page.getByText(POSTED).count()).toBe(1);
             expect(await picked(page)).toEqual({
               radio: "Allow once",
               button: "Allow once",

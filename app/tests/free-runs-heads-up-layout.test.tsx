@@ -8,6 +8,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The heads-ups before the free Bot runs are used up, and the Plan and Pricing rows in Settings,
@@ -252,9 +253,13 @@ describe.concurrent.skipIf(!asked)(
             expect(said).toContain(`${used} of 500 Bot runs used`);
             expect(said).not.toMatch(/\$|per member/);
             const link = dialog.getByRole("link", { name: "See pricing" });
-            expect(await link.getAttribute("href")).toBe(PRICING);
-            expect(await link.getAttribute("target")).toBe("_blank");
-            expect(await link.getAttribute("rel")).toBe("noopener noreferrer");
+            await expectSettled(() => link.getAttribute("href")).toBe(PRICING);
+            await expectSettled(() => link.getAttribute("target")).toBe(
+              "_blank",
+            );
+            await expectSettled(() => link.getAttribute("rel")).toBe(
+              "noopener noreferrer",
+            );
             // The title whole, on the screen, and the buttons side by side on one line.
             const laid = await page.evaluate(() => {
               const dialog = document.querySelector("[role=dialog]");
@@ -320,12 +325,14 @@ describe.concurrent.skipIf(!asked)(
         );
         try {
           await shot(page, "settings-412", look);
-          expect(await page.getByRole("progressbar").textContent()).toContain(
-            "412 of 500 Bot runs used",
-          );
+          await expectSettled(() =>
+            page.getByRole("progressbar").textContent(),
+          ).toContain("412 of 500 Bot runs used");
           const pricing = page.getByRole("link", { name: /Pricing/ });
-          expect(await pricing.getAttribute("href")).toBe(PRICING);
-          expect(await pricing.getAttribute("target")).toBe("_blank");
+          await expectSettled(() => pricing.getAttribute("href")).toBe(PRICING);
+          await expectSettled(() => pricing.getAttribute("target")).toBe(
+            "_blank",
+          );
           // The Pricing row is a row like the Plan row above it: same height band, same inset.
           const rows = await page.evaluate(() => {
             const items = [

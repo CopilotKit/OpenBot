@@ -14,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
@@ -963,8 +964,8 @@ describe.skipIf(!asked)(
             .getByRole("alert")
             .filter({ hasText: "Conversations can't be made right now." })
             .waitFor();
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).innerText(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).innerText(),
           ).toBe(DRAFT);
           await page.getByRole("button", { name: STARTER }).waitFor();
           await shoot(

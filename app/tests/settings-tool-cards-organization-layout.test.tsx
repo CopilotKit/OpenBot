@@ -11,6 +11,7 @@ import { screenLinkLooks } from "./screen-link-style";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The organization tools' cards hold their layout in a conversation, and read as the screens they
@@ -416,8 +417,8 @@ describe.concurrent.skipIf(!asked)(
                   const name = screen.path.split("/").pop();
                   const calls = ORG_CALLS.filter((call) => call.scene === name);
                   // Each call that isn't waiting is drawn as its own card, in the transcript.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .locator(
                         "[data-slot=admin-change-card], [data-settings-card]",
                       )
@@ -432,10 +433,10 @@ describe.concurrent.skipIf(!asked)(
                   const waits = calls.filter(
                     (call) => call.state === "waiting",
                   );
-                  expect(await waiting.count()).toBe(waits.length);
+                  await expectSettled(() => waiting.count()).toBe(waits.length);
                   if (waits.length > 0)
-                    expect(
-                      await waiting.getByTestId("before-after").count(),
+                    await expectSettled(() =>
+                      waiting.getByTestId("before-after").count(),
                     ).toBeGreaterThan(0);
                   // Each card opens its screens with the link every settings card uses.
                   const links = [

@@ -13,6 +13,7 @@ import {
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -51,7 +52,7 @@ describe.concurrent.skipIf(!asked)(
             if (scene === "shell") {
               // Nothing over the page while Bots run: on the free trial, on the plan, or no plan needed.
               if (!blocked) {
-                expect(await bar.count()).toBe(0);
+                await expectSettled(() => bar.count()).toBe(0);
                 return;
               }
               const box = await bar.boundingBox();
@@ -59,26 +60,34 @@ describe.concurrent.skipIf(!asked)(
               expect(box?.height ?? 0).toBeLessThanOrEqual(42);
               const link = bar.getByRole("link");
               if (state.admin)
-                expect(await link.getAttribute("href")).toBe(ADD_CARD);
-              else expect(await link.count()).toBe(0);
+                await expectSettled(() => link.getAttribute("href")).toBe(
+                  ADD_CARD,
+                );
+              else await expectSettled(() => link.count()).toBe(0);
             }
             if (scene === "settings") {
               const row = page.getByText("Plan", { exact: true });
-              expect(await row.count()).toBe(
+              await expectSettled(() => row.count()).toBe(
                 state.plan === "not_required" ? 0 : 1,
               );
               const progress = page.getByRole("progressbar");
               if (state.plan === "free") {
-                expect(await progress.getAttribute("aria-valuenow")).toBe("42");
-                expect(await progress.textContent()).toContain("42% used");
-              } else expect(await progress.count()).toBe(0);
+                await expectSettled(() =>
+                  progress.getAttribute("aria-valuenow"),
+                ).toBe("42");
+                await expectSettled(() => progress.textContent()).toContain(
+                  "42% used",
+                );
+              } else await expectSettled(() => progress.count()).toBe(0);
             }
             if (scene === "chat") {
               const stopped = page.getByTestId("transcript-stopped");
               const link = stopped.getByRole("link");
               if (blocked && state.admin)
-                expect(await link.getAttribute("href")).toBe(ADD_CARD);
-              else expect(await link.count()).toBe(0);
+                await expectSettled(() => link.getAttribute("href")).toBe(
+                  ADD_CARD,
+                );
+              else await expectSettled(() => link.count()).toBe(0);
             }
           } finally {
             await page.close();

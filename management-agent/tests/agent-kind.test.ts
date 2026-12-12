@@ -109,10 +109,14 @@ async function shAsync(command: string, args: string[]) {
 const json = <T>(...args: string[]) =>
   JSON.parse(kubectl(...args, "-o", "json")) as T;
 
+/** An outcome a wait can never turn into the one it waits for: `until` stops on it at once. */
+class Settled extends Error {}
+
 /**
  * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
- * failed, say) is asked again. The test's own limit (the hour above) ends a wait that never holds,
- * and the wait says what it waited for and the check's last error.
+ * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
+ * test's own limit (the hour above) ends a wait that never holds, and the wait says what it waited
+ * for and the check's last error.
  */
 function until<T>(
   what: string,
@@ -124,6 +128,8 @@ function until<T>(
       try {
         return await check();
       } catch (error) {
+        if (error instanceof Settled)
+          throw new Error(`stopped waiting for ${what}: ${error.message}`);
         last = error;
         return undefined;
       }
@@ -131,6 +137,20 @@ function until<T>(
     () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
     { every: 5_000 },
   );
+}
+
+/**
+ * For a wait on `version` being installed: throws `Settled` once the agent has journaled that
+ * version as recovery-required, which only a person clears. Without it the wait ran on for its
+ * whole limit (found on CI 2026-12-12: 22 minutes, past the step's own, so the run ended with no
+ * test named and no reason given).
+ */
+function notFailed(version: string) {
+  const entry = agentJournal();
+  if (entry.toVersion === version && entry.phase === "recovery-required")
+    throw new Settled(
+      `the agent journaled ${version} as recovery-required: ${entry.error ?? "no reason given"}`,
+    );
 }
 
 interface Build {
@@ -852,6 +872,7 @@ run("management agent on a real cluster", () => {
     const heartbeat = await until(
       `${from.version} installed and verified`,
       () => {
+        notFailed(from.version);
         const last = latest();
         return (
           last?.openbot.version === from.version &&
@@ -1223,6 +1244,7 @@ run("management agent on a real cluster", () => {
     const pinnedAtStart = pinned();
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
     await until(`${to.version} installed and verified`, () => {
+      notFailed(to.version);
       const last = latest();
       return (
         last?.openbot.version === to.version && last.upgrade.state === "idle"
@@ -1368,11 +1390,16 @@ run("management agent on a real cluster", () => {
     const version = broken.version;
     const missing = MISSING_IMAGE;
 
-    // So the failed upgrade fails in 90 seconds rather than after the bundle's 20 minutes. The
-    // return to the accepted release runs under it too: its images are already on the node, so it
-    // is ready well inside that.
+    // So the failed upgrade fails in 4 minutes rather than after the bundle's 20. The return to the
+    // accepted release runs under it too, and its images being on the node is not all it waits on:
+    // each chart version moves the bundled PostgreSQL's pod template, so both upgrades restart the
+    // database, and Intelligence's migration Job, started beside it, can spend one try's connection
+    // on the old pod's address until the kernel gives up on it. Measured on CI on 2026-12-12: 134 s
+    // for that try, then 10 s of the Job's back-off and 3 s for the try that ran, 153 s in all; the
+    // 90 s this used to be failed the return, and the run with it. Four minutes is that with half
+    // again to spare.
     const timeout = productTimeout;
-    await timeout("90s");
+    await timeout("4m");
 
     const state = agentState;
     const journal = agentJournal;
@@ -1447,6 +1474,7 @@ run("management agent on a real cluster", () => {
     );
 
     await until(`Flux pinned back to ${to.version}, verified`, () => {
+      notFailed(to.version);
       const last = latest();
       return (
         pinned() === to.digest &&

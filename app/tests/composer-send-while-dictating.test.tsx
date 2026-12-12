@@ -7,6 +7,7 @@ import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * FOUND IN DOGFOODING (2026-12-02). Someone dictated a message and pressed Send, and nothing
@@ -235,16 +236,14 @@ describe.skipIf(!asked)("Send while dictating", () => {
         await until(() => box.textContent(), heard);
         await shot(page, engine, source, "listening");
         const send = page.getByRole("button", { name: "Send message" });
-        expect(await send.isEnabled()).toBe(true);
+        await expectSettled(async () => await send.isEnabled()).toBe(true);
 
         await send.click();
         await until(() => sentList(page), [sent]);
         await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        expect(
-          await page.getByRole("button", { name: "Stop dictation" }).count(),
-        ).toBe(0);
-        expect(await box.textContent()).toBe("");
-        expect(await page.getByRole("alert").count()).toBe(0);
+        await expectSettled(async () => await page.getByRole("button", { name: "Stop dictation" }).count()).toBe(0);
+        await expectSettled(async () => await box.textContent()).toBe("");
+        await expectSettled(async () => await page.getByRole("alert").count()).toBe(0);
         if (source === "desktop") {
           const commands = await page.evaluate(() =>
             (
@@ -264,7 +263,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
       await until(() => box.textContent(), "I am opening the expenses page");
       await box.press("Enter");
       await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-      expect(await box.textContent()).toBe("I am opening the expenses page");
+      await expectSettled(async () => await box.textContent()).toBe("I am opening the expenses page");
       expect(await sentList(page)).toEqual([]);
       await shot(page, engine, "web", "enter-stopped");
       await box.press("Enter");
@@ -297,14 +296,10 @@ describe.skipIf(!asked)("Send while dictating", () => {
         expect(transcriptions).toHaveLength(1);
         expect(transcriptions[0] ?? 0).toBeGreaterThan(0);
         await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        expect(
-          await page
+        await expectSettled(async () => await page
             .getByRole("button", { name: "Transcribe and send" })
-            .count(),
-        ).toBe(0);
-        expect(
-          await page.getByRole("textbox", { name: "Message" }).textContent(),
-        ).toBe("");
+            .count()).toBe(0);
+        await expectSettled(async () => await page.getByRole("textbox", { name: "Message" }).textContent()).toBe("");
         await shot(page, engine, "recording", "sent");
       },
       60_000,

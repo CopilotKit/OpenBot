@@ -12,6 +12,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Bots on the strip opens the Bots page, as every other section on the strip opens its own.
@@ -398,17 +399,19 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           // What only the Bots page says: whose each Bot is.
           await botsPageSection(page, "Yours").waitFor();
           await botsPageSection(page, "Shared with you").waitFor();
-          expect(
-            await page.getByText("Finance Bot", { exact: true }).count(),
+          await expectSettled(() =>
+            page.getByText("Finance Bot", { exact: true }).count(),
           ).toBeGreaterThan(0);
           // The quick list beside it.
           await botsPanel(page).waitFor();
-          expect(await botsPanel(page).isVisible()).toBe(true);
+          await expectSettled(() => botsPanel(page).isVisible()).toBe(true);
           // Bots is the open section and the current page, as Routines is on its own page.
           const bots = page
             .getByRole("navigation", { name: "Sections" })
             .getByRole("link", { name: /^Bots/ });
-          expect(await bots.getAttribute("aria-current")).toBe("page");
+          await expectSettled(() => bots.getAttribute("aria-current")).toBe(
+            "page",
+          );
           await shot(
             page,
             `wide-after-${from.replaceAll("/", "_")}`,
@@ -419,8 +422,8 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           await stripSection(page, "Routines").click();
           await page.waitForURL(`${ORIGIN}/routines`);
           await botsPanel(page).waitFor({ state: "hidden" });
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("navigation", { name: "Sections" })
               .getByRole("link", { name: "Routines" })
               .getAttribute("aria-current"),
@@ -466,7 +469,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           .locator('[data-slot="item-title"]');
         await botsPageSection(page, "Yours").waitFor();
         // Newest first: Research Bot was made after Notes Bot.
-        expect(await yours.allTextContents()).toEqual([
+        await expectSettled(() => yours.allTextContents()).toEqual([
           "Research Bot",
           "Notes Bot",
         ]);
@@ -511,7 +514,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           () => new Promise((resolve) => requestAnimationFrame(resolve)),
         );
         await still(page);
-        expect(await yours.allTextContents()).toEqual([
+        await expectSettled(() => yours.allTextContents()).toEqual([
           "Expense Review",
           "Research Bot",
           "Notes Bot",
@@ -543,10 +546,14 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             .fill("finance");
           await botsPageSection(page, "Conversations").waitFor();
           const q3 = main.getByRole("link", { name: /Q3 hardware refresh/ });
-          expect(await q3.textContent()).toContain("Finance Bot · ");
-          expect(await q3.getAttribute("href")).toBe("/channel/q3");
-          expect(
-            await main
+          await expectSettled(() => q3.textContent()).toContain(
+            "Finance Bot · ",
+          );
+          await expectSettled(() => q3.getAttribute("href")).toBe(
+            "/channel/q3",
+          );
+          await expectSettled(() =>
+            main
               .getByRole("link", { name: /Vendor shortlist/ })
               .getAttribute("href"),
           ).toBe("/group/vendors");
@@ -576,10 +583,14 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             .getByRole("heading", { name: "Conversations", exact: true })
             .waitFor();
           // No Bot is called "invoice", and the panel doesn't say so while conversations match.
-          expect(await panel.getByText(/No Bots match/).count()).toBe(0);
+          await expectSettled(() =>
+            panel.getByText(/No Bots match/).count(),
+          ).toBe(0);
           const row = panel.getByRole("link", { name: /Q3 hardware refresh/ });
-          expect(await row.textContent()).toContain("Acme invoice");
-          expect(await row.textContent()).toContain("Finance Bot");
+          await expectSettled(() => row.textContent()).toContain(
+            "Acme invoice",
+          );
+          await expectSettled(() => row.textContent()).toContain("Finance Bot");
           await style(page);
           await shot(page, `search-panel-${width}`, engine, width);
           const box = await row.boundingBox();

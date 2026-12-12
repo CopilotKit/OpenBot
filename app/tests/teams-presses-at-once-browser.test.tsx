@@ -19,6 +19,7 @@ import {
   THEMES,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A team's page answers a press in the frame it is made in, in a real browser.
@@ -300,7 +301,7 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
           async () => (await role.textContent())?.includes("Maintainer"),
           "Maintainer on Sam Ortiz's row while the write is held",
         );
-        expect(await role.textContent()).toContain("Maintainer");
+        await expectSettled(async () => await role.textContent()).toContain("Maintainer");
         expect(await disabled(page, "Remove Priya Nair")).toBe(false);
         await shoot(page, `team-role-pending-${engine}-${theme}`);
         server.writes.release();
@@ -308,8 +309,8 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
           async () => (await role.getAttribute("data-disabled")) === null,
           "Sam Ortiz's role picker to be enabled once the write is answered",
         );
-        expect(await role.getAttribute("data-disabled")).toBeNull();
-        expect(await role.textContent()).toContain("Maintainer");
+        await expectSettled(async () => await role.getAttribute("data-disabled")).toBeNull();
+        await expectSettled(async () => await role.textContent()).toContain("Maintainer");
         await shoot(page, `team-role-after-${engine}-${theme}`);
       }, 30_000);
 

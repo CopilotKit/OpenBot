@@ -36,6 +36,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // A card in each column, light and dark, in a real browser: 5x its slowest on a loaded runner.
 setDefaultTimeout(60_000);
@@ -447,12 +448,10 @@ describe.concurrent.skipIf(!asked)(
                 page,
                 `cards-${card.replace("/", "-")}-${column.name}-${engine}-${theme}-open`,
               );
-              expect(
-                await page
-                  .locator("[data-card-under-test] [data-folded]")
-                  .count(),
+              await expectSettled(() =>
+                page.locator("[data-card-under-test] [data-folded]").count(),
               ).toBe(0);
-              expect(await whole.isVisible()).toBe(true);
+              await expectSettled(() => whole.isVisible()).toBe(true);
               const opened = await measure(page);
               expect(opened.sideways).toBe(false);
               expect(opened.outside).toEqual([]);

@@ -20,6 +20,7 @@ import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -968,10 +969,10 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
         const backToApp = page.getByRole("link", { name: "Back to app" });
         const inAdmin = async (path: string) => {
           expect(new URL(page.url()).pathname).toBe(path);
-          expect(await backToApp.isVisible()).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() => backToApp.isVisible()).toBe(true);
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
         };
         try {
           await sidebarTeams(page).click();
@@ -1012,8 +1013,8 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
         try {
           await restyle(app);
           expect(new URL(app.url()).pathname).toBe("/settings/teams");
-          expect(
-            await app
+          await expectSettled(() =>
+            app
               .getByRole("link", { name: /^Sales\b(?! EMEA)/ })
               .getAttribute("href"),
           ).toBe("/settings/teams/team_sales");
@@ -1035,12 +1036,12 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
           await page.getByText("For a team", { exact: true }).waitFor();
           await restyle(page);
           expect(new URL(page.url()).pathname).toBe("/admin/teams");
-          expect(
-            await page.getByRole("link", { name: "Back to app" }).isVisible(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: "Back to app" }).isVisible(),
           ).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
           await shoot(page, `flow-admin-teams-personal-${engine}-${theme}`);
         } finally {
           await page.close();

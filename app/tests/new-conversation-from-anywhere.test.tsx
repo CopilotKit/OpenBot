@@ -9,6 +9,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * New conversation opens a new conversation from every page on the strip.
@@ -235,7 +236,9 @@ describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
             .querySelector(".page-arrival > *")
             ?.setAttribute("data-page-left", ""),
         );
-        expect(await page.locator("[data-page-left]").count()).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-page-left]").count(),
+        ).toBe(1);
         await create.click();
         await page.waitForURL(`${ORIGIN}/channel/new`);
         /*
@@ -253,20 +256,21 @@ describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
             path: join(shots, `new-conversation-from-${name}-opening.png`),
           });
         }
-        expect(
-          (await page.locator('[data-slot="page-pending"]').count()) +
+        await expectSettled(
+          async () =>
+            (await page.locator('[data-slot="page-pending"]').count()) +
             (await page.locator('[data-slot="conversation-header"]').count()),
         ).toBe(1);
         // Then the new conversation is what the page shows: its To: line, and nothing of the page before.
         await page
           .locator('[data-slot="conversation-header"]')
           .waitFor({ timeout: PAGE_CODE_MS + 3_000 });
-        expect(await page.locator('[data-slot="page-pending"]').count()).toBe(
-          0,
-        );
+        await expectSettled(() =>
+          page.locator('[data-slot="page-pending"]').count(),
+        ).toBe(0);
         if (heading)
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .locator("main h1", { hasText: new RegExp(`^${heading}$`) })
               .count(),
           ).toBe(0);

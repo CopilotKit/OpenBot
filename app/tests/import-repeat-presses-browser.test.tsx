@@ -15,6 +15,7 @@ import {
   shows,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Pressed 2, 3 or 50 times, a write is made once. The import's drop, Add to memory, a project's
@@ -600,10 +601,12 @@ describe.skipIf(!asked)("a write pressed again and again is made once", () => {
         expect(await alerts(page)).toEqual([SEVERAL_PEOPLE]);
         // Sending the same file again can't change it: no Try again, and the drop box stays for
         // another file.
-        expect(
-          await page.getByRole("button", { name: "Try again" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Try again" }).count(),
         ).toBe(0);
-        expect(await page.locator("[data-slot=export-drop]").count()).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-slot=export-drop]").count(),
+        ).toBe(1);
         expect(await landed(page)).toBe("");
       } finally {
         server.releaseAll();

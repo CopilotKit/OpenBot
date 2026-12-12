@@ -11,6 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot that browses, and asks the person to take over its browser or for a password, on a phone and
@@ -491,8 +492,8 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
           await inUse.waitFor({ state: "attached", timeout: 20_000 });
           // It arrived after the page was styled, so style what it draws with, then it is seen.
           await style(page);
-          expect(await inUse.isVisible()).toBe(true);
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => inUse.isVisible()).toBe(true);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
           // Opened by the person, it is the sheet it was.
           await computer.click();
           const sheet = page.getByRole("dialog", { name: "Computer" });
@@ -525,12 +526,12 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
           await page.waitForTimeout(1_500);
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-390`);
           // Nothing covers the conversation: the card is in view, and Take control is under the finger.
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
           expect(await reachable(takeOver)).toBe(true);
           expect(await fits(page)).toBe(true);
           // The Computer's button says the Bot needs the person.
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("button", { name: "Open Computer" })
               .getByRole("img", { name: "Needs you" })
               .count(),
@@ -544,7 +545,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
             .waitFor();
           // It stays open: the card that closed it once is not a new one.
           await page.waitForTimeout(1_500);
-          expect(await sheet.isVisible()).toBe(true);
+          await expectSettled(() => sheet.isVisible()).toBe(true);
           await shoot(
             page,
             `computer-panel-take-over-opened-${engine}-${theme}-390`,
@@ -573,7 +574,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
           await box.click();
           await page.keyboard.type("hunter2");
           const send = sheet.getByRole("button", { name: "Send to the page" });
-          expect(await send.isEnabled()).toBe(true);
+          await expectSettled(() => send.isEnabled()).toBe(true);
           expect(await reachable(send)).toBe(true);
 
           await sheet.getByRole("button", { name: "Close" }).click();
@@ -604,7 +605,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
             .getByRole("region", { name: "Computer sidebar" })
             .waitFor();
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-1440`);
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
           expect(
             await pane.evaluate(
               (element) => element.getBoundingClientRect().width,
@@ -629,8 +630,8 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
             .getByLabel(`The Bot needs ${SECRET_LABEL}`)
             .waitFor({ timeout: 20_000 });
           await shoot(page, `computer-panel-secret-${engine}-${theme}-1440`);
-          expect(await page.getByRole("dialog").count()).toBe(0);
-          expect(await maskedBox(page).count()).toBe(1);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => maskedBox(page).count()).toBe(1);
           expect(
             await reachable(pane.getByLabel(`The Bot needs ${SECRET_LABEL}`)),
           ).toBe(true);

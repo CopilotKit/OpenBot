@@ -14,6 +14,7 @@ import {
   stop,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Two places #2515's handling of 429 (too many requests from this person for now) did not reach:
@@ -247,13 +248,13 @@ describe.skipIf(!asked)(
               () => false,
             );
           await shoot(page, "too-many-follow-ups", "refreshed", engine, look);
-          expect({
+          await expectSettled(async () => ({
             refused: server.person.refused > 0,
             savedAtOnce,
             button,
             refreshed,
             tooManySaid: await page.getByText(TOO_MANY).count(),
-          }).toEqual({
+          })).toEqual({
             refused: true,
             savedAtOnce: true,
             button: "Save name",

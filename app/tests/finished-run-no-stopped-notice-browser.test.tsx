@@ -16,6 +16,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A run the server says finished is never said to have stopped, however late its stored copy is;
@@ -1000,7 +1001,9 @@ describe.concurrent.skipIf(!asked)(
                   ),
                 ).toEqual([]);
               }
-              expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText(RUN_UNREACHABLE).count(),
+              ).toBe(0);
               expect(
                 await page.evaluate(
                   () => document.documentElement.scrollWidth > innerWidth,
@@ -1009,14 +1012,18 @@ describe.concurrent.skipIf(!asked)(
               if (one.stopsAt === null) {
                 // Finished: the reply whole and once, and nothing ever said the Bot stopped.
                 expect(notice).toBe(false);
-                expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
+                await expectSettled(() =>
+                  page.getByText(RUN_ENDED_UNHEARD).count(),
+                ).toBe(0);
                 expect(wholeMs).not.toBeNull();
                 expect(text.split(flat(WHOLE)).length - 1).toBe(1);
               } else {
                 // Stopped part way: it says so, with Carry on, under what was written.
-                expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(1);
-                expect(
-                  await page.getByRole("button", { name: "Carry on" }).count(),
+                await expectSettled(() =>
+                  page.getByText(RUN_ENDED_UNHEARD).count(),
+                ).toBe(1);
+                await expectSettled(() =>
+                  page.getByRole("button", { name: "Carry on" }).count(),
                 ).toBe(1);
                 expect(text).toContain(
                   flat(PIECES.slice(0, BEFORE_DROP).join("")),

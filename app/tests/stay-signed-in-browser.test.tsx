@@ -10,6 +10,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * STAYING SIGNED IN THROUGH A BAD NETWORK, in a real browser. Reported as a P0: "OpenBot logged me
@@ -375,10 +376,10 @@ async function neverSignedOut(page: Page, ms: number) {
   // Clock-bound on purpose: a hold proving the person stays signed in for the whole window, sampled
   // all the way through; it never waits for anything to happen.
   while (Date.now() < until) {
-    expect(await signInScreen(page).count()).toBe(0);
-    expect(await page.getByRole("button", { name: /try again/i }).count()).toBe(
-      0,
-    );
+    await expectSettled(() => signInScreen(page).count()).toBe(0);
+    await expectSettled(() =>
+      page.getByRole("button", { name: /try again/i }).count(),
+    ).toBe(0);
     expect(
       await page.evaluate(() => localStorage.getItem("openbot-was-signed-in")),
     ).toBe("1");
@@ -393,7 +394,7 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
         engine,
         async (page, openbot) => {
           await line(page).waitFor();
-          expect(await line(page).textContent()).toBe(
+          await expectSettled(() => line(page).textContent()).toBe(
             `You're offline, or ${new URL(openbot.origin).host} isn't answering. OpenBot will reconnect by itself.`,
           );
           await neverSignedOut(page, 1500);
@@ -403,7 +404,7 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
           await page.unroute("**/api/**");
           await home(page).waitFor({ timeout: 15_000 });
           await line(page).waitFor({ state: "detached" });
-          expect(await signInScreen(page).count()).toBe(0);
+          await expectSettled(() => signInScreen(page).count()).toBe(0);
         },
         async (page) => {
           await page.route("**/api/**", (route) =>
@@ -420,18 +421,18 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
         // A read the app makes while offline (coming back to the window) fails at the network.
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await line(page).waitFor();
-        expect(await line(page).textContent()).toBe(
+        await expectSettled(() => line(page).textContent()).toBe(
           "You're offline. OpenBot will reconnect by itself.",
         );
         await neverSignedOut(page, 1500);
         // What was on screen stays.
-        expect(await home(page).count()).toBe(1);
+        await expectSettled(() => home(page).count()).toBe(1);
         await shoot(page, `stay-signed-in-offline-${engine}`);
 
         await page.context().setOffline(false);
         await line(page).waitFor({ state: "detached", timeout: 15_000 });
-        expect(await home(page).count()).toBe(1);
-        expect(await signInScreen(page).count()).toBe(0);
+        await expectSettled(() => home(page).count()).toBe(1);
+        await expectSettled(() => signInScreen(page).count()).toBe(0);
       });
     }, 60_000);
 
@@ -499,7 +500,7 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
           expect(openbot.count(EVENTS)).toBe(sockets);
           expect(openbot.count(WHEEL)).toBe(wheel);
           expect(openbot.count(ME)).toBe(me);
-          expect(await signInScreen(page).count()).toBe(1);
+          await expectSettled(() => signInScreen(page).count()).toBe(1);
         },
         // The page's clock, which still runs on its own until the test moves it on.
         async (page) => {

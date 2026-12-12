@@ -8,6 +8,7 @@ import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/org
 import { meBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * WHAT THE PERSON TYPED SURVIVES A HOSTED SIGN-IN RENEWAL, in a real browser. On a hosted OpenBot
@@ -286,7 +287,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         // Typed as a person types, then left unsaved while they remove somebody.
         await search(page).click();
         await page.keyboard.insertText(SEARCH);
-        expect(await search(page).inputValue()).toBe(SEARCH);
+        await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
         await page.getByRole("button", { name: "Remove Sam Ortiz" }).click();
         const opened = page.waitForURL(
           /openbot-renewed|\/settings\/organization$/,
@@ -327,7 +328,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
             )?.value === wanted,
           SEARCH,
         );
-        expect(await search(page).inputValue()).toBe(SEARCH);
+        await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
         // The page's own state heard it: it searches the members for it again, as it did before.
         await openbot.searchedFor(SEARCH, readsBefore);
         expect(openbot.searched.slice(readsBefore)).toContain(SEARCH);

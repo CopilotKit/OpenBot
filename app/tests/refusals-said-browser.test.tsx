@@ -23,6 +23,7 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press the server refuses goes back AND says why; a control waits while its write is out.
@@ -180,15 +181,15 @@ describe.skipIf(!asked)("a refused press says why", () => {
             true,
           "the select saying the chosen value",
         );
-        expect(await select.isDisabled()).toBe(true);
+        await expectSettled(() => select.isDisabled()).toBe(true);
         server.refuse = REFUSED;
         server.writes.release();
         await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence",
         );
-        expect(await select.textContent()).toContain("Everything");
-        expect(await select.isDisabled()).toBe(false);
+        await expectSettled(() => select.textContent()).toContain("Everything");
+        await expectSettled(() => select.isDisabled()).toBe(false);
       } finally {
         server.releaseAll();
         await page.close();
@@ -373,7 +374,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
             (await alerts(page)).includes("That description is too long."),
           "the server's sentence",
         );
-        expect(await row.textContent()).toContain(
+        await expectSettled(() => row.textContent()).toContain(
           "Show a refund with its amount, reason and status.",
         );
       } finally {
@@ -392,7 +393,9 @@ describe.skipIf(!asked)("a refused press says why", () => {
         await moreActions(page);
         const pin = page.getByRole("menuitem", { name: "Pin", exact: true });
         await pin.waitFor();
-        expect(await pin.getAttribute("aria-disabled")).toBe("true");
+        await expectSettled(() => pin.getAttribute("aria-disabled")).toBe(
+          "true",
+        );
         await page.keyboard.press("Escape");
         server.refuse = "You can't pin this artifact.";
         server.writes.release();

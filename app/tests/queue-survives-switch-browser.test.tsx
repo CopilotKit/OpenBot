@@ -13,6 +13,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A message queued while the Bot works stays queued when the person looks at another Bot and comes
@@ -528,16 +529,16 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
 
           await toResearch(page);
           await shoot(page, shot("back", "2-other-bot"));
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
 
           // Back while the Bot still works: the message is still queued, and waits for the turn.
           await go(page, `/channel/${LAUNCH}`);
           await queuedRow(page).waitFor();
           await page.getByText(WORKING).first().waitFor();
           await shoot(page, shot("back", "3-back-still-queued"));
-          expect(await page.getByText("Queued", { exact: true }).count()).toBe(
-            1,
-          );
+          await expectSettled(() =>
+            page.getByText("Queued", { exact: true }).count(),
+          ).toBe(1);
           expect(followUps()).toHaveLength(0);
 
           // The turn ends: the queued message goes, once, as the next turn.
@@ -547,7 +548,9 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           await sleep(1_000);
           await shoot(page, shot("back", "4-sent"));
           expect(followUps()).toHaveLength(1);
-          expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(1);
+          await expectSettled(() =>
+            page.getByText(FOLLOW, { exact: true }).count(),
+          ).toBe(1);
         } finally {
           await page.close();
         }
@@ -575,7 +578,7 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
           await sleep(1_500);
           await shoot(page, shot("away", "1-came-back"));
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
           expect(followUps()).toHaveLength(1);
         } finally {
           await page.close();
@@ -593,7 +596,7 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           await sleep(1_000);
           await shoot(page, shot("reload", "1-sent"));
           expect(followUps()).toHaveLength(1);
-          expect(await queuedRow(page).count()).toBe(0);
+          await expectSettled(() => queuedRow(page).count()).toBe(0);
         } finally {
           await page.close();
         }

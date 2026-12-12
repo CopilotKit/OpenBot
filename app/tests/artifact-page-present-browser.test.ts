@@ -8,6 +8,7 @@ import {
 } from "../src/components/artifacts/viewer/page-frame-policy";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's deck, a page artifact, takes the whole screen when the person presses its Present, and
@@ -189,18 +190,14 @@ describe.skipIf(!asked)("a page's own Present", () => {
       await frame.getByRole("button", { name: "Present" }).click();
       await until(() => filling(frame), "page", "the page to fill the screen");
       // The deck's own presenting layout, inside the full screen.
-      expect(
-        await frame
+      await expectSettled(async () => await frame
           .getByRole("button", { name: "Exit presentation" })
-          .getAttribute("aria-pressed"),
-      ).toBe("true");
+          .getAttribute("aria-pressed")).toBe("true");
       await frame.getByRole("button", { name: "Exit presentation" }).click();
       await until(() => filling(frame), null, "the screen to be given back");
-      expect(
-        await frame
+      await expectSettled(async () => await frame
           .getByRole("button", { name: "Present" })
-          .getAttribute("aria-pressed"),
-      ).toBe("false");
+          .getAttribute("aria-pressed")).toBe("false");
     }, 60_000);
 
     test(`${engine}: leaving full screen the browser's way ends the deck's presenting too`, async () => {
