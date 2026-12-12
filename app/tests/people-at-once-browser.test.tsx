@@ -14,6 +14,7 @@ import {
   RevokePersonAccessResponse,
   UpdatePersonResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meBody, PEOPLE_PATH, personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -321,6 +322,9 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const state = server();
   const holds: ReturnType<typeof hold>[] = [];
@@ -462,22 +466,6 @@ const memberLine = (page: Page, email: string) =>
   page.getByText(`${email} · `, { exact: false });
 
 /**
- * Until `holds` says yes, asked every frame's worth of time, for at most `ms`: the screen has a
- * render to make after a press, and a held request never lets a slower screen catch up meanwhile.
- */
-async function until(
-  holds: () => Promise<boolean>,
-  what: string,
-  ms = 2_000,
-): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`Not within ${ms}ms: ${what}`);
-    await new Promise((done) => setTimeout(done, 16));
-  }
-}
-
-/**
  * Milliseconds from a press to the screen saying what was pressed, measured in the page: the clock
  * starts where the click is made, and a frame-by-frame check stops it once `done` holds.
  */
@@ -546,7 +534,7 @@ describe.skipIf(!asked)(
             await adminSwitch(page, "sam@acme.test").click();
             await write.arrived;
             // The server has not answered: the switch says what was pressed, dimmed while it waits.
-            await until(
+            await waitUntil(
               async () => (await checked(page, "sam@acme.test")) === "true",
               "the Admin switch on while the server decides",
             );
@@ -559,7 +547,7 @@ describe.skipIf(!asked)(
             const read = holdNext("GET", PEOPLE_PATH);
             write.release();
             await read.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 !(await adminSwitch(page, "sam@acme.test").isDisabled()),
               "the Admin switch let go once the server answered, before the list is read again",
@@ -629,7 +617,7 @@ describe.skipIf(!asked)(
             write.release();
             await read.arrived;
             // Answered, with the list's read still out: the dialog is gone and the row says it.
-            await until(
+            await waitUntil(
               async () =>
                 (await page.getByRole("dialog").count()) === 0 &&
                 (await page
@@ -660,7 +648,7 @@ describe.skipIf(!asked)(
             const write = holdNext("PATCH", `${MEMBERS_PATH}/sam`);
             await page.getByRole("menuitem", { name: "Admin" }).click();
             await write.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 (await memberLine(page, "sam@acme.test").textContent()) ===
                 "sam@acme.test · Admin",
@@ -675,7 +663,7 @@ describe.skipIf(!asked)(
             const read = holdNext("GET", MEMBERS_PATH);
             write.release();
             await read.arrived;
-            await until(
+            await waitUntil(
               async () =>
                 !(await page
                   .getByRole("button", { name: "Change role for Sam Ortiz" })

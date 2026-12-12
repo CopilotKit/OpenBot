@@ -10,6 +10,7 @@ import type {
 } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -1177,19 +1178,15 @@ type Opening = {
   text: number;
 };
 
-/**
- * How long past its answer an opening is watched for a replay that does not end: before the fix the
- * page went on applying the replay for minutes. Fixed, the join is over a couple of seconds in.
- */
-const SETTLE_MS = 30_000;
-
 /** How long finding the answer by its words may take: well under a second, fixed. */
 const FIND_MS = 15_000;
 
 /**
  * Open (or reload) the long conversation, measured: how long until its answer is on screen, and the
- * renderer's peak memory until the gateway's replay of it is over (or {@link SETTLE_MS} past the
- * answer) and the page has had two seconds to settle, when how much the page holds is read too.
+ * renderer's peak memory until the gateway's replay of it is over and the page has had two seconds
+ * to settle, when how much the page holds is read too. Before the fix the page went on applying the
+ * replay for minutes; fixed, the join is over a couple of seconds in. A replay that never ends meets
+ * the test's own limit: the wait for it has no deadline of its own.
  */
 async function measuredOpening(
   engine: string,
@@ -1217,15 +1214,13 @@ async function measuredOpening(
     await Promise.race([open(), crashed]);
     await Promise.race([answerShown(page, LONG_NEWEST, ANSWER_MS), crashed]);
     const answerMs = Date.now() - started;
-    // Until this opening's replay is over, or for SETTLE_MS after the answer showed if it never ends.
-    const deadline = Date.now() + SETTLE_MS;
-    while (
-      (of.lastStarted < started || of.going > 0) &&
-      Date.now() < deadline
-    ) {
-      unlessCrashed();
-      await Bun.sleep(100);
-    }
+    // Until this opening's replay is over (or the page has crashed, said just after). The check
+    // never throws: in a concurrent test the wait cannot tell when the test has ended.
+    await waitUntil(
+      () => crash !== null || (of.lastStarted >= started && of.going === 0),
+      "this opening's replay to end",
+      { every: 100 },
+    );
     unlessCrashed();
     await Bun.sleep(2_000);
     unlessCrashed();
@@ -1385,9 +1380,11 @@ describe.concurrent.skipIf(!asked)(
         try {
           await page.goto(`${origin()}/channel/running-turn`);
           // Until the join has heard what is stored and listens for the rest, as the Bot goes on.
-          const listening = Date.now() + 60_000;
-          while (running.open.size === 0 && !crashed && Date.now() < listening)
-            await Bun.sleep(100);
+          await waitUntil(
+            () => running.open.size > 0 || crashed !== "",
+            "the page's join to listen for the rest of the turn",
+            { every: 100 },
+          );
           expect(crashed).toBe("");
           expect(running.open.size).toBeGreaterThan(0);
           await measure("opened");
