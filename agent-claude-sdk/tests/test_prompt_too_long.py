@@ -14,27 +14,31 @@ characters Claude Code refused the next request itself, never sending it: "Promp
 own compaction could not recover, because the replay is one first prompt with no earlier exchange to
 summarise. A result whose query had ended was replayed whole, too, however large.
 
-These run the real Claude Code this harness ships, through the harness's own routes, against a local
-stand-in for the Messages API. It refuses a request over the model's window with the error the API
-sends, status, header and body as measured on the real API, and reports the input it was sent as
-usage, as the API does. Tokens are counted at four characters each: the content here is plain
-English, which the real tokenizer counts at more characters a token than that, so a request it
-refuses the API would refuse too.
+These run the real Claude Code this harness ships, through the harness's own routes, against aimock
+(`shared/aimock.py`), strict, which plays the model and keeps every request as it was sent. A
+deferred tool is offered to the model only once a tool search surfaces it, as on the real API, so a
+fixture that calls the Bot's tool by name answers only a request that holds it. Where a test needs
+the model to refuse a request as over its window, aimock refuses it with the API's error (400,
+`invalid_request_error`, "prompt is too long: N tokens > M maximum", as measured on the real API),
+and the test checks from what aimock received that the refused request was over that window and the
+answered one under it. Tokens are counted at four characters each: the content here is plain
+English, which the real tokenizer counts at more characters a token than that, so a request counted
+over a window here the API would refuse too.
 """
 
 import asyncio
 import importlib
 import json
-import re
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.request
 from pathlib import Path
 
 import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "valid-test-token"
 QUESTION = "what was added to the just updated version of openbot?"
@@ -43,146 +47,138 @@ ANSWER = "Version 1.0.1 adds signed updates and faster setup."
 # claude-opus-5-5 and claude-haiku-5-5.
 WINDOW_5_5 = 1_000_000
 CHARS_PER_TOKEN = 4
+NOTES = "OpenBot 1.0.1 release notes:"
 
 
 def tokens(body):
     return len(json.dumps(body)) // CHARS_PER_TOKEN
 
 
-def _events(lines):
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in lines)
+FETCH = {
+    "name": "mcp__parallel__web_fetch",
+    "description": "Read web pages by URL.",
+    "parameters": {"type": "object", "properties": {"url": {"type": "string"}}},
+}
+# Claude Code offers a client tool as a tool of the `ag_ui` MCP server.
+FETCH_IN_CLAUDE = f"mcp__ag_ui__{FETCH['name']}"
+READ_THE_NOTES = {
+    "content": "I'll read the release notes.",
+    "toolCalls": [
+        {"id": "toolu_fetch", "name": FETCH_IN_CLAUDE, "arguments": json.dumps({"url": "https://open.bot/changelog"})}
+    ],
+}
 
 
-def _reply(model, used, blocks):
-    """One streamed Messages API reply, as the API sends it."""
-    events = [
+def too_long(used, window):
+    """The API's refusal of a request over the model's window."""
+    return {
+        "error": {"type": "invalid_request_error", "message": f"prompt is too long: {used} tokens > {window} maximum"},
+        "status": 400,
+    }
+
+
+def the_model(*first):
+    """The model: it calls the fetch tool once it holds it (looking it up first when it waits behind
+    the tool search, as Claude does), and answers once it has the result, as the result of its call
+    or in a replayed thread. `first` go before, to refuse a request say. Any other request (Claude
+    Code's own side requests, a title for the session) is answered with other words."""
+    return [
+        *first,
+        {"match": {"toolCallId": "toolu_fetch"}, "response": {"content": ANSWER}},
+        # A replay carries the result as labelled text in the one message it sends.
+        {"match": {"userMessage": NOTES}, "response": {"content": ANSWER}},
+        {"match": {"toolCallId": "toolu_search", "toolName": FETCH_IN_CLAUDE}, "response": READ_THE_NOTES},
+        {"match": {"toolCallId": "toolu_search"}, "response": {"content": "I found no way to read it."}},
         {
-            "type": "message_start",
-            "message": {
-                "id": "msg_test",
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": used, "output_tokens": 1},
+            "match": {"toolName": "ToolSearch"},
+            "response": {
+                "toolCalls": [
+                    {
+                        "id": "toolu_search",
+                        "name": "ToolSearch",
+                        "arguments": json.dumps({"query": f"select:{FETCH_IN_CLAUDE}", "max_results": 5}),
+                    }
+                ]
             },
-        }
-    ]
-    stop = "end_turn"
-    for index, block in enumerate(blocks):
-        if block["type"] == "text":
-            start = {"type": "text", "text": ""}
-            delta = {"type": "text_delta", "text": block["text"]}
-        else:
-            stop = "tool_use"
-            start = {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}
-            delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-        events += [
-            {"type": "content_block_start", "index": index, "content_block": start},
-            {"type": "content_block_delta", "index": index, "delta": delta},
-            {"type": "content_block_stop", "index": index},
-        ]
-    return events + [
-        {
-            "type": "message_delta",
-            "delta": {"stop_reason": stop, "stop_sequence": None},
-            "usage": {"output_tokens": 12},
         },
-        {"type": "message_stop"},
+        {"match": {"toolName": FETCH_IN_CLAUDE}, "response": READ_THE_NOTES},
+        {"match": {}, "response": {"content": "Release notes"}},
     ]
 
 
-@pytest.fixture
-def messages_api():
-    """A local Messages API with a context window, keeping every request it answered.
+class Model:
+    """aimock playing the model, and what it received."""
 
-    It calls the Bot's search tool when it is offered one and has no result yet, and answers once
-    it has.
-    """
-    asked = []
-    state = {"window": WINDOW_5_5, "refused": 0}
+    def __init__(self, mock):
+        self.mock = mock
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
+    def received(self):
+        """Every Messages request, oldest first: `(body as Claude Code sent it, status answered)`."""
+        return [
+            (entry["requestBody"], (entry.get("response") or {}).get("status"))
+            for entry in self.mock.journal()
+            if str(entry.get("path") or "").split("?")[0].endswith("/messages")
+            and isinstance(entry.get("requestBody"), dict)
+        ]
 
-        def _send(self, status, payload, kind, headers=()):
-            self.send_response(status)
-            self.send_header("content-type", kind)
-            for name, value in headers:
-                self.send_header(name, value)
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+    def asked(self):
+        """The requests of the Bot's turn, answered: those that offer its fetch tool (Claude Code's
+        side requests offer none of the Bot's tools)."""
+        return [body for body, status in self.received() if status == 200 and FETCH_IN_CLAUDE in declared(body)]
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if not self.path.startswith("/v1/messages"):
-                self._send(404, b"{}", "application/json")
-                return
-            used = tokens(body)
-            if "count_tokens" in self.path:
-                self._send(200, json.dumps({"input_tokens": used}).encode(), "application/json")
-                return
-            if used > state["window"]:
-                state["refused"] += 1
-                error = {
-                    "type": "error",
-                    "error": {
-                        "type": "invalid_request_error",
-                        "message": f"prompt is too long: {used} tokens > {state['window']} maximum",
-                    },
-                    "request_id": "req_test",
-                }
-                self._send(400, json.dumps(error).encode(), "application/json", [("x-should-retry", "false")])
-                return
-            asked.append(body)
-            sent = json.dumps(body["messages"])
-            names = [tool["name"] for tool in body.get("tools") or [] if not tool.get("defer_loading")]
-            fetch = next((name for name in names if name.endswith("web_fetch")), None)
-            waiting = re.search(r"mcp__ag_ui__[\w-]*web_fetch", sent)
-            # A replay carries the result as labelled text, a running query as a tool_result.
-            if "release notes:" in sent:
-                blocks = [{"type": "text", "text": ANSWER}]
-            elif "toolu_fetch" in sent:
-                # It called the tool once already; it does not call it again.
-                blocks = [{"type": "text", "text": ANSWER}]
-            elif fetch or (waiting and "tool_reference" in sent):
-                blocks = [
-                    {"type": "text", "text": "I'll read the release notes."},
-                    {"type": "tool_use", "id": "toolu_fetch", "name": fetch or waiting.group(0), "input": {"url": "https://open.bot/changelog"}},
-                ]
-            elif waiting and "ToolSearch" in names and "toolu_search" not in sent:
-                # Its definition waits behind the tool search: look it up first, as Claude does.
-                blocks = [
-                    {"type": "tool_use", "id": "toolu_search", "name": "ToolSearch", "input": {"query": f"select:{waiting.group(0)}", "max_results": 5}},
-                ]
-            else:
-                blocks = [{"type": "text", "text": ANSWER}]
-            model = body.get("model", "claude-test")
-            if body.get("stream"):
-                self._send(200, _events(_reply(model, used, blocks)).encode(), "text/event-stream")
-            else:
-                message = {**_reply(model, used, blocks)[0]["message"], "content": blocks, "stop_reason": "end_turn"}
-                self._send(200, json.dumps(message).encode(), "application/json")
+    def refused(self):
+        return [body for body, status in self.received() if status != 200]
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", asked, state
-    finally:
-        server.shutdown()
-        server.server_close()
+    def play(self, fixtures):
+        """From now on, the model plays `fixtures` instead."""
+        request = urllib.request.Request(f"{self.mock.url}/__aimock/fixtures", method="DELETE")
+        urllib.request.urlopen(request, timeout=10).close()
+        request = urllib.request.Request(
+            f"{self.mock.url}/__aimock/fixtures",
+            data=json.dumps({"fixtures": fixtures}).encode(),
+            headers={"content-type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(request, timeout=10).close()
+
+
+def declared(body):
+    """Every tool a request names in its `tools`, offered whole or behind the tool search."""
+    return {tool.get("name") for tool in body.get("tools") or []}
+
+
+def tool_results(body):
+    """The tool results a request carries as the API's own blocks, by the call each answers."""
+    return {
+        block["tool_use_id"]: block
+        for message in body["messages"]
+        if isinstance(message.get("content"), list)
+        for block in message["content"]
+        if isinstance(block, dict) and block.get("type") == "tool_result"
+    }
+
+
+def referenced(body):
+    """The tools a tool search surfaced in a request: its results' `tool_reference` blocks."""
+    return {
+        inner.get("tool_name")
+        for result in tool_results(body).values()
+        if isinstance(result.get("content"), list)
+        for inner in result["content"]
+        if isinstance(inner, dict) and inner.get("type") == "tool_reference"
+    }
 
 
 @pytest.fixture
-def app(monkeypatch, tmp_path, messages_api):
-    url, _, _ = messages_api
+def model():
+    with aimock(the_model()) as mock:
+        yield Model(mock)
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path, model):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-key")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", model.mock.url)
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "0")
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -210,13 +206,6 @@ def app_tools(count):
         }
         for index in range(count)
     ]
-
-
-FETCH = {
-    "name": "mcp__parallel__web_fetch",
-    "description": "Read web pages by URL.",
-    "parameters": {"type": "object", "properties": {"url": {"type": "string"}}},
-}
 
 
 def page(chars):
@@ -326,7 +315,13 @@ def first_question_then_result(app, tools, role, result, model="claude-sonnet-5-
     return _runs(app, "/", first, with_result)[1]
 
 
-def test_a_bot_holding_many_apps_is_sent_their_tools_when_it_looks_for_them(app, messages_api, monkeypatch):
+def with_the_notes(body):
+    """Whether a request carries the fetch's result as the result of its call."""
+    result = tool_results(body).get("toolu_fetch")
+    return result is not None and NOTES in json.dumps(result.get("content"))
+
+
+def test_a_bot_holding_many_apps_is_sent_their_tools_when_it_looks_for_them(app, model, monkeypatch):
     """The bulk of the reported request: every app tool's definition, on every request.
 
     Measured on the real API with the adapter's own options: a Bot sent 128 real Composio tools
@@ -342,14 +337,14 @@ def test_a_bot_holding_many_apps_is_sent_their_tools_when_it_looks_for_them(app,
     Messages API here is at an address of its own, as a gateway's is, and nothing in the
     environment asks for the search: the harness does.
     """
-    _, asked, _ = messages_api
     monkeypatch.delenv("ENABLE_TOOL_SEARCH", raising=False)
     tools = [FETCH, *app_tools(127)]
     second = first_question_then_result(app, tools, None, page(20_000))
     assert errors(second) == []
     assert said(second) == ANSWER
-    first_request = next(body for body in asked if body.get("tools"))
-    sent = [tool["name"] for tool in first_request["tools"]]
+    asked = model.asked()
+    first_request = asked[0]
+    sent = [tool["name"] for tool in first_request["tools"] if not tool.get("defer_loading")]
     assert "ToolSearch" in sent
     assert not [name for name in sent if "__composio-slack__" in name or name.endswith("web_fetch")], (
         "every app tool's definition went with the first request"
@@ -357,57 +352,51 @@ def test_a_bot_holding_many_apps_is_sent_their_tools_when_it_looks_for_them(app,
     # The definitions are a small part of what was sent.
     assert tokens(first_request) < len(json.dumps(tools)) // CHARS_PER_TOKEN // 2
     # The Bot looked its tool up, called it, and was answered with the result.
-    assert any("tool_reference" in json.dumps(body["messages"]) for body in asked)
-    assert any("release notes:" in json.dumps(body["messages"]) for body in asked)
+    assert any(FETCH_IN_CLAUDE in referenced(body) for body in asked)
+    assert any(with_the_notes(body) for body in asked)
 
 
-def test_a_gateway_that_cannot_pass_the_search_on_is_run_without_it(app, messages_api, monkeypatch):
+def test_a_gateway_that_cannot_pass_the_search_on_is_run_without_it(app, model, monkeypatch):
     """`ENABLE_TOOL_SEARCH=false` in the container's environment stands: every tool goes upfront.
 
     Tool search needs the gateway to pass on `defer_loading`, `tool_reference` blocks and the
     `anthropic-beta` header. Whoever runs one that cannot turns the search off, and the harness
     leaves their choice alone.
     """
-    _, asked, _ = messages_api
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
     tools = [FETCH, *app_tools(20)]
     second = first_question_then_result(app, tools, None, page(2_000))
     assert errors(second) == []
     assert said(second) == ANSWER
-    first_request = next(body for body in asked if body.get("tools"))
+    asked = model.asked()
+    first_request = asked[0]
     assert not [tool for tool in first_request["tools"] if tool.get("defer_loading")]
     sent = [tool["name"] for tool in first_request["tools"]]
     assert len([name for name in sent if "__composio-slack__" in name]) == 20
-    assert not any("tool_reference" in json.dumps(body["messages"]) for body in asked)
+    assert not any(referenced(body) for body in asked)
 
 
-def test_the_first_question_on_a_claude_5_5_model_is_not_held_to_200k(app, messages_api, monkeypatch):
+def test_the_first_question_on_a_claude_5_5_model_is_not_held_to_200k(app, model, monkeypatch):
     """The shape that was reported: one question, a large prompt, one result, a 5.5 model.
 
     The model's window is 1M. The Claude Code this harness ships does not know the 5.5 models and
     held the session to 200K: past it, the turn ended on "Prompt is too long" and the request was
     never sent. Tool search is off here so the prompt is as large as it was.
     """
-    _, asked, state = messages_api
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
     role = "You are a personal assistant for one person.\n\n" + page(790_000)
     second = first_question_then_result(app, [FETCH], role, page(20_000))
     assert errors(second) == [], "the turn ended on 'Prompt is too long' without asking the model"
     assert said(second) == ANSWER
-    with_result = [
-        body
-        for body in asked
-        if "tool_result" in json.dumps(body["messages"])
-        and "release notes:" in json.dumps(body["messages"])
-    ]
+    with_result = [body for body in model.asked() if with_the_notes(body)]
     assert with_result, "the model was asked with the result, not a summary of it"
     # Over 200K with the result in, and far under the model's 1M.
     assert 200_000 < tokens(with_result[0]) < WINDOW_5_5 // 4
-    assert state["refused"] == 0
+    assert model.refused() == []
 
 
 @pytest.mark.parametrize("path", ["/model", "/"])
-def test_a_result_larger_than_the_window_is_cut_and_the_turn_answered(app, messages_api, path):
+def test_a_result_larger_than_the_window_is_cut_and_the_turn_answered(app, model, path):
     """A web page larger than the model's window, in a fresh conversation.
 
     `/model`: a step of a built-in Bot on a Claude plan, answered from a fresh query that replays the
@@ -415,7 +404,6 @@ def test_a_result_larger_than_the_window_is_cut_and_the_turn_answered(app, messa
     subagent of one (the same Bot again, at this endpoint), whose result arrived after its query
     ended, which the full harness answers the same way. The replay sent the result whole.
     """
-    _, asked, state = messages_api
     huge = page(WINDOW_5_5 * CHARS_PER_TOKEN + 400_000)
     body = run_body("a" * 64, "run-step", [question(), *call_and_result("call-fetch", huge)], [FETCH], "claude-sonnet-5-5")
     if path == "/model":
@@ -428,39 +416,50 @@ def test_a_result_larger_than_the_window_is_cut_and_the_turn_answered(app, messa
 
     assert errors(events) == [], "the step was refused as too long"
     assert said(events) == ANSWER
-    sent = json.dumps(asked[-1]["messages"])
+    sent = json.dumps(model.asked()[-1]["messages"])
     assert "OpenBot 1.0.1 release notes" in sent, "the head of the result reaches the model"
     assert "more characters of this result were left out to fit the context window" in sent
     assert "call the tool again asking for less" in sent
-    assert state["refused"] == 0
+    # Nothing the model was sent was over its window.
+    assert [tokens(body) for body, _ in model.received() if tokens(body) > WINDOW_5_5] == []
 
 
-def test_a_turn_still_over_the_window_is_answered_from_the_thread_fitted(app, messages_api):
+def test_a_turn_still_over_the_window_is_answered_from_the_thread_fitted(app, model):
     """Over the window even with each result at its inline limit: the turn is replayed once, every
     result fitted to the replay's budget, and answered. Refused again, the person is told."""
-    _, asked, state = messages_api
     tools = [FETCH, *app_tools(10)]
+    window = {}
 
     def narrow_window():
         # A window the request with the whole result is over, and the thread with it fitted is under.
-        state["window"] = tokens(asked[-1]) + 20_000
+        last = model.asked()[-1]
+        window["tokens"] = tokens(last) + 20_000
+        over = tokens(last) + len(page(99_000)) // CHARS_PER_TOKEN
+        model.play(the_model({"match": {"toolCallId": "toolu_fetch"}, "response": too_long(over, window["tokens"])}))
 
     second = first_question_then_result(app, tools, None, page(99_000), before_result=narrow_window)
 
-    assert state["refused"] >= 1, "the request with the whole result was over the window"
+    refused = model.refused()
+    assert refused, "the request with the whole result was refused"
+    assert all(with_the_notes(body) and tokens(body) > window["tokens"] for body in refused), (
+        "only a request over the window was refused"
+    )
     assert errors(second) == []
     assert said(second) == ANSWER
-    sent = json.dumps(asked[-1]["messages"])
+    answered = model.asked()[-1]
+    assert tokens(answered) <= window["tokens"]
+    sent = json.dumps(answered["messages"])
     assert "more characters of this result were left out to fit the context window" in sent
     # The person's question is still what the Bot answers.
     assert QUESTION in sent
 
 
-def test_a_turn_over_the_window_however_it_is_fitted_says_so(app, messages_api):
+def test_a_turn_over_the_window_however_it_is_fitted_says_so(app, model):
     """The genuine case keeps its words: the server turns this into "too long for the model"."""
-    _, _, state = messages_api
-    state["window"] = 100
+    # A 100-token window: every request is over it.
+    model.play([{"match": {}, "response": too_long(4_000, 100)}])
     events = _run(app, "/", run_body("thread-over", "run-1", [question()], [FETCH], "claude-sonnet-5-5"))
     assert len(errors(events)) == 1
     assert "prompt is too long" in errors(events)[0].lower()
     assert [event["code"] for event in events if event["type"] == "RUN_ERROR"] == ["OPENBOT_MODEL_REFUSED"]
+    assert model.refused() and all(tokens(body) > 100 for body in model.refused())
