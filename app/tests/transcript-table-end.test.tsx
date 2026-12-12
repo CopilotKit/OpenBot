@@ -254,12 +254,12 @@ describe.skipIf(!asked)("a conversation's end, under a long table", () => {
             });
             expect(box.scrolls).toBe(true);
             expect(box.height).toBeLessThanOrEqual(301);
-            await expect(
-              table.getByRole("link", { name: /, Slides$/ }).count(),
-            ).resolves.toBe(MEETINGS);
-            await expect(
-              table.getByRole("link", { name: /, Doc$/ }).count(),
-            ).resolves.toBe(MEETINGS);
+            expect(
+              await table.getByRole("link", { name: /, Slides$/ }).count(),
+            ).toBe(MEETINGS);
+            expect(
+              await table.getByRole("link", { name: /, Doc$/ }).count(),
+            ).toBe(MEETINGS);
           } finally {
             await page.close();
           }

@@ -313,7 +313,7 @@ describe.skipIf(!asked)("picking what a Bot reads into memory", () => {
 
           // A search inside it, which the keyboard is already in.
           const search = page.getByRole("combobox", { name: "Search sources" });
-          await expect(search.isVisible()).resolves.toBe(true);
+          expect(await search.isVisible()).toBe(true);
           await page.keyboard.type("linear");
           await page.waitForFunction(
             () =>
