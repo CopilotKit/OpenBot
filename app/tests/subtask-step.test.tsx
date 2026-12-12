@@ -13,6 +13,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { subagentThreadId } from "@openbot/shared/subagent";
+import { NOT_STARTED_REASONS } from "@openbot/shared/subtask-ending";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -483,7 +484,7 @@ test("an action it handed back is said plainly, and nothing asks for an approval
   expect(notice.getByText("Acme Robotics")).toBeTruthy();
 });
 
-test("a subtask its turn left behind says it never finished, and one the server refused says so", async () => {
+test("a subtask its turn left behind says it never finished, and one the server blocked says so", async () => {
   const stopped = await draw(answered, { settled: false, busy: false });
   await openWork(stopped);
   expect(await stopped.findByText("Not completed")).toBeTruthy();
@@ -494,7 +495,7 @@ test("a subtask its turn left behind says it never finished, and one the server 
     {
       ...answered,
       result: JSON.stringify(
-        "Refused. No subagent was started: one answer can start up to 5 subagents, and this one has. Do this part yourself.",
+        "Refused. No subagent was started (blocked): the work was not given to Field Desk",
       ),
     },
     { settled: true, busy: false },
@@ -502,6 +503,69 @@ test("a subtask its turn left behind says it never finished, and one the server 
   await openWork(refused);
   expect(await refused.findByText("Blocked")).toBeTruthy();
 });
+
+/*
+ * NOT STARTED IS NEVER BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's own
+ * one-round rule declined read "Blocked" in red. Every reason the server codes, and an answer from a
+ * server before the codes, reads "Not started" in the line's muted colour, opens to a sentence in the
+ * person's words instead of the words written for the Bot, has no step count (it never ran), and
+ * is not one of the folded line's issues.
+ */
+test("every way OpenBot doesn't start a subtask reads as not started, muted, never Blocked", async () => {
+  const forTheBot = "Do the rest of the work yourself in this conversation.";
+  const cases = [
+    ...NOT_STARTED_REASONS.filter((code) => code !== "blocked").map((code) => ({
+      name: code,
+      answer: `Refused. No subagent was started (${code}): ${forTheBot}`,
+      coded: true,
+    })),
+    {
+      name: "a server before the codes",
+      answer: `Refused. No subagent was started: this task has already had a round of subagents. ${forTheBot}`,
+      coded: false,
+    },
+  ];
+  for (const { name, answer, coded } of cases) {
+    const view = await draw(
+      { ...answered, result: JSON.stringify(answer) },
+      { settled: true, busy: false },
+      null,
+    );
+    const subtasks = await view.findByRole("list", { name: "Subtasks" });
+    const summary = subtasks.querySelector(
+      ":scope > li summary",
+    ) as HTMLElement;
+    const status = summary.lastElementChild?.lastElementChild as HTMLElement;
+    expect({
+      name,
+      label: status.textContent?.startsWith("Not started"),
+    }).toEqual({ name, label: true });
+    expect({ name, tone: status.className }).toEqual({
+      name,
+      tone: expect.stringContaining("text-muted-foreground"),
+    });
+    // Never red, never Blocked, never counted as steps or as an issue.
+    expect({
+      name,
+      red: view.container.querySelectorAll(".text-destructive").length,
+      blocked: view.queryAllByText(/Blocked/).length,
+      steps: /\d\+? steps?\b/.test(status.textContent ?? ""),
+      issues: view.queryAllByText(/\bissues?\b/).length,
+    }).toEqual({ name, red: 0, blocked: 0, steps: false, issues: 0 });
+    // Opened, it says why in a sentence: the person's words where the server coded it.
+    open(summary);
+    const body = summary.nextElementSibling as HTMLElement;
+    expect({
+      name,
+      sentence: /didn't start/.test(body.textContent ?? ""),
+      forTheBot: (body.textContent ?? "").includes(forTheBot),
+    }).toEqual({ name, sentence: true, forTheBot: !coded });
+    cleanup();
+    forgetOpenedLines();
+    queryClient.clear();
+    served.clear();
+  }
+}, 60_000);
 
 /*
  * FOUND ON OPENBOT CLOUD, 2026-12-10. A Bot started eight subtasks in one step and the person pressed
@@ -657,12 +721,20 @@ test("each way a subtask can end has its own word, and only a real failure says 
       tone: "muted",
     },
     {
-      name: "refused",
+      name: "blocked: the person's leave said no",
       result: JSON.stringify(
-        "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
+        "Refused. No subagent was started (blocked): the work was not given to Field Desk",
       ),
       status: "Blocked",
       tone: "destructive",
+    },
+    {
+      name: "not started, from a server before the codes",
+      result: JSON.stringify(
+        "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
+      ),
+      status: "Not started",
+      tone: "muted",
     },
     {
       name: "an answer nothing here knows",

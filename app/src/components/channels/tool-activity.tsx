@@ -19,6 +19,7 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import {
+  type SubtaskEnding,
   type SubtaskEndingKind,
   subtaskEnding,
 } from "@openbot/shared/subtask-ending";
@@ -506,6 +507,11 @@ export type StepDetails = {
      * works, and after a turn that stopped with no answer for it at all.
      */
     ending?: SubtaskEndingKind;
+    /**
+     * Why OpenBot didn't start it, where its server said in a code this app knows
+     * (`SubtaskEnding.notStarted`). Its row names the reason. Unset otherwise.
+     */
+    notStarted?: SubtaskEnding["notStarted"];
     /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
     /** Another of the person's Bots it was given to, by name, as the call named it. */
@@ -1010,20 +1016,32 @@ function subtaskDetails(
    */
   const ending = answer === undefined ? undefined : subtaskEnding(answer);
   const refused = ending?.kind === "refused";
+  /*
+   * NOT STARTED IS NOT A BLOCK (EBNX14): OpenBot's own limit or rule, said in the muted colour and
+   * never counted among the line's issues. Its row says why in the person's words where the server
+   * gave a code; from a server before the codes, the server's own words are all there is.
+   */
+  const notStarted = ending?.kind === "not-started";
   const result =
-    answer === undefined || refused ? null : readSubagentResult(answer);
+    answer === undefined || refused || notStarted
+      ? null
+      : readSubagentResult(answer);
   const output = refused
     ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
-    : result && "answer" in result
-      ? result.answer
-      : result && "error" in result
-        ? result.error
-        : ending?.kind === "failed"
-          ? ending.reason
-          : ending?.kind === "unrecognised"
-            ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
-              ownStepBody(step.toolCall.function.name, answer)
-            : undefined;
+    : notStarted
+      ? ending?.notStarted
+        ? undefined
+        : ending?.reason
+      : result && "answer" in result
+        ? result.answer
+        : result && "error" in result
+          ? result.error
+          : ending?.kind === "failed"
+            ? ending.reason
+            : ending?.kind === "unrecognised"
+              ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+                ownStepBody(step.toolCall.function.name, answer)
+              : undefined;
   return {
     id: step.id,
     kind: "subtask",
@@ -1041,6 +1059,7 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       ...(ending ? { ending: ending.kind } : {}),
+      ...(ending?.notStarted ? { notStarted: ending.notStarted } : {}),
       result,
       ...(typeof args.bot === "string" && args.bot.trim()
         ? { bot: args.bot.trim() }
