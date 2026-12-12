@@ -196,8 +196,6 @@ export function UpdateRoutingSection() {
                                 next.length === TRANSPORTS.length
                                   ? "all"
                                   : next,
-                              // The one way switched is what is sent, where the server takes it.
-                              toggle: { transport: transport.id, on: checked },
                             });
                           }}
                           size="sm"
@@ -263,7 +261,7 @@ export function AppRequestRoutingSection() {
   if (!admin) return null;
   const channels = routing.data?.channels ?? [];
   // The pressed switch from the frame it is pressed in, dimmed until saved.
-  const route = save.isPending ? save.variables.route : routing.data?.route;
+  const route = save.isPending ? save.variables : routing.data?.route;
   return (
     <PageSection
       description={
@@ -321,27 +319,16 @@ export function AppRequestRoutingSection() {
                     aria-label={`${APP_REQUESTS_ROW.title} by ${channel.title}`}
                     checked={allowedBy(route ?? routing.data.route, channel.id)}
                     disabled={save.isPending}
-                    onCheckedChange={(checked) => {
-                      const route = nextAppRequestRoute(
-                        routing.data.route,
-                        channels.map((each) => each.id),
-                        channel.id,
-                        checked,
-                      );
-                      // A way this browser doesn't know can't be named in a change: it goes whole.
-                      const known = (
-                        APP_REQUEST_CHANNELS as readonly string[]
-                      ).includes(channel.id);
-                      save.mutate({
-                        route,
-                        toggle: known
-                          ? {
-                              channel: channel.id as AppAccessRequestChannel,
-                              on: checked,
-                            }
-                          : null,
-                      });
-                    }}
+                    onCheckedChange={(checked) =>
+                      save.mutate(
+                        nextAppRequestRoute(
+                          routing.data.route,
+                          channels.map((each) => each.id),
+                          channel.id,
+                          checked,
+                        ),
+                      )
+                    }
                     size="sm"
                   />
                   <span className="leading-tight whitespace-nowrap">

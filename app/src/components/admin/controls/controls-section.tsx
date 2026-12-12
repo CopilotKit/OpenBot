@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
 import { PageSection } from "@/components/layout/page-shell";
 import {
-  type AllowlistChange,
   type CapabilityChange,
   capabilityWriteKey,
   type EnterpriseSettingChange,
@@ -23,14 +22,9 @@ import { queryClient } from "@/query-client";
 /** What a section of the admin's controls reads and changes. */
 export type Controls = {
   data: EnterpriseOverview;
-  /**
-   * `value` is the setting as the screen draws it once changed. For an allowlist, `change` is only
-   * what changed, which is what is sent where the server takes it (`AllowlistChange`).
-   */
   setSetting: <K extends keyof EnterpriseSettings>(
     key: K,
     value: EnterpriseSettings[K],
-    change?: AllowlistChange,
   ) => void;
   /** At the organization's scope. Roles and teams are set in the overrides dialog. */
   setCapability: (capability: CapabilityKey, allowed: boolean) => void;
@@ -154,8 +148,7 @@ export function ControlsSection({
       ) : null}
       {children({
         data: overview.data,
-        setSetting: (key, value, change) =>
-          setSetting.mutate({ key, value, ...(change ? { change } : {}) }),
+        setSetting: (key, value) => setSetting.mutate({ key, value }),
         setCapability: (capability, allowed) =>
           setCapability.mutate({
             scopeKind: "organization",
