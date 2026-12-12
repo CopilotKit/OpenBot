@@ -63,4 +63,29 @@ describe("when the morning brief comes", () => {
     expect(opening).toContain("same minute every day");
     expect(opening).not.toMatch(/On weekdays at \d{1,2}:\d{2}/);
   });
+
+  /**
+   * FOUND AFTER THE ZONE FALLBACK (11 Dec 2026). The server stopped holding back the brief of a
+   * person whose time zone it doesn't know yet: it briefs them in a best guess (a routine's zone,
+   * their working hours, their organization's zone, UTC) until a real zone arrives. The spec still
+   * said no brief comes and nextAt is null until then, and the docs that no brief comes. Red before
+   * they said the guess; green after.
+   */
+  test("a person whose time zone isn't known yet is still briefed, in a guess, in the API and the docs", () => {
+    const zone = words(
+      schemas.MorningBriefSettings.properties.timeZone.description,
+    );
+    const next = words(
+      schemas.MorningBriefSettings.properties.nextAt.description,
+    );
+    expect(zone).toContain("the brief still comes");
+    expect(zone).toContain("guess");
+    expect(zone).not.toContain("no brief comes");
+    expect(next).not.toMatch(/null[^.]*doesn't know their time zone/i);
+    const docs = words(read("docs/proactivity.md"));
+    const section = docs.slice(docs.indexOf("## Your morning brief"));
+    const zoneText = section.slice(section.indexOf('"Your time"'));
+    expect(zoneText.slice(0, 900)).toContain("your brief still comes");
+    expect(section).not.toContain("no brief comes");
+  });
 });
