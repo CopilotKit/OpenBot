@@ -24,6 +24,38 @@
       "chars_per_token_fallback: 3.4 measured on the tool results of 20 office-task runs on 11 Dec 2026; used only where a provider gave no usage"
     ]
   },
+  "sampling": {
+    "_readme": "Which sampling settings (temperature, top_p, top_k) a model takes, by family. A setting a model refuses fails the whole call with a 400, so the gateway and every engine leave out what this says the model will not take (samplingToDrop / sampling_to_drop). A family not listed here takes all three. Read against the model id lowercased, the same way families are matched, so a router's namespace and a Bedrock profile name their model too.",
+    "params": ["temperature", "top_p", "top_k"],
+    "families": {
+      "claude": {
+        "version_patterns": [
+          "claude-(?:opus|sonnet|haiku|fable|mythos)-(\\d+)(?:[-.](\\d{1,2})(?!\\d))?",
+          "claude-(\\d+)(?:[-.](\\d))?-(?:opus|sonnet|haiku)"
+        ],
+        "takes_none": {
+          "from_version": [4, 7],
+          "models": "claude-mythos-preview",
+          "from_api_version": "2026-10-21",
+          "when_version_unread": true
+        },
+        "not_together": {
+          "from_version": [4, 1],
+          "params": ["temperature", "top_p"],
+          "drop": "top_p"
+        },
+        "sources": [
+          "platform.claude.com/docs/en/build-with-claude/working-with-messages: 'The temperature, top_p, and top_k sampling parameters are not supported on Claude 4.7 and later models and Claude Mythos Preview, or on any model starting with API version 2026-10-21. Setting them to a non-default value returns a 400 error, and starting with 2026-10-21 any value does.' The page lists the Claude API, Amazon Bedrock (Mantle and bedrock-runtime), Claude Platform on AWS, Google Cloud and Microsoft Foundry (read 2026-12-12)",
+          "platform.claude.com/docs/en/models/sonnet-5-5/migration-guide: 'Sampling parameters return an error. Remove temperature, top_p, and top_k.' (read 2026-12-12)",
+          "platform.claude.com/docs/en/release-notes/overview, August 5, 2025: 'On Opus 4.1, you can specify temperature or top_p, but not both.' docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html: Claude Sonnet 4.5 and Haiku 4.5 take either but not both (read 2026-12-12)",
+          "An error, not ignored: Bedrock InvokeModel answered Claude Haiku 5.5 a 400 ValidationException '`temperature` is deprecated for this model.' (the same for top_p, at 0.9 and at 1, and top_k), Converse the same message after 'The model returned the following errors: ', captured by hand on 2026-12-12 (us-east-1) and replayed by aimock 1.57.3",
+          "from_api_version: the anthropic-version a request is sent with (the header on the Claude API, the body's anthropic_version on Bedrock and Vertex); version 2026-10-21 refuses all three at any value on every model (platform.claude.com/docs/en/api/migration-2026-10-21, read 2026-12-12)",
+          "when_version_unread: a Claude id no pattern reads is taken to refuse sampling, because leaving a setting out costs nothing and sending one a model refuses fails the call",
+          "drop: where a model refuses temperature with top_p, top_p goes and temperature stays: top_p at its default keeps every token, which is what the API does when none is sent"
+        ]
+      }
+    }
+  },
   "routes": {
     "openai-api": {
       "label": "OpenAI API",

@@ -22,6 +22,8 @@ import {
   refusalInAnswer,
   refusalInError,
   routeFor,
+  samplingTaken,
+  samplingToDrop,
   withoutCarriedReasoning,
 } from "../model-call-policy";
 
@@ -318,6 +320,54 @@ describe("the model family behind an address", () => {
   });
 });
 
+/*
+ * THE SAMPLING SETTINGS A MODEL TAKES (fixtures/model-call-routes.json, `sampling`, which the Python
+ * reader is held to as well). Agno sends temperature 0.7 on every call and leaves it to LiteLLM's
+ * own model list to drop it; that list did not know Claude Mythos 5.2, and a strict replay of the
+ * call got Anthropic's 400 "`temperature` is deprecated for this model." (12 Dec 2026).
+ */
+describe("the sampling settings a model takes", () => {
+  type SamplingCase = {
+    name: string;
+    model: string;
+    api_version?: string;
+    sent: Record<string, number | null>;
+    takes: string;
+    drop: string[];
+  };
+  for (const c of cases.sampling as SamplingCase[]) {
+    test(c.name, () => {
+      expect(samplingTaken(c.model, c.api_version).takes).toBe(c.takes);
+      expect(samplingToDrop(c.model, c.sent, c.api_version)).toEqual(c.drop);
+    });
+  }
+
+  test("every Claude model released so far from 4.7 on takes none, on every way it is named", () => {
+    for (const model of [
+      "claude-opus-4-7",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-opus-5-5",
+      "claude-sonnet-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+      "claude-fable-5",
+      "claude-fable-5-1",
+      "claude-fable-5-2",
+      "claude-mythos-5",
+      "claude-mythos-5-1",
+      "claude-mythos-5-2",
+      "claude-mythos-preview",
+      "claude-sonnet-5-5[1m]",
+      "us.anthropic.claude-opus-5-5",
+      "anthropic.claude-haiku-5-5",
+      "publishers/anthropic/models/claude-sonnet-5-5",
+      "openrouter/anthropic/claude-opus-5.5",
+    ])
+      expect(samplingTaken(model).takes).toBe("none");
+  });
+});
+
 describe("a wrong file stops the process at startup with the key it got wrong", () => {
   type EditableRoute = {
     extends?: string;
@@ -420,6 +470,47 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     expect(code).not.toBe(0);
     expect(said).toContain(
       "routes.openai-api.hosts[0] is not a regular expression",
+    );
+  });
+
+  type SamplingFile = {
+    sampling: {
+      families: Record<
+        string,
+        { sources?: unknown; takes_none: { from_api_version?: unknown } }
+      >;
+    };
+  };
+  function claudeSampling(file: EditableFile) {
+    const claude = (file as unknown as SamplingFile).sampling.families.claude;
+    if (!claude) throw new Error("no claude sampling rule in the file");
+    return claude;
+  }
+
+  test("a sampling rule that cites nothing", () => {
+    const { code, said } = loadWith((file) => {
+      claudeSampling(file).sources = [];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("sampling.families.claude.sources must say where");
+  });
+
+  test("a sampling rule for a family nobody has heard of", () => {
+    const { code, said } = loadWith((file) => {
+      const families = (file as unknown as SamplingFile).sampling.families;
+      families.llama = claudeSampling(file);
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain("sampling.families.llama names no family");
+  });
+
+  test("an API version that is not a date", () => {
+    const { code, said } = loadWith((file) => {
+      claudeSampling(file).takes_none.from_api_version = "October";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "sampling.families.claude.takes_none.from_api_version must be a date",
     );
   });
 });
