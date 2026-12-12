@@ -336,3 +336,202 @@ test("OpenBot's model gateway saying OpenAI's filter declined is read as the ref
   assert.equal(error.metadata?.refusalCategory, "content_filter");
   assert.equal(error.metadata?.refusalModel, "gpt-5.5");
 });
+
+/*
+ * A PROVIDER'S REFUSAL SENT AS AN ERROR. FOUND ON STAGING, 12 DEC 2026 (PX-51, run 7f01396a): a
+ * ChatGPT plan answered HTTP 400 "Invalid prompt: your prompt was flagged as potentially violating
+ * our usage policy", this engine relayed it as a request it could not make (`invalid_request`), the
+ * server never tried again, and the person read that the run was interrupted. Staging's logs kept
+ * only the message: no type, no code, no request id, and nothing said whether it came as the
+ * answer's status or as an event inside its stream. The provider table's refusal shapes read it now
+ * (`refusalInError`), and the failed call is logged in the one shape every engine and the gateway
+ * write (shared/model-call-log.ts).
+ */
+const FLAGGED =
+  "Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting";
+
+/** A fake OpenAI endpoint answering every request with `status`, `headers` and `body`. */
+async function answering(
+  status: number,
+  headers: Record<string, string>,
+  body: string,
+) {
+  let requests = 0;
+  const server = createServer((request, response: ServerResponse) => {
+    request.resume();
+    request.on("end", () => {
+      requests += 1;
+      response.writeHead(status, headers);
+      response.end(body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    requests: () => requests,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** A run on that endpoint: its RUN_ERROR (if any), its requests, and the engine's log lines. */
+async function loggedRun(fake: Awaited<ReturnType<typeof answering>>) {
+  const lines: string[] = [];
+  const keep = (...said: unknown[]) =>
+    void lines.push(said.map(String).join(" "));
+  try {
+    const result = await withEngine(
+      {
+        env: {
+          BOT_PROVIDER: "openai",
+          OPENAI_API_KEY: "sk-test",
+          OPENAI_BASE_URL: `${fake.base}/v1`,
+        },
+        log: { warn: keep, error: keep },
+      },
+      (base) => run(base, conversation()),
+    );
+    const error = result.events.find((event) => event.type === "RUN_ERROR") as
+      | RunError
+      | undefined;
+    const failed = lines
+      .filter((line) => line.startsWith('{"type":"model-call-failed"'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    return { error, failed, requests: fake.requests() };
+  } finally {
+    await fake.close();
+  }
+}
+
+test("OpenAI's 400 that flags a prompt (PX-51) is a refusal, logged with its status, type, code and request id", async () => {
+  const fake = await answering(
+    400,
+    { "content-type": "application/json", "x-request-id": "req_px51" },
+    JSON.stringify({
+      error: {
+        message: FLAGGED,
+        type: "invalid_request_error",
+        param: null,
+        code: "invalid_prompt",
+      },
+    }),
+  );
+  const { error, failed, requests } = await loggedRun(fake);
+  assert.equal(
+    requests,
+    1,
+    "never asked again here: the server's carry-on tries once more",
+  );
+  assert.equal(error?.metadata?.errorCategory, "refusal");
+  assert.equal(error?.metadata?.refusalCategory, "usage_policy");
+  assert.equal(failed.length, 1);
+  assert.deepEqual(
+    {
+      at: failed[0]?.at,
+      status: failed[0]?.status,
+      errorType: failed[0]?.errorType,
+      errorCode: failed[0]?.errorCode,
+      requestId: failed[0]?.requestId,
+      refusal: failed[0]?.refusal,
+    },
+    {
+      at: "status",
+      status: 400,
+      errorType: "invalid_request_error",
+      errorCode: "invalid_prompt",
+      requestId: "req_px51",
+      refusal: "usage_policy",
+    },
+  );
+});
+
+test("the same refusal as an error event inside an open stream is a refusal too, logged as read in the stream", async () => {
+  const fake = await answering(
+    200,
+    { "content-type": "text/event-stream" },
+    named("error", {
+      type: "error",
+      sequence_number: 0,
+      code: "invalid_prompt",
+      message: FLAGGED,
+      param: null,
+    }),
+  );
+  const { error, failed, requests } = await loggedRun(fake);
+  assert.equal(requests, 1);
+  assert.equal(error?.metadata?.errorCategory, "refusal");
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0]?.at, "stream");
+  assert.equal(failed[0]?.status, undefined);
+  assert.equal(failed[0]?.errorCode, "invalid_prompt");
+  assert.equal(failed[0]?.refusal, "usage_policy");
+});
+
+test("a call that answers logs no failure", async () => {
+  const fake = await answering(
+    200,
+    { "content-type": "text/event-stream" },
+    responsesAnswer("Done."),
+  );
+  const { error, failed } = await loggedRun(fake);
+  assert.equal(error, undefined);
+  assert.deepEqual(failed, []);
+});
+
+/** The Responses API's stream for a short answer. */
+function responsesAnswer(text: string): string {
+  const shell = {
+    id: "resp_ok",
+    object: "response",
+    created_at: 0,
+    model: "gpt-6.1-sol",
+    output: [] as unknown[],
+    parallel_tool_calls: true,
+    tool_choice: "auto",
+    tools: [],
+  };
+  const item = {
+    id: "msg_ok",
+    type: "message",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text, annotations: [] }],
+  };
+  return [
+    named("response.created", {
+      type: "response.created",
+      sequence_number: 0,
+      response: { ...shell, status: "in_progress" },
+    }),
+    named("response.output_item.added", {
+      type: "response.output_item.added",
+      sequence_number: 1,
+      output_index: 0,
+      item: { ...item, status: "in_progress", content: [] },
+    }),
+    named("response.output_text.delta", {
+      type: "response.output_text.delta",
+      sequence_number: 2,
+      output_index: 0,
+      item_id: "msg_ok",
+      content_index: 0,
+      delta: text,
+    }),
+    named("response.output_item.done", {
+      type: "response.output_item.done",
+      sequence_number: 3,
+      output_index: 0,
+      item,
+    }),
+    named("response.completed", {
+      type: "response.completed",
+      sequence_number: 4,
+      response: {
+        ...shell,
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
+      },
+    }),
+  ].join("");
+}

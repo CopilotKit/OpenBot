@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An artifact a person's sign-in may not see is not "deleted".
@@ -236,8 +237,10 @@ describe.skipIf(!asked)("an artifact the sign-in may not see", () => {
             .waitFor({ timeout: 15_000 });
           await list.waitFor({ timeout: 15_000 });
 
-          expect(await refused.innerText()).not.toContain("was deleted");
-          expect(await list.innerText()).toBe(
+          await expectSettled(() => refused.innerText()).not.toContain(
+            "was deleted",
+          );
+          await expectSettled(() => list.innerText()).toBe(
             "This sign-in can't see your artifacts. Sign in again.",
           );
           // The same note as a card that is gone, only its words differ.

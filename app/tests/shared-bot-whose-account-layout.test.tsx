@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Whose account a shared Bot's apps use, in a real browser: the line on the owner's Sharing page, a
@@ -248,13 +249,13 @@ describe.skipIf(!asked)("whose account a shared Bot's apps use", () => {
             const allow = row.getByRole("button", {
               name: "Let Finance use your Gmail account",
             });
-            await allow.waitFor({ timeout: 5_000 });
+            await allow.waitFor();
             expect(await fits(row)).toEqual({ inside: true, sideways: false });
             await allow.click();
             await allow.waitFor({ state: "detached", timeout: 15_000 });
             await style(page);
             await shoot(page, "theirs-allowed", name);
-            expect(await row.getByRole("button").count()).toBe(0);
+            await expectSettled(() => row.getByRole("button").count()).toBe(0);
           } finally {
             await page.close();
           }

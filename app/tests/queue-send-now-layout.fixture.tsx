@@ -1,12 +1,13 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation whose Bot is mid-turn, as a page of its own for queue-send-now-layout.test.tsx to
@@ -46,7 +47,7 @@ const SO_FAR: Message[] = [
   },
 ];
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

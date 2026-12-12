@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts and shared/paused-look.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -9800,6 +9800,13 @@ var CURRENT_ZONE_NAMES = (() => {
     for (const name of all)
       names.set(name, current);
   }
+  for (const [old, current] of [
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"]
+  ])
+    names.set(old, current);
   return names;
 })();
 function currentZoneName(zone) {
@@ -9815,7 +9822,10 @@ function personTimeZone(value) {
   if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_TIME_ZONE_NAME.test(zone))
     return;
   const known = intlZone(zone);
-  return known === undefined ? undefined : currentZoneName(known);
+  if (known !== undefined)
+    return currentZoneName(known);
+  const current = CURRENT_ZONE_NAMES.get(zone);
+  return current !== undefined && intlZone(current) !== undefined ? currentZoneName(current) : undefined;
 }
 function offsetAt(zone, at) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -10120,12 +10130,25 @@ function botLookingBadge(state) {
       return null;
   }
 }
+function lookWaitsOnYou(run) {
+  return run?.outcome === "running" && Boolean(run.pausedRunId);
+}
+function lookRunning(run) {
+  return run?.outcome === "running" && !run.pausedRunId;
+}
+function activityLookRun(look) {
+  return {
+    outcome: look.outcome.state,
+    pausedRunId: look.outcome.pausedRunId ?? null
+  };
+}
 export {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  activityLookRun,
   appName,
   botLookingBadge,
   botLookingState,
@@ -10136,7 +10159,9 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  lookRunning,
   lookSentences,
+  lookWaitsOnYou,
   lookWakeSentence,
   readAnotherAccountPrompt,
   readConnectPrompt,

@@ -70,6 +70,7 @@ import type {
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
   MarkConversationReadHeaders,
+  MarkConversationReadRequest,
   MidTurnMessageNotFoundResponse,
   MidTurnMessageResponse,
   NoBotToAnswerResponse,
@@ -1441,13 +1442,14 @@ export const getMarkConversationReadUrl = (
 };
 
 /**
- * Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+ * Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
  * @summary Mark a conversation read
  */
 export const markConversationRead = async (
   organizationId: string,
   conversationId: string,
   headers: MarkConversationReadHeaders,
+  markConversationReadRequest?: MarkConversationReadRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
   const getHeaders = (
@@ -1476,7 +1478,12 @@ export const markConversationRead = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(markConversationReadRequest),
     },
   );
 };
@@ -1522,12 +1529,13 @@ export const getMarkConversationReadMutationOptions = <
     Awaited<ReturnType<typeof markConversationRead>>,
     MarkConversationReadMutationVariables
   > = (props) => {
-    const { organizationId, conversationId, headers } = props ?? {};
+    const { organizationId, conversationId, headers, data } = props ?? {};
 
     return markConversationRead(
       organizationId,
       conversationId,
       headers,
+      data,
       requestOptions,
     );
   };
@@ -1538,7 +1546,9 @@ export const getMarkConversationReadMutationOptions = <
 export type MarkConversationReadMutationResult = NonNullable<
   Awaited<ReturnType<typeof markConversationRead>>
 >;
-
+export type MarkConversationReadMutationBody =
+  | MarkConversationReadRequest
+  | undefined;
 export type MarkConversationReadMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -1552,6 +1562,7 @@ export type MarkConversationReadMutationVariables = {
   organizationId: string;
   conversationId: string;
   headers: MarkConversationReadHeaders;
+  data?: MarkConversationReadRequest;
 };
 
 /**

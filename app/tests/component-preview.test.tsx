@@ -26,28 +26,27 @@ import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
-  fetcher = createFetchSpy();
 });
 afterEach(cleanup);
 afterAll(async () => {
-  renderer.mockRestore();
-  fetcher.mockRestore();
-  compiled.mockRestore();
   await settleReactWork();
   GlobalRegistrator.unregister();
 });
 
-// The SDK owns iframe execution; this test checks which source reaches that boundary.
-const renderer = spyOn(ReactCoreV2, "OpenGenerativeUIActivityRenderer");
-function createFetchSpy() {
-  return spyOn(globalThis, "fetch");
-}
-let fetcher: ReturnType<typeof createFetchSpy>;
-const compiled = spyOn(gallery, "galleryComponent");
+// The SDK owns iframe execution; this test checks which source reaches that boundary. Each test's
+// own spies, restored after it (tests/support/each-test-starts-clean.ts).
+const spyOnRenderer = () =>
+  spyOn(ReactCoreV2, "OpenGenerativeUIActivityRenderer");
+const spyOnFetch = () => spyOn(globalThis, "fetch");
+const spyOnGallery = () => spyOn(gallery, "galleryComponent");
+let renderer: ReturnType<typeof spyOnRenderer>;
+let fetcher: ReturnType<typeof spyOnFetch>;
+let compiled: ReturnType<typeof spyOnGallery>;
 beforeEach(() => {
-  renderer.mockClear();
+  renderer = spyOnRenderer();
+  fetcher = spyOnFetch();
+  compiled = spyOnGallery();
   renderer.mockImplementation(() => <div data-testid="sandbox-renderer" />);
-  fetcher.mockClear();
   fetcher.mockResolvedValue(
     componentsResponse([
       {

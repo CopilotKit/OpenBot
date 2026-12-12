@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin, Enterprise history, in a real browser, light and dark, at a desktop app's width and a
@@ -229,13 +230,15 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
             await page
               .getByText(/^Synced \d+\sminutes\sago$/)
               .waitFor({ timeout: 15_000 });
-            expect(await page.getByText("Not connected").count()).toBe(1);
-            // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.
-            expect(
-              await page.locator('img[data-mark="Claude Enterprise"]').count(),
+            await expectSettled(() =>
+              page.getByText("Not connected").count(),
             ).toBe(1);
-            expect(
-              await page.locator('img[data-mark="ChatGPT Enterprise"]').count(),
+            // Each source beside its own mark: Claude's, and OpenAI's for ChatGPT.
+            await expectSettled(() =>
+              page.locator('img[data-mark="Claude Enterprise"]').count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              page.locator('img[data-mark="ChatGPT Enterprise"]').count(),
             ).toBe(1);
             await shoot(page, `list-${name}`);
             expect(await fits(page.locator("main, body").first())).toEqual({
@@ -255,14 +258,14 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
                 "1,284 new conversations and 57 updated ones, for 41 people.",
               )
               .waitFor({ timeout: 15_000 });
-            expect(await page.getByText("…RxIA").count()).toBe(1);
+            await expectSettled(() => page.getByText("…RxIA").count()).toBe(1);
             // Regression: "Last sync" was the row's title and again the heading of its counts below.
             // The row says when; the counts' heading says what it brought.
-            expect(
-              await page.getByText("Last sync", { exact: true }).count(),
+            await expectSettled(() =>
+              page.getByText("Last sync", { exact: true }).count(),
             ).toBe(1);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("heading", { name: "Brought in by the last sync" })
                 .count(),
             ).toBe(1);
@@ -327,8 +330,8 @@ describe.skipIf(!asked)("enterprise history in a browser", () => {
           const page = await open("/chatgpt");
           try {
             await page.getByLabel("Workspace ID").waitFor({ timeout: 15_000 });
-            expect(
-              await page.getByLabel("Compliance API key").getAttribute("type"),
+            await expectSettled(() =>
+              page.getByLabel("Compliance API key").getAttribute("type"),
             ).toBe("password");
             await shoot(page, `chatgpt-connect-${name}`);
             expect(await fits(page.locator("body"))).toEqual({

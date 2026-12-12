@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -171,15 +172,6 @@ type Window = {
   };
 };
 
-/** Wait for `check` to hold, reading it again every 100ms, for up to 15 seconds. */
-async function until(check: () => Promise<boolean>) {
-  const end = Date.now() + 15_000;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error("Timed out waiting");
-    await Bun.sleep(100);
-  }
-}
-
 const said = (id: string, role: "user" | "assistant", text: string) => ({
   type: "conversation.item.created",
   item: {
@@ -202,102 +194,114 @@ describe.skipIf(!asked)("a long voice call", () => {
       const providerContext = await providerBrowser?.newContext();
       if (!providerContext) throw new Error("no provider browser");
       const context = await browser.newContext({ permissions: ["microphone"] });
-      try {
-        const far = await provider(providerContext);
-        const page = await context.newPage();
-        let offers = 0;
-        await page.route(/\/voice-calls$/, async (route) => {
-          offers += 1;
-          const { sdp } = route.request().postDataJSON() as { sdp: string };
-          const answer = await far.evaluate(
-            (offer) => (window as unknown as Window).answer(offer),
-            sdp,
-          );
-          await route.fulfill({
-            status: 201,
-            contentType: "application/json",
-            body: JSON.stringify({ transport: "webrtc", sdp: answer }),
-          });
-        });
-        await page.clock.install();
-        await page.goto(`http://127.0.0.1:${server?.port}/app`);
-        await page.waitForSelector("body[data-ready=true]", {
-          state: "attached",
-        });
-        const state = () =>
-          page.evaluate(() => (window as unknown as Window).voice.state());
-        const legs = () =>
-          far.evaluate(() =>
-            (window as unknown as Window).legs.map((leg) => ({
-              closed: leg.closed,
-              received: leg.received.join("\n"),
-            })),
-          );
-
-        await page.evaluate(() => (window as unknown as Window).voice.start());
-        expect(await state()).toMatchObject({
-          phase: "connected",
-          error: undefined,
-        });
-        expect(offers).toBe(1);
-        await far.evaluate(
-          ([user, bot]) => {
-            const w = window as unknown as Window;
-            w.say(0, user);
-            w.say(0, bot);
-          },
-          [
-            said("u1", "user", "Book the 9am flight to Lisbon on Friday"),
-            said(
-              "a1",
-              "assistant",
-              "The 9am Friday flight is on hold for you.",
-            ),
-          ],
-        );
-        const heard = () =>
-          page.evaluate(() => (window as unknown as Window).voice.heard());
-        await until(async () => (await heard()) >= 2);
-
-        await page.clock.fastForward("16:00");
-        expect(await state()).toMatchObject({ phase: "connected" });
-        expect((await state()).error).toBeUndefined();
-        expect(offers).toBe(1);
-
-        // Past fifty minutes, at a pause, the call moves to a new provider session.
-        await page.clock.fastForward("35:00");
-        await until(async () => (await legs()).length === 2);
-        await until(async () => (await legs())[0]?.closed === true);
-        const [, second] = await legs();
-        expect(second?.closed).toBe(false);
-        expect(second?.received).toContain(
-          "Book the 9am flight to Lisbon on Friday",
-        );
-        expect(second?.received).toContain("on hold for you");
-        expect(await state()).toMatchObject({ phase: "connected" });
-        expect((await state()).seconds).toBeGreaterThanOrEqual(51 * 60);
-
-        const before = await heard();
-        await far.evaluate(
-          (line) => {
-            (window as unknown as Window).say(1, line);
-          },
-          said("u2", "user", "And a window seat"),
-        );
-        await until(async () => (await heard()) > before);
-        await page.evaluate(() => (window as unknown as Window).voice.end());
-        const saved = await page.evaluate(() =>
-          (window as unknown as Window).voice.saved(),
-        );
-        expect(saved).toHaveLength(1);
-        expect(saved[0]?.transcript.map((entry) => entry.text)).toEqual([
-          "Book the 9am flight to Lisbon on Friday",
-          "The 9am Friday flight is on hold for you.",
-          "And a window seat",
-        ]);
-      } finally {
+      // In a hook, not a `finally`: a wait below that never ends never reaches a `finally`.
+      atTestEnd(async () => {
         await context.close();
         await providerContext.close();
-      }
+      });
+      const far = await provider(providerContext);
+      const page = await context.newPage();
+      let offers = 0;
+      await page.route(/\/voice-calls$/, async (route) => {
+        offers += 1;
+        const { sdp } = route.request().postDataJSON() as { sdp: string };
+        const answer = await far.evaluate(
+          (offer) => (window as unknown as Window).answer(offer),
+          sdp,
+        );
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({ transport: "webrtc", sdp: answer }),
+        });
+      });
+      await page.clock.install();
+      await page.goto(`http://127.0.0.1:${server?.port}/app`);
+      await page.waitForSelector("body[data-ready=true]", {
+        state: "attached",
+      });
+      const state = () =>
+        page.evaluate(() => (window as unknown as Window).voice.state());
+      const legs = () =>
+        far.evaluate(() =>
+          (window as unknown as Window).legs.map((leg) => ({
+            closed: leg.closed,
+            received: leg.received.join("\n"),
+          })),
+        );
+
+      await page.evaluate(() => (window as unknown as Window).voice.start());
+      expect(await state()).toMatchObject({
+        phase: "connected",
+        error: undefined,
+      });
+      expect(offers).toBe(1);
+      await far.evaluate(
+        ([user, bot]) => {
+          const w = window as unknown as Window;
+          w.say(0, user);
+          w.say(0, bot);
+        },
+        [
+          said("u1", "user", "Book the 9am flight to Lisbon on Friday"),
+          said("a1", "assistant", "The 9am Friday flight is on hold for you."),
+        ],
+      );
+      const heard = () =>
+        page.evaluate(() => (window as unknown as Window).voice.heard());
+      await waitUntil(
+        async () => (await heard()) >= 2,
+        "the call to hear the first two lines",
+        { every: 100 },
+      );
+
+      await page.clock.fastForward("16:00");
+      expect(await state()).toMatchObject({ phase: "connected" });
+      expect((await state()).error).toBeUndefined();
+      expect(offers).toBe(1);
+
+      // Past fifty minutes, at a pause, the call moves to a new provider session.
+      await page.clock.fastForward("35:00");
+      await waitUntil(
+        async () => (await legs()).length === 2,
+        "a second provider session",
+        { every: 100 },
+      );
+      await waitUntil(
+        async () => (await legs())[0]?.closed === true,
+        "the first provider session to be closed",
+        { every: 100 },
+      );
+      const [, second] = await legs();
+      expect(second?.closed).toBe(false);
+      expect(second?.received).toContain(
+        "Book the 9am flight to Lisbon on Friday",
+      );
+      expect(second?.received).toContain("on hold for you");
+      expect(await state()).toMatchObject({ phase: "connected" });
+      expect((await state()).seconds).toBeGreaterThanOrEqual(51 * 60);
+
+      const before = await heard();
+      await far.evaluate(
+        (line) => {
+          (window as unknown as Window).say(1, line);
+        },
+        said("u2", "user", "And a window seat"),
+      );
+      await waitUntil(
+        async () => (await heard()) > before,
+        "the call to hear the line said on the new session",
+        { every: 100 },
+      );
+      await page.evaluate(() => (window as unknown as Window).voice.end());
+      const saved = await page.evaluate(() =>
+        (window as unknown as Window).voice.saved(),
+      );
+      expect(saved).toHaveLength(1);
+      expect(saved[0]?.transcript.map((entry) => entry.text)).toEqual([
+        "Book the 9am flight to Lisbon on Friday",
+        "The 9am Friday flight is on hold for you.",
+        "And a window seat",
+      ]);
     }, 90_000);
 });
