@@ -368,11 +368,12 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       },
     },
     response: (_req, request) => {
-      const model = modelOf(request!);
+      const wire = request && wireOf(request.path);
+      if (!request || !wire) throw new Error("not a provider route");
+      const model = modelOf(request);
       const error = {
         error: { code: 404, message: RETIRED.get(model), status: "NOT_FOUND" },
       };
-      const wire = wireOf(request!.path)!;
       // Google's OpenAI-compatible API answers with a JSON array of one error.
       return {
         raw: {
