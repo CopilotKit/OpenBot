@@ -9,17 +9,17 @@ import {
   levelOf,
   NEVER_CLEARED,
   planRoom,
-  type RoomPlan,
   previewNote,
-  readHeldRoom,
   type RoomEntry,
+  type RoomPlan,
+  readHeldRoom,
   roomRule,
   stepsAside,
   withCount,
   withLevel,
 } from "../context-room";
-import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
 import { MOST_TRIGGER_TOKENS, WINDOW_RESERVE_TOKENS } from "../context-window";
+import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
 
 /**
  * Tool results shaped like the parity runs' (20 office tasks on staging, 11 Dec 2026, tool_sizes.tsv:
@@ -238,7 +238,12 @@ describe("the one context room, on a long run shaped like the parity runs", () =
       read += size / 3;
       entries.push(
         { kind: "other", chars: 400, callIds: [id] },
-        { kind: "result", callId: id, tool: "read_page", text: "x ".repeat(size / 2) },
+        {
+          kind: "result",
+          callId: id,
+          tool: "read_page",
+          text: "x ".repeat(size / 2),
+        },
       );
       const plan = planRoom(entries, held, rule, fixed * 3);
       if (plan.added.length > 0 || plan.leftOutAdded.length > 0)

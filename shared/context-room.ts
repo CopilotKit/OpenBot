@@ -47,12 +47,13 @@
  * NOTHING IS LOST. Only what is sent is cut. The thread stays whole, and the handle reads any cleared
  * result back.
  */
+
+import { WINDOW_RESERVE_TOKENS } from "./context-window";
 import {
   CONTEXT_ROOM,
   type ContextRoom,
   type RoutePolicy,
 } from "./model-call-policy";
-import { WINDOW_RESERVE_TOKENS } from "./context-window";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
