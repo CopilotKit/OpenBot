@@ -6,16 +6,14 @@ results (Anthropic's harness reminder, shared/silent_steps.py). One per silent s
 short job, a line from the model starts the count again, and the person never sees it.
 
 Driven as OpenBot's server drives a long job: each step is a run of its own, whose call is handed
-back, answered, and sent back with the whole thread. The real AG2 stack, with only the provider's
-HTTP replaced; read where it matters: what the provider receives, and the events the person's
+back, answered, and sent back with the whole thread. The real AG2 stack, with the model on aimock
+(shared/aimock.py); read where it matters: what the provider receives, and the events the person's
 screen is drawn from.
 """
 
 import importlib
 import json
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -24,6 +22,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 
+from aimock import aimock  # noqa: E402
 from silent_steps import REMINDER, REMINDER_IN_TURN  # noqa: E402
 
 TOKEN = "test-token"
@@ -39,108 +38,50 @@ TOOL = {
 }
 
 
-def _sse(events):
-    return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events)
+FINAL = "All records read."
 
 
-def _anthropic(body, step, line):
-    """One Claude step: its words, if any, then a call; or the answer once the job is done."""
-    content = []
-    if line:
-        content.append({"type": "text", "text": line})
-    if step is not None:
-        content.append(
-            {"type": "tool_use", "id": f"call_{step}", "name": TOOL["name"], "input": {"id": f"R{step}"}}
-        )
-    stop = "tool_use" if step is not None else "end_turn"
-    message = {"id": "msg", "type": "message", "role": "assistant", "model": body["model"], "stop_sequence": None}
-    if not body.get("stream"):
-        return "application/json", json.dumps(
-            {**message, "content": content, "stop_reason": stop, "usage": {"input_tokens": 1, "output_tokens": 1}}
-        )
-    events = [
-        ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-    ]
-    for index, block in enumerate(content):
-        if block["type"] == "text":
-            events += [
-                ("content_block_start", {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}),
-                ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": block["text"]}}),
+def _fixtures(steps, lines):
+    """The model, on aimock: the Nth request that offers the tool makes step N+1, a call (with a line
+    before it on a step in `lines`), and the request after the last step is given the answer."""
+    fixtures = []
+    for index in range(steps):
+        step = index + 1
+        response = {
+            "toolCalls": [{"id": f"call_{step}", "name": TOOL["name"], "arguments": json.dumps({"id": f"R{step}"})}]
+        }
+        if step in lines:
+            response["content"] = LINE
+        fixtures.append({"match": {"toolName": TOOL["name"], "sequenceIndex": index}, "response": response})
+    fixtures.append({"match": {"toolName": TOOL["name"], "sequenceIndex": steps}, "response": {"content": FINAL}})
+    return fixtures
+
+
+def _received(mock):
+    """Each request the model provider received, in order: its body as the client sent it."""
+    requests = []
+    for entry in mock.journal():
+        path = str(entry.get("path") or "").split("?")[0]
+        if not path.endswith(("/messages", "/chat/completions")):
+            continue
+        assert (entry.get("response") or {}).get("status") == 200, entry
+        requests.append(entry.get("requestBody") or entry.get("body") or {})
+    return requests
+
+
+def _results(request):
+    """The ids of the calls a request hands back results for, in order, on either wire."""
+    ids = []
+    for message in request["messages"]:
+        if message.get("role") == "tool":
+            ids.append(message.get("tool_call_id"))
+        elif isinstance(message.get("content"), list):
+            ids += [
+                part.get("tool_use_id")
+                for part in message["content"]
+                if isinstance(part, dict) and part.get("type") == "tool_result"
             ]
-        else:
-            events += [
-                ("content_block_start", {"type": "content_block_start", "index": index, "content_block": {**block, "input": {}}}),
-                ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}),
-            ]
-        events.append(("content_block_stop", {"type": "content_block_stop", "index": index}))
-    events += [
-        ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-        ("message_stop", {"type": "message_stop"}),
-    ]
-    return "text/event-stream", _sse(events)
-
-
-def _openai(body, step, line):
-    message = {"role": "assistant", "content": line or None}
-    if step is not None:
-        message["tool_calls"] = [
-            {"id": f"call_{step}", "type": "function", "function": {"name": TOOL["name"], "arguments": json.dumps({"id": f"R{step}"})}}
-        ]
-    else:
-        message["content"] = "All records read."
-    finish = "tool_calls" if step is not None else "stop"
-    if not body.get("stream"):
-        return "application/json", json.dumps(
-            {"id": "c", "object": "chat.completion", "created": 0, "model": body["model"],
-             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
-        )
-    delta = dict(message)
-    for index, call in enumerate(delta.get("tool_calls", [])):
-        call["index"] = index
-    base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
-    chunks = [
-        {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-        {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
-    ]
-    return "text/event-stream", "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-
-
-class _Provider:
-    """Anthropic's and OpenAI's APIs, scripted: step after step of tool calls, then an answer."""
-
-    def __init__(self, steps, lines):
-        self.requests = []
-        provider = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-                index = len(provider.requests)
-                provider.requests.append(body)
-                step = index + 1 if index < steps else None
-                line = LINE if step in lines else None
-                answer = _anthropic if self.path.endswith("/messages") else _openai
-                kind, data = answer(body, step, line)
-                data = data.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.base = f"http://127.0.0.1:{self.server.server_port}"
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
+    return ids
 
 
 def _environment(provider, model, base):
@@ -158,11 +99,10 @@ def _events(response):
 
 def run_job(monkeypatch, *, steps, lines=(), provider="anthropic", model="claude-sonnet-5-5"):
     """One job, run to its answer the way the server runs it. Every provider request, every event."""
-    fake = _Provider(steps, set(lines))
-    try:
+    with aimock(_fixtures(steps, set(lines))) as mock:
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
         monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-        for key, value in _environment(provider, model, fake.base).items():
+        for key, value in _environment(provider, model, mock.url).items():
             monkeypatch.setenv(key, value)
         from src import main
 
@@ -200,9 +140,12 @@ def run_job(monkeypatch, *, steps, lines=(), provider="anthropic", model="claude
                 *[{"id": f"result-{c['toolCallId']}", "role": "tool", "toolCallId": c["toolCallId"],
                    "content": json.dumps({"id": f"R{runs + 1}", "status": "paid"})} for c in calls],
             ]
-        return fake.requests, events
-    finally:
-        fake.close()
+        requests = _received(mock)
+    # aimock answers by count; each request after the first hands back the step before it, so the
+    # Nth request is the one that made step N+1.
+    for number, request in enumerate(requests[1:], start=1):
+        assert _results(request)[-1:] == [f"call_{number}"], (number, _results(request))
+    return requests, events
 
 
 def _text(content):

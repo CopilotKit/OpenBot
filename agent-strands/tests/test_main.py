@@ -1,18 +1,21 @@
+"""The model a person chose reaches the provider as they named it, and its answer reaches the browser.
+
+The real Strands, litellm and OpenAI clients run here; the model is aimock (`shared/aimock.py`),
+strict, answering in OpenAI's wire format. What the provider received is read from aimock's
+journal.
+"""
+
 import importlib
 import json
-import socket
 import sys
-import threading
-import time
 from pathlib import Path
 
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "test-token"
 RUN = {
@@ -24,79 +27,36 @@ RUN = {
     "context": [],
     "forwardedProps": {},
 }
-
-
-def _sse(events):
-    async def stream():
-        for event in events:
-            yield event
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _provider_app(seen):
-    app = FastAPI()
-
-    @app.post("/v1/chat/completions")
-    async def openai_chat(request: Request):
-        body = await request.json()
-        seen.append(("openai", body["model"]))
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": body["model"],
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "hello"},
-                        }
-                    ],
-                }
-            )
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": body["model"],
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": {"role": "assistant", "content": "hello"},
-                    "finish_reason": None,
-                }
-            ],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return _sse(
-            [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-        )
-
-    return app
+ANSWER = "Hello from the model."
+# The provider each API belongs to: OpenAI's Chat Completions. Any other route shows as itself.
+WIRES = {"/v1/chat/completions": "openai"}
 
 
 @pytest.fixture
 def provider():
-    seen = []
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(_provider_app(seen), log_level="error")
+    # Answers only a request that carries the person's message.
+    with aimock([{"match": {"userMessage": "Say hello"}, "response": {"content": ANSWER}}]) as mock:
+        yield mock
+
+
+def _received(mock):
+    """Each request the provider received, as (provider, model), in order."""
+    received = []
+    for entry in mock.journal():
+        route = str(entry.get("path") or "").split("?")[0]
+        body = entry.get("requestBody") or entry.get("body") or {}
+        received.append((WIRES.get(route, route), body.get("model")))
+    return received
+
+
+def _answered(response):
+    """The run's words, as the browser assembles them from its events."""
+    events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+    assert events and events[-1]["type"] == "RUN_FINISHED", events
+    assert not [e for e in events if e["type"] == "RUN_ERROR"], events
+    return "".join(
+        e.get("delta") or "" for e in events if e["type"] in ("TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CHUNK")
     )
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", seen
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
 
 
 @pytest.mark.parametrize(
@@ -151,11 +111,10 @@ CHOICES = {
 
 @pytest.mark.parametrize("choice", list(CHOICES))
 def test_a_run_sends_a_namespaced_model_name_verbatim(monkeypatch, provider, choice):
-    base, seen = provider
     environment, expected = CHOICES[choice]
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
-    for key, value in environment(base).items():
+    for key, value in environment(provider.url).items():
         monkeypatch.setenv(key, value)
 
     from src import main
@@ -166,6 +125,5 @@ def test_a_run_sends_a_namespaced_model_name_verbatim(monkeypatch, provider, cho
     )
 
     assert response.status_code == 200
-    assert '"RUN_FINISHED"' in response.text
-    assert '"RUN_ERROR"' not in response.text
-    assert seen == [expected]
+    assert _answered(response) == ANSWER
+    assert _received(provider) == [expected]

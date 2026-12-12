@@ -4,19 +4,22 @@ See `shared/harness_contract.py` for what the contract is and why it is checked 
 
 The model is not called from Python here. `ag_ui_antigravity` drives the Go `localharness` the SDK
 wheel bundles, and it is that binary which builds the request and sends it to the Gemini API. So
-the check runs the real binary, pointed by `GOOGLE_GENERATIVE_AI_BASE_URL` at a fake Gemini on
-localhost, and reads the body the harness posts to `:streamGenerateContent`. `fake_provider()`
-speaks OpenAI and Anthropic only, so the Gemini stand-in lives here. Nothing this Bot or the
-integration does in Python can make the check pass unless the harness really sent the text on.
+the check runs the real binary, pointed by `GOOGLE_GENERATIVE_AI_BASE_URL` at aimock
+(`shared/aimock.py`), strict, which answers `:streamGenerateContent` in Gemini's own wire format,
+and reads what the harness sent from aimock's journal. Nothing this Bot or the integration does in
+Python can make the check pass unless the harness really sent the text on.
+
+The checks read each request's `requestBody`, the body exactly as the harness sent it, kept whole
+(`shared/aimock.py` journals every body whole; the long-thread tests send far more than 64 KB). aimock's own
+reading of a Gemini request (`body`) is not enough here: it leaves out inline images and the
+`functionResponse` the harness sends in a `model` turn.
 
 A later turn carries the ids the harness streamed on the turn before, because that is what the
 browser files the Bot's messages under and what the server sends back.
 """
 
-import asyncio
 import importlib
 import json
-import socket
 import sys
 import threading
 import time
@@ -27,7 +30,8 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from harness_contract import (
+from aimock import aimock  # noqa: E402
+from harness_contract import (  # noqa: E402
     EARLIER_QUESTION,
     LATEST_QUESTION,
     RUN_KEY,
@@ -43,80 +47,73 @@ NEXT_QUESTION = "CONTRACT_NEXT_QUESTION_7f3a"
 CHANGED_ROLE = "CONTRACT_CHANGED_ROLE_7f3a"
 
 
-def _answer(*parts) -> dict:
-    return {
-        "candidates": [
-            {
-                "content": {"role": "model", "parts": list(parts) or [{"text": "ok"}]},
-                "finishReason": "STOP",
-                "index": 0,
-            }
-        ],
-        "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2},
-    }
+#: Any turn no other fixture answers is answered "ok". aimock is strict, so without it a request
+#: nothing names would be refused, and a test would read the refusal instead of the run.
+ANSWER_OK = {"match": {}, "response": {"content": "ok"}}
+
+
+class _Received(list):
+    """Every generate request Gemini (aimock) received, oldest first, as the harness sent it, read
+    from aimock's journal when looked at. `requests` holds each one's journal entry: its headers
+    and the status aimock answered with."""
+
+    def __init__(self, mock):
+        super().__init__()
+        self._mock = mock
+        self.requests: list[dict] = []
+
+    def close(self) -> None:
+        """Keep what was received for reading after aimock stops."""
+        self._read()
+        self._mock = None
+
+    def _read(self) -> None:
+        if self._mock is None:
+            return
+        requests = [
+            entry
+            for entry in self._mock.journal()
+            if str(entry.get("path") or "")
+            .split("?")[0]
+            .endswith((":generateContent", ":streamGenerateContent"))
+        ]
+        for entry in requests:
+            assert isinstance(entry.get("requestBody"), dict), (
+                "aimock's journal holds no Gemini request as it was sent (`requestBody`)",
+                entry.get("path"),
+            )
+        self.requests = requests
+        super().clear()
+        super().extend(entry["requestBody"] for entry in requests)
+
+    def __iter__(self):
+        self._read()
+        return super().__iter__()
+
+    def __len__(self) -> int:
+        self._read()
+        return super().__len__()
+
+    def __getitem__(self, index):
+        self._read()
+        return super().__getitem__(index)
 
 
 @contextmanager
-def fake_gemini(replies=(), slow=None):
-    """A Gemini API on localhost that records every generate request body.
-
-    It answers with `replies` in order, then "ok". A request whose body contains `slow` is
-    answered two seconds late, so a test can send a second run while the first is still streaming.
-    """
-    import uvicorn
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
-
-    bodies: list[dict] = []
-    queued = list(replies)
-    app = FastAPI()
-
-    @app.post("/v1beta/models/{call}")
-    async def generate(call: str, request: Request):
-        body = await request.json()
-        bodies.append(body)
-        answer = queued.pop(0) if queued else _answer()
-        if slow and slow in json.dumps(body):
-            await asyncio.sleep(2)
-        if call.endswith(":streamGenerateContent"):
-
-            async def stream():
-                yield f"data: {json.dumps(answer)}\r\n\r\n"
-
-            return StreamingResponse(stream(), media_type="text/event-stream")
-        return JSONResponse(answer)
-
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    try:
-        yield f"http://127.0.0.1:{port}", bodies
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-        listener.close()
-
-
-@contextmanager
-def fresh_bot(monkeypatch, tmp_path, replies=(), slow=None):
+def fresh_bot(monkeypatch, tmp_path, fixtures=()):
     """A newly imported app, as a restarted container has, on its own harness and home.
 
-    Yields `run(body)`, which posts one run and returns the last request the model received;
-    `run.events` holds each run's AG-UI events and `run.bodies` every request in order.
+    Its model is aimock answering `fixtures` first, then "ok". Yields `run(body)`, which posts one
+    run and returns the last request the model received; `run.events` holds each run's AG-UI
+    events and `run.bodies` every request in order.
     """
-    with fake_gemini(replies, slow) as (base, bodies):
+    with aimock([*fixtures, ANSWER_OK]) as mock:
+        bodies = _Received(mock)
         # The harness keeps its app data under $HOME; a test must not read or leave any there.
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
         monkeypatch.setenv("GOOGLE_API_KEY", "contract-key")
-        monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", base)
+        monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", mock.url)
         monkeypatch.delenv("BOT_PROVIDER", raising=False)
         monkeypatch.delenv("BOT_MODEL", raising=False)
         from src import main
@@ -138,12 +135,17 @@ def fresh_bot(monkeypatch, tmp_path, replies=(), slow=None):
                     "RUN_FINISHED",
                 ], events
                 assert len(bodies) > before, "the model was never called"
+                statuses = [entry["response"]["status"] for entry in bodies.requests]
+                assert statuses == [200] * len(statuses), statuses
                 return bodies[-1]
 
             run.events = []
             run.bodies = bodies
             run.post = post
-            yield run
+            try:
+                yield run
+            finally:
+                bodies.close()
 
 
 def _system_instruction(body: dict) -> str:
@@ -154,6 +156,25 @@ def _user_turn(body: dict) -> str:
     """The text of the newest user turn the model was sent."""
     turn = [content for content in body["contents"] if content.get("role") == "user"][-1]
     return "".join(part.get("text", "") for part in turn["parts"])
+
+
+def _roles(body: dict) -> list[str]:
+    """The turns the model was sent, by Gemini role: `user` and `model`."""
+    return [content.get("role") for content in body.get("contents", [])]
+
+
+def _answers_the_lookup(body: dict) -> bool:
+    """The newest turn the model was sent is the tool's result, as a `functionResponse` to the
+    `lookup` call the model made in the turn before it."""
+    *_, called, answered = body["contents"]
+    calls = [part["functionCall"] for part in called["parts"] if "functionCall" in part]
+    results = [part["functionResponse"] for part in answered["parts"] if "functionResponse" in part]
+    return (
+        [call["name"] for call in calls] == ["lookup"]
+        and [result["name"] for result in results] == ["lookup"]
+        and results[0].get("id") == calls[0].get("id")
+        and TOOL_RESULT in json.dumps(results[0]["response"])
+    )
 
 
 def _said(events: list[dict]) -> str:
@@ -188,9 +209,15 @@ def test_a_runs_gateway_token_never_reaches_gemini(monkeypatch, tmp_path):
     """
     with fresh_bot(monkeypatch, tmp_path) as run:
         body = run(with_run_key(conversation(), "openai"))
+        sent = json.dumps(list(run.bodies))
+        headers = [entry["headers"] for entry in run.bodies.requests]
     assert missing_from(body) == []
-    assert RUN_KEY not in json.dumps(run.bodies)
-    assert "contract-organization" not in json.dumps(run.bodies)
+    # Each request carries a Google key (aimock's journal hides its value), and no header or body
+    # carries the run's token.
+    assert all("x-goog-api-key" in sent_headers for sent_headers in headers), headers
+    sent += json.dumps(headers)
+    assert RUN_KEY not in sent
+    assert "contract-organization" not in sent
 
 
 def test_a_live_session_is_not_sent_the_history_twice(monkeypatch, tmp_path):
@@ -258,7 +285,7 @@ def test_a_skill_on_a_later_turn_reaches_a_live_session_as_labelled_data(monkeyp
         following = _next_turn(first, _said(run.events[0]))
         following["messages"].insert(-1, _skill(id="skill-on-turn-3"))
         body = run(following)
-    assert "model" in [content.get("role") for content in body["contents"]], "the session was rebuilt"
+    assert "model" in _roles(body), "the session was rebuilt"
     assert SKILL not in _system_instruction(body), "the skill became an instruction"
     turn = _user_turn(body)
     assert _labelled(_skill(id="skill-on-turn-3")) in turn and NEXT_QUESTION in turn, turn
@@ -395,7 +422,7 @@ def test_a_live_session_is_reused_rather_than_rebuilt(monkeypatch, tmp_path):
     with fresh_bot(monkeypatch, tmp_path) as run:
         run(first)
         body = run(_next_turn(first, _said(run.events[0])))
-    turns = [content.get("role") for content in body.get("contents", [])]
+    turns = _roles(body)
     assert turns[-1] == "user" and "model" in turns, (
         "the newest question is its own turn after the model's earlier reply, not a rebuilt history",
         turns,
@@ -429,8 +456,16 @@ TOOL_RESULT = "CONTRACT_TOOL_RESULT_7f3a"
 OTHER_REPLICA = "CONTRACT_OTHER_REPLICA_ANSWER_7f3a"
 
 
-def _calls_lookup() -> dict:
-    return _answer({"functionCall": {"name": "lookup", "args": {"q": "x"}}})
+def _calls_lookup(**said) -> dict:
+    """Gemini answering the contract question by calling `lookup`, once.
+
+    It answers only the first request that offers `lookup` and carries the newest question, so a
+    Bot that never offered the tool, or lost the question, is never handed the call.
+    """
+    return {
+        "match": {"toolName": "lookup", "userMessage": LATEST_QUESTION, "sequenceIndex": 0},
+        "response": {**said, "toolCalls": [{"name": "lookup", "arguments": json.dumps({"q": "x"})}]},
+    }
 
 
 def _with_result(run: dict, call_id: str) -> dict:
@@ -459,7 +494,7 @@ def _after_a_tool_call(monkeypatch, tmp_path):
     """A Bot that was asked the contract question and answered by calling `lookup`, parked on it."""
     first = conversation()
     first["tools"] = [LOOKUP]
-    with fresh_bot(monkeypatch, tmp_path, replies=[_calls_lookup()]) as run:
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[_calls_lookup()]) as run:
         run(first)
         call_id = next(e["toolCallId"] for e in run.events[0] if e["type"] == "TOOL_CALL_START")
         yield run, first, call_id
@@ -470,7 +505,7 @@ def test_a_tool_result_resumes_the_turn_that_called_for_it(monkeypatch, tmp_path
     with _after_a_tool_call(monkeypatch, tmp_path) as (run, first, call_id):
         body = run(_with_result(first, call_id))
     sent = json.dumps(body)
-    assert "functionResponse" in sent and TOOL_RESULT in sent, sent
+    assert _answers_the_lookup(body), body["contents"][-2:]
     assert sent.count(EARLIER_QUESTION) == 1 and sent.count(LATEST_QUESTION) == 1, sent
     assert len(run.bodies) == 2, "the turn was resumed, not started again"
 
@@ -520,7 +555,9 @@ def test_a_run_that_arrives_while_another_streams_does_not_end_it(monkeypatch, t
     it ends without its RUN_FINISHED.
     """
     first = conversation()
-    with fresh_bot(monkeypatch, tmp_path, slow=NEXT_QUESTION) as run:
+    # Gemini streams the answer to the later question slowly, so the second run arrives mid-stream.
+    slow = {"match": {"userMessage": NEXT_QUESTION}, "response": {"content": "ok"}, "latency": 2000}
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[slow]) as run:
         run(first)
         slow_turn = _next_turn(first, _said(run.events[0]))
         diverged = json.loads(json.dumps(slow_turn))
@@ -548,10 +585,7 @@ def test_a_run_that_arrives_while_another_streams_does_not_end_it(monkeypatch, t
 
 def _says_and_calls_lookup() -> dict:
     """Gemini saying something and calling a tool in one response, as it often does."""
-    return _answer(
-        {"text": "Let me look that up."},
-        {"functionCall": {"name": "lookup", "args": {"q": "x"}}},
-    )
+    return _calls_lookup(content="Let me look that up.")
 
 
 def test_a_thread_with_no_question_ends_the_run_with_an_error_not_in_silence(
@@ -567,7 +601,7 @@ def test_a_thread_with_no_question_ends_the_run_with_an_error_not_in_silence(
     """
     first = conversation()
     first["tools"] = [LOOKUP]
-    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[_says_and_calls_lookup()]) as run:
         run(first)
         events = run.events[0]
         order = [e["type"] for e in events if e["type"].startswith(("TEXT_MESSAGE_", "TOOL_CALL_"))]
@@ -597,7 +631,7 @@ def test_a_call_inside_the_bots_text_carries_on_from_the_whole_thread(monkeypatc
     """The same turn, carried on with the whole thread: the result is answered in the same turn."""
     first = conversation()
     first["tools"] = [LOOKUP]
-    with fresh_bot(monkeypatch, tmp_path, replies=[_says_and_calls_lookup()]) as run:
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[_says_and_calls_lookup()]) as run:
         run(first)
         events = run.events[0]
         call_id = next(e["toolCallId"] for e in events if e["type"] == "TOOL_CALL_START")
@@ -607,6 +641,6 @@ def test_a_call_inside_the_bots_text_carries_on_from_the_whole_thread(monkeypatc
         following["messages"][-2].update(id=said, content="Let me look that up.")
         body = run(following)
     sent = json.dumps(body)
-    assert "functionResponse" in sent and TOOL_RESULT in sent, sent
+    assert _answers_the_lookup(body), body["contents"][-2:]
     assert sent.count(LATEST_QUESTION) == 1, sent
     assert len(run.bodies) == 2, "the turn was resumed, not started again"

@@ -1,17 +1,20 @@
-"""Real ADK/LiteLLM roundtrip; only the provider's HTTP responses are synthetic."""
+"""Real ADK/LiteLLM roundtrip; the model is aimock (`shared/aimock.py`), strict, on Chat Completions.
+
+What the provider received is read from aimock's journal.
+"""
 
 import asyncio
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib
 import json
 from pathlib import Path
 import sys
-from threading import Thread
 
 import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from aimock import aimock  # noqa: E402
 
 TOKEN = "test-managed-token"
 TOOL_NAME = "read_probe_value"
@@ -26,61 +29,43 @@ TOOL = {
     },
 }
 USER = {"id": "user", "role": "user", "content": "Read the probe value."}
+HELLO = "Say hello."
+
+FIXTURES = [
+    # The answer comes only once the tool's result, with its value, is the last thing sent.
+    {"match": {"toolResultContains": TOOL_VALUE}, "response": {"content": TOOL_VALUE}},
+    # The call comes only for the person's request, with the tool offered and no result yet.
+    {
+        "match": {"userMessage": USER["content"], "toolName": TOOL_NAME, "hasToolResult": False},
+        "response": {
+            "toolCalls": [{"id": "call_probe", "name": TOOL_NAME, "arguments": '{"request_id":"probe"}'}]
+        },
+    },
+    {"match": {"userMessage": HELLO}, "response": {"content": "Hello."}},
+]
 
 
 @pytest.fixture
 def provider():
-    seen = []
+    """`(base URL, seen)`: `seen()` lists each request the provider received, oldest first, as
+    `(path, body)`, read from aimock's journal."""
+    with aimock(FIXTURES) as mock:
 
-    class Provider(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-            seen.append((self.path, self.headers.get("authorization"), body))
-            names = [tool["function"]["name"] for tool in body.get("tools", [])]
-            results = [message for message in body["messages"] if message["role"] == "tool"]
-            delta = {"role": "assistant", "content": "No callable tool was supplied."}
-            reason = "stop"
-            if results and TOOL_VALUE in json.dumps(results):
-                delta = {"role": "assistant", "content": TOOL_VALUE}
-            elif TOOL_NAME in names:
-                delta = {
-                    "role": "assistant",
-                    "tool_calls": [{
-                        "index": 0,
-                        "id": "call_probe",
-                        "type": "function",
-                        "function": {"name": TOOL_NAME, "arguments": '{"request_id":"probe"}'},
-                    }],
-                }
-                reason = "tool_calls"
-            base = {"id": "chat_probe", "object": "chat.completion.chunk", "created": 0, "model": body["model"]}
-            chunks = [
-                {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]},
+        def seen():
+            return [
+                (str(entry.get("path") or "").split("?")[0], entry.get("requestBody") or entry.get("body") or {})
+                for entry in mock.journal()
             ]
-            data = ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1", seen
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+        yield f"{mock.url}/v1", seen
 
 
 @pytest.fixture
 def harness(monkeypatch, provider):
+    """`(app, seen, keys)`: `keys` holds the authorization each model request was sent with.
+
+    aimock's journal stores a key as `[REDACTED]`, so it is read as the model client sends it.
+    """
     base_url, seen = provider
     for name, value in {
         "OPENAI_API_KEY": "synthetic-test-key",
@@ -94,7 +79,23 @@ def harness(monkeypatch, provider):
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     from src import main
 
-    return importlib.reload(main).app, seen
+    app = importlib.reload(main).app
+    # The run-key layer goes on `AsyncClient.send` once per process, on the app's first request:
+    # put it on first, so the wrapper below never takes it away again at teardown.
+    from run_model_key import install
+
+    install()
+    keys = []
+    send = httpx.AsyncClient.send
+
+    async def sending(client, request, *args, **kwargs):
+        # Every request addressed to the model (aimock), whatever its route.
+        if str(request.url).startswith(base_url):
+            keys.append(request.headers.get("authorization"))
+        return await send(client, request, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", sending)
+    return app, seen, keys
 
 
 def decode(response):
@@ -106,7 +107,7 @@ def decode(response):
 
 
 def test_client_tool_executes_and_its_result_reaches_the_followup_model(harness):
-    app, seen = harness
+    app, seen, keys = harness
     executed = []
 
     def read_probe_value(request_id):
@@ -143,17 +144,18 @@ def test_client_tool_executes_and_its_result_reaches_the_followup_model(harness)
             return decode(await client.post("/", headers={"x-openbot-agent-token": TOKEN}, json=body))
 
     final = asyncio.run(asyncio.wait_for(roundtrip(), timeout=30))
+    seen = seen()
     assert executed == ["probe"]
     assert len(seen) == 2
-    for path, authorization, body in seen:
+    assert keys == ["Bearer synthetic-test-key"] * 2
+    for path, body in seen:
         assert path == "/v1/chat/completions"
-        assert authorization == "Bearer synthetic-test-key"
         assert body["model"] == "gpt-4.1-mini"
-    tools = seen[0][2]["tools"]
+    tools = seen[0][1]["tools"]
     assert [tool["function"]["name"] for tool in tools] == [TOOL_NAME]
     assert tools[0]["function"]["parameters"]["properties"]["request_id"]["type"] == "string"
     assert tools[0]["function"]["parameters"]["required"] == ["request_id"]
-    results = [message for message in seen[1][2]["messages"] if message["role"] == "tool"]
+    results = [message for message in seen[1][1]["messages"] if message["role"] == "tool"]
     assert len(results) == 1
     assert TOOL_VALUE in results[0]["content"]
     answer = "".join(event["delta"] for event in final if event["type"] == "TEXT_MESSAGE_CONTENT")
@@ -187,7 +189,7 @@ def test_a_namespaced_model_name_is_sent_to_the_endpoint(monkeypatch, provider, 
             "state": {},
             "context": [],
             "forwardedProps": {},
-            "messages": [{"id": "user", "role": "user", "content": "Say hello."}],
+            "messages": [{"id": "user", "role": "user", "content": HELLO}],
             "tools": [],
         }
         async with httpx.AsyncClient(
@@ -198,17 +200,19 @@ def test_a_namespaced_model_name_is_sent_to_the_endpoint(monkeypatch, provider, 
             )
 
     asyncio.run(asyncio.wait_for(roundtrip(), timeout=30))
+    seen = seen()
     assert seen, "the endpoint was never asked"
-    assert seen[0][2]["model"] == model
+    assert seen[0][1]["model"] == model
 
 
 @pytest.mark.parametrize("headers", [{}, {"x-openbot-agent-token": "wrong-token"}])
 def test_client_tools_still_require_the_server_token(harness, headers):
-    app, seen = harness
+    app, seen, keys = harness
 
     async def rejected():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://harness") as client:
             return await client.post("/", headers=headers, json={"tools": [TOOL]})
 
     assert asyncio.run(rejected()).status_code == 401
-    assert seen == []
+    assert seen() == []
+    assert keys == []
