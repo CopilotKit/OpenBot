@@ -13,6 +13,7 @@ nothing (2.6x slower on GPT-6.1 Sol and 2.2x on Claude Opus 5.5, measured live o
 See `reasoning_carry.py` for the format.
 """
 
+import base64
 import json
 from contextlib import contextmanager
 from copy import deepcopy
@@ -70,6 +71,37 @@ def reasoning_environment(family: str, base: str) -> dict[str, str]:
     }
 
 
+def opaque(label: str) -> str:
+    """An opaque value as a provider gives one: base64, as Claude's signatures and OpenAI's
+    encrypted content are."""
+    return base64.b64encode(label.encode()).decode("ascii")
+
+
+def label(value: Any) -> Any:
+    """The label an opaque value was made from (`opaque`), or the value as it is."""
+    if not isinstance(value, str):
+        return value
+    try:
+        return base64.b64decode(value, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return value
+
+
+def offered_weather(body: dict[str, Any]) -> str | None:
+    """The name the request offers the weather tool under, on any wire, or None.
+
+    A framework may namespace a client tool (Claude Code: `mcp__ag_ui__get_weather`).
+    """
+    for tool in body.get("tools") or []:
+        if not isinstance(tool, dict):
+            continue
+        function = tool.get("function")
+        name = (function.get("name") if isinstance(function, dict) else None) or tool.get("name")
+        if isinstance(name, str) and (name == "get_weather" or name.endswith("__get_weather")):
+            return name
+    return None
+
+
 @contextmanager
 def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tuple[str, list[dict]]]:
     """Anthropic's Messages API and OpenAI's Responses API (and Chat Completions, which carries no
@@ -77,10 +109,15 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
 
     Anthropic: a thinking block signed `sig-N` (its text empty, as Opus 5.5 gives it by default),
     then the step's call or words. Responses: a reasoning item `rs_N`, with `encrypted_content`
-    `enc-N` only when the request asked for it (`include`), as OpenAI sends it. Yields
+    `enc-N` only when the request asked for it (`include`), as OpenAI sends it. Both opaque values
+    are base64 on the wire, as the real ones are (`label` reads one back). The call is named as the
+    request offers the tool (Claude Code offers a client tool as `mcp__ag_ui__get_weather`). A
+    Messages request that offers no weather tool is a framework's side request (Claude Code titles
+    a session that way): answered in words, and neither a step nor in `requests`. Yields
     `(base_url, requests)`: each request's path, body, headers and, if refused, the refusal.
     """
     requests: list[dict[str, Any]] = []
+    side: list[dict[str, Any]] = []
     signed: set[str] = set()
     app = FastAPI()
 
@@ -91,8 +128,8 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
-    async def record(request: Request) -> tuple[dict, int]:
-        body = await request.json()
+    async def record(request: Request, body: dict | None = None) -> tuple[dict, int]:
+        body = await request.json() if body is None else body
         recorded = {
             "path": request.url.path,
             "body": body,
@@ -106,7 +143,33 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
 
     @app.post("/v1/messages")
     async def messages(request: Request):
-        recorded, index = await record(request)
+        body = await request.json()
+        weather = offered_weather(body)
+        if weather is None:
+            side.append(body)
+            reply = {
+                "id": f"msg_side_{len(side)}",
+                "type": "message",
+                "role": "assistant",
+                "model": body.get("model", CLAUDE_MODEL),
+                "stop_sequence": None,
+                "content": [{"type": "text", "text": "Weather in Lima"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            }
+            if not body.get("stream"):
+                return JSONResponse(reply)
+            start = {**reply, "content": [], "stop_reason": None}
+            side_events = [
+                ("message_start", {"type": "message_start", "message": start}),
+                ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+                ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Weather in Lima"}}),
+                ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+                ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
+                ("message_stop", {"type": "message_stop"}),
+            ]
+            return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in side_events])
+        recorded, index = await record(request, body)
         for at, message in enumerate(recorded["body"].get("messages") or []):
             if message.get("role") != "assistant" or not isinstance(message.get("content"), list):
                 continue
@@ -125,11 +188,11 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
         if step is None:
             return JSONResponse({"type": "error", "error": {"type": "api_error", "message": "no more steps"}}, status_code=500)
         number = index + 1
-        signature = f"sig-{number}"
+        signature = opaque(f"sig-{number}")
         signed.add(signature)
         content: list[dict[str, Any]] = [{"type": "thinking", "thinking": "", "signature": signature}]
         if step.get("call"):
-            content.append({"type": "tool_use", "id": f"toolu_{number}", "name": "get_weather", "input": {"city": "Lima"}})
+            content.append({"type": "tool_use", "id": f"toolu_{number}", "name": weather, "input": {"city": "Lima"}})
         else:
             content.append({"type": "text", "text": step["text"]})
         stop = "tool_use" if step.get("call") else "end_turn"
@@ -197,7 +260,7 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
             "id": f"rs_{number}",
             "type": "reasoning",
             "summary": [],
-            **({"encrypted_content": f"enc-{number}"} if encrypted else {}),
+            **({"encrypted_content": opaque(f"enc-{number}")} if encrypted else {}),
         }
         if step.get("call"):
             last = {
@@ -205,7 +268,7 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
                 "type": "function_call",
                 "status": "completed",
                 "call_id": f"call_{number}",
-                "name": "get_weather",
+                "name": offered_weather(body) or "get_weather",
                 "arguments": json.dumps({"city": "Lima"}),
             }
         else:
@@ -275,7 +338,7 @@ def fake_reasoning_provider(steps: list[dict[str, Any]] = STEPS) -> Iterator[tup
                 "role": "assistant",
                 "content": None,
                 "tool_calls": [
-                    {"id": f"call_{number}", "type": "function", "function": {"name": "get_weather", "arguments": json.dumps({"city": "Lima"})}}
+                    {"id": f"call_{number}", "type": "function", "function": {"name": offered_weather(recorded["body"]) or "get_weather", "arguments": json.dumps({"city": "Lima"})}}
                 ],
             }
             finish = "tool_calls"
@@ -486,11 +549,12 @@ def run_two_turns(
 
 
 def sent_back(request: dict[str, Any]) -> list[str]:
-    """The reasoning one request hands back, in order: thinking signatures, or encrypted contents."""
+    """The reasoning one request hands back, in order, by label: thinking signatures (`sig-N`), or
+    encrypted contents (`enc-N`)."""
     body = request["body"]
     if request["path"].endswith("/messages"):
         return [
-            block.get("signature")
+            label(block.get("signature"))
             for message in body.get("messages") or []
             if message.get("role") == "assistant" and isinstance(message.get("content"), list)
             for block in message["content"]
@@ -498,7 +562,7 @@ def sent_back(request: dict[str, Any]) -> list[str]:
         ]
     if request["path"].endswith("/responses"):
         return [
-            item.get("encrypted_content")
+            label(item.get("encrypted_content"))
             for item in body.get("input") or []
             if isinstance(item, dict) and item.get("type") == "reasoning"
         ]
@@ -540,7 +604,7 @@ def check_reasoning_carry(app_for, family: str, **options: Any) -> dict[str, Any
             assert request["body"].get("store") is False, request["body"].get("store")
             assert "reasoning.encrypted_content" in (request["body"].get("include") or []), request["body"].get("include")
         order = [
-            item.get("encrypted_content") if item.get("type") == "reasoning" else item.get("call_id")
+            label(item.get("encrypted_content")) if item.get("type") == "reasoning" else item.get("call_id")
             for item in requests[2]["body"]["input"]
             if isinstance(item, dict) and item.get("type") in ("reasoning", "function_call")
         ]
