@@ -548,6 +548,34 @@ def run_two_turns(
     return {"requests": requests, "first": first, "second": second, "runs": runs + more}
 
 
+def check_foreign_reasoning_stays_out(
+    app_for, *, path: str = "/", token: str = "contract-token"
+) -> dict[str, Any]:
+    """A thread whose steps carry Claude's reasoning, sent on to a GPT model on the Responses API:
+    the run answers, and nothing of the other provider's goes with it (AG-UI: a value "MUST NOT"
+    go to anything other than the producer that issued it). The twin of the TypeScript engine's
+    "a reasoning value from another provider is never sent on"."""
+    from fastapi.testclient import TestClient
+
+    first = run_two_turns(app_for, "anthropic", path=path, token=token, warm=True)["first"]
+    assert any(isinstance(m.get("encryptedValue"), str) for m in first), first
+    headers = {"x-openbot-agent-token": token}
+    with fake_reasoning_provider([{"text": "Switched."}]) as (base, requests):
+        _fresh_clients()
+        with TestClient(app_for(reasoning_environment("responses", base))) as client:
+            messages = [*first, {"id": "u9", "role": "user", "content": "Switch models."}]
+            response = client.post(path, json=_run("foreign", "run-foreign", messages), headers=headers)
+    assert response.status_code == 200, response.text
+    assert not [e for e in run_events(response.text) if e.get("type") == "RUN_ERROR"], response.text
+    assert len(requests) == 1 and not requests[0].get("refused"), requests
+    body = json.dumps(requests[0]["body"])
+    for number in (1, 2, 3):
+        assert opaque(f"sig-{number}") not in body, body
+    assert "openbot.reasoning" not in body, body
+    assert "thinking" not in [i.get("type") for i in requests[0]["body"].get("input") or [] if isinstance(i, dict)]
+    return {"request": requests[0]}
+
+
 def sent_back(request: dict[str, Any]) -> list[str]:
     """The reasoning one request hands back, in order, by label: thinking signatures (`sig-N`), or
     encrypted contents (`enc-N`)."""
