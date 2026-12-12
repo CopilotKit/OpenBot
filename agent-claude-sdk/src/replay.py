@@ -61,6 +61,7 @@ from context_window import (  # noqa: E402, F401  Read from here by the adapter 
     WINDOW_RESERVE_TOKENS,
     clear_trigger_for,
     context_window_of,
+    price_cliff_tokens,
 )
 from model_call_policy import CONTEXT_ROOM  # noqa: E402
 
@@ -128,17 +129,37 @@ WORST_TOKENS_PER_ESTIMATE = 1.45
 REPLAY_HEADROOM_TOKENS = 22_000
 
 
-def replay_budget(window):
-    """How much of the thread a query replays, in estimated tokens, on a model with this window.
+def replay_budget(window, model=None):
+    """How much of the thread a query replays, in estimated tokens, on this model with this window.
 
     The most the replay may really be, at the worst ratio measured, is what is left below the point
     every engine makes room at once the headroom is kept. At 150,000 that is under
     `REPLAY_BUDGET_TOKENS` on every window, so every window replays that budget: a 1M window no
     more than a 200K one, as no step of a long run should send more than the leaders' trigger.
     Never less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
+
+    But on a model with a price cliff (Claude Haiku 5.5 bills every token of a request over 100,000
+    at a higher rate, `price_cliffs` in shared/model-call-policy.json), the trigger is a step below
+    the cliff and the replay keeps under it, floor or no floor: the floor is about fitting the
+    window, and the cliff is what every step of the run would pay. Every call of this harness goes to
+    Anthropic's API, on a key, through OpenBot's gateway or on a Claude plan, which share the row.
     """
-    room = (clear_trigger_for(window) - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
-    return max(REPLAY_BUDGET_TOKENS, int(room))
+    cliff = price_cliff_tokens(provider="anthropic", model=model) if model else None
+    room = (
+        clear_trigger_for(window, cliff) - REPLAY_HEADROOM_TOKENS
+    ) / WORST_TOKENS_PER_ESTIMATE
+    return int(room) if cliff else max(REPLAY_BUDGET_TOKENS, int(room))
+
+
+def run_model_id(forwarded, env=None):
+    """The model this run's query runs on: the one the server chose (`openbotModel`), else the
+    deployment's (`ANTHROPIC_MODEL`, which Claude Code reads), else none named."""
+    choice = forwarded.get("openbotModel") if isinstance(forwarded, dict) else None
+    model = choice.get("model") if isinstance(choice, dict) else None
+    if isinstance(model, str) and model.strip():
+        return model.strip()
+    named = ((os.environ if env is None else env).get("ANTHROPIC_MODEL") or "").strip()
+    return named or None
 # The most visual tokens one image costs on any current model: a 2,576 px long edge on Claude 4.7
 # and later (https://platform.claude.com/docs/en/build-with-claude/vision).
 IMAGE_TOKENS = 4_784
@@ -999,8 +1020,11 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     model_only=model_only,
                     fit_results=fit_results,
                     recall=any(tool.name == RECALL for tool in input_data.tools or []),
-                    # Larger on a model the server says has a larger window (`replay_budget`).
-                    budget=replay_budget(forwarded.get(CONTEXT_WINDOW_PROP)),
+                    # Larger on a model the server says has a larger window, and under the run's
+                    # model's price cliff (`replay_budget`).
+                    budget=replay_budget(
+                        forwarded.get(CONTEXT_WINDOW_PROP), run_model_id(forwarded)
+                    ),
                     # The thread's room, as the server holds it (shared/context_room.py).
                     room=read_forwarded_room(forwarded),
                 ),

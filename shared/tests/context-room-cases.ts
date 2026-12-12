@@ -28,7 +28,8 @@ import {
   roomRule,
   withCount,
 } from "../context-room";
-import { clearTriggerFor } from "../context-window";
+import { clearTriggerFor, priceCliffTokens } from "../context-window";
+import { providerBehind, type RouteQuestion } from "../model-call-policy";
 
 export const FIXTURE = join(
   import.meta.dir,
@@ -409,7 +410,12 @@ export function buildCases() {
     forwarded: forwardedRoom(held, native),
   }));
 
-  const triggers = [
+  const triggers: {
+    window: unknown;
+    question?: RouteQuestion;
+    cliff?: number | null;
+    trigger: number;
+  }[] = [
     undefined,
     null,
     "abc",
@@ -426,6 +432,62 @@ export function buildCases() {
     window: window ?? null,
     trigger: clearTriggerFor(window),
   }));
+  // And a step below the price cliff of the model on the route its call takes, the provider behind
+  // OpenBot's gateway included: Grok 4 from 200,000, Claude Haiku 5.5 from 100,000.
+  const GATEWAY = "https://openbot.example.com/api/model-provider";
+  const cliffTriggers: { window: number | null; question: RouteQuestion }[] = [
+    {
+      window: 2_000_000,
+      question: { baseUrl: "https://api.x.ai/v1", model: "grok-4.3" },
+    },
+    {
+      window: 2_000_000,
+      question: {
+        baseUrl: `${GATEWAY}/v1`,
+        provider: "openai",
+        model: "grok-4.3",
+      },
+    },
+    { window: null, question: { provider: "xai", model: "grok-4.3" } },
+    {
+      window: 200_000,
+      question: { provider: "anthropic", model: "claude-haiku-5-5" },
+    },
+    {
+      window: 200_000,
+      question: {
+        baseUrl: `${GATEWAY}/anthropic`,
+        provider: "anthropic",
+        model: "claude-haiku-5-5",
+      },
+    },
+    {
+      window: 200_000,
+      question: { signIn: "claude", model: "claude-haiku-5-5" },
+    },
+    {
+      window: 1_000_000,
+      question: { provider: "anthropic", model: "claude-opus-5-5" },
+    },
+    {
+      window: 1_000_000,
+      question: { baseUrl: "https://api.openai.com/v1", model: "gpt-6.1" },
+    },
+    // A Grok another server serves under its own name: that server's price, which the table can't say.
+    {
+      window: 128_000,
+      question: { baseUrl: "http://localhost:11434/v1", model: "grok-4.3" },
+    },
+  ];
+  for (const { window, question } of cliffTriggers) {
+    const cliff = priceCliffTokens(providerBehind(question));
+    triggers.push({
+      window,
+      question,
+      cliff: cliff ?? null,
+      trigger: clearTriggerFor(window, cliff),
+    });
+  }
   const rules = [
     { trigger: 150_000 },
     { trigger: 100_000, native: "clearing" as const },

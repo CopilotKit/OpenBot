@@ -2,14 +2,19 @@
 
 The twin of `shared/context-window.ts`, which says why: 150,000 input tokens, Anthropic's default
 compaction trigger, whatever the window; near the limit of a window too small for that, never past
-half of it; and 100,000 where nobody says the window. Both are held to the same cases
+half of it; and 100,000 where nobody says the window; and always a step below the price cliff of
+the model on its route (`price_cliffs` in model-call-policy.json). Both are held to the same cases
 (`fixtures/context-room-cases.json`, `triggers`).
 """
 
 from __future__ import annotations
 
 import math
+import os
+from collections.abc import Mapping
 from typing import Any
+
+from model_call_policy import price_cliff, provider_behind, route_for
 
 UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
 MOST_TRIGGER_TOKENS = 150_000
@@ -40,9 +45,71 @@ def context_window_of(value: Any) -> int | None:
     return None
 
 
-def clear_trigger_for(window: Any) -> int:
-    """Past how many input tokens a run on a model with this window clears its old tool results."""
+def clear_trigger_for(window: Any, price_cliff_tokens: Any = None) -> int:
+    """Past how many input tokens a run on a model with this window clears its old tool results.
+
+    And never so late that a step crosses the model's price cliff, where it has one
+    (`price_cliff_tokens`): past it the provider bills every token of the whole request at a higher
+    rate (Grok 4 from 200,000, Claude Haiku 5.5 from 100,000). It starts a step below it, as below
+    a small window. `clearTriggerFor` in context-window.ts says where the numbers come from.
+    """
     tokens = context_window_of(window)
-    if tokens is None:
-        return UNKNOWN_WINDOW_TRIGGER_TOKENS
-    return min(MOST_TRIGGER_TOKENS, max(tokens - WINDOW_RESERVE_TOKENS, tokens // 2))
+    by_window = (
+        UNKNOWN_WINDOW_TRIGGER_TOKENS
+        if tokens is None
+        else min(MOST_TRIGGER_TOKENS, max(tokens - WINDOW_RESERVE_TOKENS, tokens // 2))
+    )
+    cliff = context_window_of(price_cliff_tokens)
+    if cliff is None:
+        return by_window
+    return min(by_window, max(cliff - WINDOW_RESERVE_TOKENS, cliff // 2))
+
+
+def price_cliff_tokens(
+    *,
+    sign_in: str | None = None,
+    base_url: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+) -> int | None:
+    """The input size past which this model, on the route its call takes, is billed higher for the
+    whole request (`price_cliffs` in model-call-policy.json), or None where it has none."""
+    route = route_for(sign_in=sign_in, base_url=base_url, provider=provider, model=model)
+    cliff = price_cliff(route, model)
+    return cliff["above_input_tokens"] if cliff else None
+
+
+# litellm's name for a provider, where OpenBot's differs (`_LITELLM_PROVIDER` in model_providers.py).
+_OPENBOT_PROVIDER = {"gemini": "google"}
+# The address litellm sends a provider's calls to, where the deployment sets one.
+_BASE_URL_ENV = {
+    "openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+    "anthropic": ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_BASE"),
+    "xai": ("XAI_API_BASE",),
+    "gemini": ("GEMINI_API_BASE",),
+}
+
+
+def litellm_price_cliff(model_id: str, env: Mapping[str, str] | None = None) -> int | None:
+    """The price cliff of a litellm `provider/model` (`xai/grok-4.3`, `anthropic/claude-haiku-5-5`,
+    `openai/grok-4.3` on OpenBot's gateway), at the address this deployment sends it to: the route
+    question the Python Bots on litellm ask, on a key, a provider's own address and the gateway."""
+    environ = os.environ if env is None else env
+    named, _, model = (model_id or "").strip().partition("/")
+    if not model:
+        named, model = "", named
+    base_url = next(
+        (
+            (environ.get(key) or "").strip()
+            for key in _BASE_URL_ENV.get(named.lower(), ())
+            if (environ.get(key) or "").strip()
+        ),
+        None,
+    )
+    return price_cliff_tokens(
+        **provider_behind(
+            base_url=base_url,
+            provider=_OPENBOT_PROVIDER.get(named.lower(), named.lower()) or None,
+            model=model,
+        )
+    )

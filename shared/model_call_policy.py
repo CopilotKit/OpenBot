@@ -343,6 +343,49 @@ def route_for(
     return MODEL_CALL_ROUTES[DEFAULT_ROUTE]
 
 
+# OpenBot's own model gateway (`<server>/api/model-provider`): its address names no provider.
+_MODEL_GATEWAY_PATH = re.compile(r"/api/model-provider(/|$)")
+
+# The provider whose own API serves a family's models, for a call whose address names none.
+_FAMILY_PROVIDERS = {"claude": "anthropic", "gemini": "google", "grok": "xai", "gpt": "openai"}
+
+
+def on_model_gateway(base_url: str | None) -> bool:
+    """Whether an address is OpenBot's model gateway, by its path (`onModelGateway`)."""
+    text = (base_url or "").strip()
+    if not text:
+        return False
+    try:
+        path = urlsplit(text).path
+    except ValueError:
+        return False
+    return bool(_MODEL_GATEWAY_PATH.search(path))
+
+
+def provider_behind(
+    *,
+    sign_in: str | None = None,
+    base_url: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    gateway: bool | None = None,
+) -> dict[str, str]:
+    """The question as the provider behind the call answers it (`providerBehind` in
+    model-call-policy.ts, which says why): on OpenBot's model gateway, the provider of the model's
+    family with no address; any other question as it is. Keyword arguments for `route_for`."""
+    on_gateway = on_model_gateway(base_url) if gateway is None else gateway
+    asked = {
+        "sign_in": sign_in,
+        "base_url": None if on_gateway else base_url,
+        "provider": provider,
+        "model": model,
+    }
+    if on_gateway:
+        family = family_of(model)
+        asked["provider"] = (family and _FAMILY_PROVIDERS.get(family)) or provider
+    return {key: value for key, value in asked.items() if value}
+
+
 def _first_for(rules: list[dict[str, Any]], model: str | None) -> dict[str, Any] | None:
     model_id = (model or "").strip().lower()
     return next((rule for rule in rules if re.search(rule["model"], model_id)), None)

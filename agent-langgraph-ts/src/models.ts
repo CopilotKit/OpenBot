@@ -30,7 +30,14 @@ import {
   type ForwardedRoom,
   readForwardedRoom,
 } from "../../shared/context-room.ts";
-import { clearTriggerFor } from "../../shared/context-window.ts";
+import {
+  clearTriggerFor,
+  priceCliffTokens,
+} from "../../shared/context-window.ts";
+import {
+  providerBehind,
+  type RouteQuestion,
+} from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
@@ -370,8 +377,9 @@ function anthropicModel(
     clearing
       ? withContextEditing(
           claude,
-          // Late on a large window, as Claude Code compacts (shared/context-window.ts).
-          clearTriggerFor(run.contextWindow),
+          // Late on a large window, as Claude Code compacts, and a step below the model's price
+          // cliff (shared/context-window.ts).
+          runClearTrigger(run, env, run.contextWindow),
           anthropicRoute(
             claude,
             run.route?.via === "claude-plan" ? "claude" : undefined,
@@ -483,6 +491,75 @@ function bareModel(model: string): string {
   return separator > 0 && PROVIDER_ALIASES[model.slice(0, separator)]
     ? model.slice(separator + 1)
     : model;
+}
+
+/** The address this engine sends a provider's calls to, where the deployment sets one. */
+function baseUrlOf(provider: string, env: Env): string | undefined {
+  const url =
+    provider === "anthropic"
+      ? env.ANTHROPIC_BASE_URL
+      : provider === "google"
+        ? env.GOOGLE_GENERATIVE_AI_BASE_URL
+        : env.OPENAI_BASE_URL;
+  return url?.trim() || undefined;
+}
+
+/**
+ * The route this run's calls take, as the provider behind them answers it (shared/model-call-policy.ts
+ * `providerBehind`): what the run's price cliff is read from.
+ *
+ *  - Routed by the server through OpenBot's gateway: a plan's sign-in names its route; otherwise the
+ *    gateway's address names no provider, and the model's family does (Grok on an xAI connection).
+ *  - A ChatGPT plan's engine: that plan.
+ *  - Otherwise the provider and address this deployment calls, a `provider:model` keeping its
+ *    provider: a key on xAI's own address, and the xAI sign-in's proxy at `/api/model-provider/v1`,
+ *    which is the gateway too.
+ */
+export function runRouteQuestion(run: RunModel, env: Env): RouteQuestion {
+  const gateway = gatewayUrl(env);
+  const route = run.route;
+  if (gateway && route) {
+    const model = bareModel(run.model);
+    if (route.via === "claude-plan" || route.via === "chatgpt-plan")
+      return {
+        signIn: route.via === "claude-plan" ? "claude" : "chatgpt",
+        model,
+      };
+    return providerBehind(
+      {
+        provider: route.via,
+        model: model || spec(env).providers[route.via]?.default_model,
+      },
+      true,
+    );
+  }
+  if (env.CHATGPT_PLAN_HARNESS_URL?.trim())
+    return { signIn: "chatgpt", model: bareModel(run.model) };
+  const settings = botSettings(env);
+  const named = run.model || settings.model;
+  const separator = named.indexOf(":");
+  const prefix =
+    separator > 0 ? PROVIDER_ALIASES[named.slice(0, separator)] : undefined;
+  const provider = prefix ?? settings.provider;
+  return providerBehind({
+    provider,
+    baseUrl: baseUrlOf(provider, env),
+    model: prefix ? named.slice(separator + 1) : named,
+  });
+}
+
+/**
+ * Past how many input tokens this run clears its old tool results: the shared trigger for its
+ * window, a step below its model's price cliff on the route it takes (Grok 4 from 200,000 prompt
+ * tokens, Claude Haiku 5.5 from 100,000). The one place this engine reads it, for Anthropic's own
+ * clearing and for the room it keeps itself.
+ */
+export function runClearTrigger(
+  run: RunModel,
+  env: Env,
+  window: unknown,
+): number {
+  return clearTriggerFor(window, priceCliffTokens(runRouteQuestion(run, env)));
 }
 
 /**

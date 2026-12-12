@@ -327,6 +327,56 @@ def test_a_model_with_a_1m_window_replays_no_more_than_a_200k_one(sdk_client):
         assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
 
 
+def test_a_haiku_5_5_run_replays_a_step_below_its_price_cliff(sdk_client):
+    """Past 100,000 prompt tokens Anthropic bills every token of a Claude Haiku 5.5 request at a
+    higher rate (`price_cliffs` in shared/model-call-policy.json). The replay keeps a step below
+    that, at the worst tokens per estimate measured and with the headroom kept for Claude Code's
+    own prompt and tools, so a thread a Sonnet run replays whole loses its oldest results on Haiku.
+    Read from the table, so a cliff that moves moves what this expects."""
+    from context_window import WINDOW_RESERVE_TOKENS
+    from model_call_policy import price_cliff, route_policy
+    from src.adapter import OpenBotClaudeAgentAdapter
+    from src.replay import REPLAY_HEADROOM_TOKENS, WORST_TOKENS_PER_ESTIMATE, replay_budget
+
+    haiku = "claude-haiku-5-5"
+    cliff = price_cliff(route_policy("anthropic-api"), haiku)["above_input_tokens"]
+    for window in (None, 200_000, 1_000_000):
+        most = replay_budget(window, haiku) * WORST_TOKENS_PER_ESTIMATE + REPLAY_HEADROOM_TOKENS
+        assert most + WINDOW_RESERVE_TOKENS <= cliff, (window, most)
+    # A model with no cliff replays as before.
+    assert replay_budget(200_000, "claude-sonnet-5-5") == REPLAY_BUDGET_TOKENS
+
+    steps = 5
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
+    cut_at = next(index for index, message in enumerate(messages) if message["id"] == f"step-{steps}")
+
+    async def replayed_prompt(model):
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        request = RunAgentInput.model_validate(
+            {
+                "threadId": f"thread-{model}",
+                "runId": f"run-{model}",
+                "state": {},
+                "messages": messages[:cut_at],
+                "tools": [],
+                "context": [],
+                "forwardedProps": {
+                    "openbotModel": {"model": model},
+                    "openbotContextWindow": 200_000,
+                },
+            }
+        )
+        try:
+            async with asyncio.timeout(5):
+                [event async for event in adapter.run(request)]
+            return sdk_client[-1].prompts[-1]
+        finally:
+            await adapter.shutdown()
+
+    assert "RESULT_000_TAIL" in asyncio.run(replayed_prompt("claude-sonnet-5-5"))
+    assert "RESULT_000_TAIL" not in asyncio.run(replayed_prompt(haiku)), "cut below the cliff"
+
+
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():
     """The newest results at 40 KB are over the budget on their own, so the first replay keeps them
     whole and over it; the retry after the model refuses it as too long cuts them, and fits."""

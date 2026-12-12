@@ -20,7 +20,7 @@ from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
-from context_window import clear_trigger_for
+from context_window import clear_trigger_for, litellm_price_cliff
 import gemini_signatures
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
@@ -415,12 +415,14 @@ COMPACTION_EVENT_RETENTION = 20
 
 
 def compaction_threshold(model_id: str) -> int:
-    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window."""
+    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window,
+    a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
+    tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
     try:
         window = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
         window = None
-    return clear_trigger_for(window)
+    return clear_trigger_for(window, litellm_price_cliff(model_id))
 
 
 def _app() -> App:

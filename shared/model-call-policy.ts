@@ -527,6 +527,52 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
   return ROUTES[compat ?? DEFAULT_ROUTE];
 }
 
+/**
+ * OpenBot's own model gateway (`<server>/api/model-provider`: `/v1` for the OpenAI wire, `/anthropic`
+ * for Anthropic's, the xAI and Gemini sign-ins' proxy at `/v1` too). Its address names no provider:
+ * it sends each call on to the organization's connection.
+ */
+const MODEL_GATEWAY_PATH = /\/api\/model-provider(\/|$)/;
+
+/** Whether an address is OpenBot's model gateway, by its path. */
+export function onModelGateway(baseUrl: string | undefined): boolean {
+  if (!baseUrl?.trim()) return false;
+  try {
+    return MODEL_GATEWAY_PATH.test(new URL(baseUrl.trim()).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** The provider whose own API serves a family's models, for a call whose address names none. */
+const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  gemini: "google",
+  grok: "xai",
+  gpt: "openai",
+};
+
+/**
+ * The question as the provider behind the call answers it. A call to OpenBot's model gateway is
+ * sent on to the connection's own provider, so the gateway's address says nothing of the route: the
+ * call is asked of the provider that serves the model's family (xAI for Grok, Anthropic for Claude,
+ * Google for Gemini, OpenAI for GPT), else of the provider it was saved as, with no address. Any
+ * other question is asked as it is. For what a route charges or keeps (its price cliffs), not for
+ * how a call is sent: the gateway takes that decision itself.
+ */
+export function providerBehind(
+  question: RouteQuestion,
+  gateway: boolean = onModelGateway(question.baseUrl),
+): RouteQuestion {
+  if (!gateway) return question;
+  const family = familyOf(question.model);
+  return {
+    ...(question.signIn ? { signIn: question.signIn } : {}),
+    provider: (family && FAMILY_PROVIDERS[family]) || question.provider,
+    ...(question.model ? { model: question.model } : {}),
+  };
+}
+
 function firstFor<T extends { readonly model: string }>(
   rules: ReadonlyArray<T>,
   model: string | undefined,

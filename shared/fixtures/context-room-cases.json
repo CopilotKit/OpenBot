@@ -63,7 +63,16 @@
 {"window":200000,"trigger":150000},
 {"window":"200000","trigger":150000},
 {"window":1000000,"trigger":150000},
-{"window":200000000,"trigger":100000}
+{"window":200000000,"trigger":100000},
+{"window":2000000,"question":{"baseUrl":"https://api.x.ai/v1","model":"grok-4.3"},"cliff":200000,"trigger":150000},
+{"window":2000000,"question":{"baseUrl":"https://openbot.example.com/api/model-provider/v1","provider":"openai","model":"grok-4.3"},"cliff":200000,"trigger":150000},
+{"window":null,"question":{"provider":"xai","model":"grok-4.3"},"cliff":200000,"trigger":100000},
+{"window":200000,"question":{"provider":"anthropic","model":"claude-haiku-5-5"},"cliff":100000,"trigger":67000},
+{"window":200000,"question":{"baseUrl":"https://openbot.example.com/api/model-provider/anthropic","provider":"anthropic","model":"claude-haiku-5-5"},"cliff":100000,"trigger":67000},
+{"window":200000,"question":{"signIn":"claude","model":"claude-haiku-5-5"},"cliff":100000,"trigger":67000},
+{"window":1000000,"question":{"provider":"anthropic","model":"claude-opus-5-5"},"cliff":null,"trigger":150000},
+{"window":1000000,"question":{"baseUrl":"https://api.openai.com/v1","model":"gpt-6.1"},"cliff":null,"trigger":150000},
+{"window":128000,"question":{"baseUrl":"http://localhost:11434/v1","model":"grok-4.3"},"cliff":null,"trigger":95000}
 ],
 "rules": [
 {"spec":{"trigger":150000},"rule":{"trigger":150000,"low":90000,"keep":4,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":true,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},

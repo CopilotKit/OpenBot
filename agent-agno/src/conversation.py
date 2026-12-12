@@ -34,7 +34,11 @@ from agno.run.base import RunStatus
 
 # When every OpenBot engine makes room: beside this Bot in the repository, at /shared in the image.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from context_window import UNKNOWN_WINDOW_TRIGGER_TOKENS  # noqa: E402
+from context_window import (  # noqa: E402
+    UNKNOWN_WINDOW_TRIGGER_TOKENS,
+    clear_trigger_for,
+    litellm_price_cliff,
+)
 
 # AG-UI roles that are not conversation: a reasoning trace or an activity card the browser drew.
 _NOT_CONVERSATION = {"reasoning", "activity"}
@@ -85,11 +89,17 @@ _this_run: ContextVar = ContextVar("this_run")
 
 
 def replay_budget(model_id: str) -> int:
+    """How much of the thread a run on this litellm model replays: half its window, at most
+    `REPLAY_BUDGET_TOKENS`, and where the model has a price cliff on the route its calls take
+    (Claude Haiku 5.5 from 100,000 prompt tokens), no more than where every engine clears below it,
+    a step under the cliff. Grok 4's cliff, 200,000, is past the 100,000 this replays anyway."""
     try:
         window = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
         window = None
-    return min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
+    budget = min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
+    cliff = litellm_price_cliff(model_id)
+    return min(budget, clear_trigger_for(window, cliff)) if cliff else budget
 
 
 def is_server_instruction(message) -> bool:

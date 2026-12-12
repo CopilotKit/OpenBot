@@ -14,7 +14,8 @@ import {
   planRoom,
   previewNote,
 } from "../context-room";
-import { clearTriggerFor } from "../context-window";
+import { clearTriggerFor, priceCliffTokens } from "../context-window";
+import { providerBehind } from "../model-call-policy";
 import {
   buildCases,
   entriesOf,
@@ -88,8 +89,20 @@ describe("the cross-language context room cases", () => {
       expect(forwardedRoom(each.held, each.native ?? undefined)).toEqual(
         each.forwarded,
       );
-    for (const each of fixture.triggers)
-      expect(clearTriggerFor(each.window)).toBe(each.trigger);
+    for (const each of fixture.triggers) {
+      // A case with a route asks its price cliff of the provider behind it, as every engine does.
+      const cliff = each.question
+        ? priceCliffTokens(providerBehind(each.question))
+        : undefined;
+      if (each.question) expect(cliff ?? null).toBe(each.cliff);
+      expect(clearTriggerFor(each.window, cliff)).toBe(each.trigger);
+    }
+    // Grok and Claude Haiku 5.5 both have a cliff here, on their own address and behind the gateway.
+    const cliffs = fixture.triggers
+      .filter((each: { cliff?: number | null }) => each.cliff)
+      .map((each: { cliff: number }) => each.cliff);
+    expect(cliffs).toContain(200_000);
+    expect(cliffs).toContain(100_000);
     for (const each of fixture.rules)
       expect(ruleOf(each.spec)).toEqual(each.rule);
   });

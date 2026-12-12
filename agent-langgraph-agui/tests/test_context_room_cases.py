@@ -29,7 +29,8 @@ from context_room import (  # noqa: E402
     preview_note,
     room_rule,
 )
-from context_window import clear_trigger_for  # noqa: E402
+from context_window import clear_trigger_for, price_cliff_tokens  # noqa: E402
+from model_call_policy import provider_behind  # noqa: E402
 
 FIXTURE = json.loads((SHARED / "fixtures" / "context-room-cases.json").read_text(encoding="utf-8"))
 
@@ -110,6 +111,22 @@ def test_notes_forwarded_rooms_triggers_and_rules_are_the_typescript_ones():
     for case in FIXTURE["forwarded"]:
         assert forwarded_room(case["held"], case["native"]) == case["forwarded"]
     for case in FIXTURE["triggers"]:
-        assert clear_trigger_for(case["window"]) == case["trigger"]
+        # A case with a route asks its price cliff of the provider behind it, as every engine does.
+        question = case.get("question")
+        cliff = (
+            price_cliff_tokens(
+                **provider_behind(
+                    sign_in=question.get("signIn"),
+                    base_url=question.get("baseUrl"),
+                    provider=question.get("provider"),
+                    model=question.get("model"),
+                )
+            )
+            if question
+            else None
+        )
+        if question:
+            assert cliff == case["cliff"], question
+        assert clear_trigger_for(case["window"], cliff) == case["trigger"]
     for case in FIXTURE["rules"]:
         assert as_typescript(rule_of(case["spec"])) == case["rule"]
