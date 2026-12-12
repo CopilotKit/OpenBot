@@ -167,6 +167,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (the open flaky-test issues).
+      issues: read
     strategy:
       fail-fast: false
       matrix:
@@ -228,6 +230,13 @@ jobs:
         if: matrix.suite == 'images'
         run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --lib local_images::live -- --ignored --test-threads=1
         working-directory: desktop/src-tauri
+      # The real release feeds: the Latest release's own feed on GitHub names it, with its date and
+      # a signed archive for each Mac and Windows, as Desktop reads a release's own feed when the
+      # company's OpenBot it is connected to bounds what it is offered (`app_update::release_feed`).
+      - name: Release feed live check
+        if: matrix.suite == 'images'
+        run: bun ../../scripts/flaky-tests.ts run --root desktop/src-tauri --rerun cargo -- cargo test --locked --lib app_update::tests::live -- --ignored --test-threads=1
+        working-directory: desktop/src-tauri
       # An announced release's images downloaded while the version that runs stays up, against the
       # same node, registry and proxy, with Docker as OpenBot's engine: the update afterwards
       # downloads nothing, and a disk short of room downloads nothing at all.
@@ -280,6 +289,10 @@ jobs:
       manifest_artifact: ""
       retention_days: 7
       platforms: '["macos","windows","linux"]'
+    permissions:
+      contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # The shared build's jobs cannot stop the pull request's checks themselves: the release calls it
   # too, granting no `actions: write`, and a called job cannot ask for more than its caller grants.

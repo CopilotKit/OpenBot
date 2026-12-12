@@ -19,10 +19,13 @@
  * evaluator (@actions/expressions), with the status functions as GitHub documents them.
  * scripts/stop-on-failure-runs.test.ts runs the scripts that cancel against a fake `gh`.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const REPOSITORY = "CopilotKit/OpenBot";

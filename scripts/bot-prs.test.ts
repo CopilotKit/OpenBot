@@ -206,6 +206,14 @@ describe("a bot's pull request starts main's required checks", () => {
           if (!JSON.stringify(step).includes("CI_APP_PRIVATE_KEY")) continue;
           if (environmentOf(job) !== "ci-app")
             wrong.push(`${where} reads the key outside ci-app`);
+          // The secrets preflight is told only whether the key is set, never the key.
+          if (
+            step.uses === "$/.github/actions/secrets-preflight" &&
+            Object.values(step.env ?? {}).every((value) =>
+              /^\$\{\{ secrets\.\w+ != '' \}\}$/.test(String(value)),
+            )
+          )
+            continue;
           if (
             !step.uses?.startsWith(APP_ACTION) ||
             step.with?.["private-key"] !== expr("secrets.CI_APP_PRIVATE_KEY") ||

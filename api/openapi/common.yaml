@@ -123,6 +123,17 @@ info:
     program of your own need not send the header.
 
 
+    An app names the IANA time zone its device is set to in the header
+    `OpenBot-Time-Zone`, on every request, such as
+    `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has
+    no time zone of their own yet, OpenBot keeps it as theirs: the one their
+    morning brief and every run no app starts are read in. A zone kept is
+    never changed from here, by this device or another; the person changes
+    it with updateMorningBriefSettings. A device's UTC, and a name that is no
+    IANA zone, are never kept. Optional: a request without it keeps nothing,
+    and nothing is refused for it.
+
+
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the
     request under, and a problem's requestId is the same id. So does every
     other answer under /api, the four addresses outside /api/v2 included.
@@ -533,6 +544,9 @@ paths:
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1clear' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins/sign-out: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins~1sign-out' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/console: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1console' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network/{requestId}: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network~1{requestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/open: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1open' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/tabs: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1tabs' }

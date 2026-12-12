@@ -688,6 +688,7 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
     - the machine removed, the stack's folder kept: setup fails (`local_command_failed`), the
       cluster is gone from OpenBot's own machine, and the stack is forgotten;
     - the folder deleted too: setup is refused (`unsupported_engine`), and the stack is forgotten.
+
     Forgotten means the CLI's own `local delete` completed: no record and no folder are left, so the
     next setup makes a new stack.
     */

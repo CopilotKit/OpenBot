@@ -481,7 +481,7 @@ function greetingsOf(frames: Frame[]): string[] {
   return [...new Set(frames.map((frame) => frame.greeting).filter(Boolean))];
 }
 
-describe.skipIf(!asked)("Home while it loads", () => {
+describe.concurrent.skipIf(!asked)("Home while it loads", () => {
   for (const engine of engines)
     for (const edition of EDITIONS)
       for (const theme of THEMES)
@@ -540,22 +540,30 @@ describe.skipIf(!asked)("Home while it loads", () => {
           }, 60_000);
 
           // The person has no conversations yet, and the list says so later than the loader waits.
-          test(`the first conversation's greeting is the first one drawn and stays, ${where}`, async () => {
-            const { page, frames } = await loaded(
-              engine,
-              theme,
-              edition.query,
-              visit,
-            );
-            try {
-              expect(frames.at(-1)?.greeting).toBe(FIRST_CONVERSATION_GREETING);
-              expect(greetingsOf(frames)).toEqual([
-                FIRST_CONVERSATION_GREETING,
-              ]);
-            } finally {
-              await page.close();
-            }
-          }, 60_000);
+          // Alone, not beside the file's other tests: it races the list's answer against the
+          // loader's wait, and a busy renderer beside it moved that race (CI run 48854875211).
+          test.serial(
+            `the first conversation's greeting is the first one drawn and stays, ${where}`,
+            async () => {
+              const { page, frames } = await loaded(
+                engine,
+                theme,
+                edition.query,
+                visit,
+              );
+              try {
+                expect(frames.at(-1)?.greeting).toBe(
+                  FIRST_CONVERSATION_GREETING,
+                );
+                expect(greetingsOf(frames)).toEqual([
+                  FIRST_CONVERSATION_GREETING,
+                ]);
+              } finally {
+                await page.close();
+              }
+            },
+            60_000,
+          );
         }
 
   for (const engine of engines) {
@@ -629,34 +637,39 @@ describe.skipIf(!asked)("Home while it loads", () => {
 
     // On a phone the first conversation's greeting takes two lines where the plain one takes one,
     // so the line kept for it while the list is on its way must already be the taller of the two.
+    // Alone, as the greeting test above: it times the list's answer against the loader's wait.
     for (const visit of VISITS)
-      test(`a late greeting moves nothing on a phone, ${visit} visit, in ${engine}`, async () => {
-        const { page, frames } = await loaded(
-          engine,
-          "light",
-          "business",
-          visit,
-          { bots: false, conversations: false },
-          { width: 390, height: 800 },
-        );
-        try {
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(shots, `home-phone-greeting-${engine}-${visit}.png`),
-            });
+      test.serial(
+        `a late greeting moves nothing on a phone, ${visit} visit, in ${engine}`,
+        async () => {
+          const { page, frames } = await loaded(
+            engine,
+            "light",
+            "business",
+            visit,
+            { bots: false, conversations: false },
+            { width: 390, height: 800 },
+          );
+          try {
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `home-phone-greeting-${engine}-${visit}.png`),
+              });
+            }
+            const first = frames[0];
+            if (!first) throw new Error("no frame was recorded");
+            expect(greetingsOf(frames)).toEqual([FIRST_CONVERSATION_GREETING]);
+            for (const frame of frames) {
+              expect(Math.abs(frame.heading - first.heading)).toBeLessThan(0.5);
+              expect(Math.abs(frame.box - first.box)).toBeLessThan(0.5);
+            }
+          } finally {
+            await page.close();
           }
-          const first = frames[0];
-          if (!first) throw new Error("no frame was recorded");
-          expect(greetingsOf(frames)).toEqual([FIRST_CONVERSATION_GREETING]);
-          for (const frame of frames) {
-            expect(Math.abs(frame.heading - first.heading)).toBeLessThan(0.5);
-            expect(Math.abs(frame.box - first.box)).toBeLessThan(0.5);
-          }
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+        },
+        60_000,
+      );
   }
 
   for (const engine of engines) {
@@ -789,7 +802,7 @@ describe.skipIf(!asked)("Home while it loads", () => {
  * run at once (renderer-crash.ts). With OPENBOT_APP_SHOTS=<dir> each is saved as
  * home-slash-menu-<engine>-<w>x<h>-<theme>.png.
  */
-describe.skipIf(!asked)("Home's / menu", () => {
+describe.concurrent.skipIf(!asked)("Home's / menu", () => {
   const WINDOWS = [
     { width: 1280, height: 800 },
     { width: 1340, height: 560 },
@@ -951,7 +964,7 @@ function meanDifference(page: Page, a: Buffer, b: Buffer): Promise<number> {
  * page zoom does. The strip along the window's top, between the sidebar toggle and the business
  * link, is shot with the field and without it: the field must show there.
  */
-describe.skipIf(!asked)("Home's field at zoom", () => {
+describe.concurrent.skipIf(!asked)("Home's field at zoom", () => {
   const WINDOW = { width: 1340, height: 560 };
   for (const engine of engines)
     for (const theme of THEMES)

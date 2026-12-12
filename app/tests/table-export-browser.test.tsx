@@ -385,7 +385,7 @@ async function copy(page: Page, format: "Markdown" | "CSV") {
   return { text: read["text/plain"] ?? "", html: read["text/html"] ?? "" };
 }
 
-describe.skipIf(!asked)("a table of links a Bot writes", () => {
+describe.concurrent.skipIf(!asked)("a table of links a Bot writes", () => {
   for (const engine of engines) {
     for (const theme of THEMES) {
       test(`${engine}, ${theme}: Download as Markdown and as CSV keep the links`, async () => {
@@ -562,42 +562,49 @@ function readRow(page: Page, view: "inline" | "fullscreen") {
   }, view);
 }
 
-describe.skipIf(!asked)("a table whose one cell wraps to many lines", () => {
-  for (const engine of engines)
-    for (const surface of RENDERERS)
-      for (const width of WIDTHS)
-        test(`${engine}, ${surface}, ${width}px: every cell in a row starts at its top`, async () => {
-          for (const theme of THEMES) {
-            const page = await open(engine, theme, surface, {
-              reply: "wrapping",
-              width,
-            });
-            try {
-              for (const view of ["inline", "fullscreen"] as const) {
-                if (view === "fullscreen") await show(page, "fullscreen");
-                await shoot(
-                  page,
-                  `wrapping-${engine}-${theme}-${surface}-${width}-${view}`,
-                );
-                const cells = await readRow(page, view);
-                // The People cell does wrap, on any system's font, or the row would show nothing
-                // either way.
-                expect(
-                  Math.max(...cells.map((cell) => cell.lines)),
-                ).toBeGreaterThanOrEqual(3);
-                const first = cells[0].top;
-                expect(
-                  cells.map(({ cell, align, top }) => ({ cell, align, top })),
-                ).toEqual(
-                  cells.map(({ cell }) => ({ cell, align: "top", top: first })),
-                );
+describe.concurrent.skipIf(!asked)(
+  "a table whose one cell wraps to many lines",
+  () => {
+    for (const engine of engines)
+      for (const surface of RENDERERS)
+        for (const width of WIDTHS)
+          test(`${engine}, ${surface}, ${width}px: every cell in a row starts at its top`, async () => {
+            for (const theme of THEMES) {
+              const page = await open(engine, theme, surface, {
+                reply: "wrapping",
+                width,
+              });
+              try {
+                for (const view of ["inline", "fullscreen"] as const) {
+                  if (view === "fullscreen") await show(page, "fullscreen");
+                  await shoot(
+                    page,
+                    `wrapping-${engine}-${theme}-${surface}-${width}-${view}`,
+                  );
+                  const cells = await readRow(page, view);
+                  // The People cell does wrap, on any system's font, or the row would show nothing
+                  // either way.
+                  expect(
+                    Math.max(...cells.map((cell) => cell.lines)),
+                  ).toBeGreaterThanOrEqual(3);
+                  const first = cells[0].top;
+                  expect(
+                    cells.map(({ cell, align, top }) => ({ cell, align, top })),
+                  ).toEqual(
+                    cells.map(({ cell }) => ({
+                      cell,
+                      align: "top",
+                      top: first,
+                    })),
+                  );
+                }
+              } finally {
+                await page.close();
               }
-            } finally {
-              await page.close();
             }
-          }
-        }, 120_000);
-});
+          }, 120_000);
+  },
+);
 
 /**
  * Full screen opens wherever a table is drawn, and Escape and its close button each close it again,
@@ -606,7 +613,7 @@ describe.skipIf(!asked)("a table whose one cell wraps to many lines", () => {
  * Reported on 2026-12-10 (OpenBot Cloud, from OpenBot Desktop): "view table fullscreen does not
  * work [button does nothing]".
  */
-describe.skipIf(!asked)("a table's full screen", () => {
+describe.concurrent.skipIf(!asked)("a table's full screen", () => {
   for (const engine of engines)
     for (const surface of [...RENDERERS, ...HOLDERS])
       test(`${engine}, ${surface}: opens, and Escape and Close each close it`, async () => {

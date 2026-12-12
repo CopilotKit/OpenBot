@@ -14,6 +14,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -24,6 +25,9 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { type DesktopAppUpdate, desktopKeys } from "@/lib/desktop/queries";
 import { queryClient } from "@/query-client";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 type Call = { command: string; args: unknown };
 

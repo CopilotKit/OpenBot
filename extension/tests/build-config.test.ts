@@ -1,5 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { parseBuildVariant, viteConfigs } from "../scripts/build";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 test("every build folds the variant in, so no e2e hook survives a release build", () => {
   for (const variant of ["release", "e2e"] as const) {
