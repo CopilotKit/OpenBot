@@ -364,42 +364,70 @@ export function selectOpenBotManualChunk(
 type ModuleGraph = {
   getModuleInfo: (moduleId: string) => {
     importedIds: readonly string[];
+    dynamicallyImportedIds?: readonly string[];
   } | null;
 };
 
-/** Every module `page` imports, statically: what the page loads as it starts. */
-function startOf(graph: ModuleGraph, page: string): Set<string> {
+/**
+ * Every module `page` imports: statically only, what the page loads as it starts; with `later`, also
+ * everything it can load afterwards through an `import()`.
+ */
+function modulesOf(graph: ModuleGraph, page: string, later = false) {
   const seen = new Set<string>();
   const stack = [normalizePath(page)];
   while (stack.length > 0) {
     const id = stack.pop() as string;
     if (seen.has(id)) continue;
     seen.add(id);
-    stack.push(...(graph.getModuleInfo(id)?.importedIds ?? []));
+    const info = graph.getModuleInfo(id);
+    stack.push(...(info?.importedIds ?? []));
+    if (later) stack.push(...(info?.dynamicallyImportedIds ?? []));
   }
   return seen;
 }
 
-/** Each page's start, worked out once for each split: the graph's objects are new for each one. */
-const starts = new WeakMap<object, { app: Set<string>; print: Set<string> }>();
+/** Each page's modules, worked out once for each split: the graph's objects are new for each one. */
+const pagesOf = new WeakMap<
+  object,
+  { app: Set<string>; otherStart: Set<string>; otherEver: Set<string> }
+>();
 
 /**
- * A module the app page loads as it starts goes in the app's start chunk, or in the one it shares
- * with the print page when that page loads it as it starts too.
+ * A module the app page loads as it starts goes in one of three chunks:
+ * - `shared`, when another page (the print page) loads it as it starts too;
+ * - `shared-later`, when another page can load it later, through an `import()`;
+ * - `app`, the app page's own, only when no other page can ever load it.
+ *
+ * THE `app` CHUNK IS THE APP PAGE'S ENTRY. It holds app/src/main.tsx, which mounts the whole app on
+ * `#root` as it runs, and loading a chunk runs every module in it ("manual code splitting can change
+ * the behavior of the application if side effects are triggered before the corresponding modules are
+ * actually used": https://rolldown.rs/reference/OutputOptions.codeSplitting). When a module the print
+ * page loads later (Mermaid's, a document's) sat in it, the print page loaded the app's entry, which
+ * mounted the app over the drawing: a document printed on Letter with no A4 page rule, and a figure
+ * or a diagram never drew. So a module any other page can ever load stays out of it.
  */
 export function startChunk(id: string, graph: ModuleGraph): string | null {
   const appPage = graph.getModuleInfo(normalizePath(buildPages.main));
   if (!appPage) return null;
-  let pages = starts.get(appPage);
+  let pages = pagesOf.get(appPage);
   if (!pages) {
+    const others = Object.entries(buildPages)
+      .filter(([name]) => name !== "main")
+      .map(([, page]) => page);
     pages = {
-      app: startOf(graph, buildPages.main),
-      print: startOf(graph, buildPages["artifact-print"]),
+      app: modulesOf(graph, buildPages.main),
+      otherStart: new Set(
+        others.flatMap((page) => [...modulesOf(graph, page)]),
+      ),
+      otherEver: new Set(
+        others.flatMap((page) => [...modulesOf(graph, page, true)]),
+      ),
     };
-    starts.set(appPage, pages);
+    pagesOf.set(appPage, pages);
   }
   if (!pages.app.has(id)) return null;
-  return pages.print.has(id) ? "shared" : "app";
+  if (pages.otherStart.has(id)) return "shared";
+  return pages.otherEver.has(id) ? "shared-later" : "app";
 }
 
 /*
@@ -410,8 +438,11 @@ export function startChunk(id: string, graph: ModuleGraph): string | null {
  *
  * Once any group is named Rolldown no longer folds what a page starts with into a few chunks, and the
  * app page started with 210 scripts rather than Rollup's 8. So a second group puts the start back in
- * one chunk, and one more for what the print page also starts with. Neither can make a cycle: a page's
- * start imports only its own start, and what the print page starts with imports only that.
+ * one chunk, one more for what the print page also starts with, and one for what the print page may
+ * load later (startChunk). None can make a cycle: a page's start imports only its own start, what
+ * the print page starts with imports only that, and what it may load later imports only that and
+ * what it starts with. app/tests/print-page-build.test.ts holds the print page to never loading the
+ * app's entry.
  *
  * What a route loads later is left to Rolldown, which splits it more finely than Rollup did: the chat
  * page then loads about 170 small scripts where it loaded 21. Grouping those the same way made chunks

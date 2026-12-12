@@ -122,8 +122,9 @@ adding that file to its fetch in the same pull request.
 
 A CI-only change (workflows, CI scripts and their tests) never merges without CI's own tests: right
 before merging, rebase it on the current `main` and run `bun scripts/ci-of-ci.ts run` (tests, format,
-lint, typecheck): every test that reads CI, then biome and the types of the files the change touched,
-which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
+lint, typecheck): every test that reads CI and every test in `tests/` or `scripts/` that scans the
+repository, then biome and the types of the files the change touched, and, once the branch has a pull
+request, the public-text check on its title and description, which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
 reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`

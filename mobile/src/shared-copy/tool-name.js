@@ -6872,9 +6872,10 @@ function readToolName(given, running = false) {
   if (own)
     return { label: own };
   const parts = name.split("__");
+  const bare = name.startsWith(OWN_NAMESPACE) ? name.slice(OWN_NAMESPACE.length) : name;
   if (parts.length < 3 || parts[0] !== "mcp")
     return {
-      label: wordsOf2(name).length > 0 ? humanise(name) : running ? "Using a tool" : "Used a tool"
+      label: wordsOf2(bare).length > 0 ? humanise(bare) : running ? "Using a tool" : "Used a tool"
     };
   const [, rawServer, ...rest] = parts;
   if (rawServer === ROUTINES_APP) {
@@ -7310,6 +7311,18 @@ var OWN_TOOLS = {
     running: "Taking a screenshot",
     done: "Took a screenshot"
   },
+  openbot_browser_console_messages: {
+    running: "Reading the page's console",
+    done: "Read the page's console"
+  },
+  openbot_browser_network_requests: {
+    running: "Checking the page's requests",
+    done: "Checked the page's requests"
+  },
+  openbot_browser_network_request: {
+    running: "Reading a request",
+    done: "Read a request"
+  },
   openbot_own_browser_open: {
     running: "Opening a page in your browser",
     done: "Opened a page in your browser",
@@ -7439,6 +7452,7 @@ var OWN_TOOLS = {
   }
 };
 var OWN_TOOL_NAMES = Object.keys(OWN_TOOLS);
+var OWN_NAMESPACE = "openbot_";
 function ownToolLabel(name, running = false) {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own)
