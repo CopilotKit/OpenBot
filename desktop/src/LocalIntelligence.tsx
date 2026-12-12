@@ -7,6 +7,7 @@ import {
   chatGate,
   connectLocalEval,
   heldForRoom,
+  licenceDue,
   type LocalConnection,
   LocalEvalError,
   type LocalFailure,
@@ -19,6 +20,7 @@ import {
   localEvalTerms,
   localEvalUpdateStep,
   onInstalledRelease,
+  renewLocalEval,
   runLocalEval,
   type Shortfall,
   setUpLocalEval,
@@ -215,6 +217,8 @@ type State = {
     said: string;
     reason: LocalReason | null;
     shortfall?: Shortfall;
+    /** Stopped renewing the evaluation licence, which has ended: what the person does renews it. */
+    renewal?: boolean;
   } | null;
   problem: Problem | null;
   /**
@@ -320,6 +324,22 @@ function updateFailedSaid(step: string | null, runsWhatItHad = true): string {
   return step
     ? `OpenBot's services couldn't finish updating, so they run the version they had.${where} Your data is kept, and OpenBot tries again the next time it starts.`
     : "OpenBot's services couldn't update, so they run the version they had. Your data is kept, and OpenBot tries again the next time it starts.";
+}
+
+/**
+ * An ended licence that OpenBot could not renew by itself, in the person's words. The agreement and
+ * the sign-in have their own card under the row, which says what to do (`LocalNeeds`); anything
+ * else is Retry, which renews again.
+ */
+export function licenceEndedSaid(
+  asks: "eula-acceptance-required" | "authentication-required" | null,
+  failure: LocalFailure | null = null,
+): string {
+  if (asks)
+    return "Your OpenBot license has ended. Your Bots and data stay as they are.";
+  return failure === "timeout"
+    ? "Your OpenBot license has ended, and renewing it took too long. Retry."
+    : "Your OpenBot license has ended, and OpenBot couldn't renew it. Retry. If it happens again, copy the logs below.";
 }
 
 /** An update of the back end that stopped downloading: they run the version they had. */
@@ -727,6 +747,63 @@ export function useLocalSequence({
   }
 
   /**
+   * Renews the evaluation licence of stack `id`, which has ended (`expired`) or ends within 14 days
+   * (`soon`). The licence lasts 30 days, and CopilotKit renews one it issued even after it ended.
+   *
+   * Asked with no agreement first, which renews only where CopilotKit asks for no acceptance, the
+   * way a signed-in app refreshes its access without asking (Claude Code's sign-in, JetBrains'
+   * licence). Where it does ask, renewal takes the person's own acceptance each time, as setup
+   * does: a licence that has ended stops here with the agreement and Accept and renew, or with
+   * Sign in when the CopilotKit sign-in has ended, and that action renews. A licence that is still
+   * valid is not a stop: OpenBot starts, and its page says the licence ends soon, with Renew.
+   *
+   * Before this an ended licence was a dead end: the row said it had expired, and Retry read the
+   * same licence again (a dogfooding Mac, 1.2.7 to 1.2.18).
+   */
+  async function renewLicence(
+    id: string,
+    token: number,
+    due: "expired" | "soon",
+  ): Promise<"renewed" | "later" | "stopped"> {
+    const carried = accepted.current;
+    const started = renewLocalEval(id, carried);
+    attempt.current = started.attempt;
+    let renewal: LocalReport | null = null;
+    let failed: LocalEvalError | null = null;
+    try {
+      renewal = await started.report;
+    } catch (error) {
+      failed =
+        error instanceof LocalEvalError
+          ? error
+          : new LocalEvalError("unrecognized");
+    } finally {
+      if (attempt.current === started.attempt) attempt.current = null;
+    }
+    if (generation.current !== token) return "stopped";
+    if (renewal?.outcome === "completed") {
+      accepted.current = null;
+      update({ refused: null });
+      return "renewed";
+    }
+    if (due === "soon") return "later";
+    const reason = renewal?.reason ?? null;
+    const asks =
+      reason === "eula-acceptance-required" ||
+      reason === "authentication-required";
+    const ended = licenceEndedSaid(
+      asks ? reason : null,
+      failed && failed.category !== "unrecognized" ? failed.category : null,
+    );
+    backEndWaitEnded(ended);
+    update({
+      refused: reason === "eula-acceptance-required" ? carried : null,
+      blocked: { said: ended, reason: asks ? reason : null, renewal: true },
+    });
+    return "stopped";
+  }
+
+  /**
    * Status until the CLI reports ready and valid, or anything that waiting will not change.
    * Only "starting" is waited on, and a back end whose services are still coming up
    * (`servicesComingUp`): unknown is what an older CLI always says. A stopped stack is
@@ -749,6 +826,8 @@ export function useLocalSequence({
     };
     let startedIntelligence = false;
     let updatedIntelligence = false;
+    // Once per wait, so a renewal that keeps failing stops at its row; Retry renews again.
+    let renewedLicence = false;
     // The update ran on a stack found stopped. It starts the cluster itself, so the release the
     // stack had comes back up after a failed one, and is waited on like a stack that is starting.
     // Not one found degraded: its cluster was already up, and nothing on it comes back by itself
@@ -811,6 +890,15 @@ export function useLocalSequence({
             total: services.length,
           },
         });
+      // A licence that has ended, or ends within 14 days, is renewed before anything else: a stack
+      // stopped with an ended licence starts with the new one, which `local start` applies.
+      const due = licenceDue(found);
+      if (due && !renewedLicence) {
+        renewedLicence = true;
+        const renewed = await renewLicence(id, token, due);
+        if (renewed === "stopped") return null;
+        if (renewed === "renewed") continue;
+      }
       const unfinished = found.stack?.unfinishedUpdate ?? null;
       const kept = onInstalledRelease(found);
       /*
@@ -1445,10 +1533,13 @@ export function LocalIntelligence({
             </p>
           )}
           {/* A Podman machine too small has its Retry in its card (`PodmanTooSmall`). */}
+          {/* An ended licence that needs the person has one action, in its card: Accept and renew,
+              or Sign in. A Retry beside it would only ask again without them. */}
           {stopped &&
             !waitingOn &&
             !room &&
             !backendLost(sequence) &&
+            !(needsPerson(sequence) && sequence.blocked?.renewal) &&
             !plan && (
               <button type="button" onClick={sequence.retry}>
                 Retry
@@ -1591,8 +1682,9 @@ export function LocalNeeds({
 }) {
   if (!needsPerson(sequence)) return null;
   const reason = sequence.blocked?.reason;
+  const renewal = sequence.blocked?.renewal === true;
   if (reason === "authentication-required")
-    return <SignInToCopilotKit onSignedIn={sequence.retry} />;
+    return <SignInToCopilotKit onSignedIn={sequence.retry} renewal={renewal} />;
   if (reason === "stack-lost" || reason === "backend-gone")
     return (
       <StartFresh
@@ -1607,6 +1699,7 @@ export function LocalNeeds({
         refused={sequence.refused}
         onAccept={sequence.acceptTerms}
         onRetry={sequence.retry}
+        renewal={renewal}
       />
     );
   return null;
@@ -1652,7 +1745,14 @@ function StartFresh({
   );
 }
 
-function SignInToCopilotKit({ onSignedIn }: { onSignedIn: () => void }) {
+function SignInToCopilotKit({
+  onSignedIn,
+  renewal = false,
+}: {
+  onSignedIn: () => void;
+  /** Signing in renews the licence that ended, rather than finishing setup. */
+  renewal?: boolean;
+}) {
   /** The sign-in being waited on, if one is. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -1701,7 +1801,11 @@ function SignInToCopilotKit({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="local-needs">
       <Lockup byCopilotKit size={22} />
-      <p>Sign in to finish setting up OpenBot.</p>
+      <p>
+        {renewal
+          ? "Sign in to renew OpenBot's license."
+          : "Sign in to finish setting up OpenBot."}
+      </p>
       {waiting ? (
         <CopilotKitSignInWait
           attempt={waiting}
@@ -1724,11 +1828,14 @@ function AcceptTerms({
   refused,
   onAccept,
   onRetry,
+  renewal = false,
 }: {
   /** The version setup was already given and did not take. */
   refused: string | null;
   onAccept: (version: string) => void;
   onRetry: () => void;
+  /** Accepting renews the licence that ended: CopilotKit asks for the agreement each renewal. */
+  renewal?: boolean;
 }) {
   const [terms, setTerms] = useState<LocalTerms | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1778,15 +1885,16 @@ function AcceptTerms({
     <div className="local-needs">
       {/* The organization and the agreement's version are the log's, as on the Account step. */}
       <p>
-        To run OpenBot on this computer, accept the OpenBot by CopilotKit
-        license agreement.
+        {renewal
+          ? "To renew OpenBot's license, accept the OpenBot by CopilotKit license agreement."
+          : "To run OpenBot on this computer, accept the OpenBot by CopilotKit license agreement."}
       </p>
       <p className="footnote">
         <ExternalLink href={terms.url}>Read the license agreement</ExternalLink>
       </p>
       <div className="row">
         <button type="button" onClick={() => onAccept(terms.version)}>
-          Accept
+          {renewal ? "Accept and renew" : "Accept"}
         </button>
       </div>
     </div>

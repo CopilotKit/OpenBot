@@ -58,7 +58,8 @@ describe("lineForReading", () => {
     expect(lineForReading({ outcome: "notRoutine" }, ctx)).toEqual({
       kind: "unread",
       botId: "b1",
-      text: "Couldn't read that as a routine.",
+      // The Bot's name leads the line, so it says which Bot couldn't.
+      text: expect.stringMatching(/^Ada /),
     });
   });
 
@@ -126,7 +127,8 @@ describe("lineForReading", () => {
     expect(lineForReading(needsMore("somethingNew"), ctx)).toEqual({
       kind: "unread",
       botId: "b1",
-      text: "Couldn't read that as a routine.",
+      // The Bot's name leads the line, so it says which Bot couldn't.
+      text: expect.stringMatching(/^Ada /),
     });
   });
 
