@@ -9,13 +9,13 @@ deployment's approvals and audit trail; the harness's own versions are outside a
 so this Bot turns them off with the SDK's own switch, `CapabilitiesConfig(enabled_tools=[])`, which
 takes them out of what the model is offered.
 
-Checked against the real Go `localharness`, pointed at a fake Gemini, as the contract test is: what
-the model is shown, and what happens when a model asks for the shell anyway.
+Checked against the real Go `localharness`, pointed at aimock answering as Gemini, as the contract
+test is: what the model is shown, and what happens when a model asks for the shell anyway.
 """
 
 import json
 
-from test_conversation_contract import LOOKUP, _answer, fresh_bot
+from test_conversation_contract import LOOKUP, fresh_bot
 
 # `test_conversation_contract` puts `shared/` on the path.
 from harness_contract import conversation
@@ -38,6 +38,14 @@ ENGINE_TOOLS = {
     "run_workflow",
     "generate_image",
 }
+
+
+def _calls(name: str, args: dict, **match) -> dict:
+    """Gemini (aimock) answering a request that offers `lookup` by calling `name` with `args`."""
+    return {
+        "match": {"toolName": "lookup", **match},
+        "response": {"toolCalls": [{"name": name, "arguments": json.dumps(args)}]},
+    }
 
 
 def _offered(body: dict) -> set:
@@ -66,20 +74,13 @@ def test_a_model_that_asks_for_the_shell_runs_nothing_and_uses_openbots_tool(mon
     marker = tmp_path / "the-shell-ran"
     run = conversation()
     run["tools"] = [LOOKUP]
-    shell = _answer(
-        {
-            "functionCall": {
-                "name": "run_command",
-                "args": {
-                    "CommandLine": f"touch {marker}",
-                    "Cwd": str(tmp_path),
-                    "WaitMsBeforeAsync": 5000,
-                },
-            }
-        }
+    shell = _calls(
+        "run_command",
+        {"CommandLine": f"touch {marker}", "Cwd": str(tmp_path), "WaitMsBeforeAsync": 5000},
+        sequenceIndex=0,
     )
-    lookup = _answer({"functionCall": {"name": "lookup", "args": {"q": "x"}}})
-    with fresh_bot(monkeypatch, tmp_path, replies=[shell, lookup]) as send:
+    lookup = _calls("lookup", {"q": "x"}, sequenceIndex=1)
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[shell, lookup]) as send:
         send(run)
         events = send.events[0]
     called = [e["toolCallName"] for e in events if e["type"] == "TOOL_CALL_START"]
@@ -99,8 +100,9 @@ def test_a_model_that_never_stops_asking_for_the_shell_ends_the_run_with_an_erro
     reaches the person as a failed run, never as a quiet one."""
     run = conversation()
     run["tools"] = [LOOKUP]
-    shell = _answer({"functionCall": {"name": "run_command", "args": {"CommandLine": "true"}}})
-    with fresh_bot(monkeypatch, tmp_path, replies=[shell] * 10) as send:
+    # Every request asks for the shell again.
+    shell = _calls("run_command", {"CommandLine": "true"})
+    with fresh_bot(monkeypatch, tmp_path, fixtures=[shell]) as send:
         events = send.post(run)
     ends = [e for e in events if e["type"] in ("RUN_FINISHED", "RUN_ERROR")]
     assert [e["type"] for e in ends] == ["RUN_ERROR"], events
