@@ -11,7 +11,6 @@ import type {
   Deployment,
   InactiveComputersStopped,
   ModelUsage,
-  OpenBotUpdate,
   OrganizationSettings,
   SetupChecklist,
   UpdateAppsSettingRequest,
@@ -244,15 +243,6 @@ export const getCheckSetupResponseMock = (): SetupChecklist => ({
       fix: { kind: "page", label: "Apps", path: "/admin/plugins" },
     },
   ],
-});
-
-export const getGetOpenBotUpdateResponseMock = (): OpenBotUpdate => ({
-  current: "1.2.10",
-  latest: "1.2.18",
-  updateAvailable: true,
-  security: false,
-  releaseNotesUrl: "https://open.bot/changelog",
-  checkedAt: "2026-12-11T09:00:00Z",
 });
 
 export const getGetArtifactCollaborationSettingResponseMock =
@@ -606,32 +596,6 @@ export const getCheckSetupMockHandler = (
   );
 };
 
-export const getGetOpenBotUpdateMockHandler = (
-  overrideResponse?:
-    | OpenBotUpdate
-    | ((
-        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-      ) => Promise<OpenBotUpdate> | OpenBotUpdate),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ organizationId: string }>(
-    "*/api/v2/organizations/:organizationId/openbot-update",
-    async (
-      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getGetOpenBotUpdateResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
 export const getGetArtifactCollaborationSettingMockHandler = (
   overrideResponse?:
     | ArtifactCollaborationSetting
@@ -713,7 +677,6 @@ export const getOrganizationSettingsMock = () => [
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),
   getCheckSetupMockHandler(),
-  getGetOpenBotUpdateMockHandler(),
   getGetArtifactCollaborationSettingMockHandler(),
   getUpdateArtifactCollaborationSettingMockHandler(),
 ];
