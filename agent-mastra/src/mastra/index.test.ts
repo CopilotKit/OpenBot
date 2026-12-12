@@ -1087,49 +1087,23 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
   test("streams a tool call whose delta omits the tool-call index", async () => {
     // Gemini's OpenAI-compatible endpoint streams tool-call deltas without `index`, and the
     // AI SDK's chat-chunk schema requires it, so the run failed with "Type validation failed"
-    // (#1716). The chunks below are that shape: no index on the tool call, plus the
-    // extra_content Gemini adds beside it.
-    const chunks = [
-      {
-        id: "chatcmpl-gemini",
-        object: "chat.completion.chunk",
-        created: 0,
-        model: "gemini-3.8-flash",
-        choices: [
-          {
-            index: 0,
-            delta: {
-              role: "assistant",
-              tool_calls: [
-                {
-                  id: "call_host_list_folders",
-                  type: "function",
-                  function: { name: "host_list_folders", arguments: "{}" },
-                },
-              ],
-              extra_content: { google: { thought_signature: "thought" } },
-            },
-            finish_reason: null,
-          },
-        ],
-      },
-      {
-        id: "chatcmpl-gemini",
-        object: "chat.completion.chunk",
-        created: 0,
-        model: "gemini-3.8-flash",
-        choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-      },
-    ];
+    // (#1716). aimock streams a Gemini 3 model's answer on Google's OpenAI-compatible endpoint in
+    // that shape: the whole call in one chunk, no index on it, and its thought signature beside it.
     const paths: string[] = [];
-    // aimock sends these chunks as written, adding only the SSE framing and `data: [DONE]`: its own
-    // answer always carries the index, and the chunk without one is what is under test.
     const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
     provider.addFixture({
       match: { predicate: () => true },
       response: (_request, sent) => {
         paths.push(sent?.path ?? "");
-        return { raw: { wire: "openai-chat", events: chunks } };
+        return {
+          toolCalls: [
+            {
+              id: "call_host_list_folders",
+              name: "host_list_folders",
+              arguments: "{}",
+            },
+          ],
+        };
       },
     });
     await provider.start();
@@ -1332,7 +1306,6 @@ describe("OpenBot Mastra progress reminder", () => {
   }) {
     const sent: Sent[] = [];
     let step = 0;
-<<<<<<< HEAD
     /** Each request's answer, worked out once: aimock may ask for it more than once. */
     const answers = new WeakMap<object, Promise<FixtureResponse>>();
     const answer = async (request: SentRequest): Promise<FixtureResponse> => {

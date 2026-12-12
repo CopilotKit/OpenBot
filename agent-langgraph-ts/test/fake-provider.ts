@@ -18,6 +18,7 @@ import {
   LLMock,
   type SentRequest,
 } from "@copilotkit/aimock";
+import { readFileSync } from "node:fs";
 import { MODEL_LOCK } from "../../shared/model-lock.ts";
 
 export type Call = {
@@ -182,6 +183,18 @@ function served(turn: Turn, wire: Wire): FixtureResponse {
   return response as FixtureResponse;
 }
 
+/** How each provider's stream opens, as its API documents it (test/fixtures/provider-events.json). */
+export const OPENINGS = JSON.parse(
+  readFileSync(
+    new URL("./fixtures/provider-events.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  anthropic: { message_start: Record<string, unknown> };
+  "openai-chat": { chunk: Record<string, unknown> };
+  "openai-responses": { created: Record<string, unknown> };
+};
+
 /**
  * A stream that began with a 200 and then failed, with the provider's error as each wire sends it
  * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}`, the Responses API's
@@ -199,19 +212,7 @@ function streamedError(
       raw: {
         wire,
         events: [
-          {
-            type: "message_start",
-            message: {
-              id: "msg_stream_error",
-              type: "message",
-              role: "assistant",
-              model: "claude",
-              content: [],
-              stop_reason: null,
-              stop_sequence: null,
-              usage: { input_tokens: 3, output_tokens: 0 },
-            },
-          },
+          OPENINGS.anthropic.message_start,
           ...(turn.text
             ? [
                 {
@@ -232,10 +233,7 @@ function streamedError(
     };
   if (wire === "openai-chat") {
     const chunk = (delta: Record<string, unknown>) => ({
-      id: "chatcmpl-stream-error",
-      object: "chat.completion.chunk",
-      created: 0,
-      model: "model",
+      ...OPENINGS["openai-chat"].chunk,
       choices: [{ index: 0, delta, finish_reason: null }],
     });
     return {
@@ -255,18 +253,7 @@ function streamedError(
       raw: {
         wire,
         events: [
-          {
-            type: "response.created",
-            sequence_number: 0,
-            response: {
-              id: "resp_stream_error",
-              object: "response",
-              created_at: 0,
-              model: "model",
-              status: "in_progress",
-              output: [],
-            },
-          },
+          OPENINGS["openai-responses"].created,
           { type: "error", ...error },
         ],
       },
