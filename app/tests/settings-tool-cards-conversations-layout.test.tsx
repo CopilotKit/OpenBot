@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -321,8 +322,8 @@ describe.skipIf(!asked)(
                   (call) => call.scene === screen.name,
                 );
                 // Each call that isn't waiting is drawn as its own card, in the transcript.
-                expect(
-                  await page
+                await expectSettled(() =>
+                  page
                     .locator(
                       "[data-slot=admin-change-card], [data-settings-card]",
                     )
@@ -333,10 +334,10 @@ describe.skipIf(!asked)(
                   name: "Waiting for your approval",
                 });
                 const waits = calls.filter((call) => call.state === "waiting");
-                expect(await waiting.count()).toBe(waits.length);
+                await expectSettled(() => waiting.count()).toBe(waits.length);
                 if (waits.length > 0)
-                  expect(
-                    await waiting.getByTestId("before-after").count(),
+                  await expectSettled(() =>
+                    waiting.getByTestId("before-after").count(),
                   ).toBeGreaterThan(0);
                 // A refusal says why, in the server's words.
                 for (const call of calls.filter(
