@@ -8,7 +8,7 @@ import {
   type RunAgentInput,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable } from "rxjs";
@@ -28,6 +28,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { generativeUiProviderOptions } from "@/lib/copilot/a2ui";
 import { SurfaceLifecycle } from "@/lib/copilot/surface-lifecycle";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation with its canvas, as a page of its own for a2ui-canvas.test.tsx to bundle and load in
@@ -121,7 +122,7 @@ const bot = new StockBot({
 page.__messages = () => JSON.parse(JSON.stringify(bot.messages));
 page.__running = () => bot.isRunning;
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

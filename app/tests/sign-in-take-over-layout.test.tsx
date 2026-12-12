@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A private sign-in handed to the person, in a real browser, in the app's stylesheet: the card in
@@ -198,18 +199,18 @@ async function shoot(page: Page, step: string, name: string) {
  */
 async function driving(page: Page, name: string, step: string) {
   const screen = page.getByRole("dialog", { name: "The Bot's screen" });
-  await screen
-    .getByRole("button", { name: "I've signed in" })
-    .waitFor({ timeout: 10_000 });
+  await screen.getByRole("button", { name: "I've signed in" }).waitFor();
   await page
     .getByRole("dialog", { name: /^Sign in to / })
-    .waitFor({ state: "hidden", timeout: 5_000 });
+    .waitFor({ state: "hidden" });
   await style(page);
   await shoot(page, step, name);
   // The conversation stays.
   expect(new URL(page.url()).pathname).toBe("/");
-  expect(await page.getByText("The Bot's own page").count()).toBe(0);
-  expect(await page.getByText("Sign in by hand").count()).toBe(0);
+  await expectSettled(() => page.getByText("The Bot's own page").count()).toBe(
+    0,
+  );
+  await expectSettled(() => page.getByText("Sign in by hand").count()).toBe(0);
   return screen;
 }
 
@@ -239,19 +240,19 @@ describe.concurrent.skipIf(!asked)(
               const dialog = page.getByRole("dialog");
               await dialog
                 .getByRole("button", { name: "I've signed in" })
-                .waitFor({ timeout: 10_000 });
+                .waitFor();
               await style(page);
               await shoot(page, "dialog", name);
-              expect(await dialog.getByText(GOOGLE).count()).toBe(1);
+              await expectSettled(() => dialog.getByText(GOOGLE).count()).toBe(
+                1,
+              );
               for (const control of [
                 "Cancel",
                 "Open the Bot's browser",
                 "I've signed in",
               ])
-                expect(
-                  await dialog
-                    .getByRole("button", { name: control })
-                    .isVisible(),
+                await expectSettled(() =>
+                  dialog.getByRole("button", { name: control }).isVisible(),
                 ).toBe(true);
 
               await dialog
@@ -276,7 +277,7 @@ describe.concurrent.skipIf(!asked)(
               });
               await openForm.click({ timeout: 15_000 });
               const dialog = page.getByRole("dialog");
-              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await dialog.getByLabel("Password").waitFor();
               await style(page);
               await shoot(page, "login", name);
               await dialog
@@ -287,11 +288,11 @@ describe.concurrent.skipIf(!asked)(
               await screen
                 .getByRole("button", { name: "I've signed in" })
                 .click();
-              await screen.waitFor({ state: "hidden", timeout: 10_000 });
+              await screen.waitFor({ state: "hidden" });
               await page
                 .getByRole("complementary", { name: "Computer" })
                 .getByRole("button", { name: "Take control" })
-                .waitFor({ timeout: 10_000 });
+                .waitFor();
               await style(page);
               await shoot(page, "handed-back", name);
             } finally {
@@ -306,20 +307,19 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Open private sign-in" })
                 .click({ timeout: 15_000 });
               const dialog = page.getByRole("dialog");
-              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await dialog.getByLabel("Password").waitFor();
               // Styled before the press: unstyled, the dialog's inert layer lies over its buttons.
               await style(page);
               await dialog.getByLabel("Password").fill("wrong-password");
               await dialog.getByRole("button", { name: /^Sign in$/ }).click();
               // The refusal under the form comes back with the submit. The request already carries the
               // same words as its outcome, so a second copy over the form would be drawn by then.
-              await dialog
-                .locator("form")
-                .getByRole("alert")
-                .waitFor({ timeout: 10_000 });
+              await dialog.locator("form").getByRole("alert").waitFor();
               await style(page);
               await shoot(page, "refused", name);
-              expect(await dialog.getByText(REFUSED).count()).toBe(1);
+              await expectSettled(() => dialog.getByText(REFUSED).count()).toBe(
+                1,
+              );
             } finally {
               await page.close();
             }
@@ -337,23 +337,24 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Open private sign-in" })
                 .click({ timeout: 15_000 });
               const dialog = page.getByRole("dialog");
-              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await dialog.getByLabel("Password").waitFor();
               await style(page);
               await shoot(page, "fresh-before", name);
               for (const attempt of [1, 2]) {
                 await dialog.getByLabel("Password").fill(`wrong-${attempt}`);
                 await dialog.getByRole("button", { name: /^Sign in$/ }).click();
-                await dialog
-                  .getByText(REFUSED)
-                  .first()
-                  .waitFor({ timeout: 10_000 });
+                await dialog.getByText(REFUSED).first().waitFor();
                 await dialog
                   .getByRole("button", { name: /^Sign in$/ })
-                  .waitFor({ timeout: 10_000 });
+                  .waitFor();
                 // Past the form's own poll of the request, which brings the outcome back.
                 await page.waitForTimeout(3_500);
-                expect(await dialog.getByText(REFUSED).count()).toBe(1);
-                expect(await dialog.getByRole("alert").count()).toBe(1);
+                await expectSettled(() =>
+                  dialog.getByText(REFUSED).count(),
+                ).toBe(1);
+                await expectSettled(() =>
+                  dialog.getByRole("alert").count(),
+                ).toBe(1);
               }
               await style(page);
               await shoot(page, "fresh-refused", name);
@@ -386,7 +387,7 @@ describe.concurrent.skipIf(!asked)(
               await style(page);
               await press(openForm);
               const dialog = page.getByRole("dialog");
-              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await dialog.getByLabel("Password").waitFor();
               await style(page);
               await press(
                 dialog.getByRole("button", { name: "Take over to sign in" }),
@@ -397,9 +398,9 @@ describe.concurrent.skipIf(!asked)(
               const back = screen.getByRole("button", {
                 name: "Back to private sign-in",
               });
-              expect(await back.isVisible()).toBe(true);
-              expect(
-                await screen
+              await expectSettled(() => back.isVisible()).toBe(true);
+              await expectSettled(() =>
+                screen
                   .getByRole("button", { name: "I've signed in" })
                   .isVisible(),
               ).toBe(true);
@@ -407,14 +408,12 @@ describe.concurrent.skipIf(!asked)(
 
               // Back: the screen closes, and the private sign-in opens again at the login.
               await press(back);
-              await screen.waitFor({ state: "hidden", timeout: 10_000 });
-              await dialog.getByLabel("Password").waitFor({ timeout: 10_000 });
+              await screen.waitFor({ state: "hidden" });
+              await dialog.getByLabel("Password").waitFor();
               await style(page);
               await shoot(page, "back-form-again", name);
-              expect(
-                await dialog
-                  .getByRole("button", { name: "I've signed in" })
-                  .count(),
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: "I've signed in" }).count(),
               ).toBe(0);
               expect(await sideways(page)).toBe(false);
 
@@ -423,9 +422,7 @@ describe.concurrent.skipIf(!asked)(
                 .fill("me@example.com");
               await dialog.getByLabel("Password").fill("the-password");
               await press(dialog.getByRole("button", { name: /^Sign in$/ }));
-              await page
-                .getByLabel("Password")
-                .waitFor({ state: "detached", timeout: 10_000 });
+              await page.getByLabel("Password").waitFor({ state: "detached" });
               await style(page);
               await shoot(page, "back-signed-in", name);
               expect(await presses()).toEqual([
@@ -447,9 +444,11 @@ describe.concurrent.skipIf(!asked)(
                 .waitFor({ timeout: 15_000 });
               await style(page);
               await shoot(page, "ended", name);
-              expect(await page.getByText("Sign-in ended").count()).toBe(1);
-              expect(
-                await page.getByText("Waiting for you to sign in").count(),
+              await expectSettled(() =>
+                page.getByText("Sign-in ended").count(),
+              ).toBe(1);
+              await expectSettled(() =>
+                page.getByText("Waiting for you to sign in").count(),
               ).toBe(0);
               expect(await sideways(page)).toBe(false);
             } finally {

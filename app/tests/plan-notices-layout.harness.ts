@@ -1,4 +1,4 @@
-import { afterAll, beforeAll } from "bun:test";
+import { afterAll } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -11,9 +11,9 @@ import { addStyle } from "./page-style";
  * What the plan notices' browser test files share (plan-notices-layout.test.tsx and
  * plan-notices-trial-layout.test.tsx): the plan's scenes and states, and a page of the app drawn
  * by a real Chromium with the app's stylesheet. Two files so the browser jobs run them side by
- * side: in one file, one test at a time (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME), they took
- * 2.7 minutes and the file ran on alone for over a minute after the rest of its shard (main run
- * 48912540515). Each file calls `withPlanBrowser` for its own browser.
+ * side: in one file, one test at a time, they took 2.7 minutes and the file ran on alone for over a
+ * minute after the rest of its shard (main run 48912540515). Each file awaits `withPlanBrowser` for
+ * its own browser.
  */
 export const shots = process.env.OPENBOT_APP_SHOTS;
 
@@ -115,16 +115,20 @@ export type PlanBrowser = {
 
 /**
  * A Chromium of the calling file's own, with `fixture` (a file beside this one) bundled to draw
- * the scenes: launched before the file's tests when `asked`, and closed after them.
+ * the scenes: launched when `asked`, at the file's top level (awaited there), and closed after its
+ * tests. Not in `beforeAll`: a test's timeout stops every process a hook started
+ * (scripts/test-timeouts.ts says why).
  */
-export function withPlanBrowser(asked: boolean, fixture: string): PlanBrowser {
+export async function withPlanBrowser(
+  asked: boolean,
+  fixture: string,
+): Promise<PlanBrowser> {
   let browser: Browser | undefined;
   let script = "";
   const assets = new Map<string, Buffer>();
   const styled = new Map<string, string>();
 
-  beforeAll(async () => {
-    if (!asked) return;
+  if (asked) {
     const built = await Bun.build({
       entrypoints: [join(import.meta.dir, fixture)],
       target: "browser",
@@ -143,7 +147,7 @@ export function withPlanBrowser(asked: boolean, fixture: string): PlanBrowser {
     script = await entry.text();
     const { chromium } = await import("playwright-core");
     browser = await chromium.launch({ channel: "chromium" });
-  }, 60_000);
+  }
 
   afterAll(async () => {
     await browser?.close();

@@ -186,6 +186,30 @@ export const learningSettingsBody = (settings: Body = {}) => ({
   ...settings,
 });
 
+/**
+ * Learning's settings after a change, as the server applies one (updateLearningSettings): each
+ * field sent replaces its value and every other keeps its own; `bots` replaces every Bot's space;
+ * `botChanges` and `botsToDefault` change only the Bots they name, after `bots`.
+ */
+export function learningSettingsChanged(settings: Body, change: Body): Body {
+  const {
+    botChanges,
+    botsToDefault,
+    bots: replaced,
+    ...fields
+  } = change as {
+    botChanges?: Record<string, unknown>;
+    botsToDefault?: string[];
+    bots?: Record<string, unknown>;
+  } & Body;
+  const bots = {
+    ...((replaced ?? settings.bots ?? {}) as Record<string, unknown>),
+    ...(botChanges ?? {}),
+  };
+  for (const botId of botsToDefault ?? []) delete bots[botId];
+  return { ...settings, ...fields, bots };
+}
+
 /** The answer to reading or saving Learning's settings. */
 export const learningConfigurationBody = ({
   settings = {},

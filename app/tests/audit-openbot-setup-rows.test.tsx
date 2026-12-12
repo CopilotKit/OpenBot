@@ -46,15 +46,14 @@ afterAll(async () => {
 
 /*
  * `import.meta.glob` is Vite's, so under `bun test` the registry finds no gallery modules; the
- * lookup Activity uses is answered from the same modules Vite loads.
+ * lookup Activity uses is answered from the same modules Vite loads. Each test's own spy, restored
+ * after it (tests/support/each-test-starts-clean.ts).
  */
-const compiled = spyOn(gallery, "galleryComponent");
 beforeEach(() => {
-  compiled.mockImplementation((name) =>
+  spyOn(gallery, "galleryComponent").mockImplementation((name) =>
     [...ACTIVITY, ...TABLE].find((spec) => spec.name === name),
   );
 });
-afterAll(() => compiled.mockRestore());
 
 const BOT = "personal-assistant";
 

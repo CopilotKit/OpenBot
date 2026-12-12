@@ -82,6 +82,7 @@ import {
   toDraft,
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
+import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
   isPastedText,
@@ -1569,6 +1570,28 @@ export function Composer({
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
   }, [canAttach, stageFiles, takeFiles, queuedAttachmentCount]);
+
+  /*
+   * A LINE THE BROWSER MADE KEEPS ITS LINE BREAK (see `line-breaks.ts`). Text set in the box in one
+   * go with a line break in it arrives as a block, which PromptArea reads as no break at all, so the
+   * lines ran together in the box, in what was sent and in the transcript. Turned into line breaks
+   * in the CAPTURE phase on the document, before PromptArea's own `onInput` reads the box.
+   */
+  useEffect(() => {
+    const handleInput = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.isContentEditable ||
+        !containerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      keepLinesAsTyped(target);
+    };
+    document.addEventListener("input", handleInput, true);
+    return () => document.removeEventListener("input", handleInput, true);
+  }, []);
 
   /** A paste was just put back in the box, and the caret is owed after it (the effect below). */
   const pasteCaretOwed = useRef(false);

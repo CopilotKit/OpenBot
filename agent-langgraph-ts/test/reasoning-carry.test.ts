@@ -307,3 +307,109 @@ test("a reasoning value from another provider is never sent on: a Claude step's 
     await provider.close();
   }
 });
+
+/** The first request of one run on `model`, after a thread another model wrote, and whether it ran clean. */
+async function afterSwitch(
+  thread: Message[],
+  provider: "openai" | "anthropic",
+  model: string,
+  /** Signatures the same account issued on the model before the switch. */
+  signatures: string[] = [],
+) {
+  const fake = await fakeProvider(() => ({ text: "ok" }), { signatures });
+  try {
+    let clean = false;
+    await withEngine(
+      {
+        env: { BOT_PROVIDER: provider, OPENBOT_MODEL_GATEWAY_URL: fake.base },
+      },
+      async (base) => {
+        const result = await run(base, {
+          ...conversation({
+            tools: [WEATHER_TOOL],
+            forwardedProps: {
+              openbotModel: { model, reasoningEffort: "high" },
+              openbotModelRoute: { via: provider, token: "token-run" },
+            },
+          }),
+          messages: [
+            ...thread,
+            { id: "u3", role: "user", content: "Switch models." },
+          ],
+        });
+        clean = !result.events.some((event) => event.type === "RUN_ERROR");
+      },
+    );
+    return {
+      body: JSON.stringify(fake.requests[0]?.body),
+      refused: fake.requests.some((request) => request.refused),
+      clean,
+    };
+  } finally {
+    await fake.close();
+  }
+}
+
+/**
+ * A THREAD WHOSE BOT CHANGED MODEL: another maker's reasoning never goes, the same maker's does, and
+ * the provider drops what the new model can't read with no error (OpenAI: "When you switch model
+ * families, the API omits incompatible reasoning", https://developers.openai.com/api/docs/guides/reasoning;
+ * Anthropic: "keep sending the whole conversation", https://platform.claude.com/docs/en/build-with-claude/preserved-thinking;
+ * both read 12 Dec 2026). GPT to Claude, Claude to GPT, Grok after GPT: nothing of the other maker's.
+ * GPT-6.1 Sol to GPT-6.1 Terra, Claude Opus to Claude Sonnet: their own goes back.
+ */
+test("a model switch: another maker's reasoning never goes, the same maker's goes back", async () => {
+  const gpt = await twoTurns(
+    { BOT_PROVIDER: "openai", OPENAI_API_KEY: "sk-test" },
+    "gpt-6.1-sol",
+    [
+      { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
+      { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "Rain." },
+      { text: "Dry." },
+    ],
+  );
+  const claude = await twoTurns(
+    { BOT_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" },
+    "claude-opus-5-5",
+    [
+      { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+      { thinking: [{ thinking: "", signature: "sig-2" }], text: "Rain." },
+      { text: "Dry." },
+    ],
+  );
+
+  const gptToClaude = await afterSwitch(
+    gpt.first,
+    "anthropic",
+    "claude-opus-5-5",
+  );
+  assert.equal(gptToClaude.clean, true);
+  assert.equal(gptToClaude.body.includes("enc-1"), false);
+  assert.equal(gptToClaude.body.includes("openbot.reasoning"), false);
+
+  const claudeToGpt = await afterSwitch(claude.first, "openai", "gpt-6.1-sol");
+  assert.equal(claudeToGpt.clean, true);
+  assert.equal(claudeToGpt.body.includes("sig-1"), false);
+
+  const gptToGrok = await afterSwitch(gpt.first, "openai", "grok-4.7");
+  assert.equal(gptToGrok.clean, true);
+  assert.equal(gptToGrok.body.includes("enc-1"), false);
+
+  const gptToGpt = await afterSwitch(gpt.first, "openai", "gpt-6.1-terra");
+  assert.equal(gptToGpt.clean, true);
+  assert.equal(gptToGpt.refused, false);
+  assert.equal(gptToGpt.body.includes("enc-1"), true, "GPT's own goes back");
+
+  const opusToSonnet = await afterSwitch(
+    claude.first,
+    "anthropic",
+    "claude-sonnet-5-5",
+    ["sig-1", "sig-2"],
+  );
+  assert.equal(opusToSonnet.clean, true);
+  assert.equal(
+    opusToSonnet.body.includes("sig-1"),
+    true,
+    "Claude's own goes back",
+  );
+});

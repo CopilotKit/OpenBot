@@ -7,6 +7,8 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The heads-ups before the free Bot runs are used up, and the Plan and Pricing rows in Settings,
@@ -220,143 +222,151 @@ const looks: Look[] = engines.flatMap((engine) =>
   THEMES.flatMap((theme) => WIDTHS.map((width) => ({ engine, theme, width }))),
 );
 
-// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
-describe.skipIf(!asked)("the free-runs heads-ups, in a real browser", () => {
-  for (const look of looks) {
-    const where = `${look.engine}, ${look.theme}, ${look.width}px`;
-    for (const [used, admin] of [
-      [400, true],
-      [450, true],
-      [450, false],
-    ] as const)
-      test(`the heads-up at ${used}, ${admin ? "admin" : "member"}, ${where}`, async () => {
-        const page = await open(
+// Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
+describe.concurrent.skipIf(!asked)(
+  "the free-runs heads-ups, in a real browser",
+  () => {
+    endWaitsAfterAll();
+    for (const look of looks) {
+      const where = `${look.engine}, ${look.theme}, ${look.width}px`;
+      for (const [used, admin] of [
+        [400, true],
+        [450, true],
+        [450, false],
+      ] as const)
+        test(`the heads-up at ${used}, ${admin ? "admin" : "member"}, ${where}`, async () => {
+          const page = await open(
+            look,
+            { scene: "headsup", used, admin },
+            "[data-slot=free-runs-heads-up]",
+          );
+          try {
+            const name = `dialog-${used}-${admin ? "admin" : "member"}`;
+            await shot(page, name, look);
+            const dialog = page.getByRole("dialog");
+            const said = (await dialog.textContent()) ?? "";
+            expect(said).toContain(
+              used === 400
+                ? "You've used 400 of your 500 free Bot runs"
+                : "50 free Bot runs left",
+            );
+            expect(said).toContain(`${used} of 500 Bot runs used`);
+            expect(said).not.toMatch(/\$|per member/);
+            const link = dialog.getByRole("link", { name: "See pricing" });
+            await expectSettled(() => link.getAttribute("href")).toBe(PRICING);
+            await expectSettled(() => link.getAttribute("target")).toBe(
+              "_blank",
+            );
+            await expectSettled(() => link.getAttribute("rel")).toBe(
+              "noopener noreferrer",
+            );
+            // The title whole, on the screen, and the buttons side by side on one line.
+            const laid = await page.evaluate(() => {
+              const dialog = document.querySelector("[role=dialog]");
+              const box = dialog?.getBoundingClientRect();
+              const footer = dialog
+                ?.querySelector("[data-slot=dialog-footer]")
+                ?.getBoundingClientRect();
+              const buttons = [
+                ...(dialog?.querySelectorAll(
+                  "[data-slot=dialog-footer] a, [data-slot=dialog-footer] button",
+                ) ?? []),
+              ].map((each) => each.getBoundingClientRect());
+              return {
+                onScreen:
+                  !!box &&
+                  box.top >= 0 &&
+                  box.bottom <= innerHeight &&
+                  box.left >= 0,
+                oneLine:
+                  buttons.length === 2 &&
+                  Math.abs(buttons[0].top - buttons[1].top) < 1 &&
+                  !!footer,
+                // Focus starts on the main button, as on the app's other dialogs.
+                focused: document.activeElement?.textContent?.trim() ?? "",
+              };
+            });
+            expect(laid).toEqual({
+              onScreen: true,
+              oneLine: true,
+              focused: "Got it",
+            });
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+      test(`the heads-up matches the app's own dialog, ${where}`, async () => {
+        const ours = await open(
           look,
-          { scene: "headsup", used, admin },
+          { scene: "headsup", used: 400, admin: true },
           "[data-slot=free-runs-heads-up]",
         );
+        const theirs = await open(
+          look,
+          { scene: "compare", admin: true },
+          "[role=dialog]",
+        );
         try {
-          const name = `dialog-${used}-${admin ? "admin" : "member"}`;
-          await shot(page, name, look);
-          const dialog = page.getByRole("dialog");
-          const said = (await dialog.textContent()) ?? "";
-          expect(said).toContain(
-            used === 400
-              ? "You've used 400 of your 500 free Bot runs"
-              : "50 free Bot runs left",
+          await shot(theirs, "compare-used-up-admin", look);
+          expect(await dialogLook(ours)).toEqual(await dialogLook(theirs));
+        } finally {
+          await ours.close();
+          await theirs.close();
+        }
+      }, 60_000);
+
+      test(`Settings: the count and the Pricing row, ${where}`, async () => {
+        const page = await open(
+          look,
+          { scene: "settings", used: 412, admin: true },
+          "[role=progressbar]",
+        );
+        try {
+          await shot(page, "settings-412", look);
+          await expectSettled(() =>
+            page.getByRole("progressbar").textContent(),
+          ).toContain("412 of 500 Bot runs used");
+          const pricing = page.getByRole("link", { name: /Pricing/ });
+          await expectSettled(() => pricing.getAttribute("href")).toBe(PRICING);
+          await expectSettled(() => pricing.getAttribute("target")).toBe(
+            "_blank",
           );
-          expect(said).toContain(`${used} of 500 Bot runs used`);
-          expect(said).not.toMatch(/\$|per member/);
-          const link = dialog.getByRole("link", { name: "See pricing" });
-          await expect(link.getAttribute("href")).resolves.toBe(PRICING);
-          await expect(link.getAttribute("target")).resolves.toBe("_blank");
-          await expect(link.getAttribute("rel")).resolves.toBe(
-            "noopener noreferrer",
-          );
-          // The title whole, on the screen, and the buttons side by side on one line.
-          const laid = await page.evaluate(() => {
-            const dialog = document.querySelector("[role=dialog]");
-            const box = dialog?.getBoundingClientRect();
-            const footer = dialog
-              ?.querySelector("[data-slot=dialog-footer]")
-              ?.getBoundingClientRect();
-            const buttons = [
-              ...(dialog?.querySelectorAll(
-                "[data-slot=dialog-footer] a, [data-slot=dialog-footer] button",
-              ) ?? []),
-            ].map((each) => each.getBoundingClientRect());
+          // The Pricing row is a row like the Plan row above it: same height band, same inset.
+          const rows = await page.evaluate(() => {
+            const items = [
+              ...document.querySelectorAll("[data-slot=item]"),
+            ] as HTMLElement[];
+            const plan = items.find((item) =>
+              item.textContent?.startsWith("Plan"),
+            );
+            const pricing = items.find((item) =>
+              item.textContent?.startsWith("Pricing"),
+            );
+            const a = plan?.getBoundingClientRect();
+            const b = pricing?.getBoundingClientRect();
             return {
-              onScreen:
-                !!box &&
-                box.top >= 0 &&
-                box.bottom <= innerHeight &&
-                box.left >= 0,
-              oneLine:
-                buttons.length === 2 &&
-                Math.abs(buttons[0].top - buttons[1].top) < 1 &&
-                !!footer,
-              // Focus starts on the main button, as on the app's other dialogs.
-              focused: document.activeElement?.textContent?.trim() ?? "",
+              sameLeft: !!a && !!b && Math.abs(a.left - b.left) < 1,
+              sameWidth: !!a && !!b && Math.abs(a.width - b.width) < 1,
+              pricingTall: (b?.height ?? 0) >= 56,
             };
           });
-          expect(laid).toEqual({
-            onScreen: true,
-            oneLine: true,
-            focused: "Got it",
+          expect(rows).toEqual({
+            sameLeft: true,
+            sameWidth: true,
+            pricingTall: true,
           });
+          // The value beside the label keeps to one line.
+          const valueLines = await page
+            .locator("[data-slot=progress-value]")
+            .evaluate((value) => value.getClientRects().length);
+          expect(valueLines).toBe(1);
           expect(await sideways(page)).toBe(false);
         } finally {
           await page.close();
         }
       }, 60_000);
-
-    test(`the heads-up matches the app's own dialog, ${where}`, async () => {
-      const ours = await open(
-        look,
-        { scene: "headsup", used: 400, admin: true },
-        "[data-slot=free-runs-heads-up]",
-      );
-      const theirs = await open(
-        look,
-        { scene: "compare", admin: true },
-        "[role=dialog]",
-      );
-      try {
-        await shot(theirs, "compare-used-up-admin", look);
-        expect(await dialogLook(ours)).toEqual(await dialogLook(theirs));
-      } finally {
-        await ours.close();
-        await theirs.close();
-      }
-    }, 60_000);
-
-    test(`Settings: the count and the Pricing row, ${where}`, async () => {
-      const page = await open(
-        look,
-        { scene: "settings", used: 412, admin: true },
-        "[role=progressbar]",
-      );
-      try {
-        await shot(page, "settings-412", look);
-        await expect(
-          page.getByRole("progressbar").textContent(),
-        ).resolves.toContain("412 of 500 Bot runs used");
-        const pricing = page.getByRole("link", { name: /Pricing/ });
-        await expect(pricing.getAttribute("href")).resolves.toBe(PRICING);
-        await expect(pricing.getAttribute("target")).resolves.toBe("_blank");
-        // The Pricing row is a row like the Plan row above it: same height band, same inset.
-        const rows = await page.evaluate(() => {
-          const items = [
-            ...document.querySelectorAll("[data-slot=item]"),
-          ] as HTMLElement[];
-          const plan = items.find((item) =>
-            item.textContent?.startsWith("Plan"),
-          );
-          const pricing = items.find((item) =>
-            item.textContent?.startsWith("Pricing"),
-          );
-          const a = plan?.getBoundingClientRect();
-          const b = pricing?.getBoundingClientRect();
-          return {
-            sameLeft: !!a && !!b && Math.abs(a.left - b.left) < 1,
-            sameWidth: !!a && !!b && Math.abs(a.width - b.width) < 1,
-            pricingTall: (b?.height ?? 0) >= 56,
-          };
-        });
-        expect(rows).toEqual({
-          sameLeft: true,
-          sameWidth: true,
-          pricingTall: true,
-        });
-        // The value beside the label keeps to one line.
-        const valueLines = await page
-          .locator("[data-slot=progress-value]")
-          .evaluate((value) => value.getClientRects().length);
-        expect(valueLines).toBe(1);
-        expect(await sideways(page)).toBe(false);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-  }
-});
+    }
+  },
+);

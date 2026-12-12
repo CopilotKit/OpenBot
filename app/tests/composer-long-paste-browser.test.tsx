@@ -12,6 +12,7 @@ import {
   typed,
 } from "./conversation-browser-scene";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A long paste is attached to the message, not typed into the box, in a real browser.
@@ -144,7 +145,9 @@ describe.skipIf(!asked)("a long paste is attached, not typed", () => {
                 ?.textContent?.includes(snippet),
             SNIPPET,
           );
-          expect(await page.getByLabel(/^Remove /).count()).toBe(0);
+          await expectSettled(() => page.getByLabel(/^Remove /).count()).toBe(
+            0,
+          );
 
           // A long one is attached: a tile on the strip, and none of it in the box.
           await page.keyboard.press("Shift+Enter");
@@ -160,11 +163,8 @@ describe.skipIf(!asked)("a long paste is attached, not typed", () => {
           expect(server.scene().uploads).toEqual(["Pasted text.txt"]);
           expect(textOf([...server.scene().files.values()][0])).toBe(LOG);
           // A screen reader hears where it went.
-          expect(
-            await page
-              .getByRole("status")
-              .filter({ hasText: "Pasted text" })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("status").filter({ hasText: "Pasted text" }).count(),
           ).toBe(1);
 
           // The unsent message is kept over a reload, the paste with it, still able to go back in the box.
@@ -198,8 +198,8 @@ describe.skipIf(!asked)("a long paste is attached, not typed", () => {
                 ?.textContent?.includes(end),
             LOG_END,
           );
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("button", { name: "Remove Pasted text.txt" })
               .count(),
           ).toBe(0);
@@ -261,7 +261,7 @@ describe.skipIf(!asked)("a long paste is attached, not typed", () => {
           expect(textOf(stored)).toBe(LOG);
           // The sent message shows the paste as its file, not as the text.
           await page.getByText("Pasted text.txt").first().waitFor();
-          expect(await page.getByText(LOG_END).count()).toBe(0);
+          await expectSettled(() => page.getByText(LOG_END).count()).toBe(0);
           await shoot(page, `4-sent-${name}`);
         } finally {
           await context.close();

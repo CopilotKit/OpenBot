@@ -25,6 +25,8 @@ import {
 } from "./models-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -657,7 +659,7 @@ function picker(page: Page, shows: string) {
 /** Pick GPT-6.1 Terra at Extra high, starting from the catalogue's default. */
 async function pickTerraExtraHigh(page: Page) {
   // The catalogue's default, at its own default effort, until the person picks.
-  await picker(page, "GPT-5.5, thinking: Medium").click({ timeout: 5_000 });
+  await picker(page, "GPT-5.5, thinking: Medium").click();
   await page.getByRole("option", { name: "GPT-6.1 Terra" }).click();
   await page.getByRole("option", { name: "Extra high" }).click();
   await picker(page, "GPT-6.1 Terra, thinking: Extra high").waitFor();
@@ -722,7 +724,7 @@ describe.skipIf(!asked)(
           await still(page);
           const trigger = page.locator("[data-slot=composer-model]");
           // The catalogue's default, a model no size runs, named by its name.
-          expect(await trigger.getAttribute("aria-label")).toBe(
+          await expectSettled(() => trigger.getAttribute("aria-label")).toBe(
             "Model: GPT-5.5 · Medium",
           );
           await trigger.tap();
@@ -730,16 +732,14 @@ describe.skipIf(!asked)(
           const stops = popup.locator("[data-slot=slider-stop]");
           await stops.first().waitFor();
           await still(page);
-          const last = await stops.last().boundingBox();
+          const last = await steadyBox(stops.last());
           if (!last) throw new Error("no last stop");
           await page.touchscreen.tap(
             last.x + last.width / 2,
             last.y + last.height / 2,
           );
           // The popup says the size at once; it always did.
-          await popup
-            .getByRole("heading", { name: "Extra large" })
-            .waitFor({ timeout: 5_000 });
+          await popup.getByRole("heading", { name: "Extra large" }).waitFor();
           await shoot(
             page,
             `new-conversation-picked-model-phone-tapped-${engine}`,
@@ -751,7 +751,7 @@ describe.skipIf(!asked)(
             .locator(
               '[data-slot=composer-model][aria-label="Model: Extra large, GPT-6.1 Terra · Extra high"]',
             )
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           await shoot(
             page,
             `new-conversation-picked-model-phone-closed-${engine}`,
@@ -825,9 +825,7 @@ describe.skipIf(!asked)(
           try {
             await still(page);
             await shoot(page, shot("1-new"));
-            await picker(page, "GPT-6.2 Sol, thinking: Low").click({
-              timeout: 5_000,
-            });
+            await picker(page, "GPT-6.2 Sol, thinking: Low").click();
             await page.getByRole("button", { name: /^Claude plan/ }).click();
             await page.getByRole("option", { name: "Claude Opus 5.5" }).click();
             await page.getByRole("option", { name: "Extra high" }).click();
@@ -855,11 +853,10 @@ describe.skipIf(!asked)(
               ranOn: `${OPUS.id} xhigh`,
             });
             // The conversation's picker says what the run answers on.
-            await picker(page, "Claude Opus 5.5, thinking: Extra high").waitFor(
-              {
-                timeout: 5_000,
-              },
-            );
+            await picker(
+              page,
+              "Claude Opus 5.5, thinking: Extra high",
+            ).waitFor();
             await shoot(page, shot("3-conversation"));
           } finally {
             await page.close();
@@ -872,9 +869,7 @@ describe.skipIf(!asked)(
           await still(page);
           routeTo = ASTRA_BOT;
           // The default model, at a harder effort than its own.
-          await picker(page, "GPT-6.2 Sol, thinking: Low").click({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Sol, thinking: Low").click();
           await page.getByRole("option", { name: "High", exact: true }).click();
           await picker(page, "GPT-6.2 Sol, thinking: High").waitFor();
           await send(page);
@@ -887,9 +882,7 @@ describe.skipIf(!asked)(
           await shoot(page, `model-pick-handoff-4-bot-default-${engine}`);
           // Not GPT-6.2 Astra, the Bot's own default: the person picked.
           expect(conversations.get(id)?.ranOn).toBe(`${SOL.id} high`);
-          await picker(page, "GPT-6.2 Sol, thinking: High").waitFor({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Sol, thinking: High").waitFor();
         } finally {
           await page.close();
         }
@@ -909,9 +902,7 @@ describe.skipIf(!asked)(
             .waitFor({ timeout: 15_000 });
           expect(trail.some((step) => step.startsWith("save"))).toBe(false);
           expect(conversations.get(id)?.ranOn).toBe(`${ASTRA.id} null`);
-          await picker(page, "GPT-6.2 Astra, thinking: Medium").waitFor({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Astra, thinking: Medium").waitFor();
         } finally {
           await page.close();
         }
@@ -947,9 +938,7 @@ describe.skipIf(!asked || !shots)(
                 `new-conversation-picked-model-${to}-${step}-${engine}-${width}-${theme}`;
               try {
                 await shoot(page, name("1-open"));
-                await picker(page, "GPT-5.5, thinking: Medium").click({
-                  timeout: 5_000,
-                });
+                await picker(page, "GPT-5.5, thinking: Medium").click();
                 await page
                   .getByRole("option", { name: "GPT-6.1 Terra" })
                   .waitFor();

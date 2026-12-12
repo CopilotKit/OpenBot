@@ -1,0 +1,115 @@
+name: Timings refresh
+
+# The shards of the suite and of the cross-browser list are cut by recorded per-file durations
+# (scripts/test-timings.json, scripts/browser-timings/<engine>.json): `bun test --shard --timings`
+# deals the files so each shard takes about as long as the others. Every run records what its files
+# took and uploads it, but the records here only changed when someone refreshed them by hand, so a
+# new file ran on Bun's median guess: on 12 December cards-fit-the-chat, 4.5 minutes long and in
+# neither record, set the length of each engine's second shard (run 48925409621).
+#
+# Every day this takes the records from main's newest passing push that ran every shard
+# (scripts/browser-timings.ts latest) and, when they changed, opens or updates one pull request with
+# them. Its checks hold the records to the budgets (scripts/browser-timings.test.ts): a file that grew
+# past what a shard may take fails there, on the refresh, rather than slowing every run unseen.
+#
+# Runs only on a schedule and by hand, on main: never on a pull request.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: timings-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh the timing records
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key, which pushes and opens the refresh. Only the jobs
+    # that open a bot's pull request name this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
+    permissions:
+      contents: read
+      # To list main's runs and download their timings.
+      actions: read
+    env:
+      BRANCH: timings/refresh
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Take the records from main's newest run that ran every shard
+        id: records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bun scripts/browser-timings.ts latest
+          if git diff --quiet -- scripts/test-timings.json scripts/browser-timings; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- scripts/test-timings.json scripts/browser-timings >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Pushed and opened with the CI App's token: a push or pull request GITHUB_TOKEN makes starts
+      # no workflow, so the refresh would sit with no checks. An App token's push starts them.
+      - id: ci-app
+        if: steps.records.outputs.changed == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the refresh pull request
+        if: steps.records.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
+          # Credentials for this one push, through gh, and no hook can run.
+          GIT_CONFIG_COUNT: "3"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: "!gh auth git-credential"
+          GIT_CONFIG_KEY_2: core.hooksPath
+          GIT_CONFIG_VALUE_2: /dev/null
+        run: |
+          set -euo pipefail
+          git switch -C "$BRANCH"
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Refresh the timing records from main's latest run" -- scripts/test-timings.json scripts/browser-timings
+          git push --force "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+          body="$RUNNER_TEMP/timings-pr.md"
+          {
+            echo "The shards are cut by these records of how long each test file takes. This takes them from main's newest passing run that ran every shard, so new and changed files are dealt by what they took rather than a guess."
+            echo
+            echo "From $RUN_URL. Every day it finds a change, it updates this pull request."
+            echo
+            echo "## Changelog"
+            echo
+            echo "none"
+          } > "$body"
+          number=$(bash scripts/gh.sh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq ".[0].number // empty")
+          if [ -n "$number" ]; then
+            bash scripts/gh.sh pr edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+          else
+            bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+              --title "Refresh the timing records" --body-file "$body"
+          fi
