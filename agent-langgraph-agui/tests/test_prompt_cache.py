@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 
 from aimock_recorded import recorded
+from model_answers import answering, any_request, in_turn, verbatim
 from src import prompt_cache
 from test_model_choice import run, run_body
 from test_progress_updates import (  # noqa: F401 (`environment` is this module's autouse fixture)
@@ -32,7 +33,19 @@ from test_progress_updates import (  # noqa: F401 (`environment` is this module'
     TOOL_URL,
     claude,
     environment,
-    sse,
+)
+
+# What an Anthropic-compatible proxy that does not know `cache_control` answers a request that
+# carries it: the Messages API's own refusal of an unknown field.
+REFUSES_CACHE_CONTROL = verbatim(
+    400,
+    {
+        "type": "error",
+        "error": {
+            "type": "invalid_request_error",
+            "message": "cache_control: Extra inputs are not permitted",
+        },
+    },
 )
 
 EPHEMERAL = {"type": "ephemeral"}
@@ -78,9 +91,11 @@ def marks(body):
 
 @pytest.mark.asyncio
 async def test_every_claude_step_marks_the_tools_the_instructions_and_the_conversation(monkeypatch):
-    with claude(monkeypatch, [FIRST_STEP, ANSWER_STEP]) as requests:
-        await run(weighing())
+    with claude(monkeypatch, [FIRST_STEP, ANSWER_STEP]) as served:
+        events = await run(weighing())
 
+    assert events[-1]["type"] == "RUN_FINISHED", events[-1]
+    requests = served.requests
     assert len(requests) == 2, "a tool step and the answer, in one run"
     for request in requests:
         body = request["body"]
@@ -93,74 +108,34 @@ async def test_every_claude_step_marks_the_tools_the_instructions_and_the_conver
 async def test_a_proxy_that_refuses_cache_control_is_asked_again_without_it_and_never_again(
     monkeypatch,
 ):
-    requests = []
-    original = httpx2.AsyncClient.send
-
-    async def proxy(client, request, **kwargs):
-        if request.url.host != "anthropic.test":
-            return await original(client, request, **kwargs)
-        body = json.loads(request.content)
-        requests.append(body)
-        if "cache_control" in json.dumps(body):
-            return httpx2.Response(
-                400,
-                json={
-                    "type": "error",
-                    "error": {
-                        "type": "invalid_request_error",
-                        "message": "cache_control: Extra inputs are not permitted",
-                    },
-                },
-                request=request,
-            )
-        return httpx2.Response(
-            200,
-            content=sse(body["model"], ANSWER_STEP, "end_turn"),
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
-
-    with claude(monkeypatch, []):
-        monkeypatch.setattr(httpx2.AsyncClient, "send", proxy)
+    # The proxy refuses the first request, the one with the marks; every later one is answered. A
+    # harness that kept sending the marks would be answered too, and the marks it sent seen below.
+    answered = {"response": ANSWER_STEP}
+    with answering(in_turn(REFUSES_CACHE_CONTROL, answered, answered)) as proxy:
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", proxy.url)
         first = await run(weighing())
         second = await run(weighing())
 
     for events in (first, second):
         assert events[-1]["type"] == "RUN_FINISHED", events[-1]
-    assert [bool(marks(body)) for body in requests] == [True, False, False]
+    assert [request["status"] for request in proxy.requests] == [400, 200, 200]
+    assert [bool(marks(request["body"])) for request in proxy.requests] == [True, False, False]
 
 
 @pytest.mark.asyncio
 async def test_openai_is_sent_no_cache_marks(monkeypatch):
-    monkeypatch.setenv("BOT_PROVIDER", "openai")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://openai.test/v1")
-    sent = []
-    original = httpx2.AsyncClient.send
+    with answering(any_request("ok")) as openai:
+        monkeypatch.setenv("BOT_PROVIDER", "openai")
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
+        monkeypatch.setenv("OPENAI_BASE_URL", f"{openai.url}/v1")
+        events = await run(weighing("gpt-5.2"))
 
-    async def openai(client, request, **kwargs):
-        if request.url.host != "openai.test":
-            return await original(client, request, **kwargs)
-        sent.append(request)
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": "gpt-5.2",
-            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
-        }
-        return httpx2.Response(
-            200,
-            content=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode(),
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
-
-    monkeypatch.setattr(httpx2.AsyncClient, "send", openai)
-    events = await run(weighing("gpt-5.2"))
     assert events[-1]["type"] == "RUN_FINISHED", events[-1]
-    assert sent, "OpenAI was asked"
-    assert all(b"cache_control" not in request.content for request in sent)
+    assert openai.requests, "OpenAI was asked"
+    for request in openai.requests:
+        assert marks(request["body"]) == []
+        # Nowhere in what OpenAI was sent, at any depth.
+        assert "cache_control" not in json.dumps(request["body"])
 
 
 @pytest.mark.asyncio
