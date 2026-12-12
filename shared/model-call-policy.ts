@@ -300,8 +300,10 @@ export type RouteId = (typeof ROUTE_IDS)[number];
 export const DEFAULT_ROUTE: RouteId = "openai-compatible";
 
 export type ContextRoom = {
-  /** How many of the newest tool results every engine keeps whole. */
+  /** How many of the newest tool results Anthropic's own clearing is told to keep (it counts uses). */
   readonly keep_recent_results: number;
+  /** How many tokens of the newest tool results every engine's room keeps whole, by size. */
+  readonly keep_recent_tokens: number;
   /** How much of an older result stays in the conversation, beside the handle to read it back. */
   readonly preview_chars: number;
   /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
@@ -313,6 +315,23 @@ export type ContextRoom = {
   /** Characters per token, only where a provider reported no usage to count by. */
   readonly chars_per_token_fallback: number;
 };
+
+/**
+ * How many input tokens one family of models takes (`windows.models` in the file), matched on the
+ * lowercased id, first match wins. Read only where a provider's listing names no window.
+ */
+export type ModelWindow = {
+  readonly model: string;
+  readonly tokens: number;
+  /** The family in `families`, or the Bedrock family in `model_families`, it answers for. */
+  readonly family: string;
+  readonly source: string;
+  /** False where the number was not read on the provider's own page: read as unknown. */
+  readonly verified?: boolean;
+};
+
+/** The fewest and the most tokens a window in the table may name. */
+const WINDOW_TOKENS_RANGE = [1_000, 100_000_000] as const;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -433,6 +452,7 @@ function readPolicy(): {
   routes: Record<RouteId, RoutePolicy>;
   families: ReadonlyArray<readonly [string, RegExp]>;
   room: ContextRoom;
+  windows: readonly ModelWindow[];
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;
@@ -533,6 +553,7 @@ function readPolicy(): {
   if (!isObject(room)) fail("context_room must be an object.");
   for (const key of [
     "keep_recent_results",
+    "keep_recent_tokens",
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",
@@ -547,14 +568,48 @@ function readPolicy(): {
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 
+  const rawWindows = file.windows;
+  if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
+    fail("windows.models must be a list.");
+  const windows: ModelWindow[] = rawWindows.models.map((entry, index) => {
+    const where = `windows.models[${index}]`;
+    if (!isObject(entry)) fail(`${where} must be an object.`);
+    requirePattern(entry.model, `${where}.model`);
+    const tokens = entry.tokens;
+    if (
+      typeof tokens !== "number" ||
+      !Number.isInteger(tokens) ||
+      tokens < WINDOW_TOKENS_RANGE[0] ||
+      tokens > WINDOW_TOKENS_RANGE[1]
+    )
+      fail(
+        `${where}.tokens must be a whole number of tokens from ${WINDOW_TOKENS_RANGE[0]} to ${WINDOW_TOKENS_RANGE[1]}.`,
+      );
+    for (const key of ["family", "source"] as const)
+      if (typeof entry[key] !== "string" || !entry[key])
+        fail(`${where}.${key} must be said.`);
+    if (entry.verified !== undefined && typeof entry.verified !== "boolean")
+      fail(`${where}.verified must be true or false.`);
+    return entry as unknown as ModelWindow;
+  });
+
   return {
     routes,
     families,
     room: room as unknown as ContextRoom,
+    windows,
   };
 }
 
-const { routes: ROUTES, families: FAMILIES, room: ROOM } = readPolicy();
+const {
+  routes: ROUTES,
+  families: FAMILIES,
+  room: ROOM,
+  windows: WINDOWS,
+} = readPolicy();
+
+/** Every model window in the table, in the order it is matched. */
+export const MODEL_WINDOWS: readonly ModelWindow[] = WINDOWS;
 
 /** Every route, its `extends` merged in. */
 export const MODEL_CALL_ROUTES: Readonly<Record<RouteId, RoutePolicy>> = ROUTES;
@@ -572,6 +627,59 @@ export function familyOf(model: string | undefined): string | undefined {
   const id = model?.trim().toLowerCase();
   if (!id) return undefined;
   return FAMILIES.find(([, pattern]) => pattern.test(id))?.[0];
+}
+
+/** The provider whose own API serves a family's models, for a call whose address names none. */
+const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  gemini: "google",
+  grok: "xai",
+  gpt: "openai",
+};
+
+/** A gateway's or SDK's `provider:` prefix on a model id (`anthropic:claude-opus-5-5`). */
+const PROVIDER_PREFIX =
+  /^(openai|anthropic|google|vertex|xai|bedrock|azure|openrouter):/;
+
+/**
+ * WHO MADE A MODEL: `anthropic`, `openai`, `google`, `xai`, by the model's family wherever it is
+ * served (Claude on Amazon Bedrock is Anthropic's, GPT behind OpenRouter is OpenAI's). Not the wire:
+ * xAI and OpenAI both speak the Responses API and never read each other's reasoning. A model of no
+ * known family is its own maker, `model:<id>`, its router path, `provider:` prefix and dotted
+ * spelling aside. Undefined where no model is named.
+ */
+export function makerOf(model: string | undefined): string | undefined {
+  const id = model?.trim().toLowerCase();
+  if (!id) return undefined;
+  const family = familyOf(id);
+  if (family) return FAMILY_PROVIDERS[family] ?? family;
+  const bare = (id.split("/").pop() ?? id)
+    .replace(PROVIDER_PREFIX, "")
+    .replace(/(\d)\.(\d)/g, "$1-$2");
+  return `model:${bare}`;
+}
+
+/**
+ * THE ONE RULE FOR REASONING ACROSS A MODEL SWITCH, for every engine, the built-in Bot and the
+ * model gateway: whether reasoning `writer` wrote (Claude's signed or redacted thinking, OpenAI's or
+ * xAI's encrypted reasoning, Gemini's thought signatures) may be sent to a run on `reader`.
+ * - Another maker: never. Claude's thinking means nothing to GPT, nor GPT's items to Claude, and
+ *   AG-UI says a value "MUST NOT" go to anything but the producer that issued it
+ *   (docs.ag-ui.com/spec/draft/events/reasoning).
+ * - The same maker, any of its models: yes. Each provider drops what the new model can't read, with
+ *   no error, and reads it again on a switch back, so the thread keeps it: Anthropic ("Switch models
+ *   and back", platform.claude.com/docs/en/build-with-claude/preserved-thinking), OpenAI ("the API
+ *   omits incompatible reasoning", developers.openai.com/api/docs/guides/reasoning), Google
+ *   ("omits incompatible thoughts", docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures).
+ *   All read 12 Dec 2026.
+ * A side whose model is unknown is never the same maker.
+ */
+export function sameMaker(
+  writer: string | undefined,
+  reader: string | undefined,
+): boolean {
+  const made = makerOf(writer);
+  return made !== undefined && made === makerOf(reader);
 }
 
 function hostOf(baseUrl: string | undefined): string | undefined {
@@ -635,6 +743,44 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
   return ROUTES[compat ?? DEFAULT_ROUTE];
 }
 
+/**
+ * OpenBot's own model gateway (`<server>/api/model-provider`: `/v1` for the OpenAI wire, `/anthropic`
+ * for Anthropic's, the xAI and Gemini sign-ins' proxy at `/v1` too). Its address names no provider:
+ * it sends each call on to the organization's connection.
+ */
+const MODEL_GATEWAY_PATH = /\/api\/model-provider(\/|$)/;
+
+/** Whether an address is OpenBot's model gateway, by its path. */
+export function onModelGateway(baseUrl: string | undefined): boolean {
+  if (!baseUrl?.trim()) return false;
+  try {
+    return MODEL_GATEWAY_PATH.test(new URL(baseUrl.trim()).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The question as the provider behind the call answers it. A call to OpenBot's model gateway is
+ * sent on to the connection's own provider, so the gateway's address says nothing of the route: the
+ * call is asked of the provider that serves the model's family (xAI for Grok, Anthropic for Claude,
+ * Google for Gemini, OpenAI for GPT), else of the provider it was saved as, with no address. Any
+ * other question is asked as it is. For what a route charges or keeps (its price cliffs), not for
+ * how a call is sent: the gateway takes that decision itself.
+ */
+export function providerBehind(
+  question: RouteQuestion,
+  gateway: boolean = onModelGateway(question.baseUrl),
+): RouteQuestion {
+  if (!gateway) return question;
+  const family = familyOf(question.model);
+  return {
+    ...(question.signIn ? { signIn: question.signIn } : {}),
+    provider: (family && FAMILY_PROVIDERS[family]) || question.provider,
+    ...(question.model ? { model: question.model } : {}),
+  };
+}
+
 function firstFor<T extends { readonly model: string }>(
   rules: ReadonlyArray<T>,
   model: string | undefined,
@@ -660,6 +806,27 @@ export function priceCliff(
   model: string | undefined,
 ): PriceCliff | undefined {
   return firstFor(route.price_cliffs, model);
+}
+
+/**
+ * The table's entry for this model: the first whose pattern matches its lowercased id, whether or
+ * not its number was verified. Undefined where none does.
+ */
+export function windowEntry(
+  model: string | undefined,
+): ModelWindow | undefined {
+  return model?.trim() ? firstFor(WINDOWS, model) : undefined;
+}
+
+/**
+ * How many input tokens this model takes, as the table says (`windows`): a Bedrock profile, a
+ * router's namespace and a Vertex path all find their model. Undefined where no entry matches, or
+ * where the one that matches was not verified on the provider's own page. Read through
+ * `contextWindowFor` (context-window.ts), which asks the provider's listing first.
+ */
+export function tableWindow(model: string | undefined): number | undefined {
+  const entry = windowEntry(model);
+  return entry && entry.verified !== false ? entry.tokens : undefined;
 }
 
 /** How this model's family is called on a route that serves many vendors, if the route says. */

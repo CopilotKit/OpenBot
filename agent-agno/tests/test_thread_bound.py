@@ -194,6 +194,46 @@ def test_the_budget_is_half_the_models_window_and_never_more_than_the_cap():
     assert replay_budget("openai/qwen/qwen3-8b") == REPLAY_BUDGET_TOKENS
 
 
+def test_a_model_litellm_has_no_window_for_replays_half_its_real_window(monkeypatch):
+    """gpt-oss on Bedrock's OpenAI-compatible address ('openai/openai.gpt-oss-120b-1:0') is a model
+    litellm has no entry for, so a run replayed 100,000 tokens into a 128,000 window. The shared
+    table (`windows` in shared/model-call-policy.json) knows it, so half of it is replayed."""
+    from src.conversation import replay_budget
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1")
+    assert replay_budget("openai/openai.gpt-oss-120b-1:0") == 64_000
+
+
+GATEWAY = "http://openbot.internal:3000/api/model-provider"
+
+
+def test_a_grok_or_haiku_5_5_run_replays_a_step_below_its_price_cliff(monkeypatch):
+    """Past a prompt size xAI bills every token of a Grok 4 request higher (200,000), and Anthropic
+    every token of a Claude Haiku 5.5 one (100,000): the replay stays a step below, on a key at the
+    provider's own address and through OpenBot's gateway, whose address names no provider. The
+    cliffs are read from the provider table, so one that moves moves what this expects."""
+    from context_window import WINDOW_RESERVE_TOKENS
+    from model_call_policy import price_cliff, route_policy
+    from src.conversation import replay_budget
+
+    grok = price_cliff(route_policy("xai-api"), "grok-4.3")["above_input_tokens"]
+    haiku = price_cliff(route_policy("anthropic-api"), "claude-haiku-5-5")["above_input_tokens"]
+    runs = [
+        ("xai/grok-4.3", {}, grok),
+        ("openai/grok-4.3", {"OPENAI_BASE_URL": "https://api.x.ai/v1"}, grok),
+        ("openai/grok-4.3", {"OPENAI_BASE_URL": f"{GATEWAY}/v1"}, grok),
+        ("anthropic/claude-haiku-5-5", {}, haiku),
+        ("anthropic/claude-haiku-5-5", {"ANTHROPIC_BASE_URL": f"{GATEWAY}/anthropic"}, haiku),
+    ]
+    for model_id, env, cliff in runs:
+        for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        budget = replay_budget(model_id)
+        assert budget + WINDOW_RESERVE_TOKENS <= cliff, (model_id, env, budget)
+
+
 def test_the_store_keeps_no_finished_run(monkeypatch):
     """A run that finished is never read back, and each one now carries the whole thread."""
     first = conversation(run_id="run-1")

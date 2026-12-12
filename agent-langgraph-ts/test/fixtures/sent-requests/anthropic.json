@@ -63,17 +63,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -188,17 +193,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -340,17 +350,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -533,17 +548,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -754,17 +774,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1001,17 +1026,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1275,17 +1305,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1576,17 +1611,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },
@@ -1885,17 +1925,22 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 100000
+              "value": 150000
             },
             "keep": {
               "type": "tool_uses",
-              "value": 10
+              "value": 4
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 60000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": [
+              "search_tools",
+              "run_subagent",
+              "message_bot",
+              "ask_person"
+            ]
           }
         ]
       },

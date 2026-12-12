@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
+import makers from "../fixtures/model-makers.json";
 import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
@@ -15,6 +16,7 @@ import {
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
+  makerOf,
   marksApply,
   minCacheableTokens,
   modelFamily,
@@ -22,6 +24,7 @@ import {
   refusalInAnswer,
   refusalInError,
   routeFor,
+  sameMaker,
   withoutCarriedReasoning,
 } from "../model-call-policy";
 
@@ -318,6 +321,26 @@ describe("the model family behind an address", () => {
   });
 });
 
+/*
+ * REASONING ACROSS A MODEL SWITCH (fixtures/model-makers.json, which the Python twin is held to as
+ * well): never to another maker, always within one, by the maker and never the wire.
+ */
+describe("whose reasoning a run on another model is sent", () => {
+  test("each model id, however it is served, names its maker", () => {
+    for (const [model, maker] of Object.entries(makers.makers))
+      expect([model, makerOf(model)]).toEqual([model, maker]);
+    expect(makerOf("")).toBeUndefined();
+    expect(makerOf(undefined)).toBeUndefined();
+  });
+
+  test.each(makers.switches.map((one) => [one.why, one] as const))(
+    "%s",
+    (_why, one) => {
+      expect(sameMaker(one.from, one.to)).toBe(one.sent);
+    },
+  );
+});
+
 describe("a wrong file stops the process at startup with the key it got wrong", () => {
   type EditableRoute = {
     extends?: string;
@@ -411,6 +434,24 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     expect(said).toContain(
       "routes.openai-api.refusals.errors[0].retry must list",
     );
+  });
+
+  test("a window that is no number of tokens, or cites nothing", () => {
+    type Windows = { windows: { models: Record<string, unknown>[] } };
+    const tokens = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) first.tokens = 922.5;
+    });
+    expect(tokens.code).not.toBe(0);
+    expect(tokens.said).toContain(
+      "windows.models[0].tokens must be a whole number of tokens",
+    );
+    const source = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) delete first.source;
+    });
+    expect(source.code).not.toBe(0);
+    expect(source.said).toContain("windows.models[0].source must be said");
   });
 
   test("a host pattern that is not one", () => {
