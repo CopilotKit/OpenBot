@@ -9,6 +9,7 @@ import {
   routeCalendar,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The setup window's move to OpenBot Cloud: each of its screens at the window's size, and the move
@@ -437,9 +438,9 @@ describe.concurrent.skipIf(!asked)(
             if (sheet) sheet.scrollTop = 0;
           });
           await page.waitForTimeout(600);
-          const keep = await page
-            .getByRole("button", { name: "Keep OpenBot on this computer" })
-            .boundingBox();
+          const keep = await steadyBox(
+            page.getByRole("button", { name: "Keep OpenBot on this computer" }),
+          );
           expect(keep).not.toBeNull();
           if (!keep) return;
           expect(keep.y + keep.height).toBeLessThanOrEqual(height);
