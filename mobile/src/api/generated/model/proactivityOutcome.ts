@@ -25,4 +25,9 @@ export interface ProactivityOutcome {
    * @nullable
    */
   why: string | null;
+  /**
+   * While the look is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list, and its state reads running. Null otherwise, and absent from a server that predates it.
+   * @nullable
+   */
+  pausedRunId?: string | null;
 }
