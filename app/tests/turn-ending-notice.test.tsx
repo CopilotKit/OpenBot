@@ -838,7 +838,11 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       endUnheard = true;
       const user = userEvent.setup({ document: view.container.ownerDocument });
       await user.click(
-        await view.findByRole("button", { name: "Stop the Bot" }, { timeout: 10_000 }),
+        await view.findByRole(
+          "button",
+          { name: "Stop the Bot" },
+          { timeout: 10_000 },
+        ),
       );
       answerJoin();
       live?.end();
