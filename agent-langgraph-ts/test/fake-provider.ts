@@ -1,25 +1,24 @@
 /**
- * A model provider on 127.0.0.1 that speaks each provider's real streaming wire format, records
- * every request body, and answers what a test scripts.
+ * The model provider these tests run the engine against: aimock (`@copilotkit/aimock`,
+ * CopilotKit's), on 127.0.0.1, speaking each provider's real wire: OpenAI Chat Completions and
+ * Responses, Anthropic Messages (also behind a gateway's prefix), and Gemini. aimock writes every
+ * stream, checks what comes back as the real APIs do (a thinking block it never signed, or one sent
+ * back changed, is refused in Anthropic's words), and keeps a journal of every request as the
+ * engine sent it. Nothing here writes a provider's wire format.
  *
- * The formats follow shared/harness_contract.py's `fake_provider` (which the Python harnesses are
- * tested against) and the providers' own documentation, with tool calls added:
- *  - OpenAI Chat Completions: `chat.completion.chunk` SSE, a call's id and name in its first delta
- *    and its arguments in later ones, `data: [DONE]`.
- *  - OpenAI Responses: `response.*` SSE events, a `function_call` output item.
- *  - Anthropic Messages: `message_start` ... `message_stop`, `tool_use` blocks with `input_json_delta`.
- *  - Gemini: `:streamGenerateContent?alt=sse`, `functionCall` parts.
- * An error answer is the status and the provider's own error body. A Gemini model, on either of
- * Google's wires, is held to Gemini's thought-signature rule and to the models Google has retired,
- * and refused as Google refuses (`geminiRefusal`).
+ * A test scripts what the model answers (`Responder`), as before: words, calls, Claude's signed
+ * thinking, a stop reason, a connection reset part way, a provider's error answer, or an error part
+ * way through a stream. Each answer becomes an aimock fixture response; a Gemini model Google has
+ * retired (as shared/model-lock.json records it) is refused as Google refuses it.
  */
 import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from "node:http";
-import type { AddressInfo } from "node:net";
+  type ContentWithToolCallsResponse,
+  type FixtureResponse,
+  type JournalEntry,
+  LLMock,
+  type SentRequest,
+} from "@copilotkit/aimock";
+import { MODEL_LOCK } from "../../shared/model-lock.ts";
 
 export type Call = {
   id: string;
@@ -41,796 +40,381 @@ export type Turn =
       stop?: string;
       thinking?: Thinking[];
       /**
-       * The connection is reset part way (a TCP RST, so the engine's fetch reads `ECONNRESET`, as on
-       * OpenBot Cloud when a provider's stream broke under a call): the stream is sent up to and
-       * including the first frame that carries a call's arguments, or half its frames where there
-       * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
+       * The connection is dropped part way, as on OpenBot Cloud when a provider's stream broke under
+       * a call: the stream is sent up to and including the first frame that carries a call's
+       * arguments (or the answer's first words, where there is no call), and then the socket is
+       * destroyed. Nothing after it, not even the stream's end.
        */
       cut?: true;
     }
-  /** An error answer, with the headers the provider sends beside it (`retry-after`). */
+  /** An error answer: the provider's own status, body and headers (`retry-after`). */
   | { status: number; body: unknown; headers?: Record<string, string> }
   /**
    * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
-   * as its own wire sends one part way (`streamedError`).
+   * as its own wire sends one part way.
    */
   | { streamError: unknown; text?: string };
 export type Recorded = {
+  /** The request path as it arrived, query included. */
   path: string;
-  headers: IncomingMessage["headers"];
+  headers: Record<string, string | undefined>;
+  /** The request body exactly as the engine sent it (aimock's journal `requestBody`). */
   body: Record<string, unknown>;
-  /** The request body byte for byte, as it came off the wire. */
-  raw: string;
-  /** Gemini's refusal of the request, where the thought-signature rule refused it. */
-  refused?: unknown;
+  /** The request body's text, byte for byte, where aimock reached the fixtures with it. */
+  raw?: string;
+  /** Set when aimock refused the request itself (a status of 400 or more and no fixture answered). */
+  refused?: { status: number };
 };
 export type Responder = (request: Recorded, index: number) => Turn;
 
 export type FakeProvider = {
   base: string;
-  requests: Recorded[];
+  /** Every request aimock received, in order, as its journal holds it. */
+  readonly requests: Recorded[];
   close: () => Promise<void>;
 };
 
-/** Where a cut stream stops: after the first frame with a call's arguments in it. */
-const ARGUMENTS_FRAME =
-  /function_call_arguments\.delta|input_json_delta|"arguments":"(?!")/;
+type Wire = "openai-chat" | "openai-responses" | "anthropic" | "gemini";
 
-function sse(response: ServerResponse, frames: string[], cut?: true) {
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-  });
-  if (cut) {
-    const at = frames.findIndex((frame) => ARGUMENTS_FRAME.test(frame));
-    const sent = frames.slice(
-      0,
-      at >= 0 ? at + 1 : Math.ceil(frames.length / 2),
-    );
-    for (const frame of sent) response.write(frame);
-    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
-    setTimeout(() => response.socket?.resetAndDestroy(), 50);
-    return;
-  }
-  for (const frame of frames) response.write(frame);
-  response.end();
+/** The wire aimock answered a request on, by the end of its path, for the raw answers it frames. */
+const WIRES: [RegExp, Wire][] = [
+  [/\/v1\/messages$/, "anthropic"],
+  [/\/responses$/, "openai-responses"],
+  [/\/chat\/completions$/, "openai-chat"],
+  [/:(stream)?generateContent$/i, "gemini"],
+];
+
+function wireOf(path: string): Wire | undefined {
+  const pathname = path.split("?")[0] ?? "";
+  return WIRES.find(([end]) => end.test(pathname))?.[1];
 }
 
-const data = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
-const named = (name: string, value: unknown) =>
-  `event: ${name}\ndata: ${JSON.stringify(value)}\n\n`;
+/** The model a request names: in its body, or in a Gemini path. */
+function modelOf(sent: SentRequest): string {
+  const native = /\/models\/([^/:]+):/.exec(sent.path);
+  if (native) return native[1] ?? "";
+  return String((sent.body as { model?: unknown }).model ?? "");
+}
 
-function chatCompletions(
-  response: ServerResponse,
-  body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: true },
-) {
-  const model = String(body.model ?? "model");
-  const base = {
-    id: "chatcmpl-fake",
-    object: "chat.completion.chunk",
-    created: 0,
-    model,
-  };
-  const frames: string[] = [];
-  frames.push(
-    data({
-      ...base,
-      choices: [
-        {
-          index: 0,
-          delta: { role: "assistant", content: "" },
-          finish_reason: null,
-        },
-      ],
-    }),
-  );
-  if (turn.text) {
-    for (const piece of turn.text.match(/.{1,8}/gs) ?? []) {
-      frames.push(
-        data({
-          ...base,
-          choices: [
-            { index: 0, delta: { content: piece }, finish_reason: null },
-          ],
-        }),
-      );
-    }
-  }
-  const calls = turn.calls ?? [];
-  // Every call's head first, then their arguments interleaved: the parallel shape that broke one
-  // tool slot in the Python integration.
-  for (const [index, call] of calls.entries()) {
-    frames.push(
-      data({
-        ...base,
-        choices: [
-          {
-            index: 0,
-            delta: {
-              tool_calls: [
-                {
-                  index,
-                  id: call.id,
-                  type: "function",
-                  function: { name: call.name, arguments: "" },
-                  // Gemini's OpenAI-compatible API: the thought signature on the call's delta.
-                  ...(call.signature
-                    ? {
-                        extra_content: {
-                          google: { thought_signature: call.signature },
-                        },
-                      }
-                    : {}),
-                },
-              ],
-            },
-            finish_reason: null,
-          },
-        ],
-      }),
-    );
-  }
-  const pieces = calls.map(
-    (call) => JSON.stringify(call.args).match(/.{1,5}/gs) ?? [],
-  );
-  for (
-    let round = 0;
-    round < Math.max(0, ...pieces.map((p) => p.length));
-    round += 1
-  ) {
-    for (const [index, parts] of pieces.entries()) {
-      if (parts[round] !== undefined)
-        frames.push(
-          data({
-            ...base,
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    { index, function: { arguments: parts[round] } },
-                  ],
-                },
-                finish_reason: null,
-              },
-            ],
-          }),
+/**
+ * The Gemini models Google refuses as retired or closed to new users, with its words, from the
+ * model lock: the daily check records what Google answered (`Error code: 404 - ...`).
+ */
+function retiredGemini(): Map<string, string> {
+  const retired = new Map<string, string>();
+  for (const engine of Object.values(MODEL_LOCK.engines))
+    for (const [id, said] of Object.entries(
+      engine.providers.google?.refused ?? {},
+    )) {
+      if (retired.has(id) || !/no longer available/i.test(said)) continue;
+      const words =
+        /This model models\/[^\s]+ is no longer available[^"]*?\(https:[^)]+\)\./.exec(
+          said,
         );
+      retired.set(
+        id,
+        words?.[0] ?? `This model models/${id} is no longer available.`,
+      );
     }
-  }
-  frames.push(
-    data({
-      ...base,
-      choices: [
-        {
-          index: 0,
-          delta: {},
-          finish_reason: calls.length ? "tool_calls" : "stop",
-        },
-      ],
-    }),
-  );
-  frames.push(
-    data({
-      ...base,
-      choices: [],
-      usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
-    }),
-  );
-  frames.push("data: [DONE]\n\n");
-  sse(response, frames, turn.cut);
+  return retired;
 }
 
-function responses(
-  response: ServerResponse,
-  body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: true },
-) {
-  const model = String(body.model ?? "model");
-  const output: Record<string, unknown>[] = [];
-  const events: Record<string, unknown>[] = [];
-  const shell = {
-    id: "resp_fake",
-    object: "response",
-    created_at: 0,
-    model,
-    parallel_tool_calls: true,
-    tool_choice: "auto",
-    tools: [],
-  };
-  events.push({
-    type: "response.created",
-    response: { ...shell, status: "in_progress", output: [] },
-  });
-  if (turn.text) {
-    const item = {
-      id: "msg_fake",
-      type: "message",
-      role: "assistant",
-      status: "completed",
-      content: [{ type: "output_text", text: turn.text, annotations: [] }],
-    };
-    const index = output.length;
-    events.push({
-      type: "response.output_item.added",
-      output_index: index,
-      item: { ...item, status: "in_progress", content: [] },
-    });
-    events.push({
-      type: "response.content_part.added",
-      output_index: index,
-      item_id: "msg_fake",
-      content_index: 0,
-      part: { type: "output_text", text: "", annotations: [] },
-    });
-    events.push({
-      type: "response.output_text.delta",
-      output_index: index,
-      item_id: "msg_fake",
-      content_index: 0,
-      delta: turn.text,
-    });
-    events.push({
-      type: "response.output_text.done",
-      output_index: index,
-      item_id: "msg_fake",
-      content_index: 0,
-      text: turn.text,
-    });
-    events.push({
-      type: "response.output_item.done",
-      output_index: index,
-      item,
-    });
-    output.push(item);
+const RETIRED = retiredGemini();
+
+/** How the wire's stream opens before the answer's words, and the frames each part takes. */
+function cutAfter(wire: Wire, turn: { text?: string; calls?: Call[] }): number {
+  const text = turn.text ? 1 : 0;
+  const calls = turn.calls?.length ? 1 : 0;
+  // aimock's frames with the answer in one piece each (chunkSize past any answer here): a call's
+  // head, then its arguments. Cut after the first frame with a call's arguments, or else after the
+  // first words.
+  switch (wire) {
+    case "openai-chat":
+      // role, [words], [call head, call arguments]
+      return 1 + text + 2 * calls || 2;
+    case "openai-responses":
+      // created, in_progress, [message added, part added, words delta, ...], [call added, arguments]
+      return calls ? 2 + (text ? 6 : 0) + 2 : 5;
+    case "anthropic":
+      // message_start, [text start, words, text stop], [tool_use start, arguments]
+      return calls ? 1 + (text ? 3 : 0) + 2 : 3;
+    case "gemini":
+      // [words], [the calls, whole]
+      return text + calls || 1;
   }
-  for (const call of turn.calls ?? []) {
-    const index = output.length;
-    const id = `fc_${call.id}`;
-    const args = JSON.stringify(call.args);
-    const item = {
-      id,
-      type: "function_call",
-      status: "completed",
-      call_id: call.id,
-      name: call.name,
-      arguments: args,
-    };
-    events.push({
-      type: "response.output_item.added",
-      output_index: index,
-      item: { ...item, status: "in_progress", arguments: "" },
-    });
-    events.push({
-      type: "response.function_call_arguments.delta",
-      output_index: index,
-      item_id: id,
-      delta: args,
-    });
-    events.push({
-      type: "response.function_call_arguments.done",
-      output_index: index,
-      item_id: id,
-      arguments: args,
-    });
-    events.push({
-      type: "response.output_item.done",
-      output_index: index,
-      item,
-    });
-    output.push(item);
-  }
-  events.push({
-    type: "response.completed",
-    response: {
-      ...shell,
-      status: "completed",
-      output,
-      usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
-    },
-  });
-  sse(
-    response,
-    events.map((event, index) =>
-      named(String(event.type), { ...event, sequence_number: index }),
-    ),
-    turn.cut,
-  );
 }
 
-function anthropic(
-  response: ServerResponse,
-  body: Record<string, unknown>,
-  turn: {
-    text?: string;
-    calls?: Call[];
-    stop?: string;
-    thinking?: Thinking[];
-    cut?: true;
-  },
-) {
-  const message = {
-    id: "msg_fake",
-    type: "message",
-    role: "assistant",
-    model: String(body.model ?? "claude"),
-    stop_sequence: null,
-  };
-  const frames: string[] = [];
-  frames.push(
-    named("message_start", {
-      type: "message_start",
-      message: {
-        ...message,
-        content: [],
-        stop_reason: null,
-        usage: { input_tokens: 3, output_tokens: 0 },
+function calls(turn: { calls?: Call[] }) {
+  return (turn.calls ?? []).map((call) => ({
+    id: call.id,
+    name: call.name,
+    arguments: JSON.stringify(call.args),
+    ...(call.signature ? { thoughtSignature: call.signature } : {}),
+  }));
+}
+
+/** A scripted answer as aimock serves it on `wire`. */
+function served(turn: Turn, wire: Wire): FixtureResponse {
+  if ("status" in turn)
+    return {
+      raw: {
+        wire,
+        status: turn.status,
+        json: turn.body,
+        ...(turn.headers ? { headers: turn.headers } : {}),
       },
-    }),
-  );
-  let index = 0;
-  // As Anthropic streams a thinking block: opened empty, its text as `thinking_delta` (one empty
-  // delta for a block with none), then its `signature_delta`.
-  for (const block of turn.thinking ?? []) {
-    frames.push(
-      named("content_block_start", {
-        type: "content_block_start",
-        index,
-        content_block: { type: "thinking", thinking: "", signature: "" },
-      }),
-    );
-    for (const piece of block.thinking.match(/.{1,12}/gs) ?? [""])
-      frames.push(
-        named("content_block_delta", {
-          type: "content_block_delta",
-          index,
-          delta: { type: "thinking_delta", thinking: piece },
-        }),
-      );
-    frames.push(
-      named("content_block_delta", {
-        type: "content_block_delta",
-        index,
-        delta: { type: "signature_delta", signature: block.signature },
-      }),
-    );
-    frames.push(
-      named("content_block_stop", { type: "content_block_stop", index }),
-    );
-    index += 1;
-  }
-  if (turn.text) {
-    frames.push(
-      named("content_block_start", {
-        type: "content_block_start",
-        index,
-        content_block: { type: "text", text: "" },
-      }),
-    );
-    for (const piece of turn.text.match(/.{1,8}/gs) ?? [])
-      frames.push(
-        named("content_block_delta", {
-          type: "content_block_delta",
-          index,
-          delta: { type: "text_delta", text: piece },
-        }),
-      );
-    frames.push(
-      named("content_block_stop", { type: "content_block_stop", index }),
-    );
-    index += 1;
-  }
-  for (const call of turn.calls ?? []) {
-    frames.push(
-      named("content_block_start", {
-        type: "content_block_start",
-        index,
-        content_block: {
-          type: "tool_use",
-          id: call.id,
-          name: call.name,
-          input: {},
-        },
-      }),
-    );
-    for (const piece of JSON.stringify(call.args).match(/.{1,6}/gs) ?? [])
-      frames.push(
-        named("content_block_delta", {
-          type: "content_block_delta",
-          index,
-          delta: { type: "input_json_delta", partial_json: piece },
-        }),
-      );
-    frames.push(
-      named("content_block_stop", { type: "content_block_stop", index }),
-    );
-    index += 1;
-  }
-  const stop = turn.stop ?? (turn.calls?.length ? "tool_use" : "end_turn");
-  frames.push(
-    named("message_delta", {
-      type: "message_delta",
-      delta: { stop_reason: stop, stop_sequence: null },
-      usage: { output_tokens: 2 },
-    }),
-  );
-  frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames, turn.cut);
-}
-
-function gemini(
-  response: ServerResponse,
-  turn: { text?: string; calls?: Call[]; stop?: string; cut?: true },
-) {
-  const frames: string[] = [];
-  if (turn.text) {
-    for (const piece of turn.text.match(/.{1,8}/gs) ?? [])
-      frames.push(
-        data({
-          candidates: [
-            { content: { role: "model", parts: [{ text: piece }] }, index: 0 },
-          ],
-          modelVersion: "gemini-fake",
-        }),
-      );
-  }
-  if (turn.calls?.length) {
-    frames.push(
-      data({
-        candidates: [
-          {
-            content: {
-              role: "model",
-              // Gemini 2.5 sends no call id; Gemini 3 sends one. Both may carry a thought signature,
-              // which must come back with the call on the next request.
-              parts: turn.calls.map((call) => ({
-                functionCall: {
-                  ...(call.id ? { id: call.id } : {}),
-                  name: call.name,
-                  args: call.args,
-                },
-                ...(call.signature ? { thoughtSignature: call.signature } : {}),
-              })),
-            },
-            index: 0,
-          },
-        ],
-        modelVersion: "gemini-fake",
-      }),
-    );
-  }
-  frames.push(
-    data({
-      candidates: [
-        {
-          content: { role: "model", parts: [{ text: "" }] },
-          finishReason: turn.stop ?? "STOP",
-          index: 0,
-        },
-      ],
-      usageMetadata: {
-        promptTokenCount: 3,
-        candidatesTokenCount: 2,
-        totalTokenCount: 5,
-      },
-      modelVersion: "gemini-fake",
-    }),
-  );
-  sse(response, frames, turn.cut);
+    };
+  if ("streamError" in turn) return streamedError(turn, wire);
+  // Claude's thinking blocks: every one but the last ahead of the answer's own, which is last.
+  const thinking = turn.thinking ?? [];
+  const last = thinking.at(-1);
+  const response: ContentWithToolCallsResponse = {
+    ...(turn.text !== undefined || !turn.calls?.length
+      ? { content: turn.text ?? "" }
+      : {}),
+    ...(turn.calls?.length ? { toolCalls: calls(turn) } : {}),
+    ...(thinking.length > 1 ? { thinkingBlocks: thinking.slice(0, -1) } : {}),
+    ...(last
+      ? { reasoning: last.thinking, reasoningSignature: last.signature }
+      : {}),
+    ...(turn.stop ? { finishReason: turn.stop } : {}),
+  };
+  return response as FixtureResponse;
 }
 
 /**
  * A stream that began with a 200 and then failed, with the provider's error as each wire sends it
- * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}` and the Responses
- * API's `event: error`. `streamError` is the frame's payload as the provider sends it.
+ * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}`, the Responses API's
+ * `event: error`. Served as aimock's raw events, which aimock frames for the wire. Gemini's
+ * `data: {"error":…}` part way is not sent: @langchain/google reads it as an empty chunk and the
+ * run finishes, as the AI SDK's Google provider does, so there is no refusal to read.
  */
 function streamedError(
-  response: ServerResponse,
-  path: string,
-  body: Record<string, unknown>,
   turn: { streamError: unknown; text?: string },
-) {
-  const model = String(body.model ?? "model");
-  const frames: string[] = [];
-  if (path.endsWith("/messages")) {
-    frames.push(
-      named("message_start", {
-        type: "message_start",
-        message: {
-          id: "msg_fake",
-          type: "message",
-          role: "assistant",
-          model,
-          stop_sequence: null,
-          content: [],
-          stop_reason: null,
-          usage: { input_tokens: 3, output_tokens: 0 },
-        },
-      }),
-    );
-    if (turn.text) {
-      frames.push(
-        named("content_block_start", {
-          type: "content_block_start",
-          index: 0,
-          content_block: { type: "text", text: "" },
-        }),
-        named("content_block_delta", {
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "text_delta", text: turn.text },
-        }),
-      );
-    }
-    frames.push(named("error", turn.streamError));
-  } else if (path.endsWith("/chat/completions")) {
+  wire: Wire,
+): FixtureResponse {
+  const error = turn.streamError as Record<string, unknown>;
+  if (wire === "anthropic")
+    return {
+      raw: {
+        wire,
+        events: [
+          {
+            type: "message_start",
+            message: {
+              id: "msg_stream_error",
+              type: "message",
+              role: "assistant",
+              model: "claude",
+              content: [],
+              stop_reason: null,
+              stop_sequence: null,
+              usage: { input_tokens: 3, output_tokens: 0 },
+            },
+          },
+          ...(turn.text
+            ? [
+                {
+                  type: "content_block_start",
+                  index: 0,
+                  content_block: { type: "text", text: "" },
+                },
+                {
+                  type: "content_block_delta",
+                  index: 0,
+                  delta: { type: "text_delta", text: turn.text },
+                },
+              ]
+            : []),
+          { type: "error", ...error },
+        ],
+      },
+    };
+  if (wire === "openai-chat") {
     const chunk = (delta: Record<string, unknown>) => ({
-      id: "chatcmpl-fake",
+      id: "chatcmpl-stream-error",
       object: "chat.completion.chunk",
       created: 0,
-      model,
+      model: "model",
       choices: [{ index: 0, delta, finish_reason: null }],
     });
-    frames.push(data(chunk({ role: "assistant", content: "" })));
-    if (turn.text) frames.push(data(chunk({ content: turn.text })));
-    frames.push(data(turn.streamError));
-  } else if (path.endsWith("/responses")) {
-    frames.push(
-      named("response.created", {
-        type: "response.created",
-        sequence_number: 0,
-        response: {
-          id: "resp_fake",
-          object: "response",
-          created_at: 0,
-          model,
-          status: "in_progress",
-          output: [],
-        },
-      }),
-      named("error", turn.streamError),
-    );
-  } else {
-    /*
-     * Gemini's `data: {"error":…}` part way is not sent here: @langchain/google reads it as an empty
-     * chunk and the run finishes, as the AI SDK's Google provider does for a built-in Bot. Neither
-     * throws it, so there is no refusal to read.
-     */
-    throw new Error(`no streamed error for ${path}`);
+    return {
+      raw: {
+        wire,
+        done: false,
+        events: [
+          chunk({ role: "assistant", content: "" }),
+          ...(turn.text ? [chunk({ content: turn.text })] : []),
+          error,
+        ],
+      },
+    };
   }
-  sse(response, frames);
+  if (wire === "openai-responses")
+    return {
+      raw: {
+        wire,
+        events: [
+          {
+            type: "response.created",
+            sequence_number: 0,
+            response: {
+              id: "resp_stream_error",
+              object: "response",
+              created_at: 0,
+              model: "model",
+              status: "in_progress",
+              output: [],
+            },
+          },
+          { type: "error", ...error },
+        ],
+      },
+    };
+  throw new Error(`no streamed error on ${wire}`);
 }
 
-/*
- * GEMINI'S THOUGHT-SIGNATURE RULE, as the real API enforces it on Gemini 3 and later
- * (https://ai.google.dev/gemini-api/docs/thought-signatures), on both of Google's wires:
- *  - The current turn is everything after the latest user message with text in it (a function
- *    response is not one). Earlier turns are not checked.
- *  - The first function call of each model step in the current turn must carry the signature
- *    Gemini gave it: natively the part's `thoughtSignature`, on the OpenAI-compatible API the tool
- *    call's `extra_content.google.thought_signature`. Missing: 400, in Google's words. One Gemini
- *    never gave: 400. Google's two documented placeholders for calls it did not make pass.
- *  - Gemini 1 and 2 check nothing.
- * The error body is Google's as its OpenAI-compatible API sends it: a JSON array of one error.
- */
-const GEMINI_PLACEHOLDERS = new Set([
-  "skip_thought_signature_validator",
-  "context_engineering_is_the_way_to_go",
-]);
-
-function checksSignatures(model: string): boolean {
-  return (
-    /^(models\/)?gemini-/i.test(model) && !/gemini-[12](\.|-)/i.test(model)
-  );
-}
-
-export type Issued = { byId: Map<string, string>; all: Set<string> };
-
-const googleError = (message: string) => [
-  { error: { code: 400, message, status: "INVALID_ARGUMENT" } },
-];
-
-function missing(name: string, position: number) {
-  return googleError(
-    `Function call is missing a thought_signature in functionCall parts. This is required for tools to work correctly, and missing thought_signature may lead to degraded model performance. Additional data, function call \`default_api:${name}\` , position ${position}. Please refer to https://aistudio.google.com/docs/thought-signatures for more details.`,
-  );
-}
-
-const INVALID = googleError("Thought signature is not valid.");
-
-/** One step's first call, as either wire sends it back. */
-type Step = {
-  position: number;
-  name: string;
-  id?: string;
-  signature?: string;
-};
-
-function checkSteps(steps: Step[], issued: Issued): unknown | undefined {
-  for (const step of steps) {
-    if (!step.signature) return missing(step.name, step.position);
-    if (GEMINI_PLACEHOLDERS.has(step.signature)) continue;
-    const given = step.id ? issued.byId.get(step.id) : undefined;
-    if (given ? given !== step.signature : !issued.all.has(step.signature))
-      return INVALID;
-  }
-  return undefined;
-}
-
-/** The OpenAI-compatible request's current-turn steps. */
-function chatSteps(body: Record<string, unknown>): Step[] {
-  const contents = ((body.messages ?? []) as Record<string, unknown>[]).filter(
-    (message) => message.role !== "system" && message.role !== "developer",
-  );
-  const start = contents.findLastIndex((message) => message.role === "user");
-  const steps: Step[] = [];
-  for (const [position, message] of contents.entries()) {
-    if (position <= start || message.role !== "assistant") continue;
-    const first = (
-      message.tool_calls as
-        | {
-            id?: string;
-            function?: { name?: string };
-            extra_content?: { google?: { thought_signature?: string } };
-          }[]
-        | undefined
-    )?.[0];
-    if (!first) continue;
-    steps.push({
-      position,
-      name: String(first.function?.name ?? ""),
-      id: first.id,
-      signature: first.extra_content?.google?.thought_signature,
-    });
-  }
-  return steps;
-}
-
-/** The native request's current-turn steps. */
-function nativeSteps(body: Record<string, unknown>): Step[] {
-  const contents = (body.contents ?? []) as {
-    role?: string;
-    parts?: Record<string, unknown>[];
-  }[];
-  const start = contents.findLastIndex(
-    (content) =>
-      content.role === "user" &&
-      (content.parts ?? []).some(
-        (part) => typeof part.text === "string" && part.text,
-      ),
-  );
-  const steps: Step[] = [];
-  for (const [position, content] of contents.entries()) {
-    if (position <= start || content.role !== "model") continue;
-    const first = (content.parts ?? []).find((part) => "functionCall" in part);
-    if (!first) continue;
-    const call = first.functionCall as { id?: string; name?: string };
-    steps.push({
-      position,
-      name: String(call.name ?? ""),
-      id: call.id,
-      signature:
-        typeof first.thoughtSignature === "string"
-          ? first.thoughtSignature
-          : undefined,
-    });
-  }
-  return steps;
-}
+type Truncated = { __aimock_truncated: true; originalByteSize: number };
+const truncated = (value: unknown): value is Truncated =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as Truncated).__aimock_truncated === true;
 
 /**
- * Models Google no longer serves to new keys, with how it words the 404 and the model it names
- * instead, as both wires send it (seen live on 2026-11-27 and again on 2026-12-10: "This model
- * models/gemini-2.5-flash is no longer available to new users", and for a model shut down for
- * everyone, "This model models/gemini-2.0-flash is no longer available").
+ * aimock's journal, each entry as the test reads it. The journal keeps a body over 64 KB as a
+ * marker, so each entry is paired with the request the fixtures saw, which is whole: the same body
+ * object, or for a marked one the next request of the size it names. A request aimock refused
+ * before any fixture saw it (a thinking block or thought signature it never issued) keeps the
+ * journal's own copy, its credentials masked. `refused` marks an error the provider answered that
+ * the test did not script: aimock's own refusal, or Google's for a retired model.
  */
-const RETIRED_GEMINI = new Map<string, { to: string; forNewUsers: boolean }>([
-  ["gemini-2.5-flash", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
-  ["gemini-2.5-flash-lite", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
-  ["gemini-2.5-pro", { to: "gemini-3.8-flash", forNewUsers: true }],
-  ["gemini-2.0-flash", { to: "gemini-3.8-flash", forNewUsers: false }],
-  [
-    "gemini-3-pro-preview",
-    { to: "gemini-3.1-pro-preview", forNewUsers: false },
-  ],
-]);
-
-function retired(model: string, wire: "chat" | "native") {
-  const { to, forNewUsers } = RETIRED_GEMINI.get(model) ?? {
-    to: "gemini-3.8-flash",
-    forNewUsers: true,
-  };
-  const error = {
-    error: {
-      code: 404,
-      message: `This model models/${model} is no longer available${forNewUsers ? " to new users" : ""}. Please update your code to use models/${to} for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).`,
-      status: "NOT_FOUND",
-    },
-  };
-  return { status: 404, body: wire === "chat" ? [error] : error };
-}
-
-/** Gemini's refusal of this request, or undefined where Gemini would take it. */
-function geminiRefusal(
-  recorded: Recorded,
-  issued: Issued,
-): { status: number; body: unknown } | undefined {
-  const path = recorded.path;
-  const refusedBy = (body: unknown) =>
-    body === undefined ? undefined : { status: 400, body };
-  if (path.endsWith("/chat/completions")) {
-    const model = String(recorded.body.model ?? "");
-    if (RETIRED_GEMINI.has(model)) return retired(model, "chat");
-    if (!checksSignatures(model)) return undefined;
-    return refusedBy(checkSteps(chatSteps(recorded.body), issued));
-  }
-  const native = /\/models\/([^/:]+):streamGenerateContent/.exec(path);
-  if (native) {
-    const model = native[1] ?? "";
-    if (RETIRED_GEMINI.has(model)) return retired(model, "native");
-    if (!checksSignatures(model)) return undefined;
-    return refusedBy(checkSteps(nativeSteps(recorded.body), issued));
-  }
-  return undefined;
+function recordedOf(
+  entries: JournalEntry[],
+  seen: SentRequest[],
+  scripted: (request: SentRequest) => boolean,
+): Recorded[] {
+  const paired = new Set<SentRequest>();
+  return entries.map((entry) => {
+    const kept = entry.requestBody ?? entry.body ?? {};
+    const asSent =
+      seen.find((request) => !paired.has(request) && request.body === kept) ??
+      (truncated(kept)
+        ? seen.find(
+            (request) =>
+              !paired.has(request) &&
+              Buffer.byteLength(request.raw) === kept.originalByteSize,
+          )
+        : undefined);
+    if (asSent) paired.add(asSent);
+    const refused =
+      entry.response.status >= 400 && !(asSent && scripted(asSent))
+        ? { status: entry.response.status }
+        : undefined;
+    return {
+      path: asSent?.path ?? entry.path,
+      headers: asSent?.headers ?? entry.headers,
+      body: (asSent?.body ?? kept) as Record<string, unknown>,
+      ...(asSent ? { raw: asSent.raw } : {}),
+      ...(refused ? { refused } : {}),
+    };
+  });
 }
 
 export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
-  const requests: Recorded[] = [];
-  const issued: Issued = { byId: new Map(), all: new Set() };
-  const server: Server = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk as Buffer);
-    const raw = Buffer.concat(chunks).toString("utf8");
-    const path = request.url ?? "/";
-    const recorded: Recorded = {
-      path,
-      headers: request.headers,
-      body: raw ? JSON.parse(raw) : {},
-      raw,
-    };
-    requests.push(recorded);
-    const refused = geminiRefusal(recorded, issued);
-    if (refused) {
-      recorded.refused = refused.body;
-      response.writeHead(refused.status, {
-        "content-type": "application/json",
-      });
-      response.end(JSON.stringify(refused.body));
-      return;
+  const mock = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+  /** Every request a fixture saw, whole and as sent, in the order they came. */
+  const seen: SentRequest[] = [];
+  const see = (request: SentRequest) => {
+    if (!seen.includes(request)) seen.push(request);
+  };
+  /** Each request's scripted answer, asked of the test once. */
+  const turns = new WeakMap<object, Turn>();
+  const turnOf = (request: SentRequest): Turn => {
+    const body = request.body as object;
+    let turn = turns.get(body);
+    if (!turn) {
+      see(request);
+      const index = mock.getRequests().length;
+      turn = respond(
+        {
+          path: request.path,
+          headers: request.headers,
+          body: request.body as Record<string, unknown>,
+          raw: request.raw,
+        },
+        index,
+      );
+      turns.set(body, turn);
     }
-    const turn = respond(recorded, requests.length - 1);
-    if ("status" in turn) {
-      response.writeHead(turn.status, {
-        "content-type": "application/json",
-        ...(turn.headers ?? {}),
-      });
-      response.end(JSON.stringify(turn.body));
-      return;
-    }
-    if ("streamError" in turn)
-      return streamedError(response, path, recorded.body, turn);
-    for (const call of turn.calls ?? []) {
-      if (!call.signature) continue;
-      issued.all.add(call.signature);
-      if (call.id) issued.byId.set(call.id, call.signature);
-    }
-    if (path.endsWith("/chat/completions"))
-      return chatCompletions(response, recorded.body, turn);
-    if (path.endsWith("/responses"))
-      return responses(response, recorded.body, turn);
-    if (path.endsWith("/messages"))
-      return anthropic(response, recorded.body, turn);
-    if (path.includes(":streamGenerateContent")) return gemini(response, turn);
-    response.writeHead(404, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: { message: `no route ${path}` } }));
+    return turn;
+  };
+  const answer = (request: SentRequest | undefined): FixtureResponse => {
+    const wire = request && wireOf(request.path);
+    if (!request || !wire) throw new Error("not a provider route");
+    return served(turnOf(request), wire);
+  };
+
+  // A model Google retired, on either of its wires.
+  mock.addFixture({
+    match: {
+      predicate: (_req, request) => {
+        if (!request) return false;
+        see(request);
+        return (
+          (wireOf(request.path) === "gemini" ||
+            wireOf(request.path) === "openai-chat") &&
+          RETIRED.has(modelOf(request))
+        );
+      },
+    },
+    response: (_req, request) => {
+      const model = modelOf(request!);
+      const error = {
+        error: { code: 404, message: RETIRED.get(model), status: "NOT_FOUND" },
+      };
+      const wire = wireOf(request!.path)!;
+      // Google's OpenAI-compatible API answers with a JSON array of one error.
+      return {
+        raw: {
+          wire,
+          status: 404,
+          json: wire === "gemini" ? error : [error],
+        },
+      };
+    },
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  // A connection dropped part way: one fixture per place aimock stops, its answer whole in a frame.
+  for (let at = 1; at <= 12; at += 1)
+    mock.addFixture({
+      match: {
+        predicate: (_req, request) => {
+          const wire = request && wireOf(request.path);
+          if (!request || !wire) return false;
+          const turn = turnOf(request);
+          return "cut" in turn && !!turn.cut && cutAfter(wire, turn) === at;
+        },
+      },
+      chunkSize: 1_000_000,
+      truncateAfterChunks: at,
+      response: (_req, request) => answer(request),
+    });
+  mock.addFixture({
+    match: {
+      predicate: (_req, request) => !!request && !!wireOf(request.path),
+    },
+    response: (_req, request) => answer(request),
+  });
+
+  const base = await mock.start();
   return {
-    base: `http://127.0.0.1:${port}`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    base: base.replace(/\/$/, ""),
+    get requests() {
+      return recordedOf(mock.getRequests(), seen, (request) => {
+        const turn = turns.get(request.body as object);
+        return !!turn && ("status" in turn || "streamError" in turn);
+      });
+    },
+    close: () => mock.stop(),
   };
 }
 

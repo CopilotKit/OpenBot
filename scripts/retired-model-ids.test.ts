@@ -37,8 +37,6 @@ const ALLOWED: Record<string, string> = {
     "the Responses-API fallback by model name, against a fake provider",
   "agent-langgraph-agui/tests/test_model_choice.py":
     "the Responses-API rule by model name, every OpenAI family it has seen",
-  "agent-langgraph-ts/test/fake-provider.ts":
-    "the fake Gemini refuses Google's retired models exactly as Google does",
   "agent-langgraph-ts/test/responses-rule.test.ts":
     "the Responses-API rule by model name, every OpenAI family it has seen",
   "agent-langroid/tests/test_responses_api.py":

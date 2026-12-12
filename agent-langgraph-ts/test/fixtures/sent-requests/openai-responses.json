@@ -489,12 +489,12 @@
           "output": "Sent."
         },
         {
-          "id": "fc_call-recall",
           "type": "function_call",
-          "status": "completed",
+          "id": "<aimock fc id>",
           "call_id": "call-recall",
           "name": "recall_earlier_results",
-          "arguments": "{\"call_id\":\"call-paris\"}"
+          "arguments": "{\"call_id\":\"call-paris\"}",
+          "status": "completed"
         },
         {
           "type": "function_call_output",

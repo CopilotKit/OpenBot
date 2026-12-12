@@ -650,80 +650,24 @@ describe("OpenBot Mastra provider requests", () => {
     test(`uses ${choice.base || "the default endpoint"} with ${choice.apiKey === undefined ? "no" : choice.apiKey || "an empty"} API key`, async () => {
       const seen: { url: string | null; key: string | null; model: string }[] =
         [];
-      const provider = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(request) {
-          const body = await request.json();
+      // aimock answers on each provider's own wire (Messages, also behind a proxy's prefix, Chat
+      // Completions, Responses) and refuses any other route; the answer records what was sent.
+      const provider = new LLMock({ port: 0, host: "127.0.0.1", strict: true });
+      provider.addFixture({
+        match: { predicate: () => true },
+        response: (_request, sent) => {
+          const header = (name: string) => sent?.headers[name] ?? null;
           seen.push({
-            url: request.headers.get("x-test-original-url"),
-            key: request.headers.get(
+            url: header("x-test-original-url"),
+            key: header(
               choice.provider === "anthropic" ? "x-api-key" : "authorization",
             ),
-            model: body.model,
+            model: String((sent?.body as { model?: unknown }).model),
           });
-          const path = new URL(request.url).pathname;
-          if (path.endsWith("/v1/messages")) {
-            return Response.json({
-              id: "msg",
-              type: "message",
-              role: "assistant",
-              model: body.model,
-              content: [{ type: "text", text: "hello" }],
-              stop_reason: "end_turn",
-              stop_sequence: null,
-              usage: { input_tokens: 1, output_tokens: 1 },
-            });
-          }
-          if (path === "/v1/chat/completions") {
-            return Response.json({
-              id: "chat",
-              object: "chat.completion",
-              created: 0,
-              model: body.model,
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: "stop",
-                  message: { role: "assistant", content: "hello" },
-                },
-              ],
-              usage: {
-                prompt_tokens: 1,
-                completion_tokens: 1,
-                total_tokens: 2,
-              },
-            });
-          }
-          if (path === "/v1/responses") {
-            return Response.json({
-              id: "resp",
-              object: "response",
-              created_at: 0,
-              model: body.model,
-              status: "completed",
-              output: [
-                {
-                  id: "msg",
-                  type: "message",
-                  role: "assistant",
-                  status: "completed",
-                  content: [
-                    { type: "output_text", text: "hello", annotations: [] },
-                  ],
-                },
-              ],
-              usage: {
-                input_tokens: 1,
-                output_tokens: 1,
-                input_tokens_details: { cached_tokens: 0 },
-                output_tokens_details: { reasoning_tokens: 0 },
-              },
-            });
-          }
-          return new Response("unexpected provider route", { status: 404 });
+          return { content: "hello" };
         },
       });
+      await provider.start();
       try {
         const { stdout, stderr, exitCode } = await runProbe(
           [
