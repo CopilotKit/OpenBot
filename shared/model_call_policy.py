@@ -451,8 +451,10 @@ def refusal_in_answer(answer: Any, route: dict[str, Any] | None = None) -> dict[
 
 def refusal_in_error(
     status: int | None, body: str, route: dict[str, Any] | None = None
-) -> dict[str, str] | None:
-    """The refusal in a provider's error (a status and its body, or an in-stream error event)."""
+) -> dict[str, Any] | None:
+    """The refusal in a provider's error (a status and its body, or an in-stream error event).
+
+    With the tries its shape allows before it stands (`retry`), where it names any."""
     if not body:
         return None
     try:
@@ -475,8 +477,10 @@ def refusal_in_error(
                 continue
             if shape.get("message") is None and not codes:
                 continue
-            found = {"route": policy["id"]}
+            found: dict[str, Any] = {"route": policy["id"]}
             if shape.get("category"):
                 found["category"] = shape["category"]
+            if shape.get("retry"):
+                found["retry"] = list(shape["retry"])
             return found
     return None
