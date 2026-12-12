@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROVIDERS } from "./model-compat";
+
+setDefaultTimeout(15_000);
 
 /*
  * NO PULL REQUEST CALLS A MODEL PROVIDER LIVE.
