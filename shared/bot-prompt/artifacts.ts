@@ -3,7 +3,6 @@
  * the person, for a run that holds the artifact or send-file tools.
  */
 
-import { PAGE_API_GUIDE } from "../artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "../artifacts/tools";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "../send-file";
 import { asParagraphs, promptSection } from "./format";
@@ -104,6 +103,15 @@ const ARTIFACT_LINES = [
   "build that they could use here or keep, and their words do not say where, ask them before you start,",
   "with two choices: here in the conversation, or as an artifact. Use a choice card if you have one.",
   "",
+  "Before you make or change an artifact, read how with read_guide('artifacts'), once per conversation.",
+];
+
+/**
+ * How to make and change an artifact: the kind, one per piece of work, the change tools, its look,
+ * a real file, and what a page can ask its viewer for. The `artifacts` guide (`bot-guides.ts`), read
+ * when the Bot is about to make one, word for word what used to ride in every call.
+ */
+export const ARTIFACT_MAKING_LINES = [
   "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
   "for rows and columns, diagram for a flow or a structure. Make a page only for what none of them can",
   "hold.",
@@ -123,7 +131,7 @@ const ARTIFACT_LINES = [
 ];
 
 /** A real file only when the person asks for one, with or without a computer to build it on. */
-function fileLines(computer: boolean): string[] {
+export function fileLines(computer: boolean): string[] {
   return [
     "Make a real file, such as a .pptx, .docx, .xlsx or .pdf, only when the person asks for a file:",
     computer
@@ -175,17 +183,12 @@ export function artifactsGuidance(
     "artifacts",
     [
       asParagraphs([
-        ...(artifacts
-          ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
-          : []),
+        ...(artifacts ? ARTIFACT_LINES : []),
         ...(artifacts && (sends || sendsContents) ? [""] : []),
         ...(sends ? SEND_FILE_LINES : []),
         ...(sends && sendsContents ? [""] : []),
         ...(sendsContents ? SEND_CONTENTS_LINES : []),
       ]),
-      // What a page can ask its viewer for (window.openbot), word for word as the page runtime
-      // answers it, so a Bot writing a page knows it whatever runs the Bot.
-      ...(artifacts ? [PAGE_API_GUIDE] : []),
     ].join("\n\n"),
   );
 }

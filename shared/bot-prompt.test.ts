@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NO_STAND_IN_CLAUSE } from "./asking-rule";
+import { readGuide } from "./bot-guides";
 import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
@@ -21,6 +22,11 @@ import {
 
 const WITH_SEARCH = computerGuidance({ search: true });
 const WITHOUT_SEARCH = computerGuidance({ search: false });
+/**
+ * How to act on a page, which a Bot reads with `read_guide` before it does (bot-guides.ts): the rules
+ * that used to ride in every call's computer section, word for word.
+ */
+const COMPUTER_GUIDE = readGuide("computer", { computer: true }).text;
 
 /** One sentence can span a source line break, which is not a fact about what the Bot is told. */
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
@@ -199,13 +205,22 @@ describe("computerGuidance", () => {
   test("says what it is doing with its first computer action, in the same reply", () => {
     // A first action can sit through a cold start; a sentence beside it means the wait has a reason.
     // Beside the call, never instead of it: a sentence that promises the action is not the action.
-    for (const search of [true, false]) {
-      const guidance = flat(computerGuidance({ search }));
-      expect(guidance).toContain(
-        "in the same reply as your first computer action in a turn, say in one sentence what you are doing and where",
-      );
-      expect(guidance).not.toContain("before your first computer action");
+    const guide = flat(COMPUTER_GUIDE);
+    expect(guide).toContain(
+      "in the same reply as your first computer action in a turn, say in one sentence what you are doing and where",
+    );
+    expect(guide).not.toContain("before your first computer action");
+  });
+
+  test("how to act on a page is read when it is needed, and every call says where", () => {
+    // The prefix budget: the acting rules are a guide, and the run carries one line pointing at it.
+    for (const guidance of [WITH_SEARCH, WITHOUT_SEARCH]) {
+      expect(flat(guidance)).toContain("read_guide('computer')");
+      expect(flat(guidance)).not.toContain("call computer_snapshot");
     }
+    expect(flat(COMPUTER_GUIDE)).toContain(
+      "first call computer_snapshot, which lists every field and button on the page",
+    );
   });
 
   test.each([
@@ -241,7 +256,7 @@ describe("computerGuidance", () => {
 
   test("a policy refusal leaves that action undone and the rest of the task going", () => {
     // It used to say "and stop", which a Bot read as stopping the whole task.
-    const guidance = flat(WITH_SEARCH);
+    const guidance = flat(COMPUTER_GUIDE);
     expect(guidance).toContain(
       "leave that action undone, and carry on with the rest of the task",
     );
@@ -256,10 +271,7 @@ describe("a sign-in goes to the private form", () => {
    * password into the page. The private form (`computer_request_sign_in`) offers a saved login,
    * typing one in once, or taking over, and the prompt never named it.
    */
-  test.each([
-    ["with a search tool", WITH_SEARCH],
-    ["without one", WITHOUT_SEARCH],
-  ])(
+  test.each([["in the computer guide", COMPUTER_GUIDE]])(
     "a sign-in page calls computer_request_sign_in, and a take-over is for the rest, %s",
     (_, guidance) => {
       const text = flat(guidance);
@@ -295,10 +307,7 @@ describe("a sign-in goes to the private form", () => {
    * the guidance said a single value never hands over the whole browser and said nothing about a
    * person who asked to. The explicit request comes first, and the masked box is the otherwise.
    */
-  test.each([
-    ["with a search tool", WITH_SEARCH],
-    ["without one", WITHOUT_SEARCH],
-  ])(
+  test.each([["in the computer guide", COMPUTER_GUIDE]])(
     "an explicit request to take over comes before the masked box, %s",
     (_, guidance) => {
       const text = flat(guidance);
@@ -574,7 +583,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
     }
     // The policy refusal a Bot meets in its browser is still not to be got around.
-    expect(flat(WITH_SEARCH)).toContain(
+    expect(flat(COMPUTER_GUIDE)).toContain(
       "trying that action again or another way would only get around the rule",
     );
   });
@@ -900,7 +909,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   test("a spreadsheet gets live formulas, labelled inputs, units, formats, one tab and a read-back", () => {
-    const said = flat(DOCUMENT_GUIDANCE);
+    // Read before a document, deck or sheet is built; every call says where.
+    expect(flat(DOCUMENT_GUIDANCE)).toContain("read_guide('documents')");
+    const said = flat(readGuide("documents", { computer: false }).text);
     expect(said).toContain("live formulas");
     expect(said).toContain("own labelled cell");
     expect(said).toContain(
@@ -972,12 +983,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain(
         "if they said to ask first, or to decide yourself, do that, unless a step can't be undone",
       );
-      // Material before the file, long files in stages.
-      expect(said).toContain(
-        "gather what a document, deck or sheet needs before you start building it",
-      );
-      expect(said).toContain("an outline first, then each section");
+      // Material before the file, long files in stages: in the documents guide, read before building.
+      expect(said).toContain("read_guide('documents')");
     }
+    const documents = flat(readGuide("documents", { computer: false }).text);
+    expect(documents).toContain(
+      "gather what a document, deck or sheet needs before you start building it",
+    );
+    expect(documents).toContain("an outline first, then each section");
   });
 
   /*
