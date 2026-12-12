@@ -1,3 +1,4 @@
+import { isDeclaredTool } from "@openbot/shared/app-tool-aliases";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { z } from "zod";
 
@@ -76,9 +77,18 @@ export function undeclaredElsewhere(
   selected: readonly string[],
   offered: readonly string[],
 ): string[] {
-  const known = new Set([
-    ...offered,
-    ...RESEARCH_ROLES.map((role) => role.ref),
-  ]);
-  return selected.filter((ref) => !known.has(ref));
+  const roles = new Set(RESEARCH_ROLES.map((role) => role.ref));
+  // Offered under another connector's name counts as offered: it is what the skill loads there.
+  return selected.filter(
+    (ref) =>
+      !roles.has(ref) && !offered.some((one) => isDeclaredTool(ref, one)),
+  );
+}
+
+/**
+ * Whether the skill's declaration covers this offered tool: the same ref, or the same app tool under
+ * another connector's name (`@openbot/shared/app-tool-aliases`), as the server loads it.
+ */
+export function declares(selected: readonly string[], ref: string): boolean {
+  return selected.some((one) => isDeclaredTool(one, ref));
 }
