@@ -1646,6 +1646,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for a tool",
     answersTheModel: true,
   },
+  // OpenBot's search where the provider's own finds the tools a Bot holds: it finds what could be added.
+  openbot_find_tools_to_add: {
+    running: "Looking for an app to add",
+    done: "Looked for an app to add",
+    answersTheModel: true,
+  },
   // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
   [CALL_FOUND_TOOL]: {
     running: "Using a tool it found",
