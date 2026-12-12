@@ -1,0 +1,78 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Rule 1: when asked about ledger section 1, read it with read_record, cite the record, and never invent a figure.\nRule 2: when asked about ledger section 2, read it with read_record, cite the record, and never invent a figure.\nRule 3: when asked about ledger section 3, read it with read_record, cite ",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "read_record",
+            "arguments": "{\"id\": \"R1\"}",
+            "id": "toolu_01MTh8qQRZbGqPtp1yv5LGe2"
+          }
+        ],
+        "usage": {
+          "input_tokens": 4,
+          "cache_creation_input_tokens": 11878,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 11878,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 96
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 1194,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 1194
+      },
+      "metadata": {
+        "systemHash": "f0016697",
+        "toolsHash": "944ca27a",
+        "requestHash": "5a1b29db7977aea8"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Rule 1: when asked about ledger section 1, read it with read_record, cite the record, and never invent a figure.\nRule 2: when asked about ledger section 2, read it with read_record, cite the record, and never invent a figure.\nRule 3: when asked about ledger section 3, read it with read_record, cite ",
+        "model": "claude-sonnet-5-5",
+        "turnIndex": 1,
+        "hasToolResult": true
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "read_record",
+            "arguments": "{\"id\": \"R2\"}",
+            "id": "toolu_018Cju1nSrVmPbh5MfDATck7"
+          }
+        ],
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 60,
+          "cache_read_input_tokens": 11878,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 60,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 99
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 917,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 917
+      },
+      "metadata": {
+        "systemHash": "f0016697",
+        "toolsHash": "944ca27a",
+        "requestHash": "6d663aa4a4a77be5"
+      }
+    }
+  ]
+}

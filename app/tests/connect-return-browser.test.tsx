@@ -11,6 +11,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Connecting an app from a Bot's card, and coming back to the conversation with the app connected
@@ -411,7 +412,7 @@ async function connectedAndCarriedOn(
     .locator('[data-app-access="composio-slack"][data-state="ready"]')
     .waitFor({ timeout: 15_000 });
   await drawn.getByText("Slack is ready now.").waitFor({ timeout: 15_000 });
-  expect(await drawn.getByRole("button").count()).toBe(0);
+  await expectSettled(() => drawn.getByRole("button").count()).toBe(0);
   await page$.until(() => carried.length > 0, "the server carry the Bot on");
   expect(carried).toEqual([
     { botId: "assistant", apps: ["Slack"], toolCallIds: ["call-1"] },
@@ -419,7 +420,7 @@ async function connectedAndCarriedOn(
   await still(page);
   expect(carried).toHaveLength(1);
   expect(asks).toEqual([]);
-  expect(await page.getByText(CARRY_ON).count()).toBe(0);
+  await expectSettled(() => page.getByText(CARRY_ON).count()).toBe(0);
 }
 
 describe.skipIf(!asked)("Coming back from connecting an app", () => {
@@ -582,8 +583,8 @@ describe.skipIf(!asked)("Coming back from connecting an app", () => {
         expect(server.recorded).toBe(true);
         await action.waitFor({ timeout: 15_000 });
         await still(page);
-        expect(
-          await action.getByRole("button", { name: "Authorize" }).count(),
+        await expectSettled(() =>
+          action.getByRole("button", { name: "Authorize" }).count(),
         ).toBe(0);
         await shoot(page, "authorize-back", engine);
         expect(handed).toEqual([CONSENT]);

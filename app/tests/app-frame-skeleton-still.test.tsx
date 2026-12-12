@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -312,6 +313,8 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   // Somebody signed in last time, who left the panel open or folded (lib/auth/was-signed-in.ts, lib/sidebar.ts).
   await page.addInitScript((folded) => {
@@ -340,19 +343,15 @@ async function open(
   return page;
 }
 
-/** Waits until the server has been asked for what the page needs, or says which ask never came. */
+/** Waits until the server has been asked for what the page needs; the test's limit ends it if not. */
 async function heardFrom(trail: Trail, path: string) {
   // Routines asks for no conversations: the frame's panel, which would, is not there.
   const needed: (keyof Trail)[] =
     path === "/" ? ["person", "conversations"] : ["person"];
-  const deadline = Date.now() + 15_000;
-  for (const key of needed) {
-    while (!trail[key]) {
-      if (Date.now() > deadline)
-        throw new Error(`the page never asked for the ${key}`);
-      await new Promise((done) => setTimeout(done, 25));
-    }
-  }
+  for (const key of needed)
+    await waitUntil(() => trail[key], `the page to ask for the ${key}`, {
+      every: 25,
+    });
 }
 
 /** `/` has a panel (Conversations'); `/routines` is a section with none. */
@@ -368,40 +367,36 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
               const trail: Trail = { person: false, conversations: false };
               const page = await open(engine, theme, panel, width, trail, path);
               const name = `app-frame-${engine}-${path === "/" ? "home" : path.slice(1)}-${width}-${panel}-${theme}`;
-              try {
-                await page.locator('[aria-busy="true"]').waitFor();
-                if (shots) {
-                  mkdirSync(shots, { recursive: true });
-                  await page.screenshot({
-                    path: join(shots, `${name}-skeleton.png`),
-                  });
-                }
-                await page.locator("[data-stub-page]").waitFor();
-                await heardFrom(trail, path);
-                await still(page);
-                if (shots)
-                  await page.screenshot({
-                    path: join(shots, `${name}-settled.png`),
-                  });
-                const frames = await framesOf(page);
-                // Both frames were drawn, the skeleton first, or there is nothing to compare.
-                expect(frames[0]?.skeleton).toBe(true);
-                expect(frames.at(-1)?.skeleton).toBe(false);
-                const first = frames[0];
-                if (!first?.inset) throw new Error("no frame was recorded");
-                // On a phone the sidebar is a sheet nobody has opened, so only the page's panel shows.
-                const seen = (frame: Frame) =>
-                  width === 390
-                    ? { inset: frame.inset }
-                    : {
-                        strip: frame.strip,
-                        panel: frame.panel,
-                        inset: frame.inset,
-                      };
-                for (const frame of frames)
-                  expect(seen(frame)).toEqual(seen(first));
-              } finally {
-                await page.close();
+              await page.locator('[aria-busy="true"]').waitFor();
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(shots, `${name}-skeleton.png`),
+                });
               }
+              await page.locator("[data-stub-page]").waitFor();
+              await heardFrom(trail, path);
+              await still(page);
+              if (shots)
+                await page.screenshot({
+                  path: join(shots, `${name}-settled.png`),
+                });
+              const frames = await framesOf(page);
+              // Both frames were drawn, the skeleton first, or there is nothing to compare.
+              expect(frames[0]?.skeleton).toBe(true);
+              expect(frames.at(-1)?.skeleton).toBe(false);
+              const first = frames[0];
+              if (!first?.inset) throw new Error("no frame was recorded");
+              // On a phone the sidebar is a sheet nobody has opened, so only the page's panel shows.
+              const seen = (frame: Frame) =>
+                width === 390
+                  ? { inset: frame.inset }
+                  : {
+                      strip: frame.strip,
+                      panel: frame.panel,
+                      inset: frame.inset,
+                    };
+              for (const frame of frames)
+                expect(seen(frame)).toEqual(seen(first));
             }, 60_000);
 });
