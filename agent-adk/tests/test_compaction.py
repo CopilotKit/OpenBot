@@ -40,8 +40,13 @@ def test_every_runs_invocation_compacts_past_the_token_threshold(monkeypatch):
     runner = agent._create_runner(agent._adk_agent, "openbot", "openbot")
     config = runner.app.events_compaction_config
     assert config is not None
-    assert config.token_threshold == 100_000
+    # Where every OpenBot engine makes room: gpt-4.1-mini's window is about 1M, so 150,000.
+    assert config.token_threshold == 150_000
     assert config.event_retention_size == 20
+    # On a model litellm does not know, where nobody says the window.
+    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
+    # And on a smaller window, near its limit: gpt-4o-mini takes 128K.
+    assert main.compaction_threshold("openai/gpt-4o-mini") == 95_000
 
     async def invocation():
         session = await runner.session_service.create_session(

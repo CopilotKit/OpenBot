@@ -11,7 +11,7 @@ COPY agent-agno/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-agno/src ./src
-COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/progress_reminder.py shared/empty_turns.py /shared/
+COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/progress_reminder.py shared/empty_turns.py shared/context_window.py /shared/
 
 ENV PORT=4203
 EXPOSE 4203
