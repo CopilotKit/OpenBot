@@ -339,6 +339,10 @@ export type RoomRule = {
    * provider counted the last request past it (no gateway compacted), or past this.
    */
   readonly hardCap?: number;
+  /** The rule's name in `room_rules`, where it was picked by route ({@link roomRuleFor}). */
+  readonly name?: string;
+  /** The provider row the rule was picked for, where known. */
+  readonly route?: string;
 };
 
 /** What a route's rule is asked with: the route, the run's model and what is known of its window. */
@@ -374,6 +378,13 @@ export type RoomQuestion = {
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
   const policy = roomRuleOf(question.route);
+  // Named, with the row it was picked for: what every change of the history says it was made by.
+  const named = {
+    name: policy.name,
+    ...(question.route && "id" in question.route
+      ? { route: String(question.route.id) }
+      : {}),
+  };
   if (policy.kind === "compact") {
     const { window, compactAt, hardCap } = compactPoints(
       policy,
@@ -386,20 +397,25 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
       ...roomRule(compactAt, table),
       recall: policy.read_back,
       kind: "compact",
+      charsPerToken: policy.chars_per_token,
       compactAt,
       window,
       ...(policy.keep_recent_tokens !== undefined
         ? { keepRecent: policy.keep_recent_tokens }
         : {}),
       hardCap,
+      ...named,
     };
   }
   if (policy.kind !== "cut_once")
-    return roomRule(
-      clearTriggerFor(question.window, question.priceCliffTokens),
-      table,
-      question.native,
-    );
+    return {
+      ...roomRule(
+        clearTriggerFor(question.window, question.priceCliffTokens),
+        table,
+        question.native,
+      ),
+      ...(question.route ? named : {}),
+    };
   const listed = contextWindowOf(question.window);
   const window = Math.min(
     ruleWindow(policy, question.model),
@@ -413,6 +429,7 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
     cut: policy.result_cut,
     compactAt: Math.floor(window * policy.compact_at_share),
     window,
+    ...named,
   };
 }
 
@@ -454,6 +471,8 @@ export function ruleAtLevel(
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
     ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
+    ...(base.name !== undefined ? { name: base.name } : {}),
+    ...(base.route !== undefined ? { route: base.route } : {}),
     // A harder try after a refusal must fit: no waiting on the gateway there.
     ...(base.hardCap !== undefined && level.stage <= 0
       ? { hardCap: base.hardCap }
@@ -996,6 +1015,8 @@ export type RoomPlan = {
    * case a clearing short of a band is made (see `recentCalls` in {@link planRoom}). Absent otherwise.
    */
   readonly floorForced?: true;
+  /** Where room was made: about how many tokens the request came to before. */
+  readonly tokensBefore?: number;
 };
 
 type Step = { at: number; id: string; calls: readonly string[] };
@@ -1114,10 +1135,23 @@ function planCleared(
    * number-heavy results counted about 2.1 characters a token against the table's 3.0, so each
    * step was counted about 30% low and the room cleared a request late, past its ceiling.
    */
+  /*
+   * On a rule that compacts (`compact`), what changed counts at the conversation's own measured
+   * rate, both ways, else the provider family's documented ratio (the rule's `charsPerToken`): no
+   * floor that overcounts. FOUND BY THE LIVE CHECK (12 Dec 2026, helper 2's request 18): a count of
+   * 294,000 plus 609,000 characters of part-reads, at the floor of 3 a token, came to 497,000, past
+   * the 475,000 hard cap, and the room cleared to 285,000; the conversation's own rate was 4.2, the
+   * request about 438,000, under the hard cap and the compaction point, and only the route's
+   * compaction may act there.
+   */
   const cpt =
-    last?.rate !== undefined
-      ? Math.max(1, Math.min(rule.charsPerToken, last.rate))
-      : rule.charsPerToken;
+    rule.kind === "compact"
+      ? last?.rate !== undefined
+        ? Math.max(1, last.rate)
+        : rule.charsPerToken
+      : last?.rate !== undefined
+        ? Math.max(1, Math.min(rule.charsPerToken, last.rate))
+        : rule.charsPerToken;
   const counted = last && last.tokens > 0 ? "usage" : "estimate";
   const tokens =
     last && last.tokens > 0
@@ -1456,6 +1490,7 @@ function planCleared(
     leftOutAdded,
     leftOutSteps: leftOutSteps + leftOutAdded.length,
     tokens: tokens - freedChars / cpt,
+    tokensBefore: tokens,
     counted,
     chars: chars - freedOwnChars,
     ...(keepsTwo && freedChars / cpt < rule.clearAtLeast
@@ -1464,29 +1499,111 @@ function planCleared(
   };
 }
 
+/** How a conversation's history changed, as every room and the gateway say it. */
+export const ROOM_CHANGES = [
+  "clearing",
+  "floor-clearing",
+  "fallback-clearing",
+  "compaction",
+  "summary-fallback",
+] as const;
+export type RoomChangeKind = (typeof ROOM_CHANGES)[number];
+
 /**
- * The log line an engine writes when its room made room on a Claude Code route (`compact`): the
- * last resort where no gateway compacted the run (Claude Code itself never clears mid-run), so how
- * often it happens is seen. Undefined where the rule is another, or nothing was made room for.
+ * ONE LINE EVERY TIME A CONVERSATION'S HISTORY CHANGES, THE SAME SHAPE EVERYWHERE: the server's room
+ * in front of every Bot, the built-in agent's room, and the model gateway's compaction each say it
+ * where they change what the provider is sent. FOUND IN THE RE-READ DIAGNOSIS (candidate 4, 12 Dec
+ * 2026): the one line there was (`context-room-floor-clearing`) fired only on a clearing short of a
+ * band in the built-in room, the room the live runs went through logged no clearing at all, and the
+ * clearings had to be inferred from the gateway's request sizes. Each change is printed (JSON, one
+ * line) and handed to whatever listens ({@link onContextRoomChange}: the server's product
+ * telemetry, which counts them per run).
  */
-export function compactionFallbackLine(
+export type ContextRoomChange = {
+  readonly type: "context-room-change";
+  /** The conversation, where the caller knows it. */
+  readonly thread?: string;
+  /** The provider row the run's calls go out on, where the caller knows it. */
+  readonly route?: string;
+  /** The room rule the change was made by: its name and kind. */
+  readonly rule: { readonly name: string; readonly kind: string };
+  readonly change: RoomChangeKind;
+  readonly tokensBefore: number;
+  readonly tokensAfter: number;
+  readonly freed: number;
+  readonly stepsLeftOut: number;
+  readonly resultsCleared: number;
+  /** Which room or handler said it: `server-room`, `built-in`, `gateway`. */
+  readonly engine: string;
+};
+
+const roomChangeListeners = new Set<(change: ContextRoomChange) => void>();
+
+/** Hear every change any room or handler in this process says; answers how to stop. */
+export function onContextRoomChange(
+  listener: (change: ContextRoomChange) => void,
+): () => void {
+  roomChangeListeners.add(listener);
+  return () => {
+    roomChangeListeners.delete(listener);
+  };
+}
+
+/** Say one change: printed as one JSON line, and handed to every listener. Never throws. */
+export function reportContextRoomChange(change: ContextRoomChange): void {
+  console.info(JSON.stringify(change));
+  for (const listener of roomChangeListeners)
+    try {
+      listener(change);
+    } catch {
+      // A listener's failure is its own: the change was said.
+    }
+}
+
+/** The rule's name and kind as a change names them. */
+export function ruleNameOf(rule: RoomRule): { name: string; kind: string } {
+  const kind = rule.kind ?? "clear";
+  return { name: rule.name ?? (kind === "clear" ? "clear" : kind), kind };
+}
+
+/**
+ * The change a room's plan made, or undefined where it made none (nothing newly cleared or left
+ * out): `fallback-clearing` on a rule that compacts (the room's last resort where nothing
+ * compacted), `floor-clearing` for a clearing short of a band, `clearing` else.
+ */
+export function roomChangeOf(
   rule: RoomRule,
   plan: RoomPlan,
-  engine: string,
-): string | undefined {
-  if (rule.kind !== "compact") return undefined;
+  where: {
+    readonly engine: string;
+    readonly thread?: string;
+    readonly route?: string;
+  },
+): ContextRoomChange | undefined {
   if (plan.added.length === 0 && plan.leftOutAdded.length === 0)
     return undefined;
-  return JSON.stringify({
-    type: "context-room",
-    reason: "compaction-fallback",
-    engine,
-    tokens: Math.round(plan.tokens),
-    compactAt: rule.compactAt,
-    hardCap: rule.hardCap,
-    cleared: plan.added.length,
-    leftOut: plan.leftOutAdded.length,
-  });
+  const before = Math.round(plan.tokensBefore ?? plan.tokens);
+  const after = Math.round(plan.tokens);
+  return {
+    type: "context-room-change",
+    ...(where.thread ? { thread: where.thread } : {}),
+    ...((where.route ?? rule.route)
+      ? { route: where.route ?? rule.route }
+      : {}),
+    rule: ruleNameOf(rule),
+    change:
+      rule.kind === "compact" || rule.kind === "cut_once"
+        ? "fallback-clearing"
+        : plan.floorForced
+          ? "floor-clearing"
+          : "clearing",
+    tokensBefore: before,
+    tokensAfter: after,
+    freed: Math.max(0, before - after),
+    stepsLeftOut: plan.leftOutAdded.length,
+    resultsCleared: plan.added.length,
+    engine: where.engine,
+  };
 }
 
 /** The room a thread keeps after this request: what it cleared and left out added, in order. */

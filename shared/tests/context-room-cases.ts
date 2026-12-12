@@ -731,6 +731,16 @@ export function buildCases() {
     extraChars: 520_000,
   });
   cases.push({
+    name: "compact: a big step counted at the conversation's own rate, never a floor: nothing cleared",
+    entries: [ASK, ...steps(41, 29_000)],
+    held: {
+      v: 1,
+      cleared: [],
+      last: { chars: 600_000, tokens: 294_000, rate: 4.2 },
+    },
+    rule: claudeCode,
+  });
+  cases.push({
     name: "compact: a 200K Claude makes room past its own hard cap, whatever was counted",
     entries: [ASK, ...steps(30, 12_000)],
     rule: { ...claudeCode, model: "claude-sonnet-4-5", window: 200_000 },

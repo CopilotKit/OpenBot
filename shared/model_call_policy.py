@@ -370,6 +370,7 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             _require_one_of(rule, "compaction", where, COMPACTIONS)
             if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
                 _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
+            _require_positive(rule.get("chars_per_token"), f"{where}.chars_per_token")
             if not isinstance(rule.get("read_back"), bool):
                 raise _fail(f"{where}.read_back must be true or false.")
         rules[name] = {**rule, "name": name}

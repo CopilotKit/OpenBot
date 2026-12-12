@@ -240,6 +240,7 @@
       "hard_cap_below_tokens": 16500,
       "keep_recent_tokens": 60000,
       "compaction": "same_prefix_summary",
+      "chars_per_token": 2.5,
       "read_back": true,
       "fallback_window_tokens": 200000,
       "sources": [
@@ -249,6 +250,7 @@
         "keep_recent_tokens, OBSERVED, NOT DOCUMENTED: code.claude.com/docs/en/agent-sdk/agent-loop, 'Automatic compaction': 'summarizing older history to free space and keeping your most recent exchanges and key decisions intact' (read 2026-12-12) gives no size. On this Mac each compaction kept a preservedSegment of the newest messages word for word, about 170,000-225,000 characters, and reported postTokens 52,869-73,302 (summary included), so 60,000",
         "read_back: Claude Code's summary ends 'If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: <path>' (observed on this Mac, 2.1.339); OpenBot's equivalent is recall_earlier_results, reading the thread kept whole",
         "hard_cap_below_tokens: where no gateway compacts in front of an engine, its room makes room past the model's own window less this as a last resort (or once the provider counted a request past the compaction point), logged: half the buffer, so a step's own growth still fits below the window",
+        "chars_per_token: Anthropic's own ratio, used only where the conversation's rate isn't measured yet: '1M tokens is roughly 555k words or 2.5M Unicode characters on the current tokenizer' (platform.claude.com/docs/en/about-claude/models/overview, read 2026-12-12); a measured rate counts both ways, never floored (the live check of 12 Dec 2026 found a floor of 3 overcounting a 4.2 conversation past the hard cap)",
         "fallback_window_tokens: a Claude id the windows table doesn't name is taken at 200,000, the smallest current Claude window; Claude Code assumes 1M for an id it doesn't recognize (model-config, 'Correct the window for a gateway or custom model ID'), but a request past a smaller real window is refused, and 200,000 only compacts earlier"
       ]
     }

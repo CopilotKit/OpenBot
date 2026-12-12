@@ -81,9 +81,12 @@ describe("the rule each route keeps a long run's history by", () => {
                 priceCliffTokens: cliff,
                 native,
               }),
-            ).toEqual(
-              roomRule(clearTriggerFor(window, cliff), undefined, native),
-            );
+            ).toEqual({
+              ...roomRule(clearTriggerFor(window, cliff), undefined, native),
+              // Named, with its row, for what every change of the history says it was made by.
+              name: "clear",
+              route: id,
+            });
     }
     // And where no route is known at all.
     expect(roomRuleFor({ window: 1_000_000 })).toEqual(

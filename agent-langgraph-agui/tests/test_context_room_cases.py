@@ -113,6 +113,9 @@ def as_typescript(rule):
             if rule.kind == "compact"
             else {}
         ),
+        # Written on a rule picked by route, as `roomRuleFor` names it.
+        **({"name": rule.name} if rule.name else {}),
+        **({"route": rule.route} if rule.route else {}),
     }
 
 

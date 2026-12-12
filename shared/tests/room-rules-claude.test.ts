@@ -57,6 +57,70 @@ describe("Claude Code's rule on every Claude route", () => {
     });
   });
 
+  /*
+   * FOUND BY THE LIVE CHECK (12 Dec 2026, helper 2's request 18 on the OpenAI route): the provider
+   * counted 294,000, then a step added 609,000 characters of part-reads. At a floor of 3 characters a
+   * token the room counted 497,000, past the 475,000 hard cap, and cleared to 285,000; the
+   * conversation's own rate was 4.2, the request about 438,000. On a rule that compacts, nothing but
+   * the route's compaction acts below the hard cap.
+   */
+  test("a big step counted at the conversation's own rate: nothing cleared below the hard cap, on a Claude rule and an OpenAI-shaped one", () => {
+    const claude = roomRuleFor({
+      route: MODEL_CALL_ROUTES["anthropic-api"],
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    });
+    const openai = {
+      ...roomRule(450_000),
+      kind: "compact" as const,
+      compactAt: 450_000,
+      window: 500_000,
+      hardCap: 475_000,
+      charsPerToken: 4,
+    };
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+    ];
+    for (let step = 0; step < 41; step += 1)
+      entries.push(
+        { kind: "other", chars: 80, callIds: [`part-${step}`] },
+        {
+          kind: "result",
+          callId: `part-${step}`,
+          tool: "read_result_part",
+          text: `part ${step} ${"y".repeat(29_000)}`,
+        },
+      );
+    const total = entries.reduce(
+      (sum, entry) =>
+        sum + (entry.kind === "result" ? entry.text.length : entry.chars),
+      0,
+    );
+    // The provider's count came before the last 609,000 characters were added, at a rate of 4.2.
+    const held = {
+      v: 1 as const,
+      cleared: [],
+      last: { chars: total - 609_000, tokens: 294_000, rate: 4.2 },
+    };
+    for (const rule of [
+      { ...claude, trigger: 450_000, compactAt: 450_000, hardCap: 475_000 },
+      openai,
+    ]) {
+      const plan = planRoom(entries, held, rule, 0);
+      // 294,000 + 609,000 / 4.2: about 439,000, under the compaction point and the hard cap.
+      expect(Math.abs(plan.tokens - (294_000 + 609_000 / 4.2))).toBeLessThan(
+        500,
+      );
+      expect(plan.added).toEqual([]);
+      expect(plan.leftOutAdded).toEqual([]);
+    }
+    // At the old floor of 3 the same step was counted 497,000 and cleared: the regression.
+    const floored = planRoom(entries, held, roomRule(475_000), 0);
+    expect(floored.added.length + floored.leftOutAdded.length).toBeGreaterThan(
+      0,
+    );
+  });
+
   test("exactly the Claude routes name it", () => {
     const named = ROUTE_IDS.filter(
       (id) => roomRuleOf(MODEL_CALL_ROUTES[id]).name === "claude_code",

@@ -175,6 +175,9 @@ class RoomRule:
     keep_recent: int | None = None
     # Where the rule is "compact": the count no request may pass, near the model's own window.
     hard_cap: float | None = None
+    # The rule's name in `room_rules` and the route it was picked for, where picked by route.
+    name: str | None = None
+    route: str | None = None
 
 
 def room_rule_for(
@@ -196,13 +199,21 @@ def room_rule_for(
             room_rule(compact_at, table),
             recall=policy["read_back"],
             kind="compact",
+            chars_per_token=policy["chars_per_token"],
             compact_at=compact_at,
             window=tokens,
             keep_recent=policy.get("keep_recent_tokens"),
             hard_cap=hard_cap,
+            name=policy["name"],
+            route=(route or {}).get("id"),
         )
     if policy["kind"] != "cut_once":
-        return room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
+        cleared = room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
+        return (
+            replace(cleared, name=policy["name"], route=(route or {}).get("id"))
+            if route
+            else cleared
+        )
     listed = context_window_of(window)
     tokens = rule_window(policy, model)
     if listed is not None:
@@ -215,6 +226,8 @@ def room_rule_for(
         cut=policy["result_cut"],
         compact_at=math.floor(tokens * policy["compact_at_share"]),
         window=tokens,
+        name=policy["name"],
+        route=(route or {}).get("id"),
     )
 
 
@@ -785,11 +798,16 @@ def _plan_cleared(
     # Characters a token for what changed since the provider's last count: the table's, or fewer
     # where the provider's counts, step to step, say the text packs denser (see the TypeScript).
     rate = (last or {}).get("rate")
-    cpt = (
-        max(1.0, min(rule.chars_per_token, rate))
-        if rate is not None
-        else rule.chars_per_token
-    )
+    # On a rule that compacts, the conversation's own measured rate both ways, else the provider's
+    # documented ratio: no floor that overcounts (see the TypeScript, the live check of 12 Dec 2026).
+    if rule.kind == "compact":
+        cpt = max(1.0, rate) if rate is not None else rule.chars_per_token
+    else:
+        cpt = (
+            max(1.0, min(rule.chars_per_token, rate))
+            if rate is not None
+            else rule.chars_per_token
+        )
     counted: Literal["usage", "estimate"] = "usage" if usage else "estimate"
     tokens = last["tokens"] + (chars - last["chars"]) / cpt if usage else chars / cpt
     unchanged = RoomPlan(

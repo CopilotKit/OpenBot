@@ -395,6 +395,11 @@ export type CompactRulePolicy = {
   readonly compaction: Compaction;
   /** For `same_prefix_summary`: the newest messages kept word for word, in tokens. */
   readonly keep_recent_tokens?: number;
+  /**
+   * Characters a token where the conversation's own rate isn't measured yet: the provider family's
+   * documented ratio. Never a floor: a measured rate counts both ways.
+   */
+  readonly chars_per_token: number;
   /** Whether the Bot is offered tools that read a summarized or cut result back. */
   readonly read_back: boolean;
   readonly sources: readonly string[];
@@ -776,6 +781,7 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         rule.keep_recent_tokens !== undefined
       )
         requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      requirePositive(rule.chars_per_token, `${where}.chars_per_token`);
       if (typeof rule.read_back !== "boolean")
         fail(`${where}.read_back must be true or false.`);
     }
