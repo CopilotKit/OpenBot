@@ -134,6 +134,54 @@
       "family_cache": "none"
     },
     {
+      "name": "Claude on Bedrock, FIPS address",
+      "base_url": "https://bedrock-runtime-fips.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.anthropic.claude-sonnet-5-5",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock, FIPS address",
+      "base_url": "https://bedrock-runtime-fips.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "Claude on Bedrock, GovCloud",
+      "base_url": "https://bedrock-runtime.us-gov-west-1.amazonaws.com/openai/v1",
+      "model": "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Claude on Bedrock, through an AWS PrivateLink endpoint",
+      "base_url": "https://vpce-0a1b2c3d4e5f60789-abcdefgh.bedrock-runtime.us-east-1.vpce.amazonaws.com/openai/v1",
+      "model": "global.anthropic.claude-sonnet-5-5",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock, through an AWS PrivateLink endpoint",
+      "base_url": "https://vpce-0a1b2c3d4e5f60789-abcdefgh.bedrock-runtime.us-east-1.vpce.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "Claude on Bedrock in China",
+      "base_url": "https://bedrock-runtime.cn-north-1.amazonaws.com.cn/openai/v1",
+      "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock in China",
+      "base_url": "https://bedrock-runtime.cn-northwest-1.amazonaws.com.cn/openai/v1",
+      "model": "amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "A host that only looks like Bedrock's is not Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com.example.net/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "openai-compatible"
+    },
+    {
       "name": "Gemini API key, default address",
       "provider": "google",
       "model": "gemini-3.8-flash",
@@ -152,6 +200,24 @@
       "model": "grok-4.7",
       "route": "xai-api",
       "price_cliff_tokens": 200000
+    },
+    {
+      "name": "xAI API key, US address",
+      "base_url": "https://us.api.x.ai/v1",
+      "model": "grok-4.7",
+      "route": "xai-api"
+    },
+    {
+      "name": "xAI API key, a regional address",
+      "base_url": "https://eu-west-1.api.x.ai/v1",
+      "model": "grok-4.7",
+      "route": "xai-api"
+    },
+    {
+      "name": "A host that only ends like xAI's is not xAI",
+      "base_url": "https://notapi.x.ai.example.com/v1",
+      "model": "grok-4.7",
+      "route": "openai-compatible"
     },
     {
       "name": "xAI API key, default address",

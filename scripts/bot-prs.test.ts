@@ -35,6 +35,7 @@ const BOT_PR_JOBS: Record<string, string[]> = {
   "main-red-revert.yml": ["revert"],
   "publish-release.yml": ["main-images", "merge-back"],
   "release.yml": ["create"],
+  "timings-refresh.yml": ["refresh"],
 };
 /**
  * Jobs that open a pull request without the CI App, with why. The upstream upgrade runs in a

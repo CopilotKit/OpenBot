@@ -12,6 +12,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * On a phone, a size tapped on the model picker's slider is the model the conversation runs on.
@@ -271,7 +272,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           ),
         ).toBe("Extra large");
         // Still open on the slider, for the next size: a pick doesn't close it.
-        expect(await popup(page).isVisible()).toBe(true);
+        await expectSettled(() => popup(page).isVisible()).toBe(true);
         if (shots) {
           await still(page);
           mkdirSync(shots, { recursive: true });
@@ -292,17 +293,17 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           });
         }
         expect(holds).toEqual(EXTRA_LARGE);
-        expect(await trigger(page).getAttribute("aria-label")).toBe(
-          "Model: Extra large, GPT-6.2 Astra · Extra high",
+        await expectSettled(() =>
+          trigger(page).getAttribute("aria-label"),
+        ).toBe("Model: Extra large, GPT-6.2 Astra · Extra high");
+        await expectSettled(() => trigger(page).innerText()).toContain(
+          "Extra large",
         );
-        expect(await trigger(page).innerText()).toContain("Extra large");
 
         // Opened again, it is on Extra large, and a tap on the far end picks Extra small.
         const again = await tapOpen(page);
-        expect(
-          await again
-            .locator('input[type="range"]')
-            .getAttribute("aria-valuetext"),
+        await expectSettled(() =>
+          again.locator('input[type="range"]').getAttribute("aria-valuetext"),
         ).toBe("Extra large");
         await tapStop(page, 0);
         const extraSmall = {
@@ -313,7 +314,9 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
         expect(await settled(() => picked(page), extraSmall)).toEqual(
           extraSmall,
         );
-        expect(await trigger(page).innerText()).toContain("Extra small");
+        await expectSettled(() => trigger(page).innerText()).toContain(
+          "Extra small",
+        );
       } finally {
         await page.close();
       }
@@ -341,7 +344,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           connection: "anthropic",
         };
         expect(await settled(() => picked(page), large)).toEqual(large);
-        expect(await trigger(page).innerText()).toContain("Large");
+        await expectSettled(() => trigger(page).innerText()).toContain("Large");
       } finally {
         await page.close();
       }
@@ -381,7 +384,7 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
           connection: "openai",
         };
         expect(await settled(() => picked(page), small)).toEqual(small);
-        expect(await trigger(page).innerText()).toContain("Small");
+        await expectSettled(() => trigger(page).innerText()).toContain("Small");
       } finally {
         await page.close();
       }

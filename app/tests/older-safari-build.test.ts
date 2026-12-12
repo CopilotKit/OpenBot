@@ -22,6 +22,7 @@ import { pickAggregators } from "../workbench/api/handlers";
 import { DEFAULT_SESSION, sessionApi } from "../workbench/session";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * THE BUILT APP WORKS IN SAFARI 16.0, THE OLDEST BROWSER IT IS BUILT FOR.
@@ -606,14 +607,16 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
       const opened = await open(engine, `/${DOCUMENT_ID}`);
       try {
         await drawn(opened, "Questions go to", "document", engine);
-        expect(
-          await opened.page.locator(`a[href="mailto:${EMAIL}"]`).count(),
+        await expectSettled(() =>
+          opened.page.locator(`a[href="mailto:${EMAIL}"]`).count(),
         ).toBe(1);
         await opened.page
           .locator(".katex")
           .first()
           .waitFor({ timeout: 30_000 });
-        expect(await opened.page.locator(".katex").count()).toBe(2);
+        await expectSettled(() => opened.page.locator(".katex").count()).toBe(
+          2,
+        );
         expect(opened.errors).toEqual([]);
       } finally {
         await opened.page.context().close();

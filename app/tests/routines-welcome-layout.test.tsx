@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Routines page with no routines, for a person whose Bot watches for them, in a real browser,
@@ -203,7 +204,7 @@ describe.skipIf(!asked)(
             const pointer = page.getByRole("link", {
               name: /Atlas's proactivity/,
             });
-            expect(await pointer.getAttribute("href")).toBe(
+            await expectSettled(() => pointer.getAttribute("href")).toBe(
               "/bots/atlas/proactivity",
             );
             // The welcome first, then the section that points to the Bot's tab.

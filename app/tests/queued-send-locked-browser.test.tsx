@@ -9,6 +9,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Send now into a conversation the backend still holds, through the backend's event store, in a
@@ -571,9 +572,9 @@ describe.skipIf(!asked)(
             // does not carry the stopped turn on.
             expect(scene.stopRoutes).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
 
             // Once the thread is free, it goes by itself, once.
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
@@ -584,13 +585,13 @@ describe.skipIf(!asked)(
             await shoot(page, name("2-answered"));
             expect(scene.refused).toBeGreaterThan(0);
             expect(scene.runs.map((run) => run.last)).toEqual([ASKED, FOLLOW]);
-            expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText(FOLLOW, { exact: true }).count(),
+            ).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             expect(
               await page.evaluate(
                 () => document.documentElement.scrollWidth > innerWidth,
