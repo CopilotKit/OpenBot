@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -236,19 +237,19 @@ describe.skipIf(!asked)(
             try {
               await shoot(page, name);
               const [draft, file] = [cards(page).nth(0), cards(page).nth(1)];
-              expect(await definitions(draft)).toEqual([
+              await expectSettled(() => definitions(draft)).toEqual([
                 "sam.okafor@acme.example",
                 "Q4 numbers",
                 DRAFT_ID,
               ]);
-              expect(
-                await draft.getByRole("blockquote").textContent(),
+              await expectSettled(() =>
+                draft.getByRole("blockquote").textContent(),
               ).toContain("revenue for Q4");
-              expect((await definitions(file))[0]).toBe(
-                "Q4 board deck (old).pdf",
-              );
-              expect(await fits(draft)).toBe(true);
-              expect(await fits(file)).toBe(true);
+              await expectSettled(
+                async () => (await definitions(file))[0],
+              ).toBe("Q4 board deck (old).pdf");
+              await expectSettled(() => fits(draft)).toBe(true);
+              await expectSettled(() => fits(file)).toBe(true);
             } finally {
               await page.close();
             }
