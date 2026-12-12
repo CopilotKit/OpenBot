@@ -562,6 +562,59 @@ export function familyOf(model: string | undefined): string | undefined {
   return FAMILIES.find(([, pattern]) => pattern.test(id))?.[0];
 }
 
+/** The provider whose own API serves a family's models, for a call whose address names none. */
+const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  gemini: "google",
+  grok: "xai",
+  gpt: "openai",
+};
+
+/** A gateway's or SDK's `provider:` prefix on a model id (`anthropic:claude-opus-5-5`). */
+const PROVIDER_PREFIX =
+  /^(openai|anthropic|google|vertex|xai|bedrock|azure|openrouter):/;
+
+/**
+ * WHO MADE A MODEL: `anthropic`, `openai`, `google`, `xai`, by the model's family wherever it is
+ * served (Claude on Amazon Bedrock is Anthropic's, GPT behind OpenRouter is OpenAI's). Not the wire:
+ * xAI and OpenAI both speak the Responses API and never read each other's reasoning. A model of no
+ * known family is its own maker, `model:<id>`, its router path, `provider:` prefix and dotted
+ * spelling aside. Undefined where no model is named.
+ */
+export function makerOf(model: string | undefined): string | undefined {
+  const id = model?.trim().toLowerCase();
+  if (!id) return undefined;
+  const family = familyOf(id);
+  if (family) return FAMILY_PROVIDERS[family] ?? family;
+  const bare = (id.split("/").pop() ?? id)
+    .replace(PROVIDER_PREFIX, "")
+    .replace(/(\d)\.(\d)/g, "$1-$2");
+  return `model:${bare}`;
+}
+
+/**
+ * THE ONE RULE FOR REASONING ACROSS A MODEL SWITCH, for every engine, the built-in Bot and the
+ * model gateway: whether reasoning `writer` wrote (Claude's signed or redacted thinking, OpenAI's or
+ * xAI's encrypted reasoning, Gemini's thought signatures) may be sent to a run on `reader`.
+ * - Another maker: never. Claude's thinking means nothing to GPT, nor GPT's items to Claude, and
+ *   AG-UI says a value "MUST NOT" go to anything but the producer that issued it
+ *   (docs.ag-ui.com/spec/draft/events/reasoning).
+ * - The same maker, any of its models: yes. Each provider drops what the new model can't read, with
+ *   no error, and reads it again on a switch back, so the thread keeps it: Anthropic ("Switch models
+ *   and back", platform.claude.com/docs/en/build-with-claude/preserved-thinking), OpenAI ("the API
+ *   omits incompatible reasoning", developers.openai.com/api/docs/guides/reasoning), Google
+ *   ("omits incompatible thoughts", docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures).
+ *   All read 12 Dec 2026.
+ * A side whose model is unknown is never the same maker.
+ */
+export function sameMaker(
+  writer: string | undefined,
+  reader: string | undefined,
+): boolean {
+  const made = makerOf(writer);
+  return made !== undefined && made === makerOf(reader);
+}
+
 function hostOf(baseUrl: string | undefined): string | undefined {
   if (!baseUrl?.trim()) return undefined;
   try {
@@ -639,14 +692,6 @@ export function onModelGateway(baseUrl: string | undefined): boolean {
     return false;
   }
 }
-
-/** The provider whose own API serves a family's models, for a call whose address names none. */
-const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
-  claude: "anthropic",
-  gemini: "google",
-  grok: "xai",
-  gpt: "openai",
-};
 
 /**
  * The question as the provider behind the call answers it. A call to OpenBot's model gateway is
