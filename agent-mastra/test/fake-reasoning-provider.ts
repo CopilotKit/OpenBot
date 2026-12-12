@@ -312,10 +312,17 @@ export type FakeProvider = {
   stop: () => Promise<void>;
 };
 
-/** A provider that answers request N with `steps[N]`, refusing what the real API refuses. */
-export function fakeReasoningProvider(steps: Step[]): FakeProvider {
+/**
+ * A provider that answers request N with `steps[N]`, refusing what the real API refuses.
+ * `signedBefore`: thinking signatures this provider gave out on earlier runs (Anthropic signs for
+ * every Claude model, so a thread moved from one Claude model to another carries valid blocks).
+ */
+export function fakeReasoningProvider(
+  steps: Step[],
+  signedBefore: string[] = [],
+): FakeProvider {
   const requests: Recorded[] = [];
-  const signed = new Set<string>();
+  const signed = new Set<string>(signedBefore);
   const issued = new Set<string>();
   let answered = 0;
   const server = Bun.serve({

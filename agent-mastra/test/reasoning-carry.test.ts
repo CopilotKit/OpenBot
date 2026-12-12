@@ -35,8 +35,12 @@ type Message = {
 };
 
 /** The two turns, in a Bun of its own, through files rather than pipes (index.test.ts says why). */
-async function twoTurns(env: Record<string, string>, steps: Step[]) {
-  const provider = fakeReasoningProvider(steps);
+async function twoTurns(
+  env: Record<string, string>,
+  steps: Step[],
+  signedBefore: string[] = [],
+) {
+  const provider = fakeReasoningProvider(steps, signedBefore);
   const directory = mkdtempSync(join(tmpdir(), "mastra-reasoning-"));
   const out = join(directory, "stdout");
   const err = join(directory, "stderr");
@@ -258,6 +262,141 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         (item) => item.type === "reasoning",
       ),
     ).toEqual([]);
+  });
+
+  test("a reasoning value from another provider is never sent on: GPT's encrypted reasoning stays off a Claude request", async () => {
+    const gpt = await twoTurns(
+      {
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: "gpt-6.1-sol",
+        OPENAI_API_KEY: "deployment-token",
+        OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+        TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+      },
+      [
+        { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
+        { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "All read." },
+        { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
+      ],
+    );
+    const { requests } = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-opus-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+        TURN_FROM: JSON.stringify(gpt.second),
+      },
+      [{ thinking: [{ thinking: "", signature: "sig-9" }], text: "Twelve." }],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    const sent = JSON.stringify(requests[0]?.body);
+    for (const value of ["enc-1", "enc-2", "enc-3", "rs_1"])
+      expect(sent).not.toContain(value);
+    expect(sent).not.toContain('"type":"thinking"');
+  });
+
+  test("from one Claude model to another, the thinking stays in the conversation, as Anthropic asks", async () => {
+    // https://platform.claude.com/docs/en/build-with-claude/preserved-thinking ("Switch models and
+    // back", read 12 Dec 2026): keep sending the whole conversation; a block the new model can't
+    // use is dropped by the API with no error, and read again on a switch back. Removing it loses
+    // it for good.
+    const opus = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-opus-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+      },
+      [
+        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+        { thinking: [{ thinking: "", signature: "sig-2" }], text: "All read." },
+        { thinking: [{ thinking: "", signature: "sig-3" }], text: "Twelve." },
+      ],
+    );
+    const { requests } = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-sonnet-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+        TURN_FROM: JSON.stringify(opus.second),
+      },
+      [{ thinking: [{ thinking: "", signature: "sig-9" }], text: "Twelve." }],
+      ["sig-1", "sig-2", "sig-3"],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    expect(
+      (
+        (requests[0]?.body.messages ?? []) as {
+          role: string;
+          content: unknown;
+        }[]
+      )
+        .filter((message) => message.role === "assistant")
+        .flatMap((message) =>
+          Array.isArray(message.content)
+            ? (message.content as { type: string; signature?: string }[])
+            : [],
+        )
+        .filter((block) => block.type === "thinking")
+        .map((block) => block.signature),
+    ).toEqual(["sig-1", "sig-2", "sig-3"]);
+  });
+
+  test("Claude, then GPT, then Claude again: Claude's earlier thinking goes back, and GPT's never does", async () => {
+    // Anthropic: a turn from another provider's model goes at the end, and Claude's earlier
+    // thinking stays valid (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking,
+    // "A turn from another provider's model", read 12 Dec 2026).
+    const claude = {
+      BOT_PROVIDER: "anthropic",
+      BOT_MODEL: "claude-opus-5-5",
+      ANTHROPIC_API_KEY: "sk-ant-test",
+      ANTHROPIC_BASE_URL: "{provider}",
+    };
+    const first = await twoTurns(claude, [
+      { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+      { thinking: [{ thinking: "", signature: "sig-2" }], text: "All read." },
+      { thinking: [{ thinking: "", signature: "sig-3" }], text: "Twelve." },
+    ]);
+    const gpt = await twoTurns(
+      {
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: "gpt-6.1-sol",
+        OPENAI_API_KEY: "deployment-token",
+        OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+        TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+        TURN_FROM: JSON.stringify(first.second),
+      },
+      [{ reasoning: [{ id: "rs_9", encrypted: "enc-9" }], text: "Twelve." }],
+    );
+    const { requests } = await twoTurns(
+      { ...claude, TURN_FROM: JSON.stringify(gpt.second) },
+      [{ thinking: [{ thinking: "", signature: "sig-4" }], text: "Twelve." }],
+      ["sig-1", "sig-2", "sig-3"],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    const sent = JSON.stringify(requests[0]?.body);
+    expect(sent).not.toContain("enc-9");
+    expect(
+      (
+        (requests[0]?.body.messages ?? []) as {
+          role: string;
+          content: unknown;
+        }[]
+      )
+        .filter((message) => message.role === "assistant")
+        .flatMap((message) =>
+          Array.isArray(message.content)
+            ? (message.content as { type: string; signature?: string }[])
+            : [],
+        )
+        .filter((block) => block.type === "thinking")
+        .map((block) => block.signature),
+    ).toEqual(["sig-1", "sig-2", "sig-3"]);
   });
 
   test("a reasoning value from another provider is never sent on: Claude's thinking stays off a GPT request", async () => {
