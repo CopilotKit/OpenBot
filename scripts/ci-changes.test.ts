@@ -2735,16 +2735,34 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
     }
-    // And every other place a workflow names the image (the changed tests, the release's tests).
-    for (const file of ["ci.yml", "publish-release.yml"]) {
+    // And every other place any workflow names the image (the changed tests, the release's tests,
+    // the scheduled date-bomb run), so a bump that misses one workflow fails here, not on a
+    // schedule weeks later.
+    const workflows = readdirSync(join(ROOT, ".github/workflows")).filter(
+      (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+    );
+    const naming: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       const named = [
-        ...readFileSync(join(ROOT, ".github/workflows", file), "utf8").matchAll(
-          /PLAYWRIGHT_IMAGE: (\S+)/g,
+        ...text.matchAll(
+          /(?:PLAYWRIGHT_IMAGE: |image: )(mcr\.microsoft\.com\/playwright\S*)/g,
         ),
       ].map((match) => match[1]);
-      expect(named.length).toBeGreaterThan(0);
-      for (const image of named) expect(image ?? "").toMatch(pinned);
+      if (named.length > 0) naming.push(file);
+      for (const image of named)
+        expect({ file, image }).toEqual({
+          file,
+          image: expect.stringMatching(pinned),
+        });
     }
+    expect(naming).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "publish-release.yml",
+        "date-bomb.yml",
+      ]),
+    );
   });
 
   test("ci.yml: runs on main's pushes and on pull requests, with no merge queue, and `verify` reports", () => {

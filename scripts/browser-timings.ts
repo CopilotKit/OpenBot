@@ -73,27 +73,6 @@ export const RECORDED_MINUTES_PER_MINUTE = 6;
 export const MAX_FILE_MINUTES = 2.5;
 
 /**
- * Browser files that run one test at a time, each with why. With their tests side by side,
- * Playwright's own client threw outside any test, failing the run with every test passed: an event
- * for an object it held no record of ("Cannot find object to \"previewUpdated\"", "Object with guid
- * response@... was not bound in the connection"). It came four times on 11 December (runs
- * 48866454335, 48871449200, 48875327173 and main's 48889475918), only ever in these two files, of
- * the thirty-odd that run side by side, and never with their tests one at a time. A diagnostic run
- * showed the client had never been told of the object. Until that is found and fixed in
- * Playwright, these stay off `describe.concurrent`.
- */
-export const ONE_TEST_AT_A_TIME: Record<string, string> = {
-  "app/tests/plan-notices-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-  // Split out of plan-notices-layout.test.tsx (one test at a time it ran 2.7 minutes, alone at
-  // the end of its shard), with the same tests and the same reason.
-  "app/tests/plan-notices-trial-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-  "app/tests/free-runs-heads-up-layout.test.tsx":
-    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
-};
-
-/**
  * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
  * long it took. Each runs in a job of its own (ci.yml's `app-browser-soak`), beside the shards,
  * never in one: in a shard it set that shard's length on its own.

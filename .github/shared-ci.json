@@ -17,7 +17,9 @@
     "scripts/behind-upstream.ts",
     "scripts/flaky-tests-watch.ts",
     "scripts/ci-watch.ts",
-    "scripts/ci-budget.ts"
+    "scripts/ci-budget.ts",
+    "scripts/gh.ts",
+    "scripts/gh.sh"
   ],
   "modules": [
     "scripts/flaky-tests.ts",

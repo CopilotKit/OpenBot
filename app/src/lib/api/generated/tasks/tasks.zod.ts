@@ -1883,7 +1883,7 @@ export const AnswerPausedRunResponse = zod
   .describe("The answer, as taken.");
 
 /**
- * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
+ * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
  * @summary Read a person's morning brief settings
  */
 
@@ -1930,7 +1930,7 @@ export const GetMorningBriefSettingsResponse = zod
       .string()
       .regex(getMorningBriefSettingsResponseTimeRegExp)
       .describe(
-        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+        "The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.",
       ),
     timeZone: zod
       .stringFormat(
@@ -1953,7 +1953,7 @@ export const GetMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
@@ -2024,7 +2024,9 @@ export const UpdateMorningBriefSettingsBody = zod.object({
     .string()
     .regex(updateMorningBriefSettingsBodyTimeRegExp)
     .optional()
-    .describe("The local time to brief at, 24-hour HH:MM."),
+    .describe(
+      "The local time to brief at, 24-hour HH:MM. The brief starts within half an hour after it, at the same minute every day.",
+    ),
   timeZone: zod
     .stringFormat(
       "iana-time-zone",
@@ -2060,7 +2062,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .string()
       .regex(updateMorningBriefSettingsResponseTimeRegExp)
       .describe(
-        "The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.",
+        "The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.",
       ),
     timeZone: zod
       .stringFormat(
@@ -2083,7 +2085,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
