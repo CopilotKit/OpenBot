@@ -35,8 +35,6 @@ const ROOT = join(import.meta.dir, "..");
 /** Files that may name the pattern, each with why. */
 const ALLOWED: Record<string, string> = {
   "scripts/browser-matchers.test.ts": "this rule's own examples",
-  "tests/support/playwright-in-order.test.ts":
-    "reproduces the cause with `.resolves` on purpose, and drives no browser",
 };
 
 /** A file that drives a real browser: it names Playwright, or asks for a real browser. */

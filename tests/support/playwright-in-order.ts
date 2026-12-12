@@ -26,9 +26,13 @@
  */
 import { createRequire } from "node:module";
 
-/** A message to `deliver`, in turn: each runs in an immediate of its own, the oldest first. */
+/**
+ * A message to `deliver`, in turn: each in a callback of its own from `schedule` (an immediate),
+ * and whichever callback runs takes the oldest message waiting.
+ */
 export function inOrder<T>(
   deliver: (message: T) => unknown,
+  schedule: (callback: () => void) => unknown = setImmediate,
 ): (message: T) => void {
   const waiting: T[] = [];
   const next = () => {
@@ -36,7 +40,7 @@ export function inOrder<T>(
   };
   return (message) => {
     waiting.push(message);
-    setImmediate(next);
+    schedule(next);
   };
 }
 

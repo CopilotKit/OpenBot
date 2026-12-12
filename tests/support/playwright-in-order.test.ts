@@ -5,71 +5,33 @@ import { connectionOf, IN_ORDER, inOrder } from "./playwright-in-order";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
-/**
- * What a matcher that waits inside itself does to messages sent one an immediate: the first of a
- * batch lets the test go on, the test sends a message and waits for it with `wait`, and the second
- * of the batch, sent before it, is still queued. The messages, in the order they arrived.
- */
-async function arrivals(
-  send: (deliver: (message: string) => void) => (message: string) => void,
-  wait: (promise: Promise<unknown>) => Promise<unknown>,
-): Promise<string[]> {
-  const arrived: string[] = [];
-  let goOn!: () => void;
-  const gate = new Promise<void>((done) => {
-    goOn = done;
-  });
-  let answered!: () => void;
-  const answer = new Promise<void>((done) => {
-    answered = done;
-  });
-  const post = send((message) => {
-    arrived.push(message);
-    if (message === "first") goOn();
-    if (message === "third") answered();
-  });
-  post("first");
-  post("second");
-  await gate;
-  // The test goes on in the first message's microtasks, with the second still queued.
-  post("third");
-  await wait(answer);
-  await new Promise((done) => setImmediate(done));
-  await new Promise((done) => setImmediate(done));
-  return arrived;
+/** The messages `post`ed, in the order `deliver` got them, with each callback run as `run` orders them. */
+function delivered(
+  sent: string[],
+  run: (callbacks: (() => void)[]) => (() => void)[],
+): string[] {
+  const got: string[] = [];
+  const callbacks: (() => void)[] = [];
+  const post = inOrder<string>(
+    (message) => got.push(message),
+    (callback) => callbacks.push(callback),
+  );
+  for (const message of sent) post(message);
+  for (const callback of run(callbacks)) callback();
+  return got;
 }
 
-/** One immediate a message, as playwright-core's inprocess.ts sends them. */
-const eachInItsOwnImmediate =
-  (deliver: (message: string) => void) => (message: string) =>
-    setImmediate(() => deliver(message));
-
-const resolves = (promise: Promise<unknown>) =>
-  expect(promise).resolves.toBeUndefined();
-
 describe("Playwright's in-process messages", () => {
-  test("arrive in the order sent when a matcher runs the event loop inside itself", async () => {
-    expect(await arrivals(inOrder, resolves)).toEqual([
-      "first",
-      "second",
-      "third",
-    ]);
-  });
-
-  test("the cause, in this bun: one immediate a message, a matcher that waits inside itself takes the newest first", async () => {
-    // When this fails, bun no longer runs the event loop inside `.resolves` (bun's #44833 shipped):
-    // then scripts/browser-matchers.test.ts can go, and this test with it.
-    expect(await arrivals(eachInItsOwnImmediate, resolves)).toEqual([
-      "first",
-      "third",
-      "second",
-    ]);
-    // A plain await waits in the loop's own turn and keeps them in order.
-    expect(
-      await arrivals(eachInItsOwnImmediate, async (promise) => {
-        await promise;
-      }),
-    ).toEqual(["first", "second", "third"]);
+  test("arrive in the order sent, however their callbacks are run", () => {
+    // What bun's `.resolves` did (playwright-in-order.ts): a newer callback run before older ones.
+    const sent = ["__create__ response@1", "requestFinished response@1", "x"];
+    expect(delivered(sent, (callbacks) => callbacks)).toEqual(sent);
+    expect(delivered(sent, (callbacks) => [...callbacks].reverse())).toEqual(
+      sent,
+    );
+    expect(delivered(sent, ([a, b, c]) => [c, a, b] as (() => void)[])).toEqual(
+      sent,
+    );
   });
 
   test("are kept in order in this process's Playwright, by the preload", async () => {
