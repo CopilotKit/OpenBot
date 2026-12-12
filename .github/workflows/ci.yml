@@ -118,11 +118,13 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # A run that starts after the pull request's head already failed elsewhere stops here, and
+      # the pull request's runs of older heads are cancelled, in every workflow
+      # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
+          cancel-older-heads: "true"
       # The run API names the PR head, while these jobs test its merge with main. Keep the actual
       # checkout commit so a later run compares against the tree the jobs really tested.
       - name: Record the tested checkout
