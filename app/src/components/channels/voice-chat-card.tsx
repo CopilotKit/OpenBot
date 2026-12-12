@@ -1,5 +1,6 @@
 import { IconChevronDown, IconLoader2 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
+import { QuotedMessage } from "@/components/channels/quoted-message";
 import { Button } from "@/components/ui/button";
 import {
   saveVoiceSession,
@@ -33,14 +34,11 @@ export function VoiceChatCard({ call }: { call: VoiceChatEntry }) {
         </summary>
         <div className="mt-3 max-h-72 space-y-3 overflow-y-auto border-t border-border pt-3">
           {call.transcript.map((entry) => (
-            <div key={entry.id}>
-              <p className="mb-0.5 text-xs font-medium text-muted-foreground">
-                {entry.role === "user" ? "You" : "Bot"}
-              </p>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                {entry.text}
-              </p>
-            </div>
+            <QuotedMessage
+              key={entry.id}
+              speaker={entry.role === "user" ? "You" : "Bot"}
+              text={entry.text}
+            />
           ))}
         </div>
       </details>
