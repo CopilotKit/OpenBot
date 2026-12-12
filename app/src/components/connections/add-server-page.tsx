@@ -307,11 +307,6 @@ export function AddServerPage({
           ...allowlist,
           servers: [...allowlist.servers, values.url.trim()],
         },
-        /*
-         * Only this address, put on the list as the server holds it now: the list as read here,
-         * sent back whole, took off an app another admin approved meanwhile.
-         */
-        change: { add: [values.url.trim()] },
       });
       await submit(values);
     } finally {
