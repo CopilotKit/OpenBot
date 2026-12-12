@@ -67,6 +67,7 @@ import {
   type DesiredState,
   releaseManifestDigest,
 } from "../../shared/management-contract";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import {
   FakeManagementService,
   makePki,
@@ -111,25 +112,31 @@ const json = <T>(...args: string[]) =>
 /** An outcome a wait can never turn into the one it waits for: `until` stops on it at once. */
 class Settled extends Error {}
 
-async function until<T>(
+/**
+ * Waits for `check` to hold, asked every 5 seconds. A check that throws (a read of the cluster that
+ * failed, say) is asked again, unless it throws `Settled`: then the wait stops at once with why. The
+ * test's own limit (the hour above) ends a wait that never holds, and the wait says what it waited
+ * for and the check's last error.
+ */
+function until<T>(
   what: string,
   check: () => T | undefined | false | Promise<T | undefined | false>,
-  minutes = 20,
 ) {
-  const deadline = Date.now() + minutes * 60_000;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await check();
-      if (value) return value;
-    } catch (error) {
-      if (error instanceof Settled)
-        throw new Error(`stopped waiting for ${what}: ${error.message}`);
-      last = error;
-    }
-    await Bun.sleep(5_000);
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
+  return waitUntil(
+    async () => {
+      try {
+        return await check();
+      } catch (error) {
+        if (error instanceof Settled)
+          throw new Error(`stopped waiting for ${what}: ${error.message}`);
+        last = error;
+        return undefined;
+      }
+    },
+    () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
+    { every: 5_000 },
+  );
 }
 
 /**
@@ -525,7 +532,6 @@ async function moreHeartbeats(count: number) {
   await until(
     `${count} more heartbeats`,
     () => service.heartbeats.length >= seen + count,
-    10,
   );
 }
 const agentState = () =>
@@ -811,7 +817,6 @@ run("management agent on a real cluster", () => {
     await until(
       "the agent's first heartbeat",
       () => service.heartbeats.length > 0,
-      5,
     );
     const failed = await until(
       "the failed first install journaled as recovery-required",
@@ -823,13 +828,11 @@ run("management agent on a real cluster", () => {
           entry
         );
       },
-      20,
     );
     expect(failed.fromVersion).toBe("none");
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
-      5,
     );
     // Left as it failed: Flux on the failed chart and the release's server in the namespace, but no
     // server that answers /release, and no release accepted.
@@ -855,17 +858,13 @@ run("management agent on a real cluster", () => {
     // the agent says it waits for it, and leaves Flux where it is.
     clearJournal();
     await desire(from);
-    await until(
-      "waiting for the window to install the first build",
-      () => {
-        const last = latest();
-        return (
-          last?.upgrade.state === "waiting-window" &&
-          last.upgrade.targetVersion === from.version
-        );
-      },
-      5,
-    );
+    await until("waiting for the window to install the first build", () => {
+      const last = latest();
+      return (
+        last?.upgrade.state === "waiting-window" &&
+        last.upgrade.targetVersion === from.version
+      );
+    });
     expect(pinned()).toBe(broken.digest);
 
     // Inside the window it installs that build, with no backup, and /release reports it.
@@ -881,7 +880,6 @@ run("management agent on a real cluster", () => {
           last
         );
       },
-      30,
     );
     expect(heartbeat.flux.helmReleases[0]?.ready).toBe(true);
     expect(pinned()).toBe(from.digest);
@@ -956,17 +954,13 @@ run("management agent on a real cluster", () => {
     ).toString("base64");
 
     await desire(to);
-    await until(
-      "waiting-window",
-      () => {
-        const last = latest();
-        return (
-          last?.upgrade.state === "waiting-window" &&
-          last.upgrade.targetVersion === to.version
-        );
-      },
-      5,
-    );
+    await until("waiting-window", () => {
+      const last = latest();
+      return (
+        last?.upgrade.state === "waiting-window" &&
+        last.upgrade.targetVersion === to.version
+      );
+    });
     expect(pinned()).toBe(from.digest);
     expect(kubectl("-n", SYSTEM, "get", "jobs", "-o", "name")).not.toContain(
       "openbot-backup-",
@@ -988,18 +982,14 @@ run("management agent on a real cluster", () => {
       const refused = unsignedBuild(to, pki.directory, signedWith);
       await desire(refused);
       service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
-      const heartbeat = await until(
-        `${refused.version} refused`,
-        () => {
-          const last = latest();
-          return (
-            last?.upgrade.journal?.includes(
-              `${refused.version} refused, nothing was changed`,
-            ) && last
-          );
-        },
-        10,
-      );
+      const heartbeat = await until(`${refused.version} refused`, () => {
+        const last = latest();
+        return (
+          last?.upgrade.journal?.includes(
+            `${refused.version} refused, nothing was changed`,
+          ) && last
+        );
+      });
       expect(heartbeat.upgrade.journal).toContain(refused.digest);
       expect(heartbeat.upgrade.journal).toContain(
         "does not verify with this install's chart key",
@@ -1013,7 +1003,6 @@ run("management agent on a real cluster", () => {
       await until(
         "the signature check's source suspended",
         () => productSource("openbot-signature-check").spec.suspend === true,
-        2,
       );
       service.window = outside();
     }
@@ -1038,7 +1027,6 @@ run("management agent on a real cluster", () => {
     await until(
       "an export of the analytics gauge from the previous collector",
       () => exportsSince(0).some((entry) => carriesAnalytics(entry.text)),
-      5,
     );
     const before = exportsSince(0).filter((entry) =>
       carriesAnalytics(entry.text),
@@ -1055,7 +1043,6 @@ run("management agent on a real cluster", () => {
         release()?.chart === `openbot-agent-${agentCharts.next.version}` &&
         release()?.status === "deployed" &&
         service.agentCharts.at(-1) === agentCharts.next.version,
-      15,
     );
     expect(service.agentCharts).toContain(agentCharts.previousVersion);
     const upgradeJobs = () =>
@@ -1077,18 +1064,14 @@ run("management agent on a real cluster", () => {
       ).items;
     // Helm's wait ends once the new agent is ready, which can be a moment before the Job's own
     // status says it succeeded (the agent waits for that status too before it accepts).
-    const jobs = await until(
-      "the upgrade Job finished",
-      () => {
-        const items = upgradeJobs();
-        return (
-          items.every(
-            (job) => (job.status.succeeded ?? 0) + (job.status.failed ?? 0) > 0,
-          ) && items
-        );
-      },
-      2,
-    );
+    const jobs = await until("the upgrade Job finished", () => {
+      const items = upgradeJobs();
+      return (
+        items.every(
+          (job) => (job.status.succeeded ?? 0) + (job.status.failed ?? 0) > 0,
+        ) && items
+      );
+    });
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.status.succeeded).toBe(1);
     // From the archive Flux pulled by digest and verified with the install's key.
@@ -1147,7 +1130,6 @@ run("management agent on a real cluster", () => {
           (entry) =>
             carriesAnalytics(entry.text) && carriesTokenLabels(entry.text),
         ),
-      5,
     );
     // Kept for the management service's own ingest check, which decodes them as the service does
     // and keeps or drops the token row as it would.
@@ -1187,7 +1169,6 @@ run("management agent on a real cluster", () => {
           entry.toVersion === to.version && entry.phase === "failed" && entry
         );
       },
-      10,
     );
     expect(failed.error).toContain("failed");
     expect(failed.databaseMayHaveChanged).toBe(false);
@@ -1196,31 +1177,27 @@ run("management agent on a real cluster", () => {
     expect(failed.previousReplicas === undefined).toBe(
       !JSON.parse(to.manifest).upgrade.requiresDowntime,
     );
-    await until(
-      "the server back at its replicas",
-      () => {
-        const server = json<{
-          items: {
-            spec: { replicas?: number };
-            status: { readyReplicas?: number };
-          }[];
-        }>(
-          "-n",
-          PRODUCT,
-          "get",
-          "deployment",
-          "-l",
-          "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
-        ).items[0];
-        const replicas = failed.previousReplicas ?? server?.spec.replicas ?? 1;
-        return (
-          replicas > 0 &&
-          server?.spec.replicas === replicas &&
-          server.status.readyReplicas === replicas
-        );
-      },
-      10,
-    );
+    await until("the server back at its replicas", () => {
+      const server = json<{
+        items: {
+          spec: { replicas?: number };
+          status: { readyReplicas?: number };
+        }[];
+      }>(
+        "-n",
+        PRODUCT,
+        "get",
+        "deployment",
+        "-l",
+        "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
+      ).items[0];
+      const replicas = failed.previousReplicas ?? server?.spec.replicas ?? 1;
+      return (
+        replicas > 0 &&
+        server?.spec.replicas === replicas &&
+        server.status.readyReplicas === replicas
+      );
+    });
     const cronJobs = json<{
       items: { metadata: { name: string }; spec: { suspend?: boolean } }[];
     }>("-n", PRODUCT, "get", "cronjob").items;
@@ -1260,25 +1237,20 @@ run("management agent on a real cluster", () => {
     // From before Flux moves until the new release is verified, how many ready addresses the
     // server's Service has. The agent restarted at the end of the last test is still coming up.
     const serving = watchServing();
-    await until("the first sample", () => serving.samples.length > 0, 2);
+    // Stopped when the test ends, however it ends: a wait below that never ends never reaches a
+    // `finally`.
+    atTestEnd(() => serving.stop());
+    await until("the first sample", () => serving.samples.length > 0);
     const pinnedAtStart = pinned();
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
-    try {
-      await until(
-        `${to.version} installed and verified`,
-        () => {
-          notFailed(to.version);
-          const last = latest();
-          return (
-            last?.openbot.version === to.version &&
-            last.upgrade.state === "idle"
-          );
-        },
-        40,
+    await until(`${to.version} installed and verified`, () => {
+      notFailed(to.version);
+      const last = latest();
+      return (
+        last?.openbot.version === to.version && last.upgrade.state === "idle"
       );
-    } finally {
-      await serving.stop();
-    }
+    });
+    await serving.stop();
     expect(pinned()).toBe(to.digest);
 
     const state = json<{ data: Record<string, string> }>(
@@ -1375,10 +1347,8 @@ run("management agent on a real cluster", () => {
       kind: "rollback",
       args: {},
     });
-    const result = await until(
-      "the rollback's result",
-      () => service.results.find((entry) => entry.commandId === command.id),
-      5,
+    const result = await until("the rollback's result", () =>
+      service.results.find((entry) => entry.commandId === command.id),
     );
     expect(result.ok).toBe(false);
     expect(result.reason).toBe("policy: restore-backup needs a person");
@@ -1398,10 +1368,8 @@ run("management agent on a real cluster", () => {
       args: {},
     });
     // Both go out in one reply, so once this install's is answered, the other was read too.
-    const result = await until(
-      "this install's command answered",
-      () => service.results.find((entry) => entry.commandId === mine.id),
-      5,
+    const result = await until("this install's command answered", () =>
+      service.results.find((entry) => entry.commandId === mine.id),
     );
     expect(result.ok).toBe(true);
     expect(service.bound.at(-1)).toBe(true);
@@ -1457,7 +1425,6 @@ run("management agent on a real cluster", () => {
           entry
         );
       },
-      30,
     );
     expect(failed.databaseMayHaveChanged).toBe(true);
     expect(failed.backupReference).toMatch(/^openbot-/);
@@ -1465,7 +1432,6 @@ run("management agent on a real cluster", () => {
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
-      5,
     );
     // Flux attempted the failed chart once. A failure-count reset sent with the new digest made
     // helm-controller upgrade to it a second time straight after the first attempt failed. A few
@@ -1507,22 +1473,17 @@ run("management agent on a real cluster", () => {
       JSON.stringify([{ op: "remove", path: "/data/journal.json" }]),
     );
 
-    await until(
-      `Flux pinned back to ${to.version}, verified`,
-      () => {
-        notFailed(to.version);
-        const last = latest();
-        return (
-          pinned() === to.digest &&
-          journal().phase === "accepted" &&
-          last?.openbot.version === to.version &&
-          last.upgrade.state === "idle" &&
-          last.flux.helmReleases[0]?.ready === true
-        );
-      },
-      // The product's 4 minutes, and the heartbeats either side of them.
-      10,
-    );
+    await until(`Flux pinned back to ${to.version}, verified`, () => {
+      notFailed(to.version);
+      const last = latest();
+      return (
+        pinned() === to.digest &&
+        journal().phase === "accepted" &&
+        last?.openbot.version === to.version &&
+        last.upgrade.state === "idle" &&
+        last.flux.helmReleases[0]?.ready === true
+      );
+    });
     const restored = journal();
     expect(restored.fromVersion).toBe(`chart ${broken.digest}`);
     expect(restored.toVersion).toBe(to.version);

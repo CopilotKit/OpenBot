@@ -72,13 +72,38 @@ const uploaded: Skill = {
   ],
 };
 
-function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
+/** The server's refusal of a save, as it answers one: problem details with its own sentence. */
+const REFUSED =
+  "Couldn't find tools called google-drive/read_file_content, google-drive/search_files. Check their names, or refresh their apps and try again.";
+
+function draw(
+  path: string,
+  {
+    edition = "team" as "team" | "personal",
+    refuseSave = false,
+  }: { edition?: "team" | "personal"; refuseSave?: boolean } = {},
+) {
   /** What the server answers: a save of the skill, and its list again after. */
   const sent: string[] = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const method = init?.method ?? "GET";
     sent.push(`${method} ${url}`);
+    if (method === "PUT" && refuseSave) {
+      return new Response(
+        JSON.stringify({
+          type: "https://docs.open.bot/problems/validation-error",
+          title: "Validation error",
+          status: 400,
+          code: "VALIDATION_ERROR",
+          detail: REFUSED,
+        }),
+        {
+          status: 400,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    }
     if (method === "PUT") {
       return Response.json({
         slug: "standup",
@@ -248,4 +273,34 @@ test("saving goes back to the skill and replaces the form, so Back doesn't open 
   );
   expect(sent.some((line) => line.startsWith("PUT "))).toBe(true);
   expect(history.length).toBe(before);
+});
+
+/*
+ * A save the server refuses is said on the form, and is not also thrown into the page. It used to
+ * escape as an unhandled rejection, which the app reports as a crash: production's "ClientError:
+ * Couldn't find tools called google-drive/…" from the skill editor, on the web and on Desktop.
+ */
+test("a refused save is said on the form, the form stays, and nothing is thrown into the page", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const { view, router } = draw("/skills/standup?edit=true", {
+      refuseSave: true,
+    });
+    await view.findByRole("heading", { level: 1, name: "Edit skill" });
+    await userEvent.click(view.getByRole("button", { name: "Save changes" }));
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toBe(REFUSED);
+    expect(router.state.location.href).toBe("/skills/standup?edit=true");
+    expect(
+      view
+        .getByRole("button", { name: "Save changes" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    await settleReactWork();
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
 });

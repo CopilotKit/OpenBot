@@ -33,6 +33,11 @@ import type {
 } from "@/lib/api/generated/model";
 import { packFiles } from "@/lib/imports/pack";
 import { PROJECT_PROMPT } from "@/lib/imports/project-prompt";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { answerAppsApi } from "./apps-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -830,6 +835,8 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves for another site: a vendor's page is an empty one.
@@ -881,15 +888,6 @@ async function style(page: Page) {
   );
   await addStyle(page, await stylesheet([...new Set(classes)]));
   await still(page);
-}
-
-/** Until `condition` holds, asked every 50ms, for what the server sees rather than the page. */
-async function until(condition: () => boolean, timeout = 10_000) {
-  const end = Date.now() + timeout;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("never came");
-    await new Promise((done) => setTimeout(done, 50));
-  }
 }
 
 async function shoot(
@@ -956,6 +954,7 @@ function arrivedWhole(server: FakeServer, importId: string, whole: Buffer) {
 }
 
 describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`the export goes up in parts, imports, and says what came in, in ${engine}`, async () => {
       const server = new FakeServer();
@@ -1076,7 +1075,10 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
          */
         release();
         // The held parts are answered (the server has them), and whatever they set off has drawn.
-        await until(() => server.parts.length >= 2);
+        await waitUntil(
+          () => server.parts.length >= 2,
+          "the server to have the held parts",
+        );
         await still(page);
         await expectSettled(() =>
           page.locator("[data-slot=export-upload]").count(),

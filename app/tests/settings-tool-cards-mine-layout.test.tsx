@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -15,7 +16,6 @@ import {
   MINE_CALLS,
   mineWaitingRequests,
 } from "./settings-tool-cards-mine.calls";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The person's-own cards hold their layout in a conversation and read as the screens they list or
@@ -306,7 +306,9 @@ async function open(
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The screens page draws what it was given and holds every read it repeats on purpose
+  // (settings-tool-cards-mine-screens.fixture.tsx): still means only that nothing moves.
+  await still(page, { heldReads: scene.script === "screens" });
   return page;
 }
 
