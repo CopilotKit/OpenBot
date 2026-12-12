@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { IconKeyboard } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { readControl } from "@/lib/computers/control";
 import {
   connectScreen,
@@ -283,6 +285,12 @@ export function LiveScreen({
   const fieldsChanged = useRef<((fields: PageFields) => void) | null>(null);
   /** The press on the screen came from a finger or a pen, not a mouse: see `onClick`. */
   const touchPress = useRef(false);
+  /** Where on the Bot's page the last tap landed, where the Keyboard button lays the keyboard field when nothing has the focus. */
+  const lastTap = useRef<{ x: number; y: number } | null>(null);
+  /** A touch screen, which gets the Keyboard button while driving (`toggleKeyboard`). */
+  const [touch] = useState(touchDevice);
+  /** The phone's keyboard is up for the Bot's page: the Keyboard button shows it pressed. */
+  const [keyboardUp, setKeyboardUp] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
   /** Keys sent down to the remote browser, by code, whose release goes there too, wherever the focus is by then. */
   const keysDown = useRef(new Map<string, ReturnType<typeof remoteKey>>());
@@ -1066,16 +1074,23 @@ export function LiveScreen({
   /**
    * Give the keyboard field the focus, which raises the phone's keyboard. Only inside the tap itself: iOS raises no
    * keyboard for a field focused later, after an answer from the computer.
+   *
+   * `over` says what the keyboard field lies over. `field`: a text field the computer named, so it takes a press there
+   * (a long press offers the phone's Paste) and a tap off every field puts the keyboard away. `free`: raised with the
+   * Keyboard button, for a place the computer can't see into (another site's frame, a computer that doesn't say where
+   * its fields are); it never takes a press, so every tap still reaches the Bot's page, and only the button, the
+   * phone's own Done or Escape puts it away.
    */
   const raiseKeyboard = useCallback(
-    (box: PageBox) => {
+    (box: PageBox, over: "field" | "free") => {
       const keyboard = keyboardRef.current;
       if (!keyboard) return;
       placeKeyboard(box);
       keyboardKind();
       raisedAt.current = Date.now();
       sawFocus.current = false;
-      keyboard.dataset.raised = "true";
+      keyboard.dataset.raised = over;
+      setKeyboardUp(true);
       if (document.activeElement !== keyboard) {
         keyboard.value = KEYBOARD_FILL;
         // Not `preventScroll`: the phone brings the field, laid over the one tapped, into view above its keyboard.
@@ -1092,14 +1107,19 @@ export function LiveScreen({
     const keyboard = keyboardRef.current;
     if (!keyboard) return;
     delete keyboard.dataset.raised;
+    setKeyboardUp(false);
     if (document.activeElement === keyboard) keyboard.blur();
   }, []);
 
   /**
-   * A tap with a finger: the keyboard comes up when it lands on a text field of the Bot's page, and goes when it lands
-   * anywhere else, as on any page. In the tap's own `click`, the last of the events a tap makes, so nothing after it
-   * takes the focus back. A computer that doesn't say where its fields are (one from before this, or a Windows
-   * computer) raises it on every tap, as Guacamole's text input does: a keyboard too many beats none.
+   * A tap with a finger: the keyboard comes up only when it lands on a text field the computer named, and a tap
+   * anywhere else is a plain click (a button, a captcha's box, a link), as on any page. In the tap's own `click`, the
+   * last of the events a tap makes, so nothing after it takes the focus back.
+   *
+   * Nothing else raises it on its own: not a tap on another site's frame, which may hold a captcha as well as a field,
+   * nor a tap on a computer that doesn't say where its fields are (one from before `fields`, a Windows computer). There
+   * the Keyboard button raises it, as noVNC's, Microsoft's Remote Desktop and Chrome Remote Desktop's do on a phone:
+   * raising it on every tap left a captcha that could not be pressed (Atai, 12 Dec 2026, an hCaptcha on a sign-up).
    */
   const onTap = useCallback(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
@@ -1107,35 +1127,67 @@ export function LiveScreen({
       touchPress.current = false;
       const point = at(event);
       if (!point) return;
+      lastTap.current = point;
+      const keyboard = keyboardRef.current;
+      // Raised with the button: it stays up while the person taps their way around a place the computer can't see.
+      if (keyboard?.dataset.raised === "free") return;
       const fields = fieldsRef.current;
-      if (!fields) {
-        raiseKeyboard({ x: point.x, y: point.y - 20, width: 1, height: 40 });
-        return;
-      }
-      const field = fieldAt(fields, point);
-      if (field) raiseKeyboard(field);
+      const field = fields ? fieldAt(fields, point) : null;
+      if (field) raiseKeyboard(field, "field");
       else lowerKeyboard();
     },
     [at, raiseKeyboard, lowerKeyboard],
   );
+
+  /**
+   * The Keyboard button: the phone's keyboard up, or away again, whatever the computer says of its fields. Over the
+   * text field the page says has the focus, else where the person last tapped, else the middle of the screen.
+   */
+  const toggleKeyboard = useCallback(() => {
+    if (keyboardRef.current?.dataset.raised) {
+      lowerKeyboard();
+      return;
+    }
+    const focused = fieldsRef.current?.focused;
+    if (focused && focused.kind !== "frame") {
+      raiseKeyboard(focused, "field");
+      return;
+    }
+    const size = frameSize.current;
+    const point =
+      lastTap.current ??
+      (size ? { x: size.width / 2, y: size.height / 2 } : { x: 0, y: 0 });
+    raiseKeyboard(
+      focused ?? { x: point.x, y: point.y - 20, width: 1, height: 40 },
+      "free",
+    );
+  }, [raiseKeyboard, lowerKeyboard]);
 
   /*
    * What the page says of its fields moves the keyboard with the focus: over the field that has it (Tab, or Next on
    * the phone's keyboard, to the next field), and away once none has (the form sent with Enter). A report that no
    * field has the focus, just after a tap raised the keyboard, can have been read before the tap reached the page, so
    * it is waited out (`KEYBOARD_SETTLE_MS`) unless the page has since said a field has the focus.
+   *
+   * The focus gone into another site's frame (Tab into a card field) keeps the keyboard up, but lying free: the frame
+   * may hold anything, and a tap on it is the frame's. A keyboard raised with the button follows the focus the same
+   * way and goes only when the person says.
    */
   useEffect(() => {
     if (!driving) return;
     fieldsChanged.current = (fields) => {
       const keyboard = keyboardRef.current;
-      if (keyboard?.dataset.raised !== "true") return;
+      const raised = keyboard?.dataset.raised;
+      if (!keyboard || !raised) return;
       if (fields.focused) {
         sawFocus.current = true;
         placeKeyboard(fields.focused);
         keyboardKind();
+        keyboard.dataset.raised =
+          fields.focused.kind === "frame" ? "free" : "field";
         return;
       }
+      if (raised === "free") return;
       if (
         sawFocus.current ||
         Date.now() - raisedAt.current > KEYBOARD_SETTLE_MS
@@ -1224,8 +1276,9 @@ export function LiveScreen({
       typed = keyboard?.value ?? KEYBOARD_FILL;
     };
     const onKeyboardBlur = () => {
-      // Put away by the phone (its Done, or a swipe): the next tap on a field raises it again.
+      // Put away by the phone (its Done, or a swipe): the next tap on a field, or the button, raises it again.
       if (keyboard) delete keyboard.dataset.raised;
+      setKeyboardUp(false);
     };
     keyboard?.addEventListener("input", onKeyboardInput);
     keyboard?.addEventListener("compositionend", sendTyped);
@@ -1472,7 +1525,8 @@ export function LiveScreen({
          * for nothing else, laid over the field tapped on the Bot's page (`placeKeyboard`), so the phone shows that
          * part of the screen above its keyboard. Never seen: its text, caret and selection are transparent, and what
          * the Bot's page shows is the screen under it. 16 pixels, or iOS zooms the page in on it. Takes a press only
-         * while it has the keyboard, so a long press on the field offers the phone's Paste.
+         * while it has the keyboard over a text field the computer named, so a long press on the field offers the
+         * phone's Paste; never over anything else, where a press is the Bot's page's (a captcha in another site's frame).
          */
         <input
           ref={keyboardRef}
@@ -1485,8 +1539,28 @@ export function LiveScreen({
           spellCheck={false}
           defaultValue={KEYBOARD_FILL}
           data-slot="screen-keyboard"
-          className="pointer-events-none absolute top-0 left-0 m-0 size-px resize-none appearance-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-base text-transparent caret-transparent outline-none selection:bg-transparent data-[raised=true]:pointer-events-auto"
+          className="pointer-events-none absolute top-0 left-0 m-0 size-px resize-none appearance-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-base text-transparent caret-transparent outline-none selection:bg-transparent data-[raised=field]:pointer-events-auto"
         />
+      ) : null}
+      {driving && connected && touch ? (
+        /*
+         * The keyboard on demand, for a place the computer can't see into: another site's frame (a card field), or a
+         * computer that doesn't say where its fields are. A tap on a named text field raises it without this, and a
+         * tap anywhere else never does. Pressing it leaves the focus where it is (`onMouseDown`), as noVNC's keyboard
+         * button does, so pressing it again puts the keyboard away rather than raising it twice.
+         */
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Keyboard"
+          aria-pressed={keyboardUp}
+          data-slot="screen-keyboard-button"
+          className="absolute right-2 bottom-2 rounded-full shadow-lg aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/80"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleKeyboard}
+        >
+          <IconKeyboard aria-hidden="true" />
+        </Button>
       ) : null}
       {inputProblem ? (
         <span
