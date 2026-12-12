@@ -17,7 +17,7 @@
  * Desktop's build scripts (desktop/scripts/), shell written inside a TypeScript test included. A
  * comment that names the pattern is not a use of it.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import {
   jobControlKills,
@@ -25,6 +25,8 @@ import {
   scannedFiles,
 } from "../scripts/job-control-kills";
 
+// It starts git to list the files it reads (scripts/test-timeouts.ts): the 15-second floor rather than bun's 5-second default.
+setDefaultTimeout(15_000);
 const ROOT = join(import.meta.dir, "..");
 
 describe("no CI script stops what it started by a process group made with job control", () => {

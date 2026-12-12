@@ -9,10 +9,12 @@
  * Trunk, Buildkite Test Engine and Datadog quarantine a test for every job it runs in, not the jobs
  * someone remembered: this holds each workflow and composite action to it, a new one included.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// It reads a directory tree (scripts/test-timeouts.ts): the 15-second floor rather than bun's 5-second default.
+setDefaultTimeout(15_000);
 const ROOT = join(import.meta.dir, "..");
 
 type Step = { uses?: string; run?: string; name?: string };

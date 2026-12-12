@@ -235,9 +235,13 @@ export function relayed(
       counts[kind] = (counts[kind] ?? 0) + Number(count[1]);
       continue;
     }
-    const header = FILE_HEADER.exec(plain);
+    // On GitHub Actions bun prints a file's header as a log group (`::group::x.test.ts:`).
+    const group = /^(::group::|##\[group\])/.exec(plain)?.[0] ?? "";
+    const header = FILE_HEADER.exec(plain.slice(group.length));
     lines.push(
-      header && where !== "." ? `${where}/${header[1] as string}:` : line,
+      header && where !== "."
+        ? `${group}${where}/${header[1] as string}:`
+        : line,
     );
   }
   return { text: lines.join("\n"), counts };
