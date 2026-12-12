@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import run_events  # noqa: E402
-from reasoning_carry import read_artefact  # noqa: E402
+from reasoning_carry import artefact, read_artefact  # noqa: E402
 from reasoning_contract import (  # noqa: E402
     WEATHER,
     fake_reasoning_provider,
@@ -154,6 +154,82 @@ def test_a_turn_after_an_edit_is_replayed_from_the_thread(app_for):
     last = requests[-1]["body"]["messages"]
     assert assistant_steps(requests[-1]["body"]) == []
     assert "Cusco" in json.dumps(last) and "Continue this conversation" in json.dumps(last)
+
+
+def gpt_step(message_id, words):
+    """A step another engine answered on GPT, as the thread holds it: its words, and its reasoning
+    item as OpenBot's format carries it (family `responses`), which only OpenAI may be sent."""
+    value = artefact(
+        "responses",
+        "gpt-6.1-sol",
+        [{"type": "reasoning", "id": "rs_gpt", "summary": [], "encrypted_content": GPT_REASONING}],
+    )
+    return {"id": message_id, "role": "assistant", "content": words, "encryptedValue": value}
+
+
+GPT_REASONING = "Z3B0LXJlYXNvbmluZy1vbmx5LW9wZW5haS1yZWFkcy10aGlz"
+
+
+def test_switching_claude_models_keeps_sending_the_thinking(app_for):
+    """Anthropic: on a switch between Claude models, keep sending the whole conversation, thinking
+    included; the API drops what the new model can't read, with no error and no bill, and reads it
+    again on the switch back (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking,
+    "Switch models and back"). Opus 5.5, then Sonnet 5.5, then Opus 5.5 again."""
+    steps = [{"call": True}, {"text": "Rain in Lima."}, {"text": "Dry tomorrow."}, {"text": "Warm on Sunday."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        with TestClient(app_for(reasoning_environment("anthropic", base))) as client:
+            first = turn(client, "switch", [ASKED], model="claude-opus-5-5")
+            second = turn(client, "switch", [*first, FOLLOW_UP], model="claude-sonnet-5-5")
+            third = turn(
+                client,
+                "switch",
+                [*second, {"id": "u3", "role": "user", "content": "And on Sunday?"}],
+                model="claude-opus-5-5",
+            )
+    assert [r.get("refused") for r in requests if r.get("refused")] == []
+    assert third[-1]["role"] == "assistant" and third[-1]["content"] == "Warm on Sunday."
+    assert [r["body"]["model"] for r in requests] == ["claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+    # The session keeps every block, so none is lost for good: back on Opus, Opus's own blocks go
+    # back again. Claude Code itself leaves another Claude model's blocks out of each request (here
+    # Opus's on Sonnet's request, which Sonnet 5.5 can't read anyway, and Sonnet's on Opus's).
+    assert [sent_back(r) for r in requests] == [[], ["sig-1"], [], ["sig-1", "sig-2"]]
+
+
+def test_another_providers_reasoning_never_reaches_claude(app_for):
+    """A thread holding a GPT step's reasoning, from another engine, reaches this Bot: nothing of it
+    is sent to Claude (AG-UI: an encrypted value goes to the producer that issued it and no other),
+    and Claude answers."""
+    thread = [ASKED, gpt_step("gpt-1", "Light rain in Lima today."), FOLLOW_UP]
+    with fake_reasoning_provider([{"text": "Dry tomorrow."}]) as (base, requests):
+        with TestClient(app_for(reasoning_environment("anthropic", base))) as client:
+            after = turn(client, "foreign", thread)
+    assert after[-1]["content"] == "Dry tomorrow."
+    sent = json.dumps([r["body"] for r in requests])
+    assert GPT_REASONING not in sent and "openbot.reasoning" not in sent and "rs_gpt" not in sent
+    # Its words are the conversation's, and reach Claude as such.
+    assert "Light rain in Lima today." in sent
+
+
+def test_claude_after_another_providers_turn_keeps_its_own_thinking(app_for):
+    """Claude, then GPT on another engine, then Claude: Anthropic says another provider's turn goes
+    at the end and leaves Claude's earlier thinking valid ("A turn from another provider's model").
+    The next Claude turn goes on in Claude's own session, its blocks sent back, the GPT turn after
+    them as conversation, and nothing of GPT's reasoning sent."""
+    steps = [{"call": True}, {"text": "Rain in Lima."}, {"text": "Warm on Sunday."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        with TestClient(app_for(reasoning_environment("anthropic", base))) as client:
+            first = turn(client, "between", [ASKED])
+            elsewhere = [*first, FOLLOW_UP, gpt_step("gpt-2", "Dry tomorrow, says GPT.")]
+            after = turn(client, "between", [*elsewhere, {"id": "u3", "role": "user", "content": "And on Sunday?"}])
+    assert [r.get("refused") for r in requests if r.get("refused")] == []
+    assert after[-1]["content"] == "Warm on Sunday."
+    last = requests[-1]
+    assert sent_back(last) == ["sig-1", "sig-2"]
+    # The first turn's messages go first, exactly as Claude Code sent them: the blocks stay valid.
+    assert plain(last["body"]["messages"])[: len(requests[1]["body"]["messages"])] == plain(requests[1]["body"]["messages"])
+    sent = json.dumps(last["body"])
+    assert "Dry tomorrow, says GPT." in sent
+    assert GPT_REASONING not in sent and "openbot.reasoning" not in sent
 
 
 @pytest.fixture
