@@ -426,7 +426,7 @@ jobs:
       # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
           TESTS: ${{ needs.gate.outputs.tests }}
           BROWSER_TESTS: ${{ needs.gate.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.gate.outputs.webkit_tests }}
