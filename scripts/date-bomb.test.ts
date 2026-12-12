@@ -530,6 +530,28 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(at("23:58:30")).not.toBe(0);
   }, 60_000);
 
+  test("the same failure on a file that ran more than 30 days on is named, as one that fails only later, and its leg stays green", () => {
+    const out = join(scratch, "fails-later.json");
+    const run = runScript([
+      "run",
+      "--days",
+      "40",
+      "--at",
+      "23:58:30",
+      "--out",
+      out,
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/same-day-a-minute-later.fixture.ts",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]?.ranDays).toBe(40);
+    expect(run.stdout).toContain("fails only later");
+  }, 60_000);
+
   test("the suite runs one test process at a time there, so a second's wait beside other files' tests still reads as a second", () => {
     // As scripts/test-ci.ts runs a shard's parallel lane in such a leg. With a worker per file, the
     // short tests put the shared clock back under the wait, which then read as a few milliseconds.
@@ -1043,6 +1065,59 @@ describe("the date-bomb issue", () => {
     expect(action.body).toContain(
       "| is said once a day | `app/tests/time-text.test.ts` | +7 days, +7 days at 23:58:30 UTC, +30 days |",
     );
+  });
+
+  test("a failure on a file that ran more than 30 days on fails only later: named with its date, and the night stays green", () => {
+    // As the 00:00:01 leg of a long suite: the file ran on its 864th day, the other on its 30th.
+    const ofDay = (name: string, ranDays: number, ranAt: string) => ({
+      name,
+      file: "app/tests/connection.test.ts",
+      ranDays,
+      ranAt,
+    });
+    const timeOfDay = (failures: Failure[]): LegResult => ({
+      ...leg(7, ["x"]),
+      at: "00:00:01",
+      failures,
+    });
+    const first = planIssue(undefined, night(60, [leg(7, ["a"])]));
+    if (first.kind !== "open") throw new Error("expected an open");
+    const later = timeOfDay([
+      ofDay(
+        "the next run is on the new connection",
+        864,
+        "2029-04-24T00:00:01.000Z",
+      ),
+    ]);
+    const action = planIssue(
+      asIssue(5, first.body),
+      night(61, [leg(30), later]),
+    );
+    expect(action).toMatchObject({ kind: "update", number: 5 });
+    if (action.kind !== "update") return;
+    expect(action.body).toContain("**Last night: green,**");
+    expect(readState(action.body)).toMatchObject({ green: 1, failing: [] });
+    expect(action.body).toContain("**Fails only later.**");
+    expect(action.body).toContain(
+      "- the next run is on the new connection (`app/tests/connection.test.ts`): +864 days at 00:00:01 UTC, 2029-04-24",
+    );
+    expect(action.body).not.toContain("| Test | File |");
+    // Within the 30 days, red as ever.
+    const near = planIssue(
+      asIssue(5, action.body),
+      night(62, [
+        timeOfDay([
+          ofDay("says it is due today", 30, "2027-01-11T00:00:01.000Z"),
+        ]),
+      ]),
+    );
+    expect(near).toMatchObject({ kind: "update" });
+    if (near.kind !== "update") return;
+    expect(near.body).toContain("**Last night: red,**");
+    expect(near.body).toContain(
+      "| says it is due today | `app/tests/connection.test.ts` | +30 days at 00:00:01 UTC, 2027-01-11 |",
+    );
+    expect(near.body).not.toContain("**Fails only later.**");
   });
 
   test("a leg that hung is named as a tooling hang, not a date bomb, and the night is not green", () => {
