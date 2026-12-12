@@ -1,9 +1,14 @@
 import type { BotTemplateSkill } from "@openbot/shared/bot-templates";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import type { Skill as ApiSkill, SkillUpload } from "@/lib/api/generated/model";
+import type {
+  Skill as ApiSkill,
+  SkillChange,
+  SkillUpload,
+} from "@/lib/api/generated/model";
 import {
   deleteSkill,
   replaceSkill,
+  updateSkill,
   uploadSkills,
 } from "@/lib/api/generated/skills/skills";
 import {
@@ -12,6 +17,7 @@ import {
   organizationId,
 } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { grantPlugin } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -66,34 +72,76 @@ function putSkill(queryClient: QueryClient, slug: string, skill: Skill | null) {
   });
 }
 
+/** The whole skill, written under its slug (`replaceSkill`). */
+function writeSkill(input: SkillInput): Promise<ApiSkill> {
+  return replaceSkill(
+    organizationId(),
+    input.slug,
+    {
+      title: input.title,
+      summary: input.summary ?? "",
+      instructions: input.instructions,
+      tools: input.tools,
+      forEveryone: input.global === true,
+    },
+    { "Idempotency-Key": idempotencyKey() },
+    /*
+     * The server refuses for reasons a form cannot check — a slug somebody else already owns is the
+     * common one — and paraphrasing that would throw away the only part worth reading.
+     */
+    { fallback: "Couldn't save the skill." },
+  );
+}
+
 /**
- * Write a skill, or rewrite one.
+ * Write a new skill, or rewrite one whole: a skill made here, or one a Bot drafted that the person
+ * reads in full and saves. Changing a skill the person already has is `changeSkillMutationOptions`.
  *
  * One write for both: the slug is the identity, so saving under an existing one replaces it. The
  * fallback names saving rather than creating for that reason.
  */
 export function saveSkillMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (input: SkillInput): Promise<ApiSkill> =>
-      replaceSkill(
-        organizationId(),
-        input.slug,
-        {
-          title: input.title,
-          summary: input.summary ?? "",
-          instructions: input.instructions,
-          tools: input.tools,
-          forEveryone: input.global === true,
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        /*
-         * The server refuses for reasons a form cannot check — a slug somebody else already owns is
-         * the common one — and paraphrasing that would throw away the only part worth reading.
-         */
-        { fallback: "Couldn't save the skill." },
-      ),
+    mutationFn: writeSkill,
     onSuccess: (skill) => putSkill(queryClient, skill.slug, skillRecord(skill)),
     // On both outcomes, as every plugin write (`invalidatePlugins`), and without holding the press.
+    onSettled: () => inBackground(invalidateSkills(queryClient)),
+  });
+}
+
+/**
+ * Change a skill the person already has, sending only what they changed (`skillChange` in form.ts).
+ *
+ * A server that says `partialSkillChanges` keeps every field a change leaves out, and takes the tools
+ * one at a time, so it gets the change as it is (`updateSkill`), the way every major API's partial
+ * update takes one (Google AIP-134, Microsoft Graph, GitHub, Notion, Jira, Stripe). Only an older
+ * server, which answers 405 to that, or one whose answer couldn't be read, gets the whole skill as the
+ * form holds it (`replaceSkill`), as every save was sent before.
+ */
+export function changeSkillMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      change,
+      whole,
+    }: {
+      /** Only what changed. */
+      change: SkillChange;
+      /** The whole skill as the form holds it, for a server without `updateSkill`. */
+      whole: SkillInput;
+    }): Promise<ApiSkill> => {
+      const capabilities = await queryClient
+        .ensureQueryData(deploymentCapabilitiesQueryOptions())
+        .catch(() => undefined);
+      if (capabilities?.partialSkillChanges !== true) return writeSkill(whole);
+      return updateSkill(
+        organizationId(),
+        whole.slug,
+        change,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't save the skill." },
+      );
+    },
+    onSuccess: (skill) => putSkill(queryClient, skill.slug, skillRecord(skill)),
     onSettled: () => inBackground(invalidateSkills(queryClient)),
   });
 }

@@ -69,12 +69,10 @@ def aimock(fixtures: list[dict[str, Any]]) -> Iterator[Aimock]:
         path.write_text(json.dumps({"fixtures": fixtures}))
         process = subprocess.Popen(
             [
-                node,
-                str(cli()),
-                *("--host", "127.0.0.1", "--port", "0", "--fixtures", str(path), "--strict"),
-                # Every request kept whole in the journal: a test reads what its Bot sent, and a
-                # coding agent's prompt and tools alone come to more than aimock's 64 KB default.
-                *("--journal-body-cap", "0"),
+                node, str(cli()), "--host", "127.0.0.1", "--port", "0", "--fixtures", str(path), "--strict",
+                # Every request journaled whole: a test reads what it sent, however large (a
+                # thread-bound test sends megabytes). aimock lives for one test, so memory is no issue.
+                "--journal-body-cap", "0",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
