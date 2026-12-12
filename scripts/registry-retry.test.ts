@@ -83,7 +83,10 @@ describe("a registry that has not caught up", () => {
   });
 
   test("any other failure fails at once", () => {
-    const docker = fakeDocker(9, "ERROR: unauthorized: authentication required");
+    const docker = fakeDocker(
+      9,
+      "ERROR: unauthorized: authentication required",
+    );
     expect(run(docker.env).code).not.toBe(0);
     expect(docker.calls()).toBe(1);
   });
@@ -96,6 +99,7 @@ describe("a registry that has not caught up", () => {
     expect(err).toContain("::error::Still not in the registry after 5 tries");
     // The default waits: 2, 4, 8 and 16 seconds.
     expect(readFileSync(RETRY, "utf8")).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the script's own shell expansion.
       'delay="${REGISTRY_RETRY_FIRST_DELAY:-2}"',
     );
   });
@@ -136,18 +140,22 @@ function stepsOf(text: string): Step[] {
 }
 
 describe("every workflow and action", () => {
-  test.each(files)("%s: every registry command goes through registry-retry.sh", (file) => {
-    const text = readFileSync(join(root, file), "utf8");
-    for (const step of stepsOf(text))
-      for (const line of (step.run ?? "").split("\n")) {
-        if (!REGISTRY_COMMAND.test(line) || /^\s*#/.test(line)) continue;
-        // Loopback registries in dry runs and local tests are not ghcr.io.
-        if (/127\.0\.0\.1|localhost/.test(line)) continue;
-        expect(line, `${file}: ${step.name ?? step.id}: ${line.trim()}`).toContain(
-          "registry-retry.sh",
-        );
-      }
-  });
+  test.each(files)(
+    "%s: every registry command goes through registry-retry.sh",
+    (file) => {
+      const text = readFileSync(join(root, file), "utf8");
+      for (const step of stepsOf(text))
+        for (const line of (step.run ?? "").split("\n")) {
+          if (!REGISTRY_COMMAND.test(line) || /^\s*#/.test(line)) continue;
+          // Loopback registries in dry runs and local tests are not ghcr.io.
+          if (/127\.0\.0\.1|localhost/.test(line)) continue;
+          expect(
+            line,
+            `${file}: ${step.name ?? step.id}: ${line.trim()}`,
+          ).toContain("registry-retry.sh");
+        }
+    },
+  );
 
   test("the image workflow's joins and read-backs are among them", () => {
     const steps = stepsOf(
