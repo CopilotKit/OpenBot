@@ -277,6 +277,12 @@ export type RoomRule = {
   readonly ceiling: number;
   /** Where the provider clears results itself, the least it clears at once (`nativeClearAtLeast`). */
   readonly nativeLeast: number;
+  /**
+   * Whether a helper's, another Bot's or the person's answer given in the turn now under way is kept
+   * whole whatever the count (planRoom, step 3). False only on a harder try after the provider
+   * refused the turn as too long. Absent: true.
+   */
+  readonly keepsTurnAnswers?: boolean;
 };
 
 /**
@@ -392,7 +398,14 @@ export function harderRule(
    * was sent the refused request again unchanged, and its turn ended on the refusal.
    */
   const clearAtLeast = 0;
-  return { ...base, keep, keepTokens, clearAtLeast, holdBoundary: false };
+  return {
+    ...base,
+    keep,
+    keepTokens,
+    clearAtLeast,
+    holdBoundary: false,
+    keepsTurnAnswers: false,
+  };
 }
 
 /** Whitespace run together, so a preview's few characters carry words, not indentation. */
@@ -926,26 +939,6 @@ export function planRoom(
     freedOwnChars += gain;
   }
   /*
-   * Still over with nothing else left: what costs a run to get again goes last, oldest first, as a
-   * preview and its handle like any other. FOUND BY THE RUN-SHAPE BUDGETS (PX-52 helper 1): never
-   * cleared at all, helpers' and other Bots' answers grew a thread past its step ceiling (151,000 on
-   * the built-in Bot, 205,000 on a stock agent, against 150,000).
-   */
-  for (const at of results) {
-    if (!clearResults || !over()) break;
-    if (!open(at) || kept.has(at)) continue;
-    const entry = entries[at];
-    if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
-    if (newNotes.has(entry.callId) || !keptWhole(entry)) continue;
-    const note = previewNote(entry, rule.previewChars, rule.recall);
-    const gain = entryChars(entry, undefined) - sentChars(note);
-    if (gain <= 0) continue;
-    added.push({ callId: entry.callId, note });
-    newNotes.set(entry.callId, note);
-    freedChars += gain;
-    freedOwnChars += gain;
-  }
-  /*
    * Past the ceiling with less than a band freed, because what can't be cleared sits close under the
    * trigger: the newest results kept whole go too, oldest first, never the newest or the latest
    * step's, so this one clearing frees a band and the steps after it only grow again. Short of it a
@@ -1057,6 +1050,42 @@ export function planRoom(
         freedOwnChars += ownGain - note;
         total -= gain / cpt;
       }
+  }
+  /*
+   * 3. Past the ceiling and still over with nothing else left: what costs a run to get again goes
+   * last, oldest first, as a preview and its handle like any other: a helper's, another Bot's or the
+   * person's answer (`KEPT_WHOLE`) from an earlier turn, after every other result, the newest kept
+   * whole included, and after old steps are left out. Never one given in the turn now under way
+   * (since the person's latest message), unless a provider already refused the turn as too long
+   * (`keepsTurnAnswers` false, a harder try).
+   *
+   * FOUND BY THE RUN-SHAPE BUDGETS (PX-52 helper 1): never cleared at all, helpers' and other Bots'
+   * answers grew a thread past its step ceiling (151,000 on the built-in Bot, 205,000 on a stock
+   * agent, against 150,000). FOUND ON CANDIDATE 3 (EA56, 12 Dec 2026): cleared before the newest raw
+   * results past the ceiling, two helpers' answers (8,000 and 4,000 tokens) went within four minutes
+   * of being read, and the Bot wrote 27 drafts from memory, with speakers and timestamps no answer
+   * held. The leaders keep such answers out of clearing: Anthropic's `exclude_tools` keeps a tool's
+   * results out of its clearing whatever their age (platform.claude.com/docs/en/build-with-claude/
+   * context-editing); Claude Code's compaction carries the files it read most recently back in whole.
+   */
+  const turnStart = entries.findLastIndex(
+    (entry) => entry.kind === "other" && entry.fromPerson === true,
+  );
+  const refused = rule.keepsTurnAnswers === false;
+  for (const at of results) {
+    if (!clearResults || !(mustFit || refused) || !over()) break;
+    if (!open(at) || kept.has(at)) continue;
+    if (!refused && at > turnStart) continue;
+    const entry = entries[at];
+    if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
+    if (newNotes.has(entry.callId) || !keptWhole(entry)) continue;
+    const note = previewNote(entry, rule.previewChars, rule.recall);
+    const gain = entryChars(entry, undefined) - sentChars(note);
+    if (gain <= 0) continue;
+    added.push({ callId: entry.callId, note });
+    newNotes.set(entry.callId, note);
+    freedChars += gain;
+    freedOwnChars += gain;
   }
   if (
     (added.length === 0 && leftOutAdded.length === 0) ||

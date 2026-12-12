@@ -155,6 +155,82 @@ const ASK: CaseEntry = {
   id: "ask-1",
 };
 
+/**
+ * EA56'S SHAPE (candidate 3, 12 Dec 2026): two helpers answer in one step (about 8,000 and 4,000
+ * tokens), then the Bot reads transcripts and lists of 8,000-27,000 characters, four a step, past the
+ * ceiling again and again within the same turn. Each step planned on the room the steps before it
+ * left. Before the fix both answers were cleared within four minutes of being read.
+ */
+export function ea56Run(count = 14): {
+  entries: CaseEntry[];
+  held: HeldRoom | undefined;
+}[] {
+  const out: { entries: CaseEntry[]; held: HeldRoom | undefined }[] = [];
+  const entries: CaseEntry[] = [
+    { kind: "other", chars: 900, fromPerson: true, id: "ask-earlier" },
+    ...steps(3, 6_000, { from: 900 }),
+    ASK,
+    {
+      kind: "other",
+      chars: 600,
+      callIds: ["helper-samsung", "helper-evopoint"],
+    },
+    {
+      kind: "result",
+      callId: "helper-samsung",
+      tool: "run_subagent",
+      text: {
+        parts: [
+          ['{"answer":"Samsung: Boaz, materials 06:24. ', 1],
+          ["Speaker line, timestamp, quote. ", 760],
+        ],
+      },
+    },
+    {
+      kind: "result",
+      callId: "helper-evopoint",
+      tool: "run_subagent",
+      text: {
+        parts: [
+          ['{"answer":"Evopoint: OIDC 34:20. ', 1],
+          ["Speaker line, timestamp, quote. ", 380],
+        ],
+      },
+    },
+  ];
+  let held: HeldRoom | undefined;
+  for (let step = 0; step < count; step += 1) {
+    const ids = Array.from({ length: 4 }, (_, n) => `t${step}-${n}`);
+    entries.push({ kind: "other", chars: 300, callIds: ids });
+    for (const [n, id] of ids.entries())
+      entries.push({
+        kind: "result",
+        callId: id,
+        tool:
+          n % 2 === 0 ? "fireflies__GET_TRANSCRIPT" : "slack__SLACK_HISTORY",
+        text: {
+          parts: [
+            [`T${step}.${n}: `, 1],
+            [
+              "[00:05] Priya: we agreed to ship the export first. ",
+              160 + (((step * 4 + n) * 53) % 360),
+            ],
+          ],
+        },
+      });
+    const now = { entries: [...entries], held };
+    out.push(now);
+    const made = planRoom(
+      entriesOf(now.entries),
+      held,
+      ruleOf({ trigger: PX51_TRIGGER }),
+      PX51_EXTRA_CHARS,
+    );
+    held = withCount(heldAfter(held, made), made.chars, made.chars / 3);
+  }
+  return out;
+}
+
 /** PX-51's shape: what every request carries besides the conversation, about 46,000 tokens. */
 export const PX51_EXTRA_CHARS = 138_000;
 /** And its trigger: a model whose window nothing says. */
@@ -513,6 +589,15 @@ export function buildCases() {
   for (const [step, each] of px51Run(24).entries())
     cases.push({
       name: `PX-51 step ${step}: one batch down to the low mark, never a sliver`,
+      entries: each.entries,
+      ...(each.held ? { held: each.held } : {}),
+      rule: { trigger: PX51_TRIGGER },
+      extraChars: PX51_EXTRA_CHARS,
+    });
+  // EA56: two helpers' answers given this turn stay whole on every step of it.
+  for (const [step, each] of ea56Run().entries())
+    cases.push({
+      name: `EA56 step ${step}: this turn's helper answers stay whole`,
       entries: each.entries,
       ...(each.held ? { held: each.held } : {}),
       rule: { trigger: PX51_TRIGGER },
