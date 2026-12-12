@@ -8,6 +8,7 @@ import {
 import { LRUCache } from "lru-cache";
 import { useEffect, useRef, useState } from "react";
 import { type Observable, tap } from "rxjs";
+import { rebuildsReplayedMessages } from "@/lib/copilot/replay-rebuilds";
 import { followLastRun } from "@/lib/copilot/stopped-turn";
 import {
   onOrganizationChange,
@@ -49,7 +50,7 @@ type Kept = {
   agentId: string;
   agent: AbstractAgent;
   story: RunStory;
-  /** Stops `startsOverOnFullReplay`. */
+  /** Stops `startsOverOnFullReplay` and `rebuildsReplayedMessages`. */
   stopGuard: () => void;
   unregister: () => void;
 };
@@ -307,7 +308,12 @@ export function keptAgent(
   // Heard from before its first run or join, so it knows every run the agent ever heard.
   const story = followLastRun(agent);
   stories.set(agent, story);
-  const stopGuard = startsOverOnFullReplay(agent);
+  const stopFullReplay = startsOverOnFullReplay(agent);
+  const stopRebuilds = rebuildsReplayedMessages(agent);
+  const stopGuard = () => {
+    stopFullReplay();
+    stopRebuilds();
+  };
   kept.set(id, { core, agentId, agent, story, stopGuard, unregister });
   return agent;
 }
@@ -395,7 +401,16 @@ export function useKeptAgent({
         runtimeAgentId,
       });
       agent.threadId = threadId;
-      held.current = { without, core: copilotkit, agent, release: unregister };
+      const stopRebuilds = rebuildsReplayedMessages(agent);
+      held.current = {
+        without,
+        core: copilotkit,
+        agent,
+        release: () => {
+          stopRebuilds();
+          unregister();
+        },
+      };
     } else {
       // Only as the conversation opens: an agent this screen is running is never swapped for another.
       const waiting = now === null ? kept.peek(id)?.agent : undefined;
