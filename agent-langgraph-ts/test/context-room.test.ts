@@ -546,10 +546,13 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
     assert.equal(provider.requests.length, 3);
     const refused = shape(provider.requests[0]!.body);
     const retried = shape(provider.requests[1]!.body);
-    // The latest three whole, the rest cleared past a quarter of what was refused.
+    // The newest whole, as many as the harder try's share of the room holds; the rest cleared.
     assert.ok(retried.notes.length > refused.notes.length);
-    for (const id of ["call_57", "call_58", "call_59"])
-      assert.ok(retried.whole.includes(id), `${id} whole`);
+    assert.ok(retried.whole.includes("call_59"), "call_59 whole");
+    const nth = (id: string) => Number(id.replace("call_", ""));
+    const newestNote = Math.max(...retried.notes.map(nth));
+    for (const id of retried.whole)
+      assert.ok(nth(id) > newestNote, `${id} whole, newer than every note`);
     /*
      * The run that carries the turn on starts at that stage and trigger, so it is not refused, and
      * is replayed like any other: what the retry cleared stays cleared, in the same words, and only

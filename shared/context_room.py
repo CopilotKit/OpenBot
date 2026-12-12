@@ -52,8 +52,7 @@ NEVER_CLEARED: tuple[str, ...] = (
 KEPT_WHOLE: tuple[str, ...] = tuple(
     tool for tool in NEVER_CLEARED if tool != SEARCH_TOOLS
 )
-# Reads a handle serves again at no cost: not among the newest results kept whole.
-READ_AGAIN_BY_HANDLE: tuple[str, ...] = (RECALL_EARLIER_RESULTS, READ_RESULT_PART)
+
 
 # How the room travels over plain AG-UI, so every Bot gets it (see the TypeScript).
 CONTEXT_ROOM_PROP = "openbotContextRoom"
@@ -71,6 +70,8 @@ _JS_DOT = "[^\n\r  ]"
 
 # The words a result kept whole behind the result budget's handle carries, and its handle.
 _KEPT_HANDLE = re.compile(r'kept whole under handle "(res_[0-9a-f]{24})"')
+# A result that names a `res_` handle: one kept whole behind it, or a read of one.
+_RES_HANDLE = re.compile(r"\bres_[0-9a-f]{24}\b")
 # The result budget's own note line, kept word for word in a preview.
 _KEPT_NOTE = re.compile(
     r'\[OpenBot: this answer is [^\]\n]*kept whole under handle "res_[0-9a-f]{24}"[^\]\n]*\]'
@@ -104,6 +105,7 @@ class RoomRule:
     trigger: float
     low: float
     keep: int
+    keep_tokens: int
     clear_at_least: float
     preview_chars: int
     chars_per_token: float
@@ -139,6 +141,11 @@ def room_rule(
         trigger=trigger,
         low=math.floor(trigger * table["low_share"]),
         keep=table["keep_recent_results"],
+        # Never more than half the room between the trigger and the low mark (see the TypeScript).
+        keep_tokens=min(
+            table["keep_recent_tokens"],
+            math.floor(trigger * (1 - table["low_share"]) / 2),
+        ),
         clear_at_least=table["clear_at_least_tokens"],
         preview_chars=table["preview_chars"],
         chars_per_token=table["chars_per_token_fallback"],
@@ -160,9 +167,16 @@ def harder_rule(
     if stage <= 0:
         return base
     keep = (3, 1, 0)[min(stage, 3) - 1]
+    keep_tokens = math.floor(base.keep_tokens * (0.75, 0.25, 0)[min(stage, 3) - 1])
     # Any amount: after a refusal the request must fit, and the turn's later steps too.
     clear_at_least = 0
-    return replace(base, keep=keep, clear_at_least=clear_at_least, hold_boundary=False)
+    return replace(
+        base,
+        keep=keep,
+        keep_tokens=keep_tokens,
+        clear_at_least=clear_at_least,
+        hold_boundary=False,
+    )
 
 
 def _units(text: str) -> int:
@@ -380,13 +394,36 @@ def plan_room(
         return unchanged
 
     latest_calls = set(latest.calls if latest else [])
-    # The newest results kept whole, not counting reads a handle serves again.
-    keepable = [at for at in results if entries[at]["tool"] not in READ_AGAIN_BY_HANDLE]
-    kept = set(keepable[max(0, len(keepable) - rule.keep) :])
+    kept: set[int] = set()
+    if not rule.clear_results:
+        # The provider's own clearing counts what it keeps.
+        kept.update(results[max(0, len(results) - rule.keep) :])
+    else:
+        # Newest first, by size, up to the budget (see the TypeScript).
+        budget = rule.keep_tokens * rule.chars_per_token
+        used = 0.0
+        for at in reversed(results):
+            entry = entries[at]
+            if entry["tool"] in KEPT_WHOLE:
+                continue
+            size = _entry_chars(entry, None)
+            if used + size > budget and (kept or budget <= 0):
+                break
+            kept.add(at)
+            used += size
     kept.update(at for at in results if entries[at]["callId"] in latest_calls)
 
+    # First what reads again at no cost, wherever it is, then the oldest after the boundary (see
+    # the TypeScript).
+    def reads_again(at: int) -> bool:
+        return bool(_RES_HANDLE.search(entries[at]["text"]))
+
     def open_(at: int) -> bool:
-        return not rule.hold_boundary or at > boundary
+        return not rule.hold_boundary or at > boundary or reads_again(at)
+
+    order = [at for at in results if reads_again(at)] + [
+        at for at in results if not reads_again(at)
+    ]
 
     # 1. The oldest results after the boundary, as their notes.
     added: list[Cleared] = []
@@ -399,7 +436,7 @@ def plan_room(
     def over() -> bool:
         return tokens - freed / cpt > rule.low
 
-    for at in results:
+    for at in order:
         if not rule.clear_results or not over():
             break
         if not open_(at) or at in kept:

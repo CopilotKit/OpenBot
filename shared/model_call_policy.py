@@ -238,6 +238,7 @@ def _load() -> tuple[
         raise _fail("context_room must be an object.")
     for key in (
         "keep_recent_results",
+        "keep_recent_tokens",
         "preview_chars",
         "clear_at_least_tokens",
         "chars_per_token_fallback",

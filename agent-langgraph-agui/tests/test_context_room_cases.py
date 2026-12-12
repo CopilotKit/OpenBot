@@ -67,6 +67,7 @@ def as_typescript(rule):
         "trigger": rule.trigger,
         "low": rule.low,
         "keep": rule.keep,
+        "keepTokens": rule.keep_tokens,
         "clearAtLeast": rule.clear_at_least,
         "previewChars": rule.preview_chars,
         "charsPerToken": rule.chars_per_token,

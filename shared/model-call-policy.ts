@@ -240,8 +240,10 @@ export type RouteId = (typeof ROUTE_IDS)[number];
 export const DEFAULT_ROUTE: RouteId = "openai-compatible";
 
 export type ContextRoom = {
-  /** How many of the newest tool results every engine keeps whole. */
+  /** How many of the newest tool results Anthropic's own clearing is told to keep (it counts uses). */
   readonly keep_recent_results: number;
+  /** How many tokens of the newest tool results every engine's room keeps whole, by size. */
+  readonly keep_recent_tokens: number;
   /** How much of an older result stays in the conversation, beside the handle to read it back. */
   readonly preview_chars: number;
   /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
@@ -425,6 +427,7 @@ function readPolicy(): {
   if (!isObject(room)) fail("context_room must be an object.");
   for (const key of [
     "keep_recent_results",
+    "keep_recent_tokens",
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",

@@ -11,12 +11,14 @@
   "context_room": {
     "_readme": "What every engine keeps of a long run, whatever the provider: one mechanism (keep the newest results whole, older ones as a preview and a handle to read them back), counted in the provider's own token usage. clear_trigger_tokens lives in shared/context-window.ts (150,000, or earlier on a small window).",
     "keep_recent_results": 4,
+    "keep_recent_tokens": 40000,
     "preview_chars": 200,
     "hold_boundary": true,
     "low_share": 0.6,
     "clear_at_least_tokens": 20000,
     "chars_per_token_fallback": 3.0,
     "sources": [
+      "keep_recent_tokens: the newest tool results kept whole by size, not by count. OpenCode protects the newest 40,000 tokens of tool output from pruning (PRUNE_PROTECT); Gemini CLI protects the newest 50,000 on windows of a million. 40,000 here, where the trigger is 100,000 on an unknown window and every request carries about 48,000 of instructions and tools. keep_recent_results is only what Anthropic's own clearing is told to keep (it counts tool uses). FOUND ON CANDIDATE 1 (PX-51): ten results kept by count were ten 30,000-character transcript parts, which pushed each other out, and helpers read the same parts again until the repeat stop (codex.danielvaughan.com/2026/04/14/context-compaction-deep-dive-codex-cli-claude-code-opencode, read 2026-12-12)",
       "platform.claude.com/docs/en/build-with-claude/context-editing: clear_tool_uses_20250919 keeps 3 tool uses by default, clears from 100,000; clear_at_least so the boundary holds (read 2026-12-11)",
       "openai.github.io/openai-agents-python/ref/extensions/tool_output_trimmer: older outputs trimmed to a 200-character preview (read 2026-12-11)",
       "Claude Code compaction keeps the five most recently used files (anthropic.com/engineering/effective-context-engineering-for-ai-agents, read 2026-12-11)",

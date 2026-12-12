@@ -273,9 +273,55 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     const requests = drive(thread, trigger);
     const last = requests.at(-1)?.parts ?? [];
     const results = last.filter((part) => part.startsWith("tool "));
-    const newest = results.slice(-CONTEXT_ROOM.keep_recent_results);
-    for (const part of newest)
-      expect(part).not.toContain("cleared to make room");
+    expect(results.at(-1)).not.toContain("cleared to make room");
+  });
+
+  /*
+   * FAILED BEFORE THIS CHANGE (candidate 1, PX-51): the newest results were kept whole by count, so
+   * ten 30,000-character transcript parts pushed each other out of what stays whole, and helpers read
+   * the same parts again until the repeat stop. Kept by size, one job's parts stay together, and a
+   * run of small results all stays.
+   */
+  test("the newest results stay whole by size, not by count", () => {
+    const step = (
+      id: string,
+      chars: number,
+      tool = "read_result_part",
+    ): RoomEntry[] => [
+      { kind: "other", chars: 40, callIds: [id] },
+      { kind: "result", callId: id, tool, text: `${id} ${"x".repeat(chars)}` },
+    ];
+    const rule = roomRule(100_000, CONTEXT_ROOM);
+    const budget = rule.keepTokens * rule.charsPerToken;
+    const whole = (entries: RoomEntry[]) => {
+      const plan = planRoom(entries, undefined, { ...rule, clearAtLeast: 0 });
+      const cleared = new Set(plan.added.map((each) => each.callId));
+      return entries.flatMap((entry) =>
+        entry.kind === "result" && !cleared.has(entry.callId)
+          ? [entry.callId]
+          : [],
+      );
+    };
+    // Thirty long parts: as many of the newest as fit the budget stay whole; the oldest is cleared.
+    const parts = Array.from({ length: 30 }, (_, at) =>
+      step(`part-${at}`, 12_000),
+    ).flat();
+    const fit = Math.floor(budget / 12_100);
+    expect(fit).toBeGreaterThan(1);
+    const longKept = whole(parts);
+    for (let at = 30 - fit; at < 30; at += 1)
+      expect(longKept).toContain(`part-${at}`);
+    expect(longKept).not.toContain("part-0");
+    // Forty small reads after twelve helpers' answers (never cleared): all forty stay whole, far
+    // past any count of results, as they fit the budget together.
+    const small = [
+      ...Array.from({ length: 12 }, (_, at) =>
+        step(`helper-${at}`, 30_000, "run_subagent"),
+      ).flat(),
+      ...Array.from({ length: 40 }, (_, at) => step(`small-${at}`, 500)).flat(),
+    ];
+    const kept = whole(small);
+    for (let at = 0; at < 40; at += 1) expect(kept).toContain(`small-${at}`);
   });
 
   test("a search's step is never left out, and its first line, naming the tools found, stays whole", () => {
@@ -310,7 +356,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
    * a second read-back of each, looped until the repeat stop. A helper's answer costs a whole run to
    * get again; a part read costs nothing.
    */
-  test("a helper's answer is never cleared, and part reads by handle go before the newest results", () => {
+  test("a helper's answer is never cleared, however many part reads come after it", () => {
     const step = (id: string, tool: string, text: string): RoomEntry[] => [
       { kind: "other", chars: 40, callIds: [id] },
       { kind: "result", callId: id, tool, text },
@@ -325,15 +371,16 @@ describe("the one context room, on a long run shaped like the parity runs", () =
         step(`part-${part}`, "read_result_part", long(`PART-${part}`)),
       ).flat(),
     ];
+    // Room for about two parts kept whole, so the parts compete with the helpers' answers.
     const plan = planRoom(entries, undefined, {
-      ...roomRule(20_000, CONTEXT_ROOM),
+      ...roomRule(20_000, { ...CONTEXT_ROOM, keep_recent_tokens: 8_000 }),
       clearAtLeast: 0,
     });
     const cleared = new Set(plan.added.map((each) => each.callId));
     // What costs a run to get again stays whole, however the room fills.
     expect(cleared.has("helper-1")).toBe(false);
     expect(cleared.has("helper-2")).toBe(false);
-    // Part reads aren't among the newest kept whole: the old ones are cleared, the latest step's kept.
+    // The old part reads are cleared, the newest kept.
     expect(cleared.has("part-0")).toBe(true);
     expect(cleared.has("part-7")).toBe(false);
     // Anthropic's own clearing is told the same list.
@@ -536,10 +583,11 @@ describe("the provider's own room", () => {
     expect(harderRule(100_000, 0)).toEqual(roomRule(100_000));
     expect(harderRule(100_000, 1)).toMatchObject({
       keep: 3,
+      keepTokens: roomRule(100_000).keepTokens * 0.75,
       clearAtLeast: 0,
       holdBoundary: false,
     });
-    expect(harderRule(100_000, 3)).toMatchObject({ keep: 0 });
+    expect(harderRule(100_000, 3)).toMatchObject({ keep: 0, keepTokens: 0 });
   });
 
   test("OpenAI routes step aside only where compaction is on; others never", () => {
@@ -564,5 +612,43 @@ describe("the provider's own room", () => {
         compactionOn: true,
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("what is cleared first", () => {
+  /*
+   * FAILED BEFORE THIS CHANGE (candidate 1, PX-53 and PX-57): kept by count, a run of short pages
+   * read one at a time went out of what stays whole as fast as it came in (by size, forty of them fit
+   * where four did), and a long result read part by part pushed out what could not be read again
+   * while what could (behind its res_ handle) stayed.
+   */
+  test("a run of short results stays whole by size, and what reads again by handle is cleared first", () => {
+    const step = (id: string, text: string): RoomEntry[] => [
+      { kind: "other", chars: 40, callIds: [id] },
+      { kind: "result", callId: id, tool: "notion__notion-fetch", text },
+    ];
+    const handle = `res_${"a".repeat(24)}`;
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
+      ...step("early", `EARLY ${"y".repeat(20_000)}`),
+      ...step(
+        "kept-long",
+        `KEPT ${"z".repeat(20_000)} [OpenBot: this answer is 90,000 characters long and kept whole under handle "${handle}"]`,
+      ),
+      ...Array.from({ length: 15 }, (_, at) =>
+        step(`page-${at}`, `PAGE ${at} ${"p".repeat(1_400)}`),
+      ).flat(),
+      ...step("latest", `LATEST ${"q".repeat(30_000)}`),
+    ];
+    const plan = planRoom(entries, undefined, {
+      ...roomRule(30_000, CONTEXT_ROOM),
+      clearAtLeast: 0,
+    });
+    const cleared = plan.added.map((each) => each.callId);
+    // What reads again by its handle goes first, before the older result that can't.
+    expect(cleared[0]).toBe("kept-long");
+    // Every short page stays whole, far past any count of results.
+    for (let at = 0; at < 15; at += 1)
+      expect(cleared).not.toContain(`page-${at}`);
   });
 });

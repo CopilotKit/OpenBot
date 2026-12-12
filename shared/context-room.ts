@@ -22,8 +22,8 @@
  *   server-reported usage plus an estimate of the items after it). The table's characters per token
  *   is used only where no provider said anything ({@link HeldRoom.last}).
  * - THE NEWEST RESULTS WHOLE, OLDER ONES AS A SHORT PREVIEW AND A HANDLE. The newest
- *   `keep_recent_results` stay whole (Anthropic's context editing keeps 3, platform.claude.com,
- *   Context editing); an older one becomes its first `preview_chars` characters and the handle that
+ *   `keep_recent_tokens` of results stay whole, by size (OpenCode protects the newest 40,000 tokens
+ *   of tool output, Gemini CLI 50,000); an older one becomes its first `preview_chars` characters and the handle that
  *   reads it back in one step (the OpenAI Agents SDK trims older outputs to a 200-character preview,
  *   `ToolOutputTrimmer`; Claude Code, Cursor and Gemini CLI keep a preview and a path to the whole).
  *   The handle is the call's id, read by `recall_earlier_results`; a result already kept whole behind
@@ -51,7 +51,6 @@ import {
   type ContextRoom,
   type RoutePolicy,
 } from "./model-call-policy";
-import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
@@ -86,18 +85,6 @@ export const KEPT_WHOLE: readonly string[] = NEVER_CLEARED.filter(
 );
 
 /**
- * Reads the store serves again at no cost, by handle: a cleared result read back
- * (`recall_earlier_results`) and a part of a long one (`read_result_part`). Not among the newest
- * results the room keeps whole, so the next stretch of clearing takes them with the rest, oldest
- * first, and a run of part reads never pushes out what the Bot can't get back. The latest step's are
- * kept, as every latest step's are.
- */
-export const READ_AGAIN_BY_HANDLE: readonly string[] = [
-  RECALL_EARLIER_RESULTS,
-  READ_RESULT_PART,
-];
-
-/**
  * HOW THE ROOM TRAVELS OVER PLAIN AG-UI, SO EVERY BOT GETS IT.
  *
  * The server makes room in what it sends every Bot, and keeps the thread's room with the thread. It
@@ -117,6 +104,8 @@ export const CONTEXT_ROOM_CAPABILITY = "openbot.contextRoom";
 
 /** The words a result kept whole behind the result budget's handle carries, and its handle. */
 const KEPT_HANDLE = /kept whole under handle "(res_[0-9a-f]{24})"/;
+/** A result that names a `res_` handle: one kept whole behind it, or a read of one. */
+const RES_HANDLE = /\bres_[0-9a-f]{24}\b/;
 /** The result budget's own note line, kept word for word in a preview. */
 const KEPT_NOTE =
   /\[OpenBot: this answer is [^\]\n]*kept whole under handle "res_[0-9a-f]{24}"[^\]\n]*\]/;
@@ -188,8 +177,17 @@ export type RoomRule = {
   readonly trigger: number;
   /** Down to this many, then hold. */
   readonly low: number;
-  /** How many of the newest results stay whole. The latest step's always do. */
+  /**
+   * How many of the newest results the provider's own clearing keeps, where it clears
+   * (`clearResults` false): it counts them.
+   */
   readonly keep: number;
+  /**
+   * How many tokens of the newest results stay whole, newest first, where the room clears: by size,
+   * not by count, so one job's long parts stay together and a run of small results all stay. The
+   * newest result and the latest step's always do, whatever their size.
+   */
+  readonly keepTokens: number;
   /** Clear nothing unless at least this many tokens would go. */
   readonly clearAtLeast: number;
   /** How much of a cleared result stays, beside its handle. */
@@ -239,6 +237,16 @@ export function roomRule(
     trigger,
     low: Math.floor(trigger * table.low_share),
     keep: table.keep_recent_results,
+    /*
+     * Never more than half the room between the trigger and the low mark, so a clearing can reach the
+     * low mark with the notes of a long run in the way too. FOUND BY THE ENGINE'S LONG-RUN TEST: kept
+     * up to the whole of that room, a 200-step task at a 37,000 trigger could never get below about
+     * 30,000, and cleared a result or two on every few steps, each a miss of the cache.
+     */
+    keepTokens: Math.min(
+      table.keep_recent_tokens,
+      Math.floor((trigger * (1 - table.low_share)) / 2),
+    ),
     clearAtLeast: table.clear_at_least_tokens,
     previewChars: table.preview_chars,
     charsPerToken: table.chars_per_token_fallback,
@@ -263,13 +271,16 @@ export function harderRule(
   const base = roomRule(trigger, table);
   if (stage <= 0) return base;
   const keep = [3, 1, 0][Math.min(stage, 3) - 1] ?? 0;
+  const keepTokens = Math.floor(
+    base.keepTokens * ([0.75, 0.25, 0][Math.min(stage, 3) - 1] ?? 0),
+  );
   /*
    * Any amount: after a refusal the request must fit, and the turn's later steps too. FOUND IN THE
    * LONG-RUN TEST: with a batch minimum here, an agent whose tool schemas filled most of its window
    * was sent the refused request again unchanged, and its turn ended on the refusal.
    */
   const clearAtLeast = 0;
-  return { ...base, keep, clearAtLeast, holdBoundary: false };
+  return { ...base, keep, keepTokens, clearAtLeast, holdBoundary: false };
 }
 
 /** Whitespace run together, so a preview's few characters carry words, not indentation. */
@@ -488,22 +499,45 @@ export function planRoom(
   if (tokens <= rule.trigger) return unchanged;
 
   const latestCalls = new Set(latest?.calls ?? []);
-  // The newest results kept whole, not counting reads a handle serves again.
-  const keepable = results.filter((at) => {
+  const kept = new Set<number>();
+  if (!rule.clearResults) {
+    // The provider's own clearing counts what it keeps.
+    for (const at of results.slice(Math.max(0, results.length - rule.keep)))
+      kept.add(at);
+  } else {
+    // Newest first, by size, up to the budget; the first that doesn't fit ends it, so what stays
+    // whole is one stretch and the held boundary still holds. Answers never cleared don't count.
+    const budget = rule.keepTokens * rule.charsPerToken;
+    let used = 0;
+    for (const at of [...results].reverse()) {
+      const entry = entries[at];
+      if (entry?.kind !== "result" || KEPT_WHOLE.includes(entry.tool)) continue;
+      const size = entryChars(entry, undefined);
+      if (used + size > budget && (kept.size > 0 || budget <= 0)) break;
+      kept.add(at);
+      used += size;
+    }
+  }
+  for (const at of results) {
     const entry = entries[at];
-    return !(
-      entry?.kind === "result" && READ_AGAIN_BY_HANDLE.includes(entry.tool)
-    );
-  });
-  const kept = new Set(
-    keepable.slice(Math.max(0, keepable.length - rule.keep)).concat(
-      results.filter((at) => {
-        const entry = entries[at];
-        return entry?.kind === "result" && latestCalls.has(entry.callId);
-      }),
-    ),
-  );
-  const open = (at: number) => !rule.holdBoundary || at > boundary;
+    if (entry?.kind === "result" && latestCalls.has(entry.callId)) kept.add(at);
+  }
+  /*
+   * First what reads again at no cost (a result kept whole behind a `res_` handle, or a read of one),
+   * wherever it is, then the oldest after the boundary. FOUND ON CANDIDATE 1 (PX-57): a long result
+   * read part by part pushed out what could not be read again, while the parts, each behind its
+   * handle, stayed whole.
+   */
+  const readsAgain = (at: number) => {
+    const entry = entries[at];
+    return entry?.kind === "result" && RES_HANDLE.test(entry.text);
+  };
+  const open = (at: number) =>
+    !rule.holdBoundary || at > boundary || readsAgain(at);
+  const order = [
+    ...results.filter((at) => readsAgain(at)),
+    ...results.filter((at) => !readsAgain(at)),
+  ];
 
   // 1. The oldest results after the boundary, as their notes.
   const added: Cleared[] = [];
@@ -513,7 +547,7 @@ export function planRoom(
   let freedChars = 0;
   let freedOwnChars = 0;
   const over = () => tokens - freedChars / cpt > rule.low;
-  for (const at of results) {
+  for (const at of order) {
     if (!rule.clearResults || !over()) break;
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
