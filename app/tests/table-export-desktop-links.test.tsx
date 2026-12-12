@@ -18,6 +18,7 @@ import {
   within,
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { addressForOutside } from "@/lib/public-address";
 import {
@@ -122,6 +123,14 @@ async function drawnInDesktop(
   });
   // The app asks Desktop where it is connected as it starts (`holdReadsWhileConnectionLost`).
   await client.prefetchQuery(desktopConnectionQueryOptions());
+  // What the server says of itself, already read: one older than `appUrl`, so the address comes
+  // from where Desktop is connected.
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: false,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team" as const,
+  });
   const messages: Message[] = [
     { id: "u1", role: "user", content: "Where are my routines?" },
     { id: "a1", role: "assistant", content: REPLY },
