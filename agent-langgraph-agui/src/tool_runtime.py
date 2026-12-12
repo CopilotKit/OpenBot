@@ -465,6 +465,10 @@ class ToolAwareAgent(WholeThreadAgent):
                         event = with_sealed_calls(event, context.signatures)
                         event = context.progress.in_snapshot(event)
                         event = carried_reasoning.in_snapshot(event, context.reasoning)
+                    if event.type == EventType.REASONING_ENCRYPTED_VALUE and not (
+                        carried_reasoning.own_value(event, context.reasoning)
+                    ):
+                        continue
                     if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
                         ended = True
                     yield event

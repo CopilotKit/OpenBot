@@ -71,7 +71,14 @@ def test_every_steps_reasoning_goes_back_on_later_steps_and_the_next_turn(app_fo
 
 
 def _run_on(app_for, family, messages, model=None):
-    """One run of `messages` on `family`'s provider, and the one request the provider got."""
+    """One run of `messages` on `family`'s provider, and the one request the provider got.
+
+    The fake numbers its answers from 1 again, so the thread's earlier steps are renamed first:
+    real providers never give two answers one id."""
+    messages = [
+        {**message, "id": f"earlier-{message['id']}"} if message.get("role") == "assistant" else message
+        for message in messages
+    ]
     with fake_reasoning_provider([{"text": "ok"}]) as (base, requests):
         environment = reasoning_environment(family, base)
         if model:
@@ -112,8 +119,14 @@ def test_a_value_from_another_provider_is_never_sent_on(app_for, earlier, now):
     same guarantee the old fix gave, when reasoning rows were OpenAI-shaped for every provider and
     Anthropic's signatures reached OpenAI as `invalid_encrypted_content`."""
     thread = run_two_turns(app_for, earlier, token=TOKEN)["second"]
-    carried = [m["encryptedValue"] for m in thread if isinstance(m.get("encryptedValue"), str)]
+    carried = [
+        m["encryptedValue"]
+        for m in thread
+        if m.get("role") == "assistant" and isinstance(m.get("encryptedValue"), str)
+    ]
     assert len(carried) == 4, thread
+    # No display row carries a raw value of its own: the step's message carries it, with its source.
+    assert not [m for m in thread if m.get("role") == "reasoning" and m.get("encryptedValue")], thread
     request = _run_on(app_for, now, [*thread, {"id": "u3", "role": "user", "content": "Switch."}])
     sent = json.dumps(request["body"])
     assert "openbot.reasoning" not in sent

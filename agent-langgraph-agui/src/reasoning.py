@@ -184,17 +184,34 @@ def with_reasoning(messages, carry: ReasoningCarry):
 
 def in_snapshot(snapshot, carry: ReasoningCarry):
     """The snapshot, each assistant message restating its value: one this run issued for it, else
-    the one the thread brought. A snapshot that leaves a value out withdraws it (AG-UI)."""
+    the one the thread brought. A snapshot that leaves a value out withdraws it (AG-UI).
+
+    And no `reasoning` row with a sealed value of its own. ag-ui-langgraph gives each display row the
+    provider's raw value (OpenAI's encrypted content, Claude's signature), with nothing to say whose
+    it is: the shape that once sent Claude's signature to OpenAI. The step's reasoning travels on its
+    message instead, so the row keeps its words and the value is withdrawn."""
     values = {**carry.thread, **carry.issued}
-    if not values:
-        return snapshot
     messages = []
     for message in snapshot.messages:
-        value = values.get(message.id) if getattr(message, "role", None) == "assistant" else None
+        role = getattr(message, "role", None)
+        value = values.get(message.id) if role == "assistant" else None
         if value and getattr(message, "encrypted_value", None) != value:
             message = message.model_copy(update={"encrypted_value": value})
+        elif role == "reasoning" and getattr(message, "encrypted_value", None):
+            message = message.model_copy(update={"encrypted_value": None})
         messages.append(message)
     return snapshot.model_copy(update={"messages": messages})
+
+
+def own_value(event, carry: ReasoningCarry) -> bool:
+    """Whether a REASONING_ENCRYPTED_VALUE goes on: a step's value this engine issued for its
+    message, or a call's (Gemini's thought signature). Not ag-ui-langgraph's raw value on a display
+    row, which names no provider (see `in_snapshot`)."""
+    if getattr(event, "subtype", None) != "message":
+        return True
+    return carry.issued.get(getattr(event, "entity_id", None)) == getattr(
+        event, "encrypted_value", None
+    )
 
 
 def install(current) -> None:
