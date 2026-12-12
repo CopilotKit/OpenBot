@@ -27,6 +27,7 @@ import {
   type WhatIfPickers,
 } from "@/components/what-if/action-chips";
 import { useBotNames } from "@/lib/agents/bot-names";
+import { useExampleBot } from "@/lib/agents/example-bot";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
 import { type Known, knownFrom, merged, withKnown } from "@/lib/what-if/known";
@@ -109,6 +110,8 @@ function WhatIfPage() {
   );
   const organization = useCurrentOrganizationId();
   const nameFor = useBotNames();
+  // The example question names one of the admin's own Bots, never a fixed name.
+  const exampleBot = useExampleBot();
   const [known, setKnown] = useState<Known>(() =>
     knownFrom(
       actionFrom(handedOver(search.from) ?? search.action),
@@ -269,7 +272,7 @@ function WhatIfPage() {
               if (event.key === "Enter" && isComposing(event))
                 event.preventDefault();
             }}
-            placeholder="Could the Sales Bot send email from Gmail when a routine runs it?"
+            placeholder={`Could ${exampleBot?.name ?? "a Bot"} send email from Gmail when a routine runs it?`}
             value={text}
           />
           <InputGroupAddon align="inline-end">

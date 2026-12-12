@@ -158,6 +158,23 @@ export const desktopKeys = {
   status: (memory: boolean) => ["desktop", "status", { memory }] as const,
   intelligence: ["desktop", "intelligence"] as const,
   appUpdate: ["desktop", "app-update"] as const,
+  licence: ["desktop", "licence"] as const,
+};
+
+/**
+ * The free license of the backend OpenBot Desktop runs on this computer, as the desktop app's last
+ * status read it (`licence` in desktop_page.rs): whether it is valid, and when it ends. Never the
+ * license itself.
+ */
+export type DesktopLicence = {
+  licence:
+    | "valid"
+    | "expired"
+    | "missing"
+    | "invalid"
+    | "organization-mismatch";
+  /** When it ends, as an ISO-8601 instant; null when the desktop app couldn't read it. */
+  expiresAt: string | null;
 };
 
 const PLUGIN = "plugin:openbot-desktop";
@@ -303,6 +320,29 @@ export function desktopAppUpdateQueryOptions() {
         : query.state.data?.ready?.state === "preparing"
           ? 5_000
           : 60_000,
+  });
+}
+
+/**
+ * The license banner's license. Asked only inside the Desktop window. Null before the desktop app
+ * has read it, while it is connected to an OpenBot elsewhere (which refuses the question), and from
+ * a desktop app older than the command: in each there is just no banner, and nothing is thrown. A
+ * read of the app's memory, so asking every ten minutes costs nothing; the page counts the days
+ * itself, so a page left open shows the banner the day it should.
+ */
+export function desktopLicenceQueryOptions() {
+  return queryOptions({
+    queryKey: desktopKeys.licence,
+    queryFn: async (): Promise<DesktopLicence | null> => {
+      try {
+        return (await invokeDesktop<DesktopLicence | null>("licence")) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    enabled: desktopShell() !== null,
+    retry: false,
+    refetchInterval: 10 * 60_000,
   });
 }
 

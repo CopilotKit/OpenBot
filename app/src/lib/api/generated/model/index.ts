@@ -132,6 +132,7 @@ export * from "./approvalActionKindPolicy";
 export * from "./approvalActionKinds";
 export * from "./approvalDecision";
 export * from "./approvalLeft";
+export * from "./approvalLeftKind";
 export * from "./approvalMode";
 export * from "./approvalNotFoundResponse";
 export * from "./approvalPage";
