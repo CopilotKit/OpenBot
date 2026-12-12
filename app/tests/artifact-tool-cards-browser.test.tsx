@@ -135,7 +135,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** The page's height, tall enough that the whole conversation is laid out at once. */
-const HEIGHT = 9000;
+const HEIGHT = 12000;
 
 async function open(engine: string, theme: Theme, width: number) {
   const browser = browsers.get(engine);
@@ -212,6 +212,12 @@ async function look(page: Page) {
       "artifact-share",
       "artifact-export",
       "artifact-pin",
+      "artifact-deleted",
+      "artifact-duplicate",
+      "artifact-access-asked",
+      "artifact-requests",
+      "artifact-request-declined",
+      "comment-preview",
       "artifact-notice",
     ];
     const counts = Object.fromEntries(
@@ -302,9 +308,17 @@ describe.skipIf(!asked)("a Bot's artifact cards in its conversation", () => {
                 "artifact-export": 1,
                 // Pinned, and unpinned.
                 "artifact-pin": 2,
+                "artifact-deleted": 1,
+                "artifact-duplicate": 1,
+                "artifact-access-asked": 1,
+                "artifact-requests": 1,
+                "artifact-request-declined": 1,
+                // A comment started, one deleted, a thread reopened.
+                "comment-preview": 3,
                 // The stale write, the two edits, the patch, the two shares not made, the rename
-                // that wasn't allowed and the pin that wasn't.
-                "artifact-notice": 8,
+                // that wasn't allowed, the pin that wasn't, the two deletes of an artifact and the
+                // delete and the comment of a comment that weren't made.
+                "artifact-notice": 12,
               },
               outside: 0,
               spilled: [],

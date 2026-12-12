@@ -2,13 +2,18 @@ import { appName, brokeredApp } from "./app-name";
 import {
   ARTIFACT_COMMENT_REPLY_TOOL,
   ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENT_TOOL,
+  ARTIFACT_COMMENT_TOOL_REF,
   ARTIFACT_COMMENTS_READ_TOOL,
+  artifactCommentAsk,
 } from "./artifacts/comment-tools";
 import {
   ARTIFACT_CREATE_TOOL,
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
+  ARTIFACT_MANAGE_TOOL,
+  ARTIFACT_MANAGE_TOOL_REF,
   ARTIFACT_PATCH_TOOL,
   ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
@@ -18,6 +23,7 @@ import {
   ARTIFACT_SHARE_TOOL,
   ARTIFACT_SHARE_TOOL_REF,
   ARTIFACT_VERSIONS_TOOL,
+  artifactManageAsk,
   artifactShareAsk,
 } from "./artifacts/tools";
 import { READ_BOT_FINDINGS_TOOL } from "./bot-findings";
@@ -948,6 +954,23 @@ function approvalParts(action: {
       place: "",
       joiner: null,
     };
+  /*
+   * Deleting, copying, asking for access to or turning down a request for an artifact, and starting,
+   * deleting or reopening a comment on one, by what it is: "delete “Q4 launch plan” and every version
+   * of it", "comment on “Q4 launch plan”". The card's sentence and rows say what follows.
+   */
+  if (action.toolRef === ARTIFACT_MANAGE_TOOL_REF)
+    return {
+      action: artifactManageAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
+  if (action.toolRef === ARTIFACT_COMMENT_TOOL_REF)
+    return {
+      action: artifactCommentAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
   // Handing work to another Bot, by the Bot it goes to: "ask Pipeline Bot".
   if (action.toolRef === HANDOFF_TOOL_REF)
     return { action: "ask", place: action.scope, joiner: "" };
@@ -1838,6 +1861,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Pin an artifact",
     failed: "Didn't pin the artifact",
   },
+  /*
+   * Delete, duplicate, ask for access, list and turn down requests: one tool, so the step reads the
+   * same for each, and its card says which it was ("Deleted", "Copied", "Asked for access").
+   */
+  [ARTIFACT_MANAGE_TOOL]: {
+    running: "Working on an artifact",
+    done: "Worked on an artifact",
+    attempted: "Change an artifact",
+    failed: "Didn't change the artifact",
+  },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
     running: "Reading comments",
@@ -1854,6 +1887,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Resolved a comment",
     attempted: "Resolve a comment",
     failed: "Didn't resolve the comment",
+  },
+  // Start, delete and reopen are one tool; the card says which it was.
+  [ARTIFACT_COMMENT_TOOL]: {
+    running: "Commenting on an artifact",
+    done: "Commented on an artifact",
+    attempted: "Comment on an artifact",
+    failed: "Didn't change the comments",
   },
 
   // Skills: the ones it learned, and the ones a person writes with it.

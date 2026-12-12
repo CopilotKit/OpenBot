@@ -211,6 +211,29 @@ To change it, ask the Bot in the conversation, in your own words: "use our brand
 #1e3a5f", "make the title slides white", "use Georgia for the headings". The Bot saves the new look
 as a new version of the artifact, and from then on that look replaces the default for it, in full.
 
+## Ask a Bot to delete, copy or comment on an artifact
+
+What you do to an artifact on the **Artifacts** page and in its comments, a Bot can do for you when
+you ask, as you. Every Bot can, the ones you connect included.
+
+- **Delete it.** Only its owner can. Every version, its comments and its link go for everyone it
+  was shared with. The Bot asks you every time first, and never deletes in a routine, a goal or a
+  check-in, where nobody asked for it in a conversation.
+- **Make a copy.** A private copy that's yours, of the current version or an earlier one.
+- **Ask for access** to one you can't open or can only view, with a note for its owner. They see
+  your request when they open **Share** on it.
+- **Turn down a request** for access to one you can share. The person who asked isn't told. To say
+  yes, ask the Bot to share it with them.
+- **Comment** on the artifact, or on some of its words. The comment shows as the Bot's for you
+  ("Scout for Dana Reyes"), and everyone who can open the artifact sees it.
+- **Delete a comment** you wrote, or one a Bot wrote for you. It asks you every time first, and a
+  thread's only comment takes the thread with it.
+- **Reopen** a resolved thread you started, or any thread on an artifact you can edit.
+
+When OpenBot asks you first, as your approval settings say and as a delete always does, the card
+shows what will happen, a comment as it will appear included. Each change is in your activity,
+under your name and the Bot's.
+
 ## Sign a Bot in to a site
 
 When a Bot needs to sign in to a site, it asks you in the conversation. Type your login under
