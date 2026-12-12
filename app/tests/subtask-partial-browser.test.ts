@@ -192,21 +192,20 @@ describe.if(asked)("a subtask stopped at its limit, in a real browser", () => {
           try {
             await openWork(page);
             const lines = page.locator("li details > summary");
-            await expect(
-              lines.filter({ hasText: "Stopped at its limit" }).count(),
-            ).resolves.toBe(1);
             const stopped = lines.filter({ hasText: "Stopped at its limit" });
-            await expect(stopped.innerText()).resolves.toContain("15 steps");
             const finished = lines.filter({ hasText: "6 steps" });
-            await expect(finished.count()).resolves.toBe(1);
-            await expect(finished.innerText()).resolves.not.toContain(
-              "Stopped at its limit",
-            );
+            const stoppedCount = await stopped.count();
+            const stoppedSays = await stopped.innerText();
+            const finishedCount = await finished.count();
+            const finishedSays = await finished.innerText();
+            expect(stoppedCount).toBe(1);
+            expect(stoppedSays).toContain("15 steps");
+            expect(finishedCount).toBe(1);
+            expect(finishedSays).not.toContain("Stopped at its limit");
             // The line never runs past the window.
             const box = await stopped.boundingBox();
-            expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-              size.width,
-            );
+            if (!box) throw new Error("the stopped subtask's line is not drawn");
+            expect(box.x + box.width).toBeLessThanOrEqual(size.width);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
