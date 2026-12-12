@@ -5,6 +5,7 @@ is the whole dependency and `AGUIApp` is the whole integration. Nothing of the p
 here, which is the rule.
 """
 
+import dataclasses
 import hmac
 import os
 import sys
@@ -14,6 +15,7 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from model_call_policy import SAMPLING_PARAMS, sampling_to_drop
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
 
@@ -74,19 +76,29 @@ def _model_id() -> str:
     return litellm_model_id(provider, model)
 
 
-def _sampling() -> dict:
-    """The sampling parameters Agno sends, as the chosen provider's API takes them.
+# The `anthropic-version` LiteLLM sends a Messages call under (litellm/llms/anthropic/common_utils.py),
+# which decides, with the model, what sampling a Claude model takes. A test reads it off the wire.
+LITELLM_ANTHROPIC_VERSION = "2023-06-01"
 
-    Agno sends `temperature=0.7` and `top_p=1.0` on every request. A `top_p` of 1.0 keeps every
-    token, which is what Anthropic's Messages API does when none is sent, and Claude 4.5 and 4.6 refuse a
-    request that names both ("`temperature` and `top_p` cannot both be specified for this model").
-    Leaving `top_p` out keeps the temperature this Bot has always run at. Claude models that take no
-    sampling parameters at all lose the temperature too, through `drop_params` below. Every other
-    provider is sent what it was sent before.
+
+def _sampling(model_id: str) -> dict:
+    """The sampling settings Agno would send that this model refuses, set to None so Agno leaves
+    them out.
+
+    Agno sends `temperature=0.7` and `top_p=1.0` on every request. Claude 4.7 and later refuse all
+    three sampling settings with a 400, and Claude 4.1 to 4.6 refuse `temperature` with `top_p`. The
+    rule is the shared model-call table's (`sampling_to_drop`), by version, so a Claude model
+    released after this Bot's LiteLLM was locked is covered too: LiteLLM 1.105.7's own list didn't
+    know Claude Mythos 5.2, and sent it the temperature Anthropic refuses. Where both are refused
+    together, `top_p` goes and the temperature this Bot has always run at stays. Every other model
+    is sent what it was sent before.
     """
-    if bot_settings("agent-agno").provider == "anthropic":
-        return {"top_p": None}
-    return {}
+    defaults = {field.name: field.default for field in dataclasses.fields(LiteLLM)}
+    sent = {param: defaults.get(param) for param in SAMPLING_PARAMS}
+    return {
+        param: None
+        for param in sampling_to_drop(model_id, sent, LITELLM_ANTHROPIC_VERSION)
+    }
 
 
 # Before the app is built: Agno's AG-UI router would otherwise send the model only the newest line.
@@ -105,7 +117,9 @@ agent = Agent(
     # refuses both for a reasoning model, the default `gpt-5.5` among them: every run on an OpenAI
     # key failed before it reached OpenAI. A parameter a model does not take is dropped instead,
     # for this one client, as the LlamaIndex Bot does.
-    model=_CleanToolsLiteLLM(id=_model_id(), request_params={"drop_params": True}, **_sampling()),
+    model=_CleanToolsLiteLLM(
+        id=_model_id(), request_params={"drop_params": True}, **_sampling(_model_id())
+    ),
     # No role, goal or backstory invented on somebody's behalf. A Bot answers the question it is
     # asked, and anybody who wants a persona sets one in OpenBot where the rest of them live.
     instructions="Answer the question you are asked, briefly and correctly.",
