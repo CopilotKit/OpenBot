@@ -22,6 +22,7 @@ import { MOST_TRIGGER_TOKENS, WINDOW_RESERVE_TOKENS } from "../context-window";
 import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
 import {
   entriesOf as caseEntries,
+  ea56Run,
   NX11_LOOKUP,
   PX51_EXTRA_CHARS,
   PX51_TRIGGER,
@@ -64,6 +65,40 @@ test("PX-51's shape: every clearing is one batch past the trigger, never a slive
   expect(
     clearings.filter((each, i) => clearings[i - 1]?.step === each.step - 1),
   ).toEqual([]);
+});
+
+/*
+ * FOUND ON CANDIDATE 3 (EA56): past the ceiling, two helpers' answers were cleared before the newest
+ * raw results, within four minutes of being read, and the Bot wrote 27 drafts from memory. A
+ * helper's, another Bot's or the person's answer given this turn stays whole on every step of it;
+ * the room clears raw results and leaves out old steps instead, still in batches.
+ */
+test("EA56's shape: this turn's helper answers stay whole on every step, the room clearing around them", () => {
+  const rule = roomRule(PX51_TRIGGER);
+  let clearings = 0;
+  for (const each of ea56Run()) {
+    const made = planRoom(
+      caseEntries(each.entries),
+      each.held,
+      rule,
+      PX51_EXTRA_CHARS,
+    );
+    expect(made.notes.has("helper-samsung")).toBe(false);
+    expect(made.notes.has("helper-evopoint")).toBe(false);
+    expect(made.leftOut.has("helper-samsung")).toBe(false);
+    if (made.added.length > 0 || made.leftOutAdded.length > 0) clearings += 1;
+  }
+  expect(clearings).toBeGreaterThan(1);
+  // An earlier turn's helper answer may still go, last; and after a refusal so may this turn's.
+  const last = ea56Run().at(-1);
+  if (!last) throw new Error("no steps");
+  const refused = planRoom(
+    caseEntries(last.entries),
+    last.held,
+    harderRule(PX51_TRIGGER, 3),
+    PX51_EXTRA_CHARS,
+  );
+  expect(refused.notes.has("helper-samsung")).toBe(true);
 });
 
 /*
@@ -547,12 +582,16 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     // The old part reads are cleared, the newest kept.
     expect(cleared.has("part-0")).toBe(true);
     expect(cleared.has("part-7")).toBe(false);
-    // With nothing else left to clear, helpers' answers go last, oldest first: never unbounded.
+    // With nothing else left to clear, an earlier turn's helpers' answers go last, oldest first:
+    // never unbounded. This turn's stay whole (EA56, candidate 3).
+    const helpers = Array.from({ length: 10 }, (_, at) =>
+      step(`helper-${at}`, "run_subagent", long(`HELPER-${at}`)),
+    ).flat();
     const onlyHelpers: RoomEntry[] = [
       { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
-      ...Array.from({ length: 10 }, (_, at) =>
-        step(`helper-${at}`, "run_subagent", long(`HELPER-${at}`)),
-      ).flat(),
+      ...helpers,
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-2" },
+      ...step("read-now", "notion__notion-fetch", "short"),
     ];
     const last = planRoom(onlyHelpers, undefined, {
       ...roomRule(20_000, CONTEXT_ROOM),
@@ -560,8 +599,13 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     });
     const lastCleared = last.added.map((each) => each.callId);
     expect(lastCleared[0]).toBe("helper-0");
-    expect(lastCleared).not.toContain("helper-9");
     expect(last.tokens).toBeLessThanOrEqual(roomRule(20_000).low + 1);
+    const thisTurn = planRoom(
+      [{ kind: "other", chars: 40, fromPerson: true, id: "ask-1" }, ...helpers],
+      undefined,
+      { ...roomRule(20_000, CONTEXT_ROOM), clearAtLeast: 0 },
+    );
+    expect(thisTurn.added).toEqual([]);
     // Anthropic's own clearing is told the same list.
     expect(
       anthropicClearing(routePolicy("anthropic-api"), 150_000, 4)
@@ -626,13 +670,14 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     expect(plan.notes.has("recall-1")).toBe(false);
     expect(plan.tokens).toBeLessThanOrEqual(roomRule(70_000).low + 1);
 
-    // With nothing else left, it goes last like the answer itself, and its note says what was in it
-    // and names the answer it read back, which a recall can read.
+    // With nothing else left, in a later turn, it goes last like the answer itself, and its note says
+    // what was in it and names the answer it read back, which a recall can read.
     const last = planRoom(
       [
         { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
         ...step("helper-1", "run_subagent", answer),
         ...step("recall-1", "recall_earlier_results", readBack),
+        { kind: "other", chars: 40, fromPerson: true, id: "ask-2" },
         ...transcript("t-big", 30_000),
       ],
       held,
@@ -884,6 +929,8 @@ describe("the provider's own room", () => {
       ...Array.from({ length: 8 }, (_, at) =>
         step(`helper-${at}`, "run_subagent", 30_000),
       ).flat(),
+      // The helpers answered an earlier turn: this turn's would stay whole (EA56).
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-2" },
       ...Array.from({ length: 4 }, (_, at) =>
         step(`read-${at}`, "notion__notion-fetch", 30_000),
       ).flat(),
@@ -902,8 +949,9 @@ describe("the provider's own room", () => {
       rule,
     );
     // Its count plus the newest read is past the ceiling, so the room clears here, down to its low mark, oldest first, the helpers' answers last.
-    expect(past.added.length).toBeGreaterThan(0);
-    expect(past.added[0]?.callId).toBe("read-0");
+    // (A step cleared short of a band is left out whole in the same batch: PX-51.)
+    expect(past.added.length + past.leftOutAdded.length).toBeGreaterThan(0);
+    expect(past.leftOutAdded[0] ?? past.added[0]?.callId).toBe("read-0");
     expect(past.tokens).toBeLessThanOrEqual(rule.low + 1);
     // Under the ceiling, past the trigger: the provider's own clearing still has its turn.
     const under = planRoom(

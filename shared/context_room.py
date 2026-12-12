@@ -154,6 +154,9 @@ class RoomRule:
     ceiling: float = 0
     # Where the provider clears results itself, the least it clears at once.
     native_least: float = 0
+    # Whether a helper's, another Bot's or the person's answer given in the turn under way is kept
+    # whole whatever the count. False only on a harder try after a refusal (see the TypeScript).
+    keeps_turn_answers: bool = True
 
 
 # How much of a request old steps may take as their calls and notes, in tokens, before the oldest
@@ -228,6 +231,7 @@ def harder_rule(
         keep_tokens=keep_tokens,
         clear_at_least=clear_at_least,
         hold_boundary=False,
+        keeps_turn_answers=False,
     )
 
 
@@ -732,27 +736,6 @@ def plan_room(
         freed += gain
         freed_own += gain
 
-    # Still over with nothing else left: what costs a run to get again goes last (see the
-    # TypeScript).
-    for at in results:
-        if not clear_results or not over():
-            break
-        if not open_(at) or at in kept:
-            continue
-        entry = entries[at]
-        if entry["callId"] in notes or entry["callId"] in new_notes:
-            continue
-        if not kept_whole(entry):
-            continue
-        note = preview_note(entry, rule.preview_chars, rule.recall)
-        gain = _entry_chars(entry, None) - sent_chars(note)
-        if gain <= 0:
-            continue
-        added.append({"callId": entry["callId"], "note": note})
-        new_notes[entry["callId"]] = note
-        freed += gain
-        freed_own += gain
-
     # Past the ceiling with less than a band freed: the newest results kept whole go too, oldest
     # first, never the newest or the latest step's (see the TypeScript).
     must_fit = clear_results and tokens > rule.ceiling
@@ -860,6 +843,35 @@ def plan_room(
                 freed += gain - note
                 freed_own += own_gain - note
                 total -= gain / cpt
+
+    # 3. Past the ceiling and still over with nothing else left: a helper's, another Bot's or the
+    # person's answer from an earlier turn goes last; never one given in the turn under way, unless
+    # a provider already refused the turn (FOUND ON CANDIDATE 3, EA56; see the TypeScript).
+    turn_start = -1
+    for at, entry in enumerate(entries):
+        if entry["kind"] == "other" and entry.get("fromPerson") is True:
+            turn_start = at
+    refused = not rule.keeps_turn_answers
+    for at in results:
+        if not clear_results or not (must_fit or refused) or not over():
+            break
+        if not open_(at) or at in kept:
+            continue
+        if not refused and at > turn_start:
+            continue
+        entry = entries[at]
+        if entry["callId"] in notes or entry["callId"] in new_notes:
+            continue
+        if not kept_whole(entry):
+            continue
+        note = preview_note(entry, rule.preview_chars, rule.recall)
+        gain = _entry_chars(entry, None) - sent_chars(note)
+        if gain <= 0:
+            continue
+        added.append({"callId": entry["callId"], "note": note})
+        new_notes[entry["callId"]] = note
+        freed += gain
+        freed_own += gain
     if (not added and not left_out_added) or (
         freed / cpt < rule.clear_at_least and not must_fit
     ):
