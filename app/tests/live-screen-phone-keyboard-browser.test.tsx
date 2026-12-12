@@ -13,6 +13,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -388,12 +389,11 @@ async function settles(
 
 /** Where on the phone an element of the Bot's page is drawn, in the phone's own pixels. */
 async function onPhone(page: Page, remote: Page, selector: string) {
-  const box = await remote.locator(selector).boundingBox();
+  const box = await steadyBox(remote.locator(selector));
   if (!box) throw new Error(`no ${selector}`);
-  const screen = await page
-    .getByRole("dialog", { name: "The Bot's screen" })
-    .locator("canvas")
-    .boundingBox();
+  const screen = await steadyBox(
+    page.getByRole("dialog", { name: "The Bot's screen" }).locator("canvas"),
+  );
   if (!screen) throw new Error("no screen");
   const across = screen.width / PAGE.width;
   const down = screen.height / PAGE.height;
