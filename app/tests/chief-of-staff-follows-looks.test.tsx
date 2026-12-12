@@ -21,6 +21,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { forgetFirstLooks } from "@/components/chief-of-staff/sees-more";
 import type { ProactivityLook } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import {
@@ -247,6 +248,8 @@ beforeAll(() => {
   setCurrentOrganization(ORG);
 });
 beforeEach(() => {
+  // A first look another file's test started is not this page load's.
+  forgetFirstLooks();
   globalThis.fetch = serve;
   server.lastRun = null;
   server.hasLooked = false;
