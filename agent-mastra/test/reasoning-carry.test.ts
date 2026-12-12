@@ -1,0 +1,213 @@
+/**
+ * THE MODEL'S REASONING GOES BACK WITH EACH STEP, on every later step of the turn and on the next
+ * turn, for this Mastra Bot. Driven through the real path (reasoning-turns.ts): this Bot's own
+ * Mastra server, dialled through `@ag-ui/mastra` as OpenBot dials a Mastra Bot, each run's events
+ * applied by `@ag-ui/client`, and the next run sent the thread that left. What is asserted is what
+ * the provider receives, on fakes that refuse what the real APIs refuse (fake-reasoning-provider.ts).
+ *
+ * Before: Claude's later steps were sent without the blocks the provider binds to its history, and a
+ * GPT model behind OpenBot's gateway was asked on Chat Completions, which hands no reasoning back,
+ * so every step after the first planned again from nothing (2.6x slower on GPT-6.1 Sol and 2.2x on
+ * Claude Opus 5.5, measured live on OpenBot's TypeScript engine on 11 Dec 2026).
+ */
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type Call,
+  fakeReasoningProvider,
+  type Recorded,
+  type Step,
+} from "./fake-reasoning-provider.ts";
+
+// It starts real processes (scripts/test-timeouts.ts): a Mastra server and its bridge, in a child.
+setDefaultTimeout(60_000);
+
+const TOKEN = "test-managed-token";
+
+type Message = {
+  id: string;
+  role: string;
+  content?: unknown;
+  encryptedValue?: string;
+  toolCalls?: { id: string }[];
+};
+
+/** The two turns, in a Bun of its own, through files rather than pipes (index.test.ts says why). */
+async function twoTurns(env: Record<string, string>, steps: Step[]) {
+  const provider = fakeReasoningProvider(steps);
+  const directory = mkdtempSync(join(tmpdir(), "mastra-reasoning-"));
+  const out = join(directory, "stdout");
+  const err = join(directory, "stderr");
+  try {
+    const child = Bun.spawn(
+      [Bun.argv[0], "--no-env-file", join(import.meta.dir, "reasoning-turns.ts")],
+      {
+        env: {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          MANAGED_AGENT_TOKEN: TOKEN,
+          TURN_TOKEN: TOKEN,
+          OPENAI_API_KEY: "",
+          OPENAI_BASE_URL: "",
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_BASE_URL: "",
+          ...Object.fromEntries(
+            Object.entries(env).map(([key, value]) => [
+              key,
+              value.replace("{provider}", provider.url.replace(/\/$/, "")),
+            ]),
+          ),
+        },
+        stdout: Bun.file(out),
+        stderr: Bun.file(err),
+      },
+    );
+    const timer = setTimeout(() => child.kill(), 50_000);
+    const exitCode = await child.exited;
+    clearTimeout(timer);
+    const stdout = readFileSync(out, "utf8");
+    const line = stdout
+      .trim()
+      .split("\n")
+      .reverse()
+      .find((candidate) => candidate.startsWith("{"));
+    if (exitCode !== 0 || !line)
+      throw new Error(
+        `two turns exited ${exitCode}\n${stdout}\n${readFileSync(err, "utf8")}\n${JSON.stringify(
+          provider.requests.map((request) => request.refused ?? request.path),
+        )}`,
+      );
+    const { first, second } = JSON.parse(line) as {
+      first: Message[];
+      second: Message[];
+    };
+    return { requests: provider.requests, first, second };
+  } finally {
+    await provider.stop();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+const call = (id: string): Call => ({
+  id,
+  name: "read_record",
+  args: { id },
+});
+
+describe("a Mastra Bot carries each step's reasoning to every later step and turn", () => {
+  test("Claude: every step's signed thinking goes back, unchanged and in order, before its call", async () => {
+    const { requests, first } = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-opus-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+      },
+      [
+        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+        { thinking: [{ thinking: "", signature: "sig-2" }], calls: [call("c2")] },
+        { thinking: [{ thinking: "", signature: "sig-3" }], text: "All read." },
+        { thinking: [{ thinking: "", signature: "sig-4" }], text: "Twelve." },
+      ],
+    );
+    expect(requests.map((request) => request.refused)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    /** The signatures a request sends back, in the order it sends them. */
+    const assistantBlocks = (request: Recorded | undefined) =>
+      ((request?.body.messages ?? []) as { role: string; content: unknown }[])
+        .filter((message) => message.role === "assistant")
+        .map((message) =>
+          Array.isArray(message.content)
+            ? (message.content as { type: string; signature?: string }[])
+            : [],
+        );
+    const sentBack = (index: number) =>
+      assistantBlocks(requests[index])
+        .flat()
+        .filter((block) => block.type === "thinking")
+        .map((block) => block.signature);
+    expect(sentBack(0)).toEqual([]);
+    expect(sentBack(1)).toEqual(["sig-1"]);
+    expect(sentBack(2)).toEqual(["sig-1", "sig-2"]);
+    expect(sentBack(3)).toEqual(["sig-1", "sig-2", "sig-3"]);
+    // Thinking first in its message, then the step's call, as Claude answered it.
+    expect(assistantBlocks(requests[1]).at(-1)?.map((block) => block.type)).toEqual(
+      ["thinking", "tool_use"],
+    );
+
+    // The thread holds it the AG-UI way: an encrypted value on the reasoning before each step.
+    expect(
+      first.filter(
+        (message) =>
+          message.role === "reasoning" &&
+          typeof message.encryptedValue === "string",
+      ),
+    ).toHaveLength(3);
+
+    // A block whose prefix changed is dropped, never refused: Opus 5.5 checks each block against
+    // everything before it, and the route says so.
+    for (const request of requests) {
+      expect(request.headers["anthropic-beta"] ?? "").toContain(
+        "thinking-binding-controls-2026-08-01",
+      );
+      expect(
+        (request.body.thinking as { block_binding?: unknown } | undefined)
+          ?.block_binding,
+      ).toEqual({ prefix_mismatch_behavior: "drop_block" });
+    }
+  });
+
+  test("GPT behind OpenBot's gateway: on the Responses API, stateless, every step's encrypted reasoning back before its call", async () => {
+    const { requests } = await twoTurns(
+      {
+        BOT_PROVIDER: "openai",
+        BOT_MODEL: "gpt-6.1-sol",
+        OPENAI_API_KEY: "deployment-token",
+        OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+        TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+      },
+      [
+        { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
+        { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], calls: [call("c2")] },
+        { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "All read." },
+        { reasoning: [{ id: "rs_4", encrypted: "enc-4" }], text: "Twelve." },
+      ],
+    );
+    expect(requests).toHaveLength(4);
+    for (const request of requests) {
+      expect(request.path).toBe("/api/model-provider/openai/v1/responses");
+      expect(request.refused).toBeUndefined();
+      expect(request.body.store).toBe(false);
+      expect(request.body.include).toContain("reasoning.encrypted_content");
+    }
+    const input = (index: number) =>
+      (requests[index]?.body.input ?? []) as Record<string, unknown>[];
+    const sentBack = (index: number) =>
+      input(index)
+        .filter((item) => item.type === "reasoning")
+        .map((item) => item.encrypted_content);
+    expect(sentBack(0)).toEqual([]);
+    expect(sentBack(1)).toEqual(["enc-1"]);
+    expect(sentBack(2)).toEqual(["enc-1", "enc-2"]);
+    expect(sentBack(3)).toEqual(["enc-1", "enc-2", "enc-3"]);
+    // Each step's reasoning right before the call it planned.
+    expect(
+      input(2)
+        .filter(
+          (item) => item.type === "reasoning" || item.type === "function_call",
+        )
+        .map((item) =>
+          item.type === "reasoning" ? item.encrypted_content : item.call_id,
+        ),
+    ).toEqual(["enc-1", "c1", "enc-2", "c2"]);
+  });
+});
