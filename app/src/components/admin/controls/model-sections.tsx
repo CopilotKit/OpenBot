@@ -47,6 +47,11 @@ import {
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import {
+  changesAnything,
+  type ListChange,
+  listChange,
+} from "@/lib/list-change";
 import { describeConnection } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
 import {
@@ -544,10 +549,12 @@ export function ModelAllowlistSection() {
                     checked={modelAllowlist.enabled}
                     disabled={saving}
                     onCheckedChange={(enabled) =>
-                      setSetting("modelAllowlist", {
-                        ...modelAllowlist,
-                        enabled,
-                      })
+                      // Only the switch: the models stay as the server holds them.
+                      setSetting(
+                        "modelAllowlist",
+                        { ...modelAllowlist, enabled },
+                        { enabled },
+                      )
                     }
                   />
                 </ItemActions>
@@ -576,8 +583,12 @@ export function ModelAllowlistSection() {
                 initial={modelAllowlist.models}
                 listsModels={!noOrganizationAi}
                 onClose={() => setOpen(false)}
-                onSave={(models) =>
-                  setSetting("modelAllowlist", { ...modelAllowlist, models })
+                onSave={(models, change) =>
+                  setSetting(
+                    "modelAllowlist",
+                    { ...modelAllowlist, models },
+                    change,
+                  )
                 }
                 open
               />
@@ -662,13 +673,19 @@ export function AllowedModelsDialog({
   builtInModel: string | null;
   /** Whether the organization's AI lists models to pick from. */
   listsModels?: boolean;
-  onSave: (models: string[]) => void;
+  /** The list as ticked, and what changed since the dialog opened: only called with a change. */
+  onSave: (models: string[], change: ListChange<string>) => void;
   onClose: () => void;
 }) {
   const available = useQuery({
     ...availableModelsQueryOptions(),
     enabled: open && listsModels,
   });
+  /*
+   * The list as the dialog opened on it, kept as it was: a save names only what was ticked and
+   * unticked against it, so a model another admin allowed or took off since stays as they left it.
+   */
+  const [opened] = useState<readonly string[]>(() => [...initial]);
   const [selected, setSelected] = useState<string[]>([...initial]);
   const [search, setSearch] = useState("");
   const [other, setOther] = useState("");
@@ -854,7 +871,9 @@ export function AllowedModelsDialog({
           </Button>
           <Button
             onClick={() => {
-              onSave(selected);
+              // Only what was ticked and unticked here, against the list the dialog opened with.
+              const change = listChange(opened, selected);
+              if (changesAnything(change)) onSave(selected, change);
               onClose();
             }}
             size="sm"

@@ -196,6 +196,13 @@ export type DeploymentCapabilities = {
    */
   conversationBotChange?: boolean;
   /**
+   * Whether a list can be changed an entry at a time (`listEntryChanges`): a team's models, the teams
+   * an app or a skill is granted to, where each kind of update goes, and the model and connector
+   * allowlists. False from a server that doesn't say: a change there sends the whole list, worked
+   * out from the list as last read.
+   */
+  listEntryChanges?: boolean;
+  /**
    * Whether a change to a Bot may name only what changes (`partialBotChanges`), every field it leaves
    * out keeping its value. False from a server that doesn't say, which needs the name, title, what it
    * does and visibility on every change: a change there sends those as the Bot was last read.
@@ -604,6 +611,7 @@ export function deploymentCapabilitiesQueryOptions() {
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
         partialAppChanges: body.partialAppChanges === true,

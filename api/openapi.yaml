@@ -2513,6 +2513,132 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/model-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateModelAllowlist
+      summary: Change the allowed models an entry at a time
+      description: 'Turn the organization''s model allowlist (modelAllowlist in OrganizationSettings) on or off, and put models on it or take them off, worked out from the list as it is stored now: every model not named keeps its place, so turning the list on never writes back a list read before another admin''s save, and allowing one model never takes off one allowed elsewhere. A model added that is on the list already, or one taken off that isn''t, changes nothing. Recorded on the audit trail with what it was before, as updateOrganizationSettings records it. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAllowlistChange'
+            examples:
+              allowOne:
+                summary: One model allowed; every other one stays.
+                value:
+                  addModels:
+                    - anthropic/claude-sonnet-5
+      responses:
+        '200':
+          description: The model allowlist, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAllowlist'
+              examples:
+                allowed:
+                  value:
+                    enabled: true
+                    models:
+                      - openai/gpt-5.6-terra
+                      - anthropic/claude-sonnet-5
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateMcpAllowlist
+      summary: Change the approved connectors an entry at a time
+      description: 'Turn the organization''s list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin''s save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpAllowlistChange'
+            examples:
+              approveOne:
+                summary: One app approved; every other entry stays.
+                value:
+                  addServers:
+                    - linear
+      responses:
+        '200':
+          description: The list of approved apps, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpAllowlist'
+              examples:
+                approved:
+                  value:
+                    enabled: true
+                    servers:
+                      - linear
+                      - https://mcp.example.com/mcp
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/windows-allowlist:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -9311,6 +9437,62 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Bot grants
+      operationId: updateAppTeamGrants
+      summary: Grant an app to some teams, or take it from some
+      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bot-grants:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamGrantsChange'
+            examples:
+              addOne:
+                summary: One team granted it; every other team stays as it is.
+                value:
+                  addTeams:
+                    - Tm4Qx8LpV2nWc7RbY1sKd0Ze
+      responses:
+        '200':
+          description: The teams the app is now granted to.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/AppTeamGrantsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/AppOrTeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/giveable-apps:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -10820,6 +11002,62 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Skills
+      operationId: updateSkillTeamGrants
+      summary: Grant a skill to some teams, or take it from some
+      description: Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth:
+            - skills:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamGrantsChange'
+            examples:
+              removeOne:
+                summary: One team loses it; every other team stays as it is.
+                value:
+                  removeTeams:
+                    - Tm4Qx8LpV2nWc7RbY1sKd0Ze
+      responses:
+        '200':
+          description: The teams the skill is now granted to.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillTeamGrants'
+              examples:
+                granted:
+                  $ref: '#/components/examples/SkillTeamGrantsExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/SkillOrTeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/skill-uploads:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -11419,6 +11657,13 @@ paths:
                   routing:
                     appAccessRequest:
                       - email
+              slackOffForProgress:
+                summary: One way turned off for one kind; every other way stays.
+                value:
+                  routingChanges:
+                    progress:
+                      remove:
+                        - slack
       responses:
         '200':
           description: The person's notification settings, as saved.
@@ -15476,6 +15721,62 @@ paths:
                 value:
                   models:
                     - openai/gpt-5.6-terra
+                    - anthropic/claude-sonnet-5
+      responses:
+        '200':
+          description: The team's models, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamModels'
+              examples:
+                limited:
+                  $ref: '#/components/examples/LimitedTeamModels'
+        '400':
+          $ref: '#/components/responses/InvalidTeamModels'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/TeamModelsAdminOnly'
+        '404':
+          $ref: '#/components/responses/TeamNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Teams
+      operationId: updateTeamModels
+      summary: Add or take off some of a team's models
+      description: 'Put the models named in addModels on a team''s list and take the ones named in removeModels off it, worked out from the list as it is stored now, so a model another admin added or took off since the caller read the list stays as they left it. A team that sets none starts from an empty list. Each model added is one the organization''s model catalogue offers (getModelCatalogue with view=all); one taken off may be any. One added that is already on the list, or one taken off that isn''t, changes nothing. A list left with no model is refused: clear it with deleteTeamModels instead. Only an owner or an admin of the organization can. getDeployment says listEntryChanges where this is served.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - organizations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamModelsChange'
+            examples:
+              addOne:
+                summary: One model added; every other one stays.
+                value:
+                  addModels:
                     - anthropic/claude-sonnet-5
       responses:
         '200':
@@ -37410,6 +37711,9 @@ components:
         conversationBotChange:
           type: boolean
           description: Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.
+        listEntryChanges:
+          type: boolean
+          description: 'Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.'
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
@@ -39582,6 +39886,82 @@ components:
           $ref: '#/components/schemas/ClientRelease'
         recorder:
           $ref: '#/components/schemas/ClientRelease'
+    ModelAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about the model allowlist: only the parts sent. Every model not named keeps its place.'
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        addModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to allow, as provider/model, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    ModelAllowlist:
+      type: object
+      description: The model allowlist (modelAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - models
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        models:
+          type: array
+          description: The models Bots may run on, as provider/model.
+          items:
+            type: string
+    McpAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What changes about the list of approved apps: only the parts sent. Every entry not named keeps its place.'
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed. On, every app already added is approved too.
+        addServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to approve, by id or by address, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to take off the list, by id or by address. An address takes off every entry at the same address.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    McpAllowlist:
+      type: object
+      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
+      required:
+        - enabled
+        - servers
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed.
+        servers:
+          type: array
+          description: The apps Bots may use, by id or by address.
+          items:
+            type: string
     WindowsAllowlistApps:
       type: array
       maxItems: 200
@@ -43656,6 +44036,32 @@ components:
             minLength: 1
             maxLength: 200
             pattern: ^[A-Za-z0-9_-]+$
+    TeamGrantsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: The teams to grant an app or a skill to, and the teams to take it from. Every team not named stays as it is, so a change never writes back a list read before another admin's save.
+      properties:
+        addTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team of this organization to grant it to.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
+        removeTeams:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          description: The id of each team to take it from.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[A-Za-z0-9_-]+$
     GiveableApp:
       type: object
       description: An app a person could give Bots they own.
@@ -44802,12 +45208,68 @@ components:
           description: 'The ways this deployment can tell an admin about a request for access to an app, each only once it is set up where OpenBot runs: push, email (a mail server), and Slack, Microsoft Teams and text messages as for every update. Slack, Teams and text messages reach an admin who has connected one. In the order push, email, Slack, Microsoft Teams, text messages.'
           items:
             $ref: '#/components/schemas/AppAccessRequestChannelOption'
+    UpdateRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.
+      properties:
+        add:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+        remove:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+    AppAccessRequestRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Ways to turn on and off for hearing about requests for apps. Every way not named keeps what it has, as UpdateRouteChange does.
+      properties:
+        add:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
+        remove:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
     UpdateNotificationSettingsRequest:
       type: object
       additionalProperties: false
-      required:
-        - routing
+      minProperties: 1
+      description: 'What changes: routing sets a kind''s whole route; routingChanges turns single ways on or off for a kind, worked out from its route as stored now, so a way turned on or off on another device since stays as it was left. A kind may be named in one of them, not both. A server older than routingChanges needs routing; getDeployment says listEntryChanges where routingChanges is served.'
       properties:
+        routingChanges:
+          type: object
+          description: The ways to turn on or off for each kind of update named. At least one kind.
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            progress:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            decision:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            question:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            attention:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            appAccessRequest:
+              $ref: '#/components/schemas/AppAccessRequestRouteChange'
         routing:
           type: object
           description: The kinds of update to change. At least one.
@@ -47759,6 +48221,26 @@ components:
           maxItems: 200
           uniqueItems: true
           description: The models the team's people may run, as provider/model. Each one the organization's model catalogue offers.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
+    TeamModelsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: The models to put on a team's list and to take off it. Every model not named keeps its place, so a change never writes back a list read before another admin's save.
+      properties:
+        addModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Models to put on the list, after the ones on it, as provider/model. Each one the organization's model catalogue offers.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
+        removeModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
           items:
             $ref: '#/components/schemas/TeamModelId'
     ApprovalStatus:
