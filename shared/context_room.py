@@ -455,6 +455,27 @@ def plan_room(
         freed += gain
         freed_own += gain
 
+    # Still over with nothing else left: what costs a run to get again goes last (see the
+    # TypeScript).
+    for at in results:
+        if not rule.clear_results or not over():
+            break
+        if not open_(at) or at in kept:
+            continue
+        entry = entries[at]
+        if entry["callId"] in notes or entry["callId"] in new_notes:
+            continue
+        if entry["tool"] not in KEPT_WHOLE:
+            continue
+        note = preview_note(entry, rule.preview_chars, rule.recall)
+        gain = _entry_chars(entry, None) - sent_chars(note)
+        if gain <= 0:
+            continue
+        added.append({"callId": entry["callId"], "note": note})
+        new_notes[entry["callId"]] = note
+        freed += gain
+        freed_own += gain
+
     # 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
     left_out_added: list[str] = []
     newly_left_out: set[str] = set()

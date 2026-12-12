@@ -74,8 +74,9 @@ export const NEVER_CLEARED: readonly string[] = [
 ];
 
 /**
- * Answers the room never clears, as Anthropic's `exclude_tools` keeps a tool's results: what costs a
- * whole run or the person's own time to get again, a helper's answer (`run_subagent`), another Bot's
+ * Answers the room clears last, only once nothing else is left to clear (as Anthropic's
+ * `exclude_tools` keeps a tool's results out of its own clearing): what costs a whole run or the
+ * person's own time to get again, a helper's answer (`run_subagent`), another Bot's
  * (`message_bot`) and the person's (`ask_person`). FOUND ON CANDIDATE 1 (PX-52): a Bot read two long
  * results part by part, the room cleared its two helpers' answers to make room for those parts, and
  * the Bot, refused a second read-back of each, looped until the repeat stop.
@@ -553,6 +554,27 @@ export function planRoom(
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
     if (isRoomNote(entry.text) || KEPT_WHOLE.includes(entry.tool)) continue;
+    const note = previewNote(entry, rule.previewChars, rule.recall);
+    const gain = entryChars(entry, undefined) - sentChars(note);
+    if (gain <= 0) continue;
+    added.push({ callId: entry.callId, note });
+    newNotes.set(entry.callId, note);
+    freedChars += gain;
+    freedOwnChars += gain;
+  }
+  /*
+   * Still over with nothing else left: what costs a run to get again goes last, oldest first, as a
+   * preview and its handle like any other. FOUND BY THE RUN-SHAPE BUDGETS (PX-52 helper 1): never
+   * cleared at all, helpers' and other Bots' answers grew a thread past its step ceiling (151,000 on
+   * the built-in Bot, 205,000 on a stock agent, against 150,000).
+   */
+  for (const at of results) {
+    if (!rule.clearResults || !over()) break;
+    if (!open(at) || kept.has(at)) continue;
+    const entry = entries[at];
+    if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
+    if (newNotes.has(entry.callId) || !KEPT_WHOLE.includes(entry.tool))
+      continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
     const gain = entryChars(entry, undefined) - sentChars(note);
     if (gain <= 0) continue;

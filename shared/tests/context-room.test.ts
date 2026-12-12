@@ -373,7 +373,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     ];
     // Room for about two parts kept whole, so the parts compete with the helpers' answers.
     const plan = planRoom(entries, undefined, {
-      ...roomRule(20_000, { ...CONTEXT_ROOM, keep_recent_tokens: 8_000 }),
+      ...roomRule(30_000, { ...CONTEXT_ROOM, keep_recent_tokens: 8_000 }),
       clearAtLeast: 0,
     });
     const cleared = new Set(plan.added.map((each) => each.callId));
@@ -383,6 +383,21 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     // The old part reads are cleared, the newest kept.
     expect(cleared.has("part-0")).toBe(true);
     expect(cleared.has("part-7")).toBe(false);
+    // With nothing else left to clear, helpers' answers go last, oldest first: never unbounded.
+    const onlyHelpers: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
+      ...Array.from({ length: 10 }, (_, at) =>
+        step(`helper-${at}`, "run_subagent", long(`HELPER-${at}`)),
+      ).flat(),
+    ];
+    const last = planRoom(onlyHelpers, undefined, {
+      ...roomRule(20_000, CONTEXT_ROOM),
+      clearAtLeast: 0,
+    });
+    const lastCleared = last.added.map((each) => each.callId);
+    expect(lastCleared[0]).toBe("helper-0");
+    expect(lastCleared).not.toContain("helper-9");
+    expect(last.tokens).toBeLessThanOrEqual(roomRule(20_000).low + 1);
     // Anthropic's own clearing is told the same list.
     expect(
       anthropicClearing(routePolicy("anthropic-api"), 150_000, 4)
