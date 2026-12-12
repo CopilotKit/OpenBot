@@ -12,6 +12,7 @@ import {
   REACTIONS,
   readTaskReport,
 } from "@openbot/shared/orchestration";
+import { personsOwnContent } from "@openbot/shared/persons-words";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { readBack } from "@/lib/copilot/live-window";
@@ -649,7 +650,11 @@ export function toVisibleChatItems(
       return [];
     }
 
-    const { text, attachments } = filesAndWordsOf(message.id, message.content);
+    // The person's own words, never a note written onto them for the Bot (`persons-words.ts`).
+    const { text, attachments } = filesAndWordsOf(
+      message.id,
+      personsOwnContent(message, message.content),
+    );
 
     /*
      * ATTACHMENTS FIRST, THEN THE CAPTION, which is the order they are read in and the order every
