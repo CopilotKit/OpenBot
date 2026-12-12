@@ -3581,9 +3581,18 @@ export function ChatTranscript({
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
+  /*
+   * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
+   * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
+   * as it stood when the person pressed Stop (ChatGPT and Claude keep a stopped reply as it was).
+   * Found in Chromium CI: the stopped command's own "interrupted" line went into the fold once the
+   * stop was said.
+   */
+  const unanswered =
+    Boolean(stopped) && (stopped as TurnEnding).ending !== "stopped";
   const folds = taskThread
     ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+    : foldTurnWork(items, busy || unanswered, waiting, "conversation");
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)

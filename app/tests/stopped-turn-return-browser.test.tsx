@@ -632,12 +632,12 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
     return page;
   }
 
+  /*
+   * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
+   * alert, and no Carry on. It said nothing before, which left a turn that ended part way with no
+   * word of why (one notice for every way a turn ends).
+   */
   for (const engine of engines)
-    /*
-     * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
-     * alert, and no Carry on. It said nothing before, which left a turn that ended part way with no
-     * word of why (one notice for every way a turn ends).
-     */
     test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
       scene = fresh({ ending: null });
       const page = await phone(engine);
