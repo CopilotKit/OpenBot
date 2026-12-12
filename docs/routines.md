@@ -206,6 +206,22 @@ in, or into another the person names, and it shows on the Bot's Routines page. A
 its own: it runs when asked, or when an event wakes it. A goal's own run is not given these copies,
 because it already holds the goal's own tools.
 
+**What starts a goal.** A Bot can change what one of the person's goal triggers listens for, as
+Triggers on the goal's page shows it, with `update_trigger`: which events start the goal, one field an
+event must match, a GitHub trigger's repository, an email trigger's allowed senders, and a Slack
+trigger's mode, phrases, reactions and channels. Only what it names changes; the trigger keeps its
+address and key, and never changes kind. Its key or signing secret never goes through a conversation:
+the person replaces it on the goal's page. The person sees the trigger before and after, and a change
+nobody asked for in a conversation asks them every time.
+
+A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
+GitHub's page in Apps) with `list_github_event_sources`, and stop one with
+`disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
+listen for GitHub events stop hearing from it. That can't be undone, so it asks every time, and a
+routine, a goal or a check-in can't do it. Both act as the person, through the same operations those
+screens call, so another person's trigger or repository is not found. These tools load when a Bot
+needs them, and any Bot gets them, a connected one included.
+
 A goal that repeats is never completed by one of its runs. It repeats when it was made `recurring`,
 or, unless it was made `endsWhenMet`, when an enabled routine of its Bot runs it or an event wakes
 it. Its run is told so, records its result with `report_goal_progress`, and is refused
