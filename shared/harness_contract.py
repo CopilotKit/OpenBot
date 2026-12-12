@@ -577,14 +577,6 @@ async def _forward(upstream: str, request):
 # call comes back without it: https://ai.google.dev/gemini-api/docs/thought-signatures. Google's
 # OpenAI-compatible endpoint carries it as `tool_calls[i].extra_content.google.thought_signature`.
 GEMINI_MODEL = "gemini-3.8-flash"
-# Google's documented values for a call whose signature is not available, which skip the check.
-GEMINI_DUMMY_SIGNATURES = ("skip_thought_signature_validator", "context_engineering_is_the_way_to_go")
-GEMINI_MISSING = (
-    "Function call is missing a thought_signature in functionCall parts. This is required for "
-    "tools to work correctly, and missing thought_signature may lead to degraded model "
-    "performance. Additional data, function call `default_api:{name}` , position {position}. "
-    "Please refer to https://ai.google.dev/gemini-api/docs/thought-signatures for more details."
-)
 LOOK_UP_ORDER = {
     "name": "look_up_order",
     "description": "Look up the status of an order by its number.",
@@ -624,125 +616,84 @@ def tool_call_run(thread_id: str, messages: list[dict], run_id: str = "gemini-ru
     }
 
 
+GEMINI_CALL_ID = "call_gemini_1"
+# The signature Gemini gives the call, as a fixture records a real one (base64, as Google's are).
+GEMINI_SIGNATURE = base64.b64encode(b"gemini-signature-1").decode()
+
+
+def gemini_fixtures() -> list[dict[str, Any]]:
+    """The model's two answers, in aimock's fixture format: with no tool result in the current turn,
+    a call to `look_up_order`, signed `GEMINI_SIGNATURE`; after its result, the answer."""
+    call = {
+        "id": GEMINI_CALL_ID,
+        "name": LOOK_UP_ORDER["name"],
+        "arguments": '{"order": "42"}',
+        "thoughtSignature": GEMINI_SIGNATURE,
+    }
+    return [
+        {"match": {"toolName": LOOK_UP_ORDER["name"], "hasToolResult": False}, "response": {"toolCalls": [call]}},
+        {"match": {"toolName": LOOK_UP_ORDER["name"], "hasToolResult": True}, "response": {"content": "Order 42 has shipped."}},
+    ]
+
+
+def _says_something(message: dict) -> bool:
+    content = message.get("content")
+    if isinstance(content, list):
+        return any(isinstance(part, dict) and (part.get("text") or "").strip() for part in content)
+    return bool((content or "").strip()) if isinstance(content, str) else False
+
+
+def returned_signatures(body: dict) -> list[str | None]:
+    """The signature the first call of each step in the request's current turn carried (None when
+    it carried none): what Gemini checks. The turn begins after the newest user message with words."""
+    messages = body.get("messages") or []
+    start = max(
+        (i for i, m in enumerate(messages) if m.get("role") == "user" and _says_something(m)),
+        default=-1,
+    )
+    returned = []
+    for message in messages[start + 1 :]:
+        calls = message.get("tool_calls") if message.get("role") == "assistant" else None
+        if calls:
+            google = (calls[0].get("extra_content") or {}).get("google") or {}
+            returned.append(google.get("thought_signature"))
+    return returned
+
+
 @contextmanager
 def fake_gemini() -> Iterator[tuple[str, dict]]:
-    """Gemini at its OpenAI-compatible Chat Completions, with its thought-signature rule.
+    """Gemini at its OpenAI-compatible Chat Completions, on aimock, with its thought-signature rule.
 
-    A request with no tool result pending gets a call to `look_up_order`, signed. A request after a
-    tool result is checked as Gemini checks it: the first call of each step in the current turn must
-    carry the signature Gemini gave it, or one of Google's documented dummies; otherwise it is
-    refused with Google's 400. Yields `(base_url, state)`, where `state` holds `issued` (the
-    signature given, by call id), `returned` (the signature each checked step carried) and
-    `refusals`. Served at `/v1/...` and at the gateway's `/api/model-provider/v1/...`. A Responses
-    API call is refused as Google refuses it, 404 with an empty body.
+    aimock serves a Gemini 3 model as Google does: a request with no tool result in its current turn
+    is answered with a call to `look_up_order`, signed (`gemini_fixtures`), streamed in Google's own
+    shape; and a request whose current turn sends a step's first call back without the signature it
+    was given, or one of Google's documented placeholders, is refused with Google's 400
+    (https://ai.google.dev/gemini-api/docs/thought-signatures). Served at `/v1/...` and at the
+    gateway's `/api/model-provider/v1/...`.
+
+    Yields `(base_url, state)`. Once the block ends, `state` holds `issued` (the signature given,
+    by call id, if the call was served), `returned` (the signature each checked step carried),
+    `refusals` (each refused request's path and status), `paths` and `bodies` (every model request).
     """
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
-
-    state: dict[str, Any] = {"issued": {}, "returned": [], "refusals": [], "bodies": []}
-    app = FastAPI()
-
-    def says_something(message: dict) -> bool:
-        content = message.get("content")
-        if isinstance(content, list):
-            return any(isinstance(part, dict) and (part.get("text") or "").strip() for part in content)
-        return bool((content or "").strip()) if isinstance(content, str) else False
-
-    def turn_start(messages: list[dict]) -> int:
-        """The newest user message with words: where Gemini's current turn begins."""
-        return max(
-            (i for i, m in enumerate(messages) if m.get("role") == "user" and says_something(m)),
-            default=-1,
-        )
-
-    def refusal(body: dict) -> str | None:
-        messages = body.get("messages") or []
-        start = turn_start(messages)
-        for index, message in enumerate(messages[start + 1 :], start + 1):
-            calls = message.get("tool_calls") if message.get("role") == "assistant" else None
-            if not calls:
-                continue
-            first = calls[0]
-            google = (first.get("extra_content") or {}).get("google") or {}
-            signature = google.get("thought_signature")
-            state["returned"].append(signature)
-            if signature in GEMINI_DUMMY_SIGNATURES:
-                continue
-            if not signature:
-                return GEMINI_MISSING.format(name=first["function"]["name"], position=index)
-            if signature != state["issued"].get(first.get("id")):
-                return "Thought signature is not valid."
-        return None
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        body = await request.json()
-        state["bodies"].append(body)
-        refused = refusal(body)
-        if refused:
-            state["refusals"].append(refused)
-            error = {"code": 400, "message": refused, "status": "INVALID_ARGUMENT"}
-            return JSONResponse([{"error": error}], status_code=400)
-        messages = body.get("messages") or []
-        model = body.get("model", GEMINI_MODEL)
-        if any(m.get("role") == "tool" for m in messages[turn_start(messages) + 1 :]):
-            message = {"role": "assistant", "content": "Order 42 has shipped."}
-            finish = "stop"
-        else:
-            number = len(state["issued"]) + 1
-            call_id = f"call_gemini_{number}"
-            signature = base64.b64encode(f"gemini-signature-{number}".encode()).decode()
-            state["issued"][call_id] = signature
-            message = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": call_id,
-                        "type": "function",
-                        "function": {"name": "look_up_order", "arguments": '{"order": "42"}'},
-                        "extra_content": {"google": {"thought_signature": signature}},
-                    }
-                ],
-            }
-            finish = "tool_calls"
-        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-        head = {"id": "gemini", "created": 0, "model": model}
-        if not body.get("stream"):
-            choice = {"index": 0, "finish_reason": finish, "message": message}
-            return JSONResponse({**head, "object": "chat.completion", "choices": [choice], "usage": usage})
-        # Streamed in Google's own shape, as captured from generativelanguage.googleapis.com on
-        # 2026-12-10 (gemini-3.8-flash): the whole answer or the whole call in the first chunk, a
-        # call with no `index`, `usage` on every chunk, and a last chunk that finishes with "stop"
-        # even after a call, carrying the answer's own thought signature when it was words.
-        chunk = {**head, "object": "chat.completion.chunk", "usage": usage}
-        delta = {key: value for key, value in message.items() if value is not None}
-        last: dict[str, Any] = {"role": "assistant"}
-        if "tool_calls" not in delta:
-            signature = base64.b64encode(b"gemini-answer-signature").decode()
-            last["extra_content"] = {"google": {"thought_signature": signature}}
-        chunks = [
-            {**chunk, "choices": [{"delta": delta, "index": 0}]},
-            {**chunk, "choices": [{"delta": last, "finish_reason": "stop", "index": 0}]},
-        ]
-
-        async def stream():
-            for chunk in chunks:
-                yield f"data: {json.dumps(chunk)}\n\n"
-            yield "data: [DONE]\n\n"
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    @app.post("/v1/responses")
-    async def no_responses_api(request: Request):
-        """Google serves no Responses API: 404 with an empty body, as its own host answers."""
-        from fastapi.responses import Response
-
-        state["bodies"].append(await request.json())
-        return Response(status_code=404)
-
-    with _serving(app) as base:
-        yield base, state
+    state: dict[str, Any] = {"issued": {}, "returned": [], "refusals": [], "paths": [], "bodies": []}
+    with received(gemini_fixtures(), row=lambda entry: entry) as (mock, entries):
+        try:
+            yield mock.url, state
+        finally:
+            entries.close()
+            for entry in entries:
+                body = sent_body(entry)
+                route = str(entry.get("path") or "").split("?")[0]
+                status = (entry.get("response") or {}).get("status")
+                state["bodies"].append(body)
+                state["paths"].append(route)
+                if route.endswith("/chat/completions"):
+                    state["returned"] += returned_signatures(body)
+                if status != 200:
+                    state["refusals"].append({"path": route, "status": status})
+                fixture = (entry.get("response") or {}).get("fixture") or {}
+                if status == 200 and (fixture.get("response") or {}).get("toolCalls"):
+                    state["issued"][GEMINI_CALL_ID] = GEMINI_SIGNATURE
 
 
 def check_gemini_handback(
@@ -787,6 +738,9 @@ def check_gemini_handback(
                 second = client.post(path, json=second_run, headers=headers)
     assert second.status_code == 200, second.text
     assert state["refusals"] == [], state["refusals"]
+    # Chat Completions is the only OpenAI API Google serves: a Bot on Gemini never asks another.
+    chat = [route for route in state["paths"] if route.endswith("/chat/completions")]
+    assert chat and chat == state["paths"], state["paths"]
     types = [e["type"] for e in run_events(second.text)]
     assert "RUN_ERROR" not in types and "RUN_FINISHED" in types, second.text
     assert state["returned"], "the handed-back call never reached Gemini as a call"
