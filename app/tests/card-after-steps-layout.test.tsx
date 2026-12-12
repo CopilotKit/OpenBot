@@ -455,7 +455,6 @@ describe.skipIf(!asked)(
                       one.getBoundingClientRect().height > 0,
                   ),
                 LOOKED_UP_BOT,
-                { timeout: 10_000 },
               );
               const opened = await read();
               expect(opened.looked.some((one) => one.shown && one.inLine)).toBe(

@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
-import {
-  isLookupCard,
-  readOnlyAnswer,
-} from "@/components/channels/lookup-cards";
+import { isLookupCard, LOOKUP_TOOLS } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
+import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { foldTurnWork } from "@/components/tasks/turn-work";
 import { LOOKUPS_TURN, TURN } from "./card-after-steps.replay";
 
@@ -53,33 +51,29 @@ test("a guide the Bot drew to answer still stands in view, as before", () => {
   expect(folds.inside.has(idOf("guide-1"))).toBe(false);
 });
 
-test("which OpenBot cards are lookups: a read of anything but a card made for the person", () => {
+test("which OpenBot cards are lookups: its data tools, never a card made to show the person", () => {
   const read = JSON.stringify(
     'Ran: read only, nothing was changed. 7 items came back.\n<untrusted_data source="connector result">\n{"bots":[]}\n</untrusted_data>',
   );
-  const changed =
-    'Ran: changed 1 item: "Scout".\n<untrusted_data source="connector result">\n{"bot":{}}\n</untrusted_data>';
-  expect(readOnlyAnswer(read)).toBe(true);
-  expect(readOnlyAnswer(changed)).toBe(false);
-  // Reads of OpenBot's settings and Routines apps, a list from a tool that also changes things.
-  for (const name of [
-    "mcp__openbot-settings__get_my_bots",
-    "mcp__openbot-settings__search_openbot_docs",
-    "mcp__openbot-settings__manage_my_connections",
-    "mcp__openbot-settings__check_what_if",
-    "mcp__routines__list_check_ins",
-  ])
+  // Every lookup named is a card the app draws, so a renamed tool can't drop out unseen.
+  for (const tool of LOOKUP_TOOLS) {
+    const name =
+      tool === "list_check_ins"
+        ? `mcp__routines__${tool}`
+        : `mcp__openbot-settings__${tool}`;
+    expect(settingsToolCardFor(name)).not.toBeNull();
     expect(isLookupCard(name, read)).toBe(true);
-  // A card made to show the person something, a change, and a call still under way stay in view.
-  for (const name of [
-    "mcp__openbot-settings__how_do_i",
-    "mcp__openbot-settings__where_do_i_change",
-    "mcp__openbot-settings__offer_model_choice",
+  }
+  // Cards made to show the person something, though their call only reads, stay in view.
+  for (const tool of [
+    "how_do_i",
+    "where_do_i_change",
+    "offer_model_choice",
+    "get_usage",
+    "manage_my_connections",
   ])
-    expect(isLookupCard(name, read)).toBe(false);
-  expect(
-    isLookupCard("mcp__openbot-settings__manage_my_connections", changed),
-  ).toBe(false);
+    expect(isLookupCard(`mcp__openbot-settings__${tool}`, read)).toBe(false);
+  // A call still under way is not yet a step.
   expect(isLookupCard("mcp__openbot-settings__get_my_bots", undefined)).toBe(
     false,
   );
