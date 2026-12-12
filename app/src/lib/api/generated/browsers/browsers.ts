@@ -19,6 +19,8 @@ import type {
 
 import type {
   BotBrowser,
+  BotBrowserConsole,
+  BotBrowserNetwork,
   BotBrowserSignIns,
   BotBrowserSignOutRequest,
   BotNotFoundResponse,
@@ -28,6 +30,8 @@ import type {
   BrowserNarrationRequest,
   BrowserNarrationTaken,
   BrowserNavigateRequest,
+  BrowserNetworkRequestDetail,
+  BrowserNetworkRequestNotFoundResponse,
   BrowserNotAnsweringResponse,
   BrowserRecordingRequest,
   BrowserRequestNotJsonResponse,
@@ -40,6 +44,9 @@ import type {
   ChangePersonBrowserTabsHeaders,
   ClearBotBrowserHeaders,
   ClearPersonBrowserHeaders,
+  GetBotBrowserNetworkRequestParams,
+  ListBotBrowserConsoleMessagesParams,
+  ListBotBrowserNetworkRequestsParams,
   NarrateInBotBrowserHeaders,
   NarrateInPersonBrowserHeaders,
   NavigateBotBrowserHeaders,
@@ -1578,6 +1585,868 @@ export const useSignOutOfBotBrowserSite = <
     queryClient,
   );
 };
+export const getListBotBrowserConsoleMessagesUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/console?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/console`;
+};
+
+/**
+ * The last console messages and uncaught page errors of a Bot's browser, newest last: what its pages wrote to the console while the browser was open. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Text is masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no messages. One answer, not a paged list: pass the last id read as `since` to read only what came after it. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the console of a Bot's browser
+ */
+export const listBotBrowserConsoleMessages = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserConsole> => {
+  return apiRequest<BotBrowserConsole>(
+    getListBotBrowserConsoleMessagesUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserConsoleMessagesQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/console`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListBotBrowserConsoleMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserConsoleMessagesQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+  > = ({ signal }) =>
+    listBotBrowserConsoleMessages(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListBotBrowserConsoleMessagesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+>;
+export type ListBotBrowserConsoleMessagesQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotBrowserConsoleMessagesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the console of a Bot's browser
+ */
+
+export function useListBotBrowserConsoleMessages<
+  TData = Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserConsoleMessagesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserConsoleMessages>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListBotBrowserConsoleMessagesQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListBotBrowserNetworkRequestsUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network`;
+};
+
+/**
+ * The last network requests a Bot's browser made, newest last: each one's method, address, kind, status, size and time, or why it failed. The browser keeps the last 500 of each tab in memory only; clearing the browser or closing it drops them. Addresses are masked and cut to 2,048 characters. Anybody who may use the Bot may read it, without holding control. Reading it never starts the computer or opens the browser: a closed browser answers no requests. One answer, not a paged list: pass the last id read as `since` to read only what came after it. One request's headers and body: getBotBrowserNetworkRequest. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read the network requests of a Bot's browser
+ */
+export const listBotBrowserNetworkRequests = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotBrowserNetwork> => {
+  return apiRequest<BotBrowserNetwork>(
+    getListBotBrowserNetworkRequestsUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotBrowserNetworkRequestsQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/network`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListBotBrowserNetworkRequestsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotBrowserNetworkRequestsQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+  > = ({ signal }) =>
+    listBotBrowserNetworkRequests(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListBotBrowserNetworkRequestsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+>;
+export type ListBotBrowserNetworkRequestsQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotBrowserNetworkRequestsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+          TError,
+          Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the network requests of a Bot's browser
+ */
+
+export function useListBotBrowserNetworkRequests<
+  TData = Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotBrowserNetworkRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotBrowserNetworkRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListBotBrowserNetworkRequestsQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetBotBrowserNetworkRequestUrl = (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network/${encodeURIComponent(String(requestId))}?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/browser/network/${encodeURIComponent(String(requestId))}`;
+};
+
+/**
+ * One request a Bot's browser made, with its request and response headers and, when asked, the start of its response body. Headers that carry credentials (Cookie, Set-Cookie, Authorization, Proxy-Authorization and any other the masking rules treat as secret) are answered with the value "[redacted]". A body is read only for a text kind of answer (text, JSON, XML, JavaScript, CSS), masked and cut to its first 65,536 characters. Anybody who may use the Bot may read it, without holding control. A request that has fallen out of the browser's last 500, or that it never made, is not found. Offered where botBrowserLogs is true in getDeployment.
+ * @summary Read one network request of a Bot's browser
+ */
+export const getBotBrowserNetworkRequest = async (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BrowserNetworkRequestDetail> => {
+  return apiRequest<BrowserNetworkRequestDetail>(
+    getGetBotBrowserNetworkRequestUrl(organizationId, botId, requestId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetBotBrowserNetworkRequestQueryKey = (
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/browser/network/${requestId}`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetBotBrowserNetworkRequestQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetBotBrowserNetworkRequestQueryKey(
+      organizationId,
+      botId,
+      requestId,
+      params,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+  > = ({ signal }) =>
+    getBotBrowserNetworkRequest(organizationId, botId, requestId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined &&
+      requestId !== null &&
+      requestId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetBotBrowserNetworkRequestQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+>;
+export type GetBotBrowserNetworkRequestQueryError =
+  | BrowserInvalidRequestResponse
+  | UnauthenticatedResponse
+  | BrowserForbiddenResponse
+  | BrowserNetworkRequestNotFoundResponse
+  | TooManyRequestsResponse
+  | BrowserUnfinishedResponse
+  | BrowserUnreachableResponse
+  | BrowserUnavailableResponse
+  | BrowserNotAnsweringResponse
+  | UnexpectedErrorResponse;
+
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params: undefined | GetBotBrowserNetworkRequestParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+          TError,
+          Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read one network request of a Bot's browser
+ */
+
+export function useGetBotBrowserNetworkRequest<
+  TData = Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+  TError =
+    | BrowserInvalidRequestResponse
+    | UnauthenticatedResponse
+    | BrowserForbiddenResponse
+    | BrowserNetworkRequestNotFoundResponse
+    | TooManyRequestsResponse
+    | BrowserUnfinishedResponse
+    | BrowserUnreachableResponse
+    | BrowserUnavailableResponse
+    | BrowserNotAnsweringResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  requestId: string,
+  params?: GetBotBrowserNetworkRequestParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotBrowserNetworkRequest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetBotBrowserNetworkRequestQueryOptions(
+    organizationId,
+    botId,
+    requestId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetPersonBrowserUrl = (
   organizationId: string,
   personId: string,
