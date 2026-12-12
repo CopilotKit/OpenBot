@@ -85,7 +85,9 @@ function testCode(): string[] {
  * entry holds when all of its rules match the file.
  */
 export const WIRE_SHAPES: RegExp[][] = [
-  [/["']?object["']?\s*[:=]\s*["'](?:chat\.completion(?:\.chunk)?|response)["']/],
+  [
+    /["']?object["']?\s*[:=]\s*["'](?:chat\.completion(?:\.chunk)?|response)["']/,
+  ],
   [/["']?type["']?\s*[:=]\s*["']message["']/, /["']?stop_reason["']?\s*[:=]/],
   [/["']?candidates["']?\s*[:=]\s*\[/],
 ];

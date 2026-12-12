@@ -89,7 +89,8 @@ def harness(monkeypatch, provider):
     send = httpx.AsyncClient.send
 
     async def sending(client, request, *args, **kwargs):
-        if request.url.path.endswith("/chat/completions"):
+        # Every request addressed to the model (aimock), whatever its route.
+        if str(request.url).startswith(base_url):
             keys.append(request.headers.get("authorization"))
         return await send(client, request, *args, **kwargs)
 
