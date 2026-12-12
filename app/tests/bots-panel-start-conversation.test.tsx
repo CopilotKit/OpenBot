@@ -17,6 +17,7 @@ import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -347,8 +348,8 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         });
         await still(page);
         const [rowBox, conversationBox] = await Promise.all([
-          fresh.boundingBox(),
-          chief.locator('[data-slot="bot-conversation-row"]').boundingBox(),
+          steadyBox(fresh),
+          steadyBox(chief.locator('[data-slot="bot-conversation-row"]')),
         ]);
         expect({
           engine,
@@ -392,7 +393,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
 
         // Pressed again, open, anywhere on its row but the gear: it closes, and the page stays.
         const row = chief.locator('[data-slot="bot-row"]');
-        const box = await row.boundingBox();
+        const box = await steadyBox(row);
         await page.mouse.click(
           (box?.x ?? 0) + (box?.width ?? 0) - 4,
           (box?.y ?? 0) + (box?.height ?? 0) / 2,
@@ -460,7 +461,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           await chief.getByText("Weekly priorities").waitFor();
           await still(page);
           const full = Math.round(
-            (await chief.locator('[data-slot="bot-row"] + div').boundingBox())
+            (await steadyBox(chief.locator('[data-slot="bot-row"] + div')))
               ?.height ?? 0,
           );
           await botLink(page, "Chief of Staff").click();
@@ -531,9 +532,9 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await still(page);
         const caret = chief.locator('[data-slot="bot-caret"]');
         const [nameBox, gearBox, caretBox] = await Promise.all([
-          botLink(page, "Chief of Staff").boundingBox(),
-          gear.boundingBox(),
-          caret.boundingBox(),
+          steadyBox(botLink(page, "Chief of Staff")),
+          steadyBox(gear),
+          steadyBox(caret),
         ]);
         await expectSettled(async () => ({
           engine,
@@ -596,7 +597,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             .evaluate((element) => getComputedStyle(element).rotate);
         const boxes = await Promise.all(
           ["Chief of Staff", "General Assistant", "Knowledge"].map((name) =>
-            caret(name).boundingBox(),
+            steadyBox(caret(name)),
           ),
         );
         expect({
@@ -677,12 +678,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         const chief = botItem(page, "Chief of Staff");
         await chief.getByText("Weekly priorities").waitFor();
         await still(page);
-        const line = await chief
-          .locator('[data-slot="bot-conversations"]')
-          .boundingBox();
-        const orb = await botItem(page, "General Assistant")
-          .locator(".bot-orb")
-          .boundingBox();
+        const line = await steadyBox(
+          chief.locator('[data-slot="bot-conversations"]'),
+        );
+        const orb = await steadyBox(
+          botItem(page, "General Assistant").locator(".bot-orb"),
+        );
         const gap = (orb?.y ?? 0) - ((line?.y ?? 0) + (line?.height ?? 0));
         expect({ engine, clear: gap >= 12 }).toEqual({ engine, clear: true });
       } finally {
@@ -773,7 +774,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           const pause = (ms: number) => page.waitForTimeout(ms);
           /** The pointer to a Bot, and a press there, as a person would. */
           const press = async (target: Locator) => {
-            const box = await target.boundingBox();
+            const box = await steadyBox(target);
             if (!box) throw new Error("nothing to press");
             await page.mouse.move(box.x + 60, box.y + box.height / 2, {
               steps: 12,

@@ -92,14 +92,18 @@ let calls: ShellCall[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "https://my.open.bot/" });
-  // The page as the server serves it, naming the release it runs as.
+  globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
+});
+const releaseMeta = () =>
+  document.head.querySelector('meta[name="openbot:release"]');
+beforeEach(() => {
+  // The page as the server serves it, naming the release it runs as: each test's own, since one
+  // test takes it away.
+  releaseMeta()?.remove();
   document.head.insertAdjacentHTML(
     "beforeend",
     `<meta name="openbot:release" content="${VERSION}" />`,
   );
-  globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
-});
-beforeEach(() => {
   now = NOW;
   downloads = [];
   calls = [];
@@ -345,7 +349,7 @@ test("with nothing gone wrong, the file says so", async () => {
  * whose server names no release (Vite in development, a server from before servers named it).
  */
 test("a page whose server names no release names the release it was built from", async () => {
-  document.head.querySelector('meta[name="openbot:release"]')?.remove();
+  releaseMeta()?.remove();
   const { view, user } = renderSidebar();
   await settleReactWork();
   setProblemClock(clock);

@@ -456,38 +456,72 @@ describe("the token stays out of the test steps", () => {
     // the suite as CI's shards do, but without the flaky-tests-quarantine step, so every shard said
     // "no list of them was written" and a test set aside failed it. The check above reads ci.yml
     // only; this one reads every workflow, so a new one that runs tests cannot leave the list out.
-    // The list is written by the shared action, or by a step that writes the same file itself.
+    // Every one of them, with no exceptions (12 December: the nightly date-bomb legs and the
+    // release's changed tests were the last two without it). The list is written by the shared
+    // action, from a job this one needs that read it with .github/actions/flaky-tests-list, or by a
+    // step that reads it and writes the same file itself.
+    type Step = {
+      id?: string;
+      uses?: string;
+      run?: string;
+      with?: Record<string, unknown>;
+    };
+    type Job = {
+      needs?: string | string[];
+      outputs?: Record<string, string>;
+      steps?: Step[];
+    };
     const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
-    const writesList = (step: { uses?: string; run?: string }) =>
-      /\/\.github\/actions\/flaky-tests-quarantine(@|$)/.test(
-        step.uses ?? "",
-      ) || /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "");
-    // Jobs that ran without the list before this check, each left to its own workflow's owner to
-    // give it the list or say here why every failure must count. Nothing new joins this list.
-    const KNOWN_WITHOUT_LIST = [
-      "date-bomb.yml: tests",
-      "publish-release.yml: release-tests",
-    ];
+    const QUARANTINE = /\/\.github\/actions\/flaky-tests-quarantine(@|$)/;
+    const LIST_READ = /\/\.github\/actions\/flaky-tests-list(@|$)/;
+    const writesItself = (step: Step) =>
+      /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "");
+    /** Whether `list` is the output of a job `job` needs, which that job read with flaky-tests-list. */
+    const readByANeededJob = (
+      jobs: Record<string, Job>,
+      job: Job,
+      list: unknown,
+    ) => {
+      const from = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/.exec(
+        String(list ?? ""),
+      );
+      if (!from) return false;
+      const [, needed = "", output = ""] = from;
+      if (![job.needs ?? []].flat().includes(needed)) return false;
+      const step = /^\$\{\{ steps\.([\w-]+)\.outputs\.list \}\}$/.exec(
+        jobs[needed]?.outputs?.[output] ?? "",
+      )?.[1];
+      return (jobs[needed]?.steps ?? []).some(
+        (read) => read.id === step && LIST_READ.test(read.uses ?? ""),
+      );
+    };
     const workflows = join(ROOT, ".github/workflows");
     const missing: string[] = [];
     for (const file of readdirSync(workflows).filter((name) =>
       /\.ya?ml$/.test(name),
     )) {
-      const workflow = Bun.YAML.parse(
-        readFileSync(join(workflows, file), "utf8"),
-      ) as {
-        jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
-      };
-      for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+      const jobs =
+        (
+          Bun.YAML.parse(readFileSync(join(workflows, file), "utf8")) as {
+            jobs?: Record<string, Job>;
+          }
+        ).jobs ?? {};
+      for (const [id, job] of Object.entries(jobs)) {
         const steps = job.steps ?? [];
         const first = steps.findIndex((step) => runsTests.test(step.run ?? ""));
         if (first < 0) continue;
-        const list = steps.findIndex(writesList);
-        if (list < 0 || list > first) missing.push(`${file}: ${id}`);
+        const written = steps
+          .slice(0, first)
+          .some(
+            (step) =>
+              writesItself(step) ||
+              (QUARANTINE.test(step.uses ?? "") &&
+                readByANeededJob(jobs, job, step.with?.list)),
+          );
+        if (!written) missing.push(`${file}: ${id}`);
       }
     }
-    // Equal, not contained: one given the list since leaves this list in the same change.
-    expect(missing.sort()).toEqual(KNOWN_WITHOUT_LIST);
+    expect(missing.sort()).toEqual([]);
   });
 });
 
@@ -536,7 +570,12 @@ describe("the repository's token is shared: a rate limit never fails CI", () => 
       );
       const said = await new Response(read.stdout).text();
       expect(await read.exited).toBe(0);
+      // .github/api-budgets.json prices CI's run with it (scripts/api-spend.test.ts).
+      const budgets = JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest: number }>;
       expect(requests - before).toBe(1);
+      expect(budgets["flaky-tests list per run"]?.rest).toBe(1);
       expect(said).toContain("::warning title=Tests set aside::");
       expect(said).toContain("HTTP 403 (rate limit)");
       expect(JSON.parse(readFileSync(list, "utf8"))).toEqual({

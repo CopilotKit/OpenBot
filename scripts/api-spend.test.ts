@@ -161,6 +161,94 @@ describe("every caller declares its cost", () => {
     );
   });
 
+  /**
+   * ci.yml's line is what its steps spend on a green pull request's run, each step at the line of
+   * .github/api-budgets.json its own test holds it to. On 12 Dec 2026 the line was 6, a guess from the
+   * steps, and the token's count put it at about 53: the API spec job fetched 38 releases' manifests
+   * a request at a time on every run that checks the release policy, which no line priced. Now every
+   * step that hands GitHub's API the token is here, priced, so a new one fails this until it is.
+   */
+  test("ci.yml's `per run` is the sum of what each of its steps spends on a green pull request's run", () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number; graphql: number }>;
+    const rest = (key: string) => {
+      const line = budgets[key];
+      if (!line) throw new Error(`.github/api-budgets.json has no "${key}".`);
+      return line.rest;
+    };
+    /** Each step that reaches the API, by job and name (or the action it uses), and its price. */
+    const PRICED: Record<string, { rest: number; why: string }> = {
+      "changes: $/.github/actions/stop-on-failure": {
+        rest: rest("stop-on-failure start in CI, before its cancels"),
+        why: "cancels the older heads' runs (stop-on-failure-runs.test.ts)",
+      },
+      "changes: Decide what runs": {
+        rest: rest(
+          "ci-changes per pull request run, a new head on an earlier head and a base that passed",
+        ),
+        why: "the history of earlier runs (ci-changes.test.ts)",
+      },
+      "changes: $/.github/actions/flaky-tests-list": {
+        rest: rest("flaky-tests list per run"),
+        why: "the tests set aside, once a run (flaky-tests.test.ts)",
+      },
+      "api: The published releases": {
+        rest: 0,
+        why: "gh release list is GraphQL: the line's graphql",
+      },
+      "api: Fetch the release manifests of the releases this one upgrades from":
+        {
+          rest: 0,
+          why: `only when the release policy is checked (main, a release's pull request, one that runs everything): ${rest("release manifests, however many releases")} (release-manifests.test.ts)`,
+        },
+      "test-total: The shards passed and add up to the floor": {
+        rest: 0,
+        why: "reads the API only when the shards were cancelled",
+      },
+      "server: The server's checks, on this commit": {
+        rest: 0,
+        why: "the CI App's token, not the Actions token",
+      },
+      "budget: The required checks match main's ruleset": {
+        rest: 0,
+        why: "on main's push only",
+      },
+      "verify: Require every check": {
+        rest: 0,
+        why: "reads the run's jobs only on a red run",
+      },
+      "verify: Wait for the release ahead to be tagged": {
+        rest: rest("release-refs freeze, not behind a release"),
+        why: "over git (release-refs.test.ts)",
+      },
+    };
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        { steps?: { name?: string; uses?: string; if?: string }[] }
+      >;
+    };
+    const found: string[] = [];
+    for (const [job, { steps = [] }] of Object.entries(workflow.jobs))
+      for (const step of steps) {
+        const uses = step.uses?.match(/^[.$]\/(\.github\/actions\/[^@\s]+)/);
+        if (
+          !CALLS_API.test(JSON.stringify(step)) &&
+          !(uses && callsApi(uses[1] as string))
+        )
+          continue;
+        // A step that runs only on a failed or cancelled run spends nothing on a green one.
+        if (/^\s*(failure|cancelled)\(\)/.test(step.if ?? "")) continue;
+        found.push(`${job}: ${step.name ?? step.uses}`);
+      }
+    expect(found.sort()).toEqual(Object.keys(PRICED).sort());
+    const sum = Object.values(PRICED).reduce((all, step) => all + step.rest, 0);
+    expect(perRun["ci.yml"]?.rest).toBe(sum);
+  });
+
   test("the rule finds the ways a workflow reaches the API", () => {
     for (const text of [
       `env:\n  GH_TOKEN: \${{ github.token }}`,
