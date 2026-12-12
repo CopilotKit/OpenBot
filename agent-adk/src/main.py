@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+import litellm
+
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
@@ -18,6 +20,7 @@ from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
+from context_window import clear_trigger_for, context_window_for, litellm_price_cliff
 import gemini_signatures
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
@@ -400,11 +403,29 @@ async def health():
 # the server sends, with its old tool results cleared, never reaches a live session. ADK's own
 # events compaction does it here instead (https://adk.dev/context/compaction/): after a run whose
 # prompt reached `token_threshold` tokens, the events before the newest `event_retention_size` are
-# summarised by the Bot's own model, and later prompts carry the summary in their place. The same
-# numbers OpenBot's other engines use: past 100,000 tokens, and about the last ten tool calls and
-# their results (one event each) kept as they were.
-COMPACTION_TOKEN_THRESHOLD = 100_000
+# summarised by the Bot's own model, and later prompts carry the summary in their place.
+#
+# The threshold is where every OpenBot engine makes room (shared/context_window.py, the twin of
+# context-window.ts): 150,000 input tokens, Anthropic's default compaction trigger, whatever the
+# window; earlier on a window too small for that; 100,000 where neither litellm nor the shared table
+# (`windows` in shared/model-call-policy.json) knows the model.
+# ADK counts it in the provider's own reported prompt tokens, so no characters-per-token estimate is
+# needed here. The retention is ADK's own: what follows it is a summary, not the room's previews and
+# handles, so it keeps about the last ten tool calls and their results (one event each) as they were.
 COMPACTION_EVENT_RETENTION = 20
+
+
+def compaction_threshold(model_id: str) -> int:
+    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window,
+    a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
+    tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
+    try:
+        listed = litellm.get_model_info(model_id).get("max_input_tokens")
+    except litellm.exceptions.ModelNotMappedError:
+        listed = None
+    # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
+    # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
+    return clear_trigger_for(context_window_for(model_id, listed), litellm_price_cliff(model_id))
 
 
 def _app() -> App:
@@ -419,7 +440,7 @@ def _app() -> App:
             instruction="Answer the question you are asked, briefly and correctly.",
         ),
         events_compaction_config=EventsCompactionConfig(
-            token_threshold=COMPACTION_TOKEN_THRESHOLD,
+            token_threshold=compaction_threshold(_model_id()),
             event_retention_size=COMPACTION_EVENT_RETENTION,
         ),
     )

@@ -83,7 +83,6 @@ import {
   StateGraph,
 } from "@langchain/langgraph";
 import { smallerOutputBudget } from "../../shared/context-overflow.ts";
-import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   learnFrom,
   type ModelAt,
@@ -113,6 +112,7 @@ import {
   modelBaseUrl,
   providerName,
   type RunModel,
+  runClearTrigger,
   runModel,
   runRoute,
 } from "./models.ts";
@@ -823,7 +823,10 @@ export async function runAgent(
       brokeMidCall: false,
       usage,
       log,
-      room: startingRoom(input, clearTriggerFor(starting.window)),
+      // Where it clears: the shared trigger for the window, a step below the price cliff.
+      room: startingRoom(input, runClearTrigger(choice, env, starting.window)),
+      // The server made room in what it sent (models.ts, context-room.ts).
+      serverMadeRoom: !!choice.room,
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
       // Every step and turn of the thread under one key, where the address takes it.
@@ -843,7 +846,7 @@ export async function runAgent(
         signal: options.signal,
       },
     );
-    keepStage(input.threadId, run.room);
+    keepStage(input, run);
     // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
     // caller's thread (see the module comment). But for a step asked again after a try that broke
     // while it was writing a call: that call is in the caller's thread, half written, and only a

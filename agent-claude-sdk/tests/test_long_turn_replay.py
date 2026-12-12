@@ -18,7 +18,12 @@ import pytest
 from ag_ui.core import RunAgentInput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.replay import REPLAY_BUDGET_TOKENS, conversation_content, estimated_tokens
+from src.replay import (
+    KEEP_WHOLE_RESULTS,
+    REPLAY_BUDGET_TOKENS,
+    conversation_content,
+    estimated_tokens,
+)
 
 
 @pytest.fixture
@@ -29,8 +34,6 @@ def sdk_client(sdk):
 
 from test_thread_history import sdk  # noqa: E402,F401  The fixture, shared.
 
-# The newest results a replay keeps whole, as OpenBot's other engines do.
-KEEP_WHOLE_RESULTS = 10
 STEPS = 100
 # Three reads at once, as a Bot batches them: 300 results in all.
 BATCH = 3
@@ -126,25 +129,81 @@ def test_a_long_current_turn_fits_the_budget_and_keeps_its_newest_results_whole(
         assert f"RESULT_{number:03d}_HEAD" in text
         assert f"RESULT_{number:03d}_TAIL" in text, f"result {number} is one of the newest, whole"
     assert "RESULT_000_TAIL" not in text, "the oldest results are not"
-    # Older results are cleared before any step is left out, each naming its call.
-    assert 'was cleared to make room in the conversation' in text
+    # Older results are cleared before any step is left out, to the room's preview of them.
+    assert "[Earlier result of tickets_read, " in text
     assert "recall_earlier_results" not in text, "no recall is offered, so none is named"
     assert_paired(replayed(content))
 
 
-def test_a_cleared_result_names_recall_when_the_run_offers_it():
+def test_a_cleared_result_is_the_rooms_preview_with_its_handle_when_the_run_offers_recall():
+    """Cleared, a result keeps its tool, its start and its length, and the handle that reads it
+    whole in one step: the words the server's room writes for every other Bot. It used to say only
+    that it was cleared, and the Bot read cleared results back 101 times in the parity runs."""
     content = conversation_content(long_turn(6_000), recall=True)
     cleared = [
         entry
         for entry in replayed(content)
-        if entry["role"] == "tool" and "was cleared to make room" in entry["content"]
+        if entry["role"] == "tool" and entry["content"].startswith("[Earlier result of ")
     ]
     assert cleared
     for entry in cleared:
-        assert entry["content"] == (
-            "[This result was cleared to make room in the conversation. Call "
-            f'recall_earlier_results with call_id "{entry["toolCallId"]}" to read it again.]'
+        number = int(entry["toolCallId"][5:])
+        assert entry["content"].startswith("[Earlier result of tickets_read, ")
+        assert f'"RESULT_{number:03d}_HEAD ' in entry["content"], "its start is kept"
+        assert entry["content"].endswith(
+            f'recall_earlier_results with call_id "{entry["toolCallId"]}" to read it whole.]'
         )
+
+
+def test_the_servers_room_is_sent_word_for_word_and_never_cleared_again():
+    """The server makes room in what it sends every Bot and keeps it with the thread, so each
+    request starts with the one before it and is read from the provider's cache. A result it
+    already cleared stays in its words here, and a room forwarded whole is applied before the
+    replay's own budget: its notes word for word, its steps left out, with the note that says so
+    right after the person's latest message, which is still kept."""
+    from context_room import LEFT_OUT_ID, read_forwarded_room
+
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(300)]
+    note = '[Earlier result of tickets_read, 300 characters, cleared to make room: "RESULT_020_HEAD"]'
+    for message in messages:
+        if message.get("toolCallId") == "call-020":
+            message["content"] = note
+    room = read_forwarded_room(
+        {
+            "openbotContextRoom": {
+                "held": {
+                    "v": 1,
+                    "cleared": [{"callId": "call-030", "note": "NOTE_FOR_030"}],
+                    # Steps by their first call: the first two steps, six calls.
+                    "leftOut": ["call-000", "call-003"],
+                }
+            }
+        }
+    )
+    thread = RunAgentInput.model_validate(
+        {
+            "threadId": "t",
+            "runId": "r",
+            "state": {},
+            "messages": messages,
+            "tools": [],
+            "context": [],
+            "forwardedProps": {},
+        }
+    ).messages
+
+    content = conversation_content(thread, recall=True, room=room)
+    entries = replayed(content)
+    by_call = {entry["toolCallId"]: entry["content"] for entry in entries if entry["role"] == "tool"}
+    assert by_call["call-020"] == note, "a result the server cleared keeps its words"
+    assert by_call["call-030"] == "NOTE_FOR_030", "a note forwarded whole is sent word for word"
+    for number in range(6):
+        assert f"call-{number:03d}" not in by_call, f"call {number}'s step was left out"
+    assert "call-006" in by_call
+    ids = [entry.get("id") for entry in entries]
+    assert ids.index("latest") + 1 == ids.index(LEFT_OUT_ID), "the note follows the latest ask"
+    assert "2 earlier steps of this task" in entries[ids.index(LEFT_OUT_ID)]["content"]
+    assert_paired(entries)
 
 
 PLAN = (
@@ -264,14 +323,64 @@ def test_a_model_with_a_1m_window_replays_no_more_than_a_200k_one(sdk_client):
     large = asyncio.run(replayed_prompt(1_000_000))
     assert "RESULT_000_TAIL" not in large, "on a 1M window the oldest results are cut too"
     # The newest results stay whole on both.
-    for number in range(steps * BATCH - 10, steps * BATCH):
+    for number in range(steps * BATCH - KEEP_WHOLE_RESULTS, steps * BATCH):
         assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
 
 
+def test_a_haiku_5_5_run_replays_a_step_below_its_price_cliff(sdk_client):
+    """Past 100,000 prompt tokens Anthropic bills every token of a Claude Haiku 5.5 request at a
+    higher rate (`price_cliffs` in shared/model-call-policy.json). The replay keeps a step below
+    that, at the worst tokens per estimate measured and with the headroom kept for Claude Code's
+    own prompt and tools, so a thread a Sonnet run replays whole loses its oldest results on Haiku.
+    Read from the table, so a cliff that moves moves what this expects."""
+    from context_window import WINDOW_RESERVE_TOKENS
+    from model_call_policy import price_cliff, route_policy
+    from src.adapter import OpenBotClaudeAgentAdapter
+    from src.replay import REPLAY_HEADROOM_TOKENS, WORST_TOKENS_PER_ESTIMATE, replay_budget
+
+    haiku = "claude-haiku-5-5"
+    cliff = price_cliff(route_policy("anthropic-api"), haiku)["above_input_tokens"]
+    for window in (None, 200_000, 1_000_000):
+        most = replay_budget(window, haiku) * WORST_TOKENS_PER_ESTIMATE + REPLAY_HEADROOM_TOKENS
+        assert most + WINDOW_RESERVE_TOKENS <= cliff, (window, most)
+    # A model with no cliff replays as before.
+    assert replay_budget(200_000, "claude-sonnet-5-5") == REPLAY_BUDGET_TOKENS
+
+    steps = 5
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
+    cut_at = next(index for index, message in enumerate(messages) if message["id"] == f"step-{steps}")
+
+    async def replayed_prompt(model):
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        request = RunAgentInput.model_validate(
+            {
+                "threadId": f"thread-{model}",
+                "runId": f"run-{model}",
+                "state": {},
+                "messages": messages[:cut_at],
+                "tools": [],
+                "context": [],
+                "forwardedProps": {
+                    "openbotModel": {"model": model},
+                    "openbotContextWindow": 200_000,
+                },
+            }
+        )
+        try:
+            async with asyncio.timeout(5):
+                [event async for event in adapter.run(request)]
+            return sdk_client[-1].prompts[-1]
+        finally:
+            await adapter.shutdown()
+
+    assert "RESULT_000_TAIL" in asyncio.run(replayed_prompt("claude-sonnet-5-5"))
+    assert "RESULT_000_TAIL" not in asyncio.run(replayed_prompt(haiku)), "cut below the cliff"
+
+
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():
-    """Ten results of 20 KB are over the budget on their own, so the first replay keeps them whole
-    and over it; the retry after the model refuses it as too long cuts them, and fits."""
-    messages = long_turn(20_000)
+    """The newest results at 40 KB are over the budget on their own, so the first replay keeps them
+    whole and over it; the retry after the model refuses it as too long cuts them, and fits."""
+    messages = long_turn(40_000)
     total = STEPS * BATCH
 
     first = conversation_content(messages)
