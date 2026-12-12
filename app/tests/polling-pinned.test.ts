@@ -51,6 +51,9 @@ const POLLS: Record<string, number> = {
   "lib/computers/host-access.ts": 1,
   "lib/computers/queries.ts": 1,
   "lib/copilot/sign-in-tool.tsx": 1,
+  // Which build the OpenBot serves, for the new-version bar: every five minutes while the page is
+  // shown, never hidden. A release replaces the server, so no hint of the old one's can say it.
+  "lib/deployment/queries.ts": 1,
   "lib/desktop/queries.ts": 2,
   "lib/groups.ts": 1,
   "lib/import-sync/queries.ts": 2,

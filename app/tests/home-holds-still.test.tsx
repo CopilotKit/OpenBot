@@ -3,6 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
@@ -45,7 +50,7 @@ const VISITS = ["first", "later"] as const;
 type Visit = (typeof VISITS)[number];
 /** How long the server takes to answer the two lists: longer than Home's loader waits (route-data.ts). */
 const ANSWER_AFTER_MS = 400;
-/** How long a test waits for the page to ask for both lists and have them answered. */
+/** How soon Home says its heading once both lists are answered. */
 const ANSWERED_WITHIN_MS = 10_000;
 /** The person the fixture signs in, and what Home says to them before their first conversation. */
 const FIRST_CONVERSATION_GREETING =
@@ -308,17 +313,33 @@ async function answer(route: Route, trail: Trail) {
  * from the first one in which the heading and the box exist, what they and the hint line look like.
  * Opacity is the product of an element's own and its ancestors', since the page fades them in
  * through the element that carries `data-intro`; a hidden hint counts as not seen at all.
+ *
+ * Each element's opacity is read once a frame, and every element that frame measures shares that
+ * one reading. WebKit works out an accelerated animation's value afresh on every `getComputedStyle`
+ * read of it (StyleExtractor.cpp, `computeRenderStyleForProperty`), and two reads of the box in one
+ * frame came back apart: 0.063268, then 0.068456 (#2387). The hint is inside the box, so it was
+ * measured against the later reading and read brighter than the box measured against the earlier
+ * one, in about one WebKit run in six; never in Chromium, whose animations keep one time per frame,
+ * as Web Animations asks. A person sees one frame, so a frame's measures come from one reading.
  */
 function recordFrames() {
   const frames: Frame[] = [];
   (window as unknown as { __homeFrames: Frame[] }).__homeFrames = frames;
-  const effective = (element: Element) => {
-    let opacity = 1;
-    for (let at: Element | null = element; at; at = at.parentElement)
-      opacity *= Number(getComputedStyle(at).opacity);
-    return opacity;
-  };
   const tick = () => {
+    const read = new Map<Element, number>();
+    const opacityOf = (element: Element) => {
+      const known = read.get(element);
+      if (known !== undefined) return known;
+      const opacity = Number(getComputedStyle(element).opacity);
+      read.set(element, opacity);
+      return opacity;
+    };
+    const effective = (element: Element) => {
+      let opacity = 1;
+      for (let at: Element | null = element; at; at = at.parentElement)
+        opacity *= opacityOf(at);
+      return opacity;
+    };
     const heading = document.querySelector('[data-intro="heading"]');
     const box = document.querySelector('[data-intro="box"]');
     if (heading && box) {
@@ -413,6 +434,8 @@ async function open(
     colorScheme: theme,
     reducedMotion: look.reducedMotion ?? "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.addInitScript(recordFrames);
   // A later visit is a Home that has already played its intro in this tab (lib/home-field.ts).
@@ -439,21 +462,19 @@ async function open(
   return page;
 }
 
-/** Until both lists have been answered, failing with the one that never was. */
+/** Until both lists have been answered; a test that ends first says which never was. */
 async function answered(trail: Trail) {
-  const deadline = Date.now() + ANSWERED_WITHIN_MS;
-  while (!(trail.bots && trail.conversations)) {
-    if (Date.now() > deadline)
-      throw new Error(
-        `Home never had ${[
-          trail.bots ? null : "the Bots list",
-          trail.conversations ? null : "the conversation list",
-        ]
-          .filter(Boolean)
-          .join(" or ")} answered within ${ANSWERED_WITHIN_MS} ms`,
-      );
-    await new Promise((done) => setTimeout(done, 25));
-  }
+  await waitUntil(
+    () => trail.bots && trail.conversations,
+    () =>
+      `Home to have ${[
+        trail.bots ? null : "the Bots list",
+        trail.conversations ? null : "the conversation list",
+      ]
+        .filter(Boolean)
+        .join(" and ")} answered`,
+    { every: 25 },
+  );
 }
 
 /** Open home and let it load: both lists answered, a heading said, and then nothing moving. */
@@ -468,6 +489,7 @@ async function loaded(
   const page = await open(engine, theme, edition, visit, trail, look);
   await page.locator('[data-intro="box"]').waitFor();
   await answered(trail);
+  // clock: the check itself: it shows within ANSWERED_WITHIN_MS.
   await page.locator("h1:not(:empty)").waitFor({ timeout: ANSWERED_WITHIN_MS });
   await still(page);
   return { page, frames: await framesOf(page) };
@@ -482,6 +504,7 @@ function greetingsOf(frames: Frame[]): string[] {
 }
 
 describe.concurrent.skipIf(!asked)("Home while it loads", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     for (const edition of EDITIONS)
       for (const theme of THEMES)
@@ -803,6 +826,7 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
  * home-slash-menu-<engine>-<w>x<h>-<theme>.png.
  */
 describe.concurrent.skipIf(!asked)("Home's / menu", () => {
+  endWaitsAfterAll();
   const WINDOWS = [
     { width: 1280, height: 800 },
     { width: 1340, height: 560 },
@@ -965,6 +989,7 @@ function meanDifference(page: Page, a: Buffer, b: Buffer): Promise<number> {
  * link, is shot with the field and without it: the field must show there.
  */
 describe.concurrent.skipIf(!asked)("Home's field at zoom", () => {
+  endWaitsAfterAll();
   const WINDOW = { width: 1340, height: 560 };
   for (const engine of engines)
     for (const theme of THEMES)

@@ -6,6 +6,8 @@ import { compile } from "tailwindcss";
 import { CANVAS_DESCRIPTION } from "@/components/channels/canvas";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A Bot's rich answer opens in the canvas beside the conversation, in a real browser.
@@ -506,7 +508,7 @@ function sides(page: Page) {
 }
 
 async function middleOf(line: Locator) {
-  const box = await line.boundingBox();
+  const box = await steadyBox(line);
   if (!box) throw new Error("no line to drag");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
@@ -581,28 +583,36 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
 
         // Half drawn: the canvas opened by itself, beside the conversation, with what has arrived.
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
-        expect(await canvas(page).getAttribute("data-state")).toBe("streaming");
-        expect(await canvas(page).locator(".recharts-surface").count()).toBe(0);
-        expect(await cards(page).getAttribute("data-state")).toBe("streaming");
+        await expectSettled(() => canvas(page).getAttribute("data-state")).toBe(
+          "streaming",
+        );
+        await expectSettled(() =>
+          canvas(page).locator(".recharts-surface").count(),
+        ).toBe(0);
+        await expectSettled(() => cards(page).getAttribute("data-state")).toBe(
+          "streaming",
+        );
         await settle(page);
         // Beside, not over: the conversation is still in view.
-        const pane = await page
-          .locator('[data-slot="detail-pane"]')
-          .boundingBox();
+        const pane = await steadyBox(page.locator('[data-slot="detail-pane"]'));
         expect(pane?.width).toBe(560);
 
         await go(page);
         await idle(page);
         await page.getByText("EMEA led the rise.").waitFor();
         await canvas(page).locator(".recharts-surface").first().waitFor();
-        expect(await canvas(page).getAttribute("data-state")).toBe("ready");
-        expect(
-          await canvas(page).getByText("North America").count(),
+        await expectSettled(() => canvas(page).getAttribute("data-state")).toBe(
+          "ready",
+        );
+        await expectSettled(() =>
+          canvas(page).getByText("North America").count(),
         ).toBeGreaterThan(0);
         // The transcript keeps one card for it, named by its heading, that opens it.
-        expect(await cards(page).count()).toBe(1);
-        expect(await cards(page).getAttribute("data-state")).toBe("ready");
-        expect(await cards(page).innerText()).toContain(
+        await expectSettled(() => cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).getAttribute("data-state")).toBe(
+          "ready",
+        );
+        await expectSettled(() => cards(page).innerText()).toContain(
           "Bookings by region, Q3 2026",
         );
         await shoot(page, `${engine}-answer`);
@@ -614,12 +624,14 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await idle(page);
         await page.getByText("rose steadily").waitFor();
         await canvas(page).getByText("Bookings by month, Q3 2026").waitFor();
-        expect(
-          await canvas(page).getByText("Bookings by region, Q3 2026").count(),
+        await expectSettled(() =>
+          canvas(page).getByText("Bookings by region, Q3 2026").count(),
         ).toBe(0);
-        expect(await canvas(page).getByText("Sep").count()).toBeGreaterThan(0);
-        expect(await cards(page).count()).toBe(1);
-        expect(await cards(page).innerText()).toContain(
+        await expectSettled(() =>
+          canvas(page).getByText("Sep").count(),
+        ).toBeGreaterThan(0);
+        await expectSettled(() => cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).innerText()).toContain(
           "Bookings by month, Q3 2026",
         );
         // The follow-up run told the agent the surface exists, on the canvas, with nothing rejected.
@@ -639,9 +651,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         const again = await open(engine, { seed: stored });
         try {
           await cards(again).waitFor();
-          expect(await cards(again).count()).toBe(1);
+          await expectSettled(() => cards(again).count()).toBe(1);
           // Not opened by itself: nothing is being drawn.
-          expect(await canvas(again).count()).toBe(0);
+          await expectSettled(() => canvas(again).count()).toBe(0);
           await cards(again).getByRole("button", { name: /^Open/ }).click();
           await canvas(again).getByText("Bookings by month, Q3 2026").waitFor();
           await canvas(again).locator(".recharts-surface").first().waitFor();
@@ -685,15 +697,15 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
             .some((message) => message.id === "genui:bookings-by-region"),
         );
         await settle(page);
-        expect(await canvas(page).count()).toBe(0);
-        expect(await cards(page).count()).toBe(0);
+        await expectSettled(() => canvas(page).count()).toBe(0);
+        await expectSettled(() => cards(page).count()).toBe(0);
         expect(await rows(page).then((found) => found.empty)).toEqual([]);
 
         // Its root arrives: the canvas opens and the card is there, as for any answer.
         await go(page);
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
         await idle(page);
-        expect(await cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).count()).toBe(1);
       } finally {
         await page.close();
       }
@@ -710,7 +722,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await idle(page);
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
         await canvas(page).locator(".recharts-surface").first().waitFor();
-        expect(await cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).count()).toBe(1);
         // The run offered it the canvas, in the open protocol, in OpenBot's words.
         const input = await page.evaluate(
           () => (window as unknown as { __inputs: unknown[] }).__inputs[0],
@@ -742,7 +754,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await idle(page);
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
         await canvas(page).locator(".recharts-surface").first().waitFor();
-        expect(await cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).count()).toBe(1);
       } finally {
         await page.close();
       }
@@ -782,7 +794,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         );
         await settle(page);
         // Still history to the screen: a replayed drawing opens nothing.
-        expect(await canvas(page).count()).toBe(0);
+        await expectSettled(() => canvas(page).count()).toBe(0);
 
         // The join finds the Bot answering, and the surface goes on drawing: the canvas opens.
         await page.evaluate(() =>
@@ -792,7 +804,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
         await canvas(page).getByText("$4,100,000").waitFor();
         await idle(page);
-        expect(await cards(page).count()).toBe(1);
+        await expectSettled(() => cards(page).count()).toBe(1);
       } finally {
         await page.close();
       }
@@ -858,8 +870,8 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         expect(told).not.toContain('"status":"failed"');
         // And the fix lands: the chart is drawn and nothing is missing any more.
         await canvas(page).locator(".recharts-surface").first().waitFor();
-        expect(
-          await canvas(page).locator('[data-slot="canvas-rejected"]').count(),
+        await expectSettled(() =>
+          canvas(page).locator('[data-slot="canvas-rejected"]').count(),
         ).toBe(0);
       } finally {
         await page.close();
@@ -917,7 +929,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
       const page = await open(engine);
       try {
         // No canvas answer yet: nothing in the header for it.
-        expect(await canvasButton(page).count()).toBe(0);
+        await expectSettled(() => canvasButton(page).count()).toBe(0);
 
         await play(
           page,
@@ -928,17 +940,17 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
         // Open beside the conversation: the button says it closes it.
         await canvasButton(page).waitFor();
-        expect(await canvasButton(page).getAttribute("aria-label")).toBe(
-          "Close canvas",
-        );
-        expect(await canvasButton(page).getAttribute("aria-expanded")).toBe(
-          "true",
-        );
+        await expectSettled(() =>
+          canvasButton(page).getAttribute("aria-label"),
+        ).toBe("Close canvas");
+        await expectSettled(() =>
+          canvasButton(page).getAttribute("aria-expanded"),
+        ).toBe("true");
         await canvasButton(page).click();
         await canvas(page).waitFor({ state: "detached" });
-        expect(await canvasButton(page).getAttribute("aria-label")).toBe(
-          "Open canvas",
-        );
+        await expectSettled(() =>
+          canvasButton(page).getAttribute("aria-label"),
+        ).toBe("Open canvas");
 
         // The person goes on talking until the card has scrolled far out of view.
         const long = Array.from(
@@ -986,7 +998,7 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         const again = await open(engine, { seed: stored });
         try {
           await canvasButton(again).waitFor();
-          expect(await canvas(again).count()).toBe(0);
+          await expectSettled(() => canvas(again).count()).toBe(0);
           await canvasButton(again).click();
           await canvas(again)
             .getByText("Bookings by region, Q3 2026")
@@ -1015,7 +1027,9 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         expect(before.canvas).toBe(560);
 
         const line = resizeLine(page);
-        expect(await line.getAttribute("aria-orientation")).toBe("vertical");
+        await expectSettled(() => line.getAttribute("aria-orientation")).toBe(
+          "vertical",
+        );
         const from = await middleOf(line);
         await page.mouse.move(from.x, from.y);
         await page.mouse.down();

@@ -5,6 +5,7 @@ import {
   toSavedStagedFile,
   writeSavedDraft,
 } from "./saved-draft";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A NEW CONVERSATION'S FIRST MESSAGE, KEPT IN THIS BROWSER UNTIL THE SERVER HAS IT.
@@ -91,3 +92,4 @@ export function putBackFirstMessage(
 export function forgetSendingHere(): void {
   sendingHere.clear();
 }
+keptByThePage(forgetSendingHere);

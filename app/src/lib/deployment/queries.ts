@@ -19,6 +19,7 @@ import {
   attachmentLimitsFrom,
   DEFAULT_ATTACHMENT_LIMITS,
 } from "@/lib/channels/attachments";
+import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -48,6 +49,12 @@ export type DeploymentCapabilities = {
    * for a deployment on a paid Intelligence plan.
    */
   selfHostBanner: boolean;
+  /**
+   * Whether this OpenBot looks for newer releases of itself and tells its admins when one is out
+   * (`lib/openbot-update/queries.ts`). Only an OpenBot a company runs itself does, where its check
+   * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  openbotUpdates?: boolean;
   /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
@@ -367,6 +374,7 @@ export const deploymentKeys = {
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
+  servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -403,6 +411,35 @@ export function deploymentCompatibilityQueryOptions(
         }),
         app,
       ),
+  });
+}
+
+/** How often an open page asks which build its OpenBot serves, while it is shown. */
+export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
+
+/**
+ * The build the OpenBot serves now, by the entry script its `index.html` names (`askServedBuild`),
+ * or null when that couldn't be read (no answer, or an answer that isn't the app's page). Compared with the build this page loaded (`thisBuild`), it says
+ * whether loading the page again would bring a newer one: the new-version bar.
+ *
+ * The page's own `/`, which the server sends with `no-cache` and which answers anybody, so it is the
+ * same question a reload asks, on every OpenBot and in OpenBot Desktop's window alike. The answer
+ * names no version: two builds of one release differ too, and a page loads the one it is served.
+ *
+ * Read when the page is looked at again, at most once a minute, and every five minutes while it is
+ * shown, never while it is hidden: one small page, no-store. Only where this page itself loaded from
+ * a built script, so a page that was not (a test's, an embed's) asks nothing.
+ */
+export function servedPageQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.servedPage(),
+    queryFn: async () => (await askServedBuild())?.build ?? null,
+    enabled: typeof document !== "undefined" && thisBuild() !== null,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: SERVED_PAGE_CHECK_MS,
+    refetchIntervalInBackground: false,
+    retry: false,
   });
 }
 
@@ -557,6 +594,7 @@ export function deploymentCapabilitiesQueryOptions() {
         dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
+        openbotUpdates: body.openbotUpdates === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,

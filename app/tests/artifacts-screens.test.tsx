@@ -44,6 +44,8 @@ import {
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -102,6 +104,7 @@ test("every layout case is in one of the layout files, once", () => {
 /* ------------------------------------------------------------------------------------- The flows */
 
 describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
+  endWaitsAfterAll();
   test("a card opens its version in the panel; step, compare and restore", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -113,8 +116,12 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       // Each card is pinned to the version its turn made, and says when the artifact moved on.
       const cards = page.locator("[data-slot=artifact-card]");
-      expect(await cards.nth(0).textContent()).toContain("Document · v1");
-      expect(await cards.nth(1).textContent()).toContain("Document · v2");
+      await expectSettled(() => cards.nth(0).textContent()).toContain(
+        "Document · v1",
+      );
+      await expectSettled(() => cards.nth(1).textContent()).toContain(
+        "Document · v2",
+      );
       // What changed, in full, on its own line.
       await cards
         .nth(1)
@@ -158,7 +165,9 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByRole("button", { name: "Restore v2" }).click();
       await page.getByText("Restored v2 as v4").waitFor();
       await page.getByRole("button", { name: /Version 4 of 4/ }).waitFor();
-      expect(await page.getByText("You're looking at").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByText("You're looking at").count(),
+      ).toBe(0);
       // FOUND IN THE END-TO-END RUN: the line under the stepper said "Restored v2 · Restored version
       // 2". The restore is said once.
       const line = await inViewer(page)
@@ -345,8 +354,8 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
           "An admin turned off invitations to people outside the organization.",
         )
         .waitFor();
-      expect(
-        await dialog
+      await expectSettled(() =>
+        dialog
           .getByRole("textbox", { name: "Email address to invite" })
           .count(),
       ).toBe(0);
@@ -354,7 +363,9 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
       await dialog.getByText("alex@partner.example").waitFor();
       await dialog.getByRole("combobox", { name: "Who can open it" }).click();
       const anyone = page.getByRole("option", { name: "Anyone with the link" });
-      expect(await anyone.getAttribute("aria-disabled")).toBe("true");
+      await expectSettled(() => anyone.getAttribute("aria-disabled")).toBe(
+        "true",
+      );
       await page.keyboard.press("Escape");
       await restyle(page);
       await shoot(page, "flow-share-policy-off");
@@ -400,8 +411,8 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByRole("button", { name: "Download", exact: true })
         .waitFor();
-      expect(
-        await page.getByRole("button", { name: "Making the file" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -445,8 +456,8 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByRole("button", { name: "Download", exact: true })
         .waitFor();
-      expect(
-        await page.getByRole("button", { name: "Making the file" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
       ).toBe(0);
       await restyle(page);
       await shoot(page, "flow-download-desktop-saved");
@@ -497,7 +508,9 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByText("This artifact isn't shared with you any more.")
         .waitFor();
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
     } finally {
       await page.close();
     }
@@ -505,6 +518,7 @@ describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
+  endWaitsAfterAll();
   test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
@@ -516,7 +530,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      expect(await tiles.count()).toBe(9);
+      await expectSettled(() => tiles.count()).toBe(9);
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
@@ -714,7 +728,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
           left,
         before - 1,
       );
-      expect(await tiles.count()).toBe(before - 1);
+      await expectSettled(() => tiles.count()).toBe(before - 1);
       const deletes = (await asks(page)).filter(
         (one) => one.method === "DELETE",
       );
@@ -726,9 +740,9 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.goto(`${ORIGIN}/artifacts?artifact=${SHARED_ID}`);
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Pin" }).waitFor();
-      expect(await page.getByRole("menuitem", { name: "Delete" }).count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.getByRole("menuitem", { name: "Delete" }).count(),
+      ).toBe(0);
       expect(await unanswered(page)).toEqual([]);
     } finally {
       await page.close();
@@ -856,7 +870,6 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
             ?.closest("[data-slot=artifact-tile]")
             ?.textContent?.includes("Launch countdown") ?? false,
         undefined,
-        { timeout: 5_000 },
       );
       expect(await unanswered(page)).toEqual([]);
     } finally {
@@ -954,8 +967,8 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
         PLAN_ID,
       );
       await page.getByRole("button", { name: "Back", exact: true }).waitFor();
-      expect(
-        await page.getByRole("button", { name: "Back to Artifacts" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Back to Artifacts" }).count(),
       ).toBe(0);
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.waitForFunction(() => location.pathname === "/artifacts");
@@ -1002,8 +1015,8 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.getByRole("tab", { name: "Preview" }).click();
       await inViewer(page).getByText("Q3 launch plan").first().waitFor();
       await page.getByRole("tab", { name: "Comments" }).click();
-      expect(await box().inputValue()).toBe(note);
-      expect(await commentButton().isEnabled()).toBe(true);
+      await expectSettled(() => box().inputValue()).toBe(note);
+      await expectSettled(() => commentButton().isEnabled()).toBe(true);
       await restyle(page);
       await shoot(page, "artifact-comment-kept-light-900");
       expect(await measured(page)).toEqual(HOLDS);
@@ -1014,7 +1027,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
         .getByRole("complementary", { name: "Comments beside the artifact" })
         .getByRole("textbox", { name: "New comment" });
       await beside.waitFor();
-      expect(await beside.inputValue()).toBe(note);
+      await expectSettled(() => beside.inputValue()).toBe(note);
       await restyle(page);
       await shoot(page, "artifact-comment-kept-light-1440");
 
@@ -1025,7 +1038,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
       await restyle(page);
       await page.getByRole("tab", { name: "Comments" }).click();
       await box().waitFor();
-      expect(await box().inputValue()).toBe(note);
+      await expectSettled(() => box().inputValue()).toBe(note);
 
       // Sent, it is gone: the box is empty, and still empty after Preview and back.
       await commentButton().click();
@@ -1049,8 +1062,8 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
       );
       await page.getByRole("tab", { name: "Preview" }).click();
       await page.getByRole("tab", { name: "Comments" }).click();
-      expect(await box().inputValue()).toBe("");
-      expect(await commentButton().isEnabled()).toBe(false);
+      await expectSettled(() => box().inputValue()).toBe("");
+      await expectSettled(() => commentButton().isEnabled()).toBe(false);
     } finally {
       await page.close();
     }
@@ -1058,6 +1071,7 @@ describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the artifacts host", () => {
+  endWaitsAfterAll();
   test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
     const { page } = await open({
       entry: "app",
@@ -1070,10 +1084,12 @@ describe.concurrent.skipIf(!asked)("the artifacts host", () => {
     });
     try {
       await page.getByText("Made by a Bot").waitFor();
-      expect(await page.getByRole("tab").count()).toBe(0);
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
-      expect(
-        await page.getByRole("button", { name: "Previous version" }).count(),
+      await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Previous version" }).count(),
       ).toBe(0);
       // Only what the real server answers somebody outside: the record and the current version.
       expect(await unanswered(page)).toEqual([]);
@@ -1160,9 +1176,11 @@ describe.concurrent.skipIf(!asked)("the artifacts host", () => {
           "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
-      expect(await page.getByText("Couldn't load").count()).toBe(0);
-      expect(
-        await page.getByText("Nine renewals are due this quarter.").count(),
+      await expectSettled(() => page.getByText("Couldn't load").count()).toBe(
+        0,
+      );
+      await expectSettled(() =>
+        page.getByText("Nine renewals are due this quarter.").count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -1211,7 +1229,7 @@ describe.concurrent.skipIf(!asked)("the artifacts host", () => {
     try {
       // An address the browser follows (Base UI's Button drawn as an <a>), named Sign in.
       const signIn = page.locator("a", { hasText: /^Sign in$/ });
-      expect(await signIn.count()).toBeGreaterThan(0);
+      await expectSettled(() => signIn.count()).toBeGreaterThan(0);
       const expected = `/api/auth/artifacts-host/start?to=${encodeURIComponent(`/${PLAN_ID}`)}`;
       for (const href of await signIn.evaluateAll((links) =>
         links.map((link) => link.getAttribute("href")),
@@ -1252,6 +1270,7 @@ describe.concurrent.skipIf(!asked)("the artifacts host", () => {
 });
 
 describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
+  endWaitsAfterAll();
   test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -1286,7 +1305,7 @@ describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
       const priced = cardOf(page, "Pricing calculator");
       const picture = priced.locator("[data-slot=artifact-page-thumbnail]");
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(
+      await expectSettled(() => picture.getAttribute("src")).toContain(
         `/artifacts/${PAGE_ID}/assets/${THUMBNAIL_LIGHT_SHA}`,
       );
       await page.waitForFunction(
@@ -1299,19 +1318,21 @@ describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
           ),
         THUMBNAIL_LIGHT_SHA,
       );
-      expect(
-        await priced.locator("[data-slot=artifact-page-live]").count(),
+      await expectSettled(() =>
+        priced.locator("[data-slot=artifact-page-live]").count(),
       ).toBe(0);
 
       // A page whose picture is still being made: the page itself, sandboxed, out of reach.
       const making = cardOf(page, "Mortgage calculator");
       const frame = making.locator("[data-slot=artifact-page-live]");
       await frame.waitFor();
-      expect(await frame.getAttribute("sandbox")).toBe("allow-scripts");
-      expect(await frame.getAttribute("src")).toStartWith(
+      await expectSettled(() => frame.getAttribute("sandbox")).toBe(
+        "allow-scripts",
+      );
+      await expectSettled(() => frame.getAttribute("src")).toStartWith(
         `${ARTIFACTS_HOST}/${PAGE_MAKING_ID}/v/1/content`,
       );
-      expect(await frame.getAttribute("tabindex")).toBe("-1");
+      await expectSettled(() => frame.getAttribute("tabindex")).toBe("-1");
       expect(
         await frame.evaluate((element) => {
           const box = element.parentElement as HTMLElement;
@@ -1328,8 +1349,8 @@ describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
         )
         .getByRole("heading", { name: "Pricing" })
         .waitFor();
-      expect(
-        await making.locator("[data-slot=artifact-page-thumbnail]").count(),
+      await expectSettled(() =>
+        making.locator("[data-slot=artifact-page-thumbnail]").count(),
       ).toBe(0);
 
       // A picture that arrives while the card is on screen takes the frame's place.
@@ -1362,7 +1383,9 @@ describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
       await picture.waitFor({ state: "attached" });
       await restyle(page);
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(THUMBNAIL_DARK_SHA);
+      await expectSettled(() => picture.getAttribute("src")).toContain(
+        THUMBNAIL_DARK_SHA,
+      );
     } finally {
       await page.close();
     }

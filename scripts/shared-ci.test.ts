@@ -239,6 +239,7 @@ describe("the flaky tests watch, used from another repository, runs its own scri
     for (const script of [
       "flaky-tests.ts",
       "flaky-tests-watch.ts",
+      "ci-tick.ts",
       "fetch-retry.ts",
     ])
       cpSync(join(ROOT, "scripts", script), join(copy, "scripts", script));

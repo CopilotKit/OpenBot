@@ -250,6 +250,8 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
   /api/v2/organizations/{organizationId}/capabilities: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities' }
   /api/v2/organizations/{organizationId}/capabilities/{capabilityId}: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1{capabilityId}' }
@@ -466,6 +468,8 @@ paths:
   /api/v2/organizations/{organizationId}/reviewer-guidance/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1check' }
   /api/v2/organizations/{organizationId}/reviewer-guidance/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1replay' }
   /api/v2/organizations/{organizationId}/boundaries: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries' }
+  /api/v2/organizations/{organizationId}/boundaries/rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules' }
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules~1{boundaryRuleId}' }
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }
@@ -733,6 +737,7 @@ paths:
   /api/v2/organizations/{organizationId}/import-syncs/{source}/runs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1runs' }
   /api/v2/organizations/{organizationId}/people/{personId}/task-list: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list' }
   /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tasks~1{taskId}~1keep-open' }
+  /api/v2/organizations/{organizationId}/paused-runs/{pausedRunId}/answer: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1paused-runs~1{pausedRunId}~1answer' }
   /api/v2/organizations/{organizationId}/people/{personId}/morning-brief: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-brief' }
   /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-briefs~1{morningBriefId}' }
   /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-ups' }

@@ -100,8 +100,10 @@ import {
   droppedConnection,
   MODEL_REFUSED,
   ModelDeclinedError,
+  modelCallFailureOf,
   runFailure,
 } from "./errors.ts";
+import { modelCallFailureLine } from "../../shared/model-call-log.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
   chatModel,
@@ -874,6 +876,16 @@ export async function runAgent(
   } catch (error) {
     if (options.signal?.aborted) return;
     const failure = runFailure(error, failureContext(env, choice));
+    // The failed call in the one shape the gateway and every engine log (shared/model-call-log.ts).
+    if (failure.code)
+      log.warn(
+        modelCallFailureLine(
+          modelCallFailureOf(error, {
+            provider: failureContext(env, choice).provider,
+            run: input.runId,
+          }),
+        ),
+      );
     // Not a refusal: nobody said anything, and the error is what shows where it broke.
     if (droppedConnection(error) && failure.code === MODEL_REFUSED)
       log.warn("The connection to the model dropped part way", error);

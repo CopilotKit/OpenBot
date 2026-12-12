@@ -205,6 +205,52 @@ export type RoutePolicy = {
   readonly always_send_max_tokens?: boolean;
   /** On a route that serves many vendors' models (Bedrock), how each family is called. */
   readonly model_families?: PerModel<ModelFamily>;
+  /** How the provider says its model declined, in an answer or as an error (`refusalIn`). */
+  readonly refusals?: RouteRefusals;
+  readonly sources: readonly string[];
+};
+
+/**
+ * One shape a provider's refusal takes.
+ * - In an answer: the value at `path` (`a.b`, `a[].b` for any item of a list) is one of `values`.
+ *   The category is `category`, or the value at `category_path`; the provider's own sentence for it is
+ *   at `explanation_path`.
+ * - As an error: the answer's status is one of `status` (any, where unset), and its body names
+ *   `code` (as any `code` field) or matches `message` (a pattern, any case), or both where both are
+ *   set. The category is `category`.
+ * A shape `verified: false` is a third party's report, read as unknown: never matched.
+ * An error shape may name `retry`: the request sent again, in order, before the refusal stands
+ * (`RefusalRetry`). With none, the refusal stands at once.
+ */
+export type RefusalShape = {
+  readonly path?: string;
+  readonly values?: readonly string[];
+  readonly status?: readonly number[];
+  readonly code?: string;
+  readonly message?: string;
+  readonly category?: string;
+  readonly category_path?: string;
+  readonly explanation_path?: string;
+  readonly verified?: boolean;
+  readonly retry?: readonly RefusalRetry[];
+};
+
+/**
+ * One more try at a request the provider refused, as the provider's own advice allows:
+ * - `as_sent`: the same request again (a classifier that flags by chance passes it the next time);
+ * - `without_reasoning`: the same request with the reasoning carried from earlier steps taken out, a
+ *   request that stands on its own. Tried only where the request carried some.
+ */
+export type RefusalRetry = "as_sent" | "without_reasoning";
+
+export const REFUSAL_RETRIES: readonly RefusalRetry[] = [
+  "as_sent",
+  "without_reasoning",
+];
+
+export type RouteRefusals = {
+  readonly answers: readonly RefusalShape[];
+  readonly errors: readonly RefusalShape[];
   readonly sources: readonly string[];
 };
 
@@ -324,6 +370,52 @@ function requirePerModel(row: JsonObject, path: string, where: string): void {
   });
 }
 
+/** A route's refusal shapes, each one a shape `refusalIn` can read. */
+function requireRefusals(value: Json, where: string): void {
+  if (!isObject(value)) fail(`${where}.refusals must be an object.`);
+  for (const list of ["answers", "errors"] as const) {
+    const shapes = value[list];
+    if (!Array.isArray(shapes))
+      fail(`${where}.refusals.${list} must be a list.`);
+    for (const [index, shape] of shapes.entries()) {
+      const at = `${where}.refusals.${list}[${index}]`;
+      if (!isObject(shape)) fail(`${at} must be an object.`);
+      if (list === "answers") {
+        if (typeof shape.path !== "string" || !shape.path)
+          fail(`${at}.path must name where the provider says it.`);
+        if (
+          !Array.isArray(shape.values) ||
+          !shape.values.every((one) => typeof one === "string")
+        )
+          fail(`${at}.values must list what it says there.`);
+      } else {
+        if (shape.code === undefined && shape.message === undefined)
+          fail(`${at} must name a code or a message.`);
+        if (shape.message !== undefined)
+          requirePattern(shape.message, `${at}.message`);
+        if (
+          shape.status !== undefined &&
+          (!Array.isArray(shape.status) ||
+            !shape.status.every((one) => typeof one === "number"))
+        )
+          fail(`${at}.status must be a list of statuses.`);
+        if (
+          shape.retry !== undefined &&
+          (!Array.isArray(shape.retry) ||
+            !shape.retry.every((one) =>
+              REFUSAL_RETRIES.includes(one as RefusalRetry),
+            ))
+        )
+          fail(`${at}.retry must list ${REFUSAL_RETRIES.join(" or ")}.`);
+      }
+      if (shape.category === undefined && shape.category_path === undefined)
+        fail(`${at} must say its category, or where the provider says it.`);
+    }
+  }
+  if (!Array.isArray(value.sources))
+    fail(`${where}.refusals.sources must be a list.`);
+}
+
 /** Every row as the callers read it: its `extends` chain merged in, then checked. */
 function readPolicy(): {
   routes: Record<RouteId, RoutePolicy>;
@@ -406,6 +498,7 @@ function readPolicy(): {
     if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
     for (const [index, host] of hosts.entries())
       requirePattern(host, `${where}.hosts[${index}]`);
+    if (row.refusals !== undefined) requireRefusals(row.refusals, where);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 
@@ -622,4 +715,188 @@ export function marksApply(
   if (!marks) return false;
   if (!marks.only_models) return true;
   return new RegExp(marks.only_models).test(model?.trim().toLowerCase() ?? "");
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * A MODEL THAT DECLINED, IN ANY PROVIDER'S WORDS
+ * --------------------------------------------------------------------------------------------- */
+
+/** What a provider's refusal said about itself, and the route whose shape it matched. */
+export type Refused = {
+  readonly route: RouteId;
+  readonly category?: string;
+  readonly explanation?: string;
+  /** The tries the shape allows before the refusal stands (an error's only), in order. */
+  readonly retry?: readonly RefusalRetry[];
+};
+
+/** The values at `path` in `value`: `a.b` walks objects, `a[]` takes every item of a list. */
+function valuesAt(value: unknown, path: string): unknown[] {
+  let found: unknown[] = [value];
+  for (const part of path.split(".")) {
+    const list = part.endsWith("[]");
+    const name = list ? part.slice(0, -2) : part;
+    const next: unknown[] = [];
+    for (const item of found) {
+      if (!isObject(item) || !Object.hasOwn(item, name)) continue;
+      const inner = item[name];
+      if (list) {
+        if (Array.isArray(inner)) next.push(...inner);
+      } else next.push(inner);
+    }
+    found = next;
+  }
+  return found;
+}
+
+function textAt(value: unknown, path: string | undefined): string | undefined {
+  if (!path) return undefined;
+  const [first] = valuesAt(value, path);
+  return typeof first === "string" && first.trim() ? first.trim() : undefined;
+}
+
+/** Every `code` field anywhere in a parsed body, as text. */
+function codesIn(value: unknown, into: string[] = []): string[] {
+  if (Array.isArray(value)) for (const item of value) codesIn(item, into);
+  else if (isObject(value))
+    for (const [name, inner] of Object.entries(value)) {
+      if (
+        name === "code" &&
+        (typeof inner === "string" || typeof inner === "number")
+      )
+        into.push(String(inner));
+      else codesIn(inner, into);
+    }
+  return into;
+}
+
+/** The routes to read with: the one named, else every route (an engine's text names none). */
+function routesFor(route: RoutePolicy | undefined): RoutePolicy[] {
+  return route ? [route] : ROUTE_IDS.map((id) => ROUTES[id]);
+}
+
+/**
+ * The refusal in a provider's answer, a stream's event, or a stop it sent: the table's `answers`
+ * shapes (Anthropic's `stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops,
+ * Bedrock's guardrails). Undefined when the answer was not declined.
+ */
+export function refusalInAnswer(
+  answer: unknown,
+  route?: RoutePolicy,
+): Refused | undefined {
+  if (!isObject(answer)) return undefined;
+  for (const policy of routesFor(route))
+    for (const shape of policy.refusals?.answers ?? []) {
+      if (shape.verified === false || !shape.path || !shape.values) continue;
+      const said = valuesAt(answer, shape.path);
+      if (
+        !said.some(
+          (one) => typeof one === "string" && shape.values?.includes(one),
+        )
+      )
+        continue;
+      const category = textAt(answer, shape.category_path) ?? shape.category;
+      const explanation = textAt(answer, shape.explanation_path);
+      return {
+        route: policy.id,
+        ...(category ? { category } : {}),
+        ...(explanation ? { explanation } : {}),
+      };
+    }
+  return undefined;
+}
+
+/**
+ * The refusal in a provider's error: an HTTP answer's status and body, or an error event inside a
+ * stream (`status` unset), by the table's `errors` shapes (OpenAI's 400 `invalid_prompt`, "flagged as
+ * potentially violating our usage policy"; Anthropic's "Output blocked by content filtering policy";
+ * Azure's `content_filter`). `body` is the error as text: JSON, or the words an SDK wrapped it in.
+ */
+export function refusalInError(
+  status: number | undefined,
+  body: string,
+  route?: RoutePolicy,
+): Refused | undefined {
+  if (!body) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = undefined;
+  }
+  const codes = codesIn(parsed);
+  for (const policy of routesFor(route))
+    for (const shape of policy.refusals?.errors ?? []) {
+      if (shape.verified === false) continue;
+      if (
+        status !== undefined &&
+        shape.status &&
+        !shape.status.includes(status)
+      )
+        continue;
+      const byCode = shape.code === undefined || codes.includes(shape.code);
+      const byWords =
+        shape.message === undefined ||
+        new RegExp(shape.message, "i").test(body);
+      if (!byCode || !byWords) continue;
+      // A code is read only from the provider's JSON; its words, from whatever carries them.
+      if (shape.message === undefined && codes.length === 0) continue;
+      return {
+        route: policy.id,
+        ...(shape.category ? { category: shape.category } : {}),
+        ...(shape.retry?.length ? { retry: shape.retry } : {}),
+      };
+    }
+  return undefined;
+}
+
+/**
+ * How many reasoning items a Responses request carries from earlier steps, and how many of them repeat
+ * one sent before it in the same request (the same id or the same encrypted content). A repeat is a
+ * caller's or the gateway's mistake (found 12 Dec 2026: a step that spoke before its tool call had its
+ * reasoning put back a second time), and a likely trigger of OpenAI's "flagged" 400. Zeros for any
+ * other request.
+ */
+export function carriedReasoning(body: unknown): {
+  readonly items: number;
+  readonly duplicates: number;
+} {
+  if (!isObject(body) || !Array.isArray(body.input))
+    return { items: 0, duplicates: 0 };
+  const seen = new Set<string>();
+  let items = 0;
+  let duplicates = 0;
+  for (const item of body.input) {
+    if (!isObject(item) || item.type !== "reasoning") continue;
+    items += 1;
+    const keys = [
+      typeof item.id === "string" && item.id ? `id:${item.id}` : undefined,
+      typeof item.encrypted_content === "string" && item.encrypted_content
+        ? `enc:${item.encrypted_content}`
+        : undefined,
+    ].filter((key): key is string => key !== undefined);
+    if (keys.some((key) => seen.has(key))) duplicates += 1;
+    for (const key of keys) seen.add(key);
+  }
+  return { items, duplicates };
+}
+
+/**
+ * A Responses request's input with the reasoning items carried from earlier steps taken out, and how
+ * many there were: the request as it stands on its own, for `without_reasoning`. Anything that isn't
+ * a Responses request with reasoning in its input comes back as it was, with 0.
+ */
+export function withoutCarriedReasoning(body: unknown): {
+  readonly body: unknown;
+  readonly removed: number;
+} {
+  if (!isObject(body) || !Array.isArray(body.input))
+    return { body, removed: 0 };
+  const input = body.input.filter(
+    (item) => !(isObject(item) && item.type === "reasoning"),
+  );
+  const removed = body.input.length - input.length;
+  return removed === 0
+    ? { body, removed }
+    : { body: { ...body, input }, removed };
 }

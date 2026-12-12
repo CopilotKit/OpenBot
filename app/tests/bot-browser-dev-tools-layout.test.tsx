@@ -13,6 +13,8 @@ import type {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * Developer tools in a Bot's browser, drawn by a real browser: the panel under the Bot's screen fits the window with
@@ -440,8 +442,8 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
           // Neither list is drawn once the log has answered: an empty state stands where it would be.
           await read;
           await still(page);
-          expect(
-            await panel.getByRole("list", { name: "Console messages" }).count(),
+          await expectSettled(() =>
+            panel.getByRole("list", { name: "Console messages" }).count(),
           ).toBe(0);
           await styled(page);
           await shot(page, "empty-console", engine, theme, window);
@@ -450,10 +452,8 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
           await panel.getByRole("checkbox", { name: "Failed only" }).waitFor();
           await styled(page);
           await shot(page, "empty-network", engine, theme, window);
-          expect(
-            await panel
-              .getByRole("table", { name: "Network requests" })
-              .count(),
+          await expectSettled(() =>
+            panel.getByRole("table", { name: "Network requests" }).count(),
           ).toBe(0);
         } finally {
           await page.close();
@@ -478,7 +478,9 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             });
             await shot(page, "closed", engine, theme, window);
             await button.click();
-            expect(await button.getAttribute("aria-pressed")).toBe("true");
+            await expectSettled(() => button.getAttribute("aria-pressed")).toBe(
+              "true",
+            );
             const panel = view.getByRole("region", { name: "Developer tools" });
             await panel
               .getByRole("list", { name: "Console messages" })
@@ -501,7 +503,7 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             const edge = panel.getByRole("separator", {
               name: "Resize developer tools",
             });
-            const grip = await edge.boundingBox();
+            const grip = await steadyBox(edge);
             if (!grip) throw new Error("the panel's edge isn't drawn");
             const tallest = Number(await edge.getAttribute("aria-valuemax"));
             await page.mouse.move(grip.x + grip.width / 2, grip.y + 1);
@@ -523,9 +525,9 @@ describe.skipIf(!asked)("Developer tools in a Bot's browser", () => {
             expect(tallerAt.screen.bottom).toBeLessThanOrEqual(
               tallerAt.panel.top,
             );
-            expect(Number(await edge.getAttribute("aria-valuenow"))).toBe(
-              tallerAt.panel.height,
-            );
+            await expectSettled(async () =>
+              Number(await edge.getAttribute("aria-valuenow")),
+            ).toBe(tallerAt.panel.height);
             // Back to where it was, for the pictures after this one.
             await edge.focus();
             await page.keyboard.press("Home");

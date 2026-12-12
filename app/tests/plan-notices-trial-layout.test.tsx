@@ -14,6 +14,8 @@ import {
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The free trial's screens, drawn by a real Chromium with the app's stylesheet, wide and on a
@@ -37,6 +39,7 @@ const { open, restyle } = await withPlanBrowser(
 describe.concurrent.skipIf(!asked)(
   "the free trial's screens, wide and on a phone, light and dark",
   () => {
+    endWaitsAfterAll();
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         test(`the Plan row's bar, ${theme}, ${width}px`, async () => {
@@ -70,13 +73,15 @@ describe.concurrent.skipIf(!asked)(
               const dialog = page.getByRole("dialog");
               // The dialog at the end says it in one sentence (#2692), as the suite's
               // plan-free-trial.test.tsx reads it.
-              expect(await dialog.textContent()).toContain(
+              await expectSettled(() => dialog.textContent()).toContain(
                 "All 500 Bot runs in your free trial are used.",
               );
               const link = dialog.getByRole("link", { name: "Add a card" });
               if (state.admin)
-                expect(await link.getAttribute("href")).toBe(ADD_CARD);
-              else expect(await link.count()).toBe(0);
+                await expectSettled(() => link.getAttribute("href")).toBe(
+                  ADD_CARD,
+                );
+              else await expectSettled(() => link.count()).toBe(0);
               expect(await sideways(page)).toBe(false);
             } finally {
               await page.close();
@@ -115,9 +120,9 @@ describe.concurrent.skipIf(!asked)(
             expect(laid).toEqual({ drawn: true, fits: true, full: true });
             expect(said).not.toContain("Ask an admin");
             // Only a way to close, and nothing over the page.
-            expect(await dialog.getByRole("link").count()).toBe(0);
-            expect(
-              await page.getByRole("complementary", { name: "Plan" }).count(),
+            await expectSettled(() => dialog.getByRole("link").count()).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("complementary", { name: "Plan" }).count(),
             ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
@@ -151,8 +156,8 @@ describe.concurrent.skipIf(!asked)(
             await page
               .locator("[data-slot=dialog-body]")
               .evaluate((body) => body.scrollTo({ top: body.scrollHeight }));
-            expect(
-              await page.getByText("Sentry loves you too.").isVisible(),
+            await expectSettled(() =>
+              page.getByText("Sentry loves you too.").isVisible(),
             ).toBe(true);
             await shot(page, `dialog-employee-short-${theme}-${width}`);
             expect(await sideways(page)).toBe(false);
@@ -169,13 +174,13 @@ describe.concurrent.skipIf(!asked)(
           );
           try {
             await shot(page, `settings-employee-pays-${theme}-${width}`);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("link", { name: "Add a card" })
                 .getAttribute("href"),
             ).toBe(ADD_CARD);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(
                   "Everyone else in this organization needs a card added to keep their Bots running.",
                   { exact: false },
@@ -192,8 +197,8 @@ describe.concurrent.skipIf(!asked)(
               .locator("[data-slot=progress-track]")
               .boundingBox();
             expect(track?.width ?? 0).toBeGreaterThan(width < 600 ? 200 : 400);
-            expect(
-              await page.getByRole("complementary", { name: "Plan" }).count(),
+            await expectSettled(() =>
+              page.getByRole("complementary", { name: "Plan" }).count(),
             ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
@@ -209,12 +214,14 @@ describe.concurrent.skipIf(!asked)(
           });
           try {
             await shot(page, `settings-employee-${theme}-${width}`);
-            expect(
-              await page.getByRole("progressbar").getAttribute("aria-valuenow"),
+            await expectSettled(() =>
+              page.getByRole("progressbar").getAttribute("aria-valuenow"),
             ).toBe("100");
-            expect(await page.getByText(EMPLOYEE_LINE).count()).toBe(1);
-            expect(
-              await page.getByRole("link", { name: "Add a card" }).count(),
+            await expectSettled(() =>
+              page.getByText(EMPLOYEE_LINE).count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              page.getByRole("link", { name: "Add a card" }).count(),
             ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
