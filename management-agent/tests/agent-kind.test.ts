@@ -355,7 +355,7 @@ function repackaged(
       `version: $1-${suffix}`,
     ),
   );
-  if (missingImages) failsOnItsOwn(join(source, "openbot-bundle"));
+  if (missingImages) failsOnItsOwn(source);
   sh("helm", [
     "package",
     join(source, "openbot-bundle"),
