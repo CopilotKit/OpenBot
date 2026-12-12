@@ -287,7 +287,7 @@
           "field": "cachePoint",
           "places": ["tools", "system", "previous_step", "moving_end"],
           "automatic_top_level": false,
-          "only_models": "(^|[./])(amazon\\.)?nova-|(^|[./])(openai\\.)?gpt-oss"
+          "only_models": "(^|[./])(amazon\\.)?nova-"
         },
         "instructions_placement": "system",
         "lifetime_seconds": 300,
@@ -315,6 +315,7 @@
       "step_budget": { "default_max_output_tokens": 32000 },
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: cachePoint on Converse for the models AWS lists (read 2026-12-11)",
+        "only_models: Nova alone. Probed live in us-east-1 on Converse, 11 Dec 2026: Nova 2 Lite wrote then read 6,046 tokens; a cachePoint on openai.gpt-oss-120b-1:0 and on Qwen3 32B is refused 403 AccessDeniedException 'your request did not allow prompt caching'; Nova Lite 1 through a us. profile took the mark but wrote twice and never read (cross-region routing, as AWS warns)",
         "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
         "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)",
         "step_budget is a ceiling, sent as the smaller of it and the model's own output limit: Converse refuses a maxTokens above the model's limit with a 400 naming it (Nova Lite/Pro 1 10,000; Llama 3.3/4 and Mistral Large 8,192; Nova 2 Lite, gpt-oss and Qwen3 take 32,000; probed live in us-east-1, 11 Dec 2026)"
