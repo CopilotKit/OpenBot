@@ -239,10 +239,11 @@ def assert_offered_as_written(by_name):
 @pytest.mark.parametrize(
     ("provider", "model", "api"),
     [
-        ("openai", "gpt-5.5", "completions"),
-        # A Responses-only model (`o3-pro`, the `-pro` models): CrewAI moves to the Responses API
-        # when Chat Completions refuses the model.
+        # A model that needs the Responses API (`openai_api`, the rule every Bot shares: GPT-5.4 on,
+        # and the `-pro` models) is asked there from its first call.
+        ("openai", "gpt-5.5", "responses"),
         ("openai", "o3-pro", "responses"),
+        ("openai", "gpt-4o", "completions"),
         ("anthropic", "claude-sonnet-5-5", None),
         ("google", "gemini-3.8-flash", None),
     ],
@@ -260,6 +261,8 @@ def test_a_callers_tools_are_offered_as_written_and_not_in_strict_mode(monkeypat
     tools = main._caller_tools(CALLER_SCHEMA_TOOLS, main.HandBack())
     schemas, _, _ = setup_native_tools(tools)
     llm = main._llm()
+    if provider == "openai":
+        assert llm.api == api
 
     if api == "responses":
         sent = llm._convert_tools_for_responses(schemas)
@@ -1086,6 +1089,11 @@ def run_loopback_proof(proof_case, output):
     }[proof_case]
     os.environ["BOT_PROVIDER"] = provider
     os.environ["BOT_MODEL"] = model
+    # These cases are about the model's name reaching the endpoint, which they check on Chat
+    # Completions: the operator's choice of API for every model (`openai_api`), since GPT-5.4 and
+    # later are otherwise asked on the Responses API.
+    if proof_case in ("blank-model", "gateway-model"):
+        os.environ["COPILOTKIT_OPENAI_API"] = "chat"
 
     records = []
     receiver, receiver_thread, base_url = start_loopback_app(
@@ -1252,7 +1260,9 @@ def run_loopback_proof(proof_case, output):
     elif proof_case == "system-in-place":
         assert [(m["role"], m.get("content")) for m in records[0]["messages"][1:]] == [
             ("system", "You are Ada, a Bot-specific finance analyst."),
-            ("user", "What should I review first?"),
+            # The earlier request as CrewAI sent it when it was the turn's request, so the
+            # conversation repeats as it was sent (`_requests_as_sent`).
+            ("user", "\nCurrent Task: What should I review first?\n\nProvide your complete response:"),
             ("assistant", "The ledger."),
             ("system", "The ledger was closed at noon."),
             # The newest, as CrewAI makes it the turn's request.
