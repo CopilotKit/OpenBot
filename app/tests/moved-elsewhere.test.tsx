@@ -24,6 +24,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * After a move to OpenBot Cloud, the person can tell where their Bots went and as whom they are
@@ -663,7 +664,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           await shoot(page, "bar", engine, theme);
-          await bar.getByText(BAR, { exact: true }).waitFor({ timeout: 5_000 });
+          await bar.getByText(BAR, { exact: true }).waitFor();
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
           await bar
             .getByRole("button", { name: "Switch to Sam's organization" })
@@ -675,7 +676,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await page.reload();
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(500);
-          expect(await bar.count()).toBe(0);
+          await expectSettled(() => bar.count()).toBe(0);
           expect(server.unanswered).toEqual([]);
         } finally {
           await page.close();
@@ -696,7 +697,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await page.reload();
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(500);
-          expect(await bar.count()).toBe(0);
+          await expectSettled(() => bar.count()).toBe(0);
           // Still working in Acme: dismissing moves nothing.
           expect(server.switched).toEqual([]);
         } finally {
@@ -739,10 +740,8 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
     try {
       await page.getByRole("heading", { name: "Home" }).waitFor();
       await page.waitForTimeout(800);
-      expect(
-        await page
-          .getByRole("complementary", { name: "Your moved Bots" })
-          .count(),
+      await expectSettled(() =>
+        page.getByRole("complementary", { name: "Your moved Bots" }).count(),
       ).toBe(0);
       // Every organization is asked: a move here may since have moved on to another.
       expect([...new Set(server.importsAsked)].sort()).toEqual(
@@ -771,7 +770,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             name: "Moving them to Acme…",
           });
           await moving.waitFor();
-          expect(await moving.isDisabled()).toBe(true);
+          await expectSettled(() => moving.isDisabled()).toBe(true);
           await shoot(page, "moving", engine, theme);
           await bar.waitFor({ state: "detached", timeout: 15_000 });
           // Asked once, in Acme, from Sam's organization, each write with its own key.
@@ -793,7 +792,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await page.reload();
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(800);
-          expect(await bar.count()).toBe(0);
+          await expectSettled(() => bar.count()).toBe(0);
           expect(server.unanswered).toEqual([]);
         } finally {
           await page.close();
@@ -845,7 +844,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
               exact: true,
             });
             await moving.waitFor();
-            expect(await moving.isDisabled()).toBe(true);
+            await expectSettled(() => moving.isDisabled()).toBe(true);
             // Every press has landed by now; give a second move time to start if one would.
             await page.waitForTimeout(800);
             expect(server.created).toHaveLength(1);
@@ -887,10 +886,10 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await bar.getByText(BAR, { exact: true }).waitFor();
           // Shot before anything is asserted, so a run against the earlier page keeps its picture.
           await shoot(page, "running-reloaded", engine, theme);
-          await moving.waitFor({ timeout: 5_000 });
-          expect(await moving.isDisabled()).toBe(true);
-          expect(
-            await bar
+          await moving.waitFor();
+          await expectSettled(() => moving.isDisabled()).toBe(true);
+          await expectSettled(() =>
+            bar
               .getByRole("button", { name: "Move them to Acme", exact: true })
               .count(),
           ).toBe(0);
@@ -905,7 +904,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await page.reload();
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(800);
-          expect(await bar.count()).toBe(0);
+          await expectSettled(() => bar.count()).toBe(0);
           expect(server.created).toHaveLength(1);
           expect(server.unanswered).toEqual([]);
         } finally {
@@ -935,10 +934,10 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             name: "Moving them to Acme…",
             exact: true,
           });
-          await moving.waitFor({ timeout: 5_000 });
-          expect(await moving.isDisabled()).toBe(true);
-          expect(
-            await bar
+          await moving.waitFor();
+          await expectSettled(() => moving.isDisabled()).toBe(true);
+          await expectSettled(() =>
+            bar
               .getByRole("button", { name: "Move them to Acme", exact: true })
               .count(),
           ).toBe(0);
@@ -947,7 +946,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await page.reload();
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(800);
-          expect(await bar.count()).toBe(0);
+          await expectSettled(() => bar.count()).toBe(0);
           // Joined, never started: the move is the one that was running.
           expect(server.created).toEqual([]);
           expect(server.imports[ACME.id]?.map((one) => one.id)).toEqual([
@@ -975,9 +974,9 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
               "You can't move them to Acme. Ask an admin to let you use Bots there.",
               { exact: true },
             )
-            .waitFor({ timeout: 5_000 });
-          expect(
-            await bar.getByRole("button", { name: /^Move them/ }).count(),
+            .waitFor();
+          await expectSettled(() =>
+            bar.getByRole("button", { name: /^Move them/ }).count(),
           ).toBe(0);
           await bar
             .getByRole("button", { name: "Switch to Sam's organization" })
@@ -1004,7 +1003,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             .getByText("Your Bots from Sam's organization are in Acme.", {
               exact: true,
             })
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           await bar
             .getByRole("button", { name: "Move them to Sam's organization" })
             .waitFor();

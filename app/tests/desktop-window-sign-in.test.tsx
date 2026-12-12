@@ -7,12 +7,18 @@ import { parse } from "yaml";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import handOff from "./fixtures/desktop-window-signed-in-address.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
@@ -407,6 +413,8 @@ async function inWindow(
     colorScheme: "light",
     reducedMotion: "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches the `finally`.
+  atTestEnd(() => context.close());
   const calls: DesktopCall[] = [];
   await context.exposeBinding(
     "__openbotDesktop",
@@ -524,14 +532,6 @@ const historyAdded = (page: Page) =>
   page.evaluate(
     () => history.length - Number(sessionStorage.getItem("test-history-start")),
   );
-/** Until `done` is true, checked every 50ms, failing after 10 seconds. */
-async function until(done: () => boolean, timeout = 10_000) {
-  const end = Date.now() + timeout;
-  while (!done()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
 const named = (calls: DesktopCall[], name: string) =>
   calls.filter((call) => call.name === name);
 const conversation = (page: Page) =>
@@ -544,6 +544,7 @@ const fragment = (next: string) =>
 describe.concurrent.skipIf(!asked)(
   "/desktop/signed-in swaps the code for the window's cookie",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`reads the fragment, takes it off the address, posts it, and goes on to next, in ${engine}`, async () => {
         let release = () => {};
@@ -667,9 +668,9 @@ describe.concurrent.skipIf(!asked)(
             ]);
             // Not signed in, so the app behind the gate was never asked for.
             expect(openbot.asked(ME)).toEqual([]);
-            await expect(
+            await expectSettled(() =>
               page.getByRole("link", { name: "Sign in" }).getAttribute("href"),
-            ).resolves.toBe("/sign");
+            ).toBe("/sign");
             await shoot(page, `desktop-window-sign-in-failed-${engine}`);
           },
         );
@@ -737,6 +738,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Signing in inside Desktop in cookie mode",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`OpenBot Cloud's Sign in asks Desktop to sign in in the browser, with where to come back, in ${engine}`, async () => {
         await inWindow(
@@ -750,14 +752,17 @@ describe.concurrent.skipIf(!asked)(
             await button.waitFor();
             await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
             await button.click();
-            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_in_with_browser").length > 0,
+              "Desktop to be asked to sign in with the browser",
+            );
             expect(named(calls, "sign_in_with_browser")).toEqual([
               { name: "sign_in_with_browser", args: { next: "/channel/c_1" } },
             ]);
             // The window stayed: the hosted sign-in is the browser's, not this window's.
             expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
             expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
-            await expect(button.textContent()).resolves.toBe(
+            await expectSettled(() => button.textContent()).toBe(
               "Sign in or start a free trial",
             );
           },
@@ -771,7 +776,10 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(() => named(calls, "sign_in_with_browser").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_in_with_browser").length > 0,
+              "Desktop to be asked to sign in with the browser",
+            );
             expect(named(calls, "sign_in_with_browser")).toEqual([
               { name: "sign_in_with_browser", args: {} },
             ]);
@@ -810,8 +818,9 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(
+            await waitUntil(
               () => openbot.asked("/api/auth/sign-in/social").length > 0,
+              "the window to ask OpenBot to sign in",
             );
             expect(openbot.asked("/api/auth/sign-in/social")).toHaveLength(1);
           },
@@ -837,11 +846,11 @@ describe.concurrent.skipIf(!asked)(
               )
               .waitFor();
             // Only the sentence: never Desktop's kind, and never the window leaving.
-            await expect(
+            await expectSettled(() =>
               page.getByRole("alert").first().textContent(),
-            ).resolves.not.toContain("sign-in-cancelled");
+            ).not.toContain("sign-in-cancelled");
             expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
-            await expect(button.textContent()).resolves.toBe(
+            await expectSettled(() => button.textContent()).toBe(
               "Sign in or start a free trial",
             );
             await shoot(
@@ -877,6 +886,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "OpenBot ending the window's session",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`a 401 in cookie mode goes to the sign-in screen and never asks Desktop to sign out, in ${engine}`, async () => {
         await inWindow(
@@ -949,7 +959,10 @@ describe.concurrent.skipIf(!asked)(
           { engine, path: "/settings", signedIn: true },
           async (page, openbot, calls) => {
             await page.getByRole("button", { name: "Sign out" }).click();
-            await until(() => named(calls, "sign_out").length > 0);
+            await waitUntil(
+              () => named(calls, "sign_out").length > 0,
+              "Desktop to be asked to sign out",
+            );
             expect(named(calls, "sign_out")).toHaveLength(1);
             expect(openbot.asked("/api/auth/sign-out")).toHaveLength(1);
             // Signed out here first, then Desktop forgets the address.
@@ -975,6 +988,7 @@ const WINDOW_SIGN_IN_START =
 describe.concurrent.skipIf(!asked)(
   "Desktop's sign-in in the person's own browser",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`signed in already, the sign-in screen opens the server's window sign-in as a page, in ${engine}`, async () => {
         await inWindow(
@@ -1006,8 +1020,9 @@ describe.concurrent.skipIf(!asked)(
             await page
               .getByRole("button", { name: "Continue with Google" })
               .click();
-            await until(
+            await waitUntil(
               () => openbot.asked("/api/auth/sign-in/social").length > 0,
+              "the window to ask OpenBot to sign in",
             );
             expect(openbot.asked("/api/auth/sign-in/social")[0]?.body).toEqual(
               expect.objectContaining({
@@ -1038,6 +1053,7 @@ const renewedAndDone = (page: Page) =>
 describe.concurrent.skipIf(!asked)(
   "A hosted sign-in renewal inside Desktop in cookie mode",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       test(`opens in the person's browser, keeps the window, and sends the write once when the window has the focus again, in ${engine}`, async () => {
         await inWindow(
@@ -1080,7 +1096,10 @@ describe.concurrent.skipIf(!asked)(
             await page.getByRole("button", { name: "Save name" }).click();
             await offer(page).waitFor();
             await tryAgain(page).click();
-            await until(() => openbot.writes.length === 2);
+            await waitUntil(
+              () => openbot.writes.length === 2,
+              () => `two writes to OpenBot (so far ${openbot.writes.length})`,
+            );
             await offer(page).waitFor();
             // Not opened in the browser a second time so soon after the first.
             expect(named(calls, "open_in_browser")).toHaveLength(1);

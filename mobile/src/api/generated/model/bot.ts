@@ -68,6 +68,11 @@ export interface Bot {
    * @nullable
    */
   lastConversationAt?: string | null;
+  /**
+   * When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
+   * @nullable
+   */
+  lastTalkedToAt?: string | null;
   /** Whether it runs at the deployment's own managed address, so it needs no callback credential of its own. */
   builtIn: boolean;
   /** Whether it runs on OpenBot's model, so a person can pick the model per conversation. */

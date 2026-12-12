@@ -70,7 +70,7 @@ describe.skipIf(!asked)(
                 .getByRole("alert")
                 .filter({ hasText: UNAVAILABLE })
                 .first()
-                .waitFor({ timeout: 8_000 });
+                .waitFor();
               await shoot(page, "organization-unavailable", name, engine, look);
               await style(page);
               expect({ path, alerts: await alerts(page) }).toEqual({
@@ -101,7 +101,7 @@ describe.skipIf(!asked)(
               .getByRole("alert")
               .filter({ hasText: NOT_FOUND })
               .first()
-              .waitFor({ timeout: 8_000 });
+              .waitFor();
             await style(page);
             const color = await drawnColor(page, NOT_FOUND);
             expect(color.drawn).not.toBeNull();

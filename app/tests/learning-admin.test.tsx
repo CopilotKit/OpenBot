@@ -32,6 +32,7 @@ import {
   LEARNING,
   learningConfigurationBody,
   learningContract,
+  learningSettingsChanged,
   page as listPage,
   personLearning,
   problem,
@@ -93,7 +94,7 @@ test("an administrator excludes a Bot and saves without losing the default or pa
       if (request.path === LEARNING.settings) {
         if (request.method === "PATCH") {
           saved = request.body;
-          settings = { ...settings, ...saved };
+          settings = learningSettingsChanged(settings, request.body ?? {});
           return served(
             learningContract.UpdateLearningSettingsResponse,
             learningConfigurationBody({ settings }),
@@ -117,13 +118,15 @@ test("an administrator excludes a Bot and saves without losing the default or pa
   );
   fireEvent.click(view.getByRole("button", { name: "Save Learning settings" }));
   await waitFor(() =>
-    expect(saved).toEqual({
-      enabled: false,
-      defaultTarget: { containerId: "support" },
-      bots: { bot: null },
-    }),
+    // Only the Bot changed: the switch, the default and every other Bot are left as saved.
+    expect(saved).toEqual({ botChanges: { bot: null } }),
   );
   await view.findByText("Settings saved.");
+  expect(settings).toMatchObject({
+    enabled: false,
+    defaultTarget: { containerId: "support" },
+    bots: { bot: null },
+  });
 });
 
 test("an unavailable settings store shows an error instead of an editable empty configuration", async () => {

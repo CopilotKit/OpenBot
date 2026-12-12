@@ -41,15 +41,63 @@ const prTypes = (wf: Workflow): string[] | undefined => {
   return types ?? ["opened", "synchronize", "reopened"];
 };
 
-const REQUIRED = (
+type Check = {
+  context: string;
+  workflow?: string;
+  job?: string;
+  posted?: string;
+  stops?: boolean;
+};
+const ALL = (
   JSON.parse(
     readFileSync(join(ROOT, ".github/required-checks.json"), "utf8"),
-  ) as { checks: { context: string; workflow: string; job: string }[] }
+  ) as { checks: Check[] }
 ).checks;
+const POSTED = ALL.filter((check) => check.posted !== undefined);
+const REQUIRED = ALL.filter(
+  (check): check is Check & { workflow: string; job: string } =>
+    check.posted === undefined,
+);
+
+describe("a required status posted from outside this repository", () => {
+  /*
+   * `server compatibility` is posted by the server's own CI after it runs its tests against the pull
+   * request merged onto main. On 12 Dec 2026 two pull requests that changed the shared real-clock
+   * guard merged before it had answered, though CONTRIBUTING.md called it required: the ruleset had
+   * never required it, and the next guard change turned every server change red.
+   */
+  test("the server's check is required, as CONTRIBUTING.md says", () => {
+    expect(POSTED.map((check) => check.context)).toContain(
+      "server compatibility",
+    );
+    expect(readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8")).toContain(
+      "`server compatibility` is required on every pull request",
+    );
+  });
+
+  test("each says who posts it, names no workflow or job here, and stops nothing", () => {
+    for (const check of POSTED)
+      expect({
+        context: check.context,
+        posted: (check.posted ?? "").length > 0,
+        workflow: check.workflow,
+        job: check.job,
+        stops: check.stops,
+      }).toEqual({
+        context: check.context,
+        posted: true,
+        workflow: undefined,
+        job: undefined,
+        stops: false,
+      });
+  });
+});
 
 describe("every required check runs on every pull request", () => {
   for (const check of REQUIRED)
     test(`"${check.context}" (${check.workflow}: ${check.job})`, () => {
+      expect(check.workflow).toBeString();
+      expect(check.job).toBeString();
       const wf = workflow(check.workflow);
       const job = wf.jobs[check.job];
       expect(job?.name).toBe(check.context);

@@ -9,10 +9,17 @@ import {
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import {
+  atTestEnd,
+  endWaitsAfterAll,
+  waitUntil,
+} from "../../tests/support/wait-until";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -212,19 +219,23 @@ async function open(
   return { page, errors };
 }
 
-/** Waits for `read` to say `want`, and fails saying what it said last. */
+/**
+ * Waits for `read` to say `want`, and says what it said last if the test's limit ends the wait.
+ * `want` may be empty or null, so the wait is for the match, not for what `read` says.
+ */
 async function until(
   read: () => Promise<unknown>,
   want: unknown,
-  timeout: number,
+  what: string,
 ) {
-  const end = Date.now() + timeout;
-  let seen = await read();
-  while (seen !== want && Date.now() < end) {
-    await new Promise((done) => setTimeout(done, 50));
-    seen = await read();
-  }
-  expect(seen).toBe(want);
+  let seen: unknown;
+  await waitUntil(
+    async () => {
+      seen = await read();
+      return seen === want;
+    },
+    () => `${what} (it said ${JSON.stringify(seen)} last)`,
+  );
 }
 
 function settle(page: Page) {
@@ -362,6 +373,7 @@ function textContrasts(page: Page) {
 }
 
 describe.concurrent.skipIf(!asked)("a person's theme stays readable", () => {
+  endWaitsAfterAll();
   for (const theme of THEMES)
     test(`a cream deck and dashboard read in ${theme}: every text at WCAG AA on what it sits on`, async () => {
       const { page, errors } = await open(
@@ -464,6 +476,7 @@ describe.concurrent.skipIf(!asked)("a person's theme stays readable", () => {
 describe.concurrent.skipIf(!asked)(
   "each kind draws, in light and dark, narrow and wide",
   () => {
+    endWaitsAfterAll();
     for (const kind of Object.keys(READY))
       for (const theme of THEMES)
         for (const width of WIDTHS)
@@ -486,6 +499,7 @@ describe.concurrent.skipIf(!asked)(
 );
 
 describe.concurrent.skipIf(!asked)("slides", () => {
+  endWaitsAfterAll();
   test("arrow keys, the rail and Present move through the deck; notes follow", async () => {
     const { page, errors } = await open(
       "slides",
@@ -500,26 +514,24 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowRight");
       await deck.getByText("3 / 12").waitFor();
-      expect(
-        await page
-          .locator('[data-slot="slide"][data-layout="big-number"]')
-          .count(),
+      await expectSettled(() =>
+        page.locator('[data-slot="slide"][data-layout="big-number"]').count(),
       ).toBeGreaterThan(0);
-      expect(
-        await deck.locator('[data-slot="slide-notes"]').innerText(),
+      await expectSettled(() =>
+        deck.locator('[data-slot="slide-notes"]').innerText(),
       ).toContain("ARR is up 14%");
 
       // A thumbnail opens its slide.
       await page.getByRole("button", { name: "Slide 7", exact: true }).click();
       await deck.getByText("7 / 12").waitFor();
-      expect(
-        await deck.locator('section[aria-roledescription="slide"]').innerText(),
+      await expectSettled(() =>
+        deck.locator('section[aria-roledescription="slide"]').innerText(),
       ).toContain("Largest open deals");
 
       // The stage keeps 16:9.
-      const stage = await deck
-        .locator('section[aria-roledescription="slide"]')
-        .boundingBox();
+      const stage = await steadyBox(
+        deck.locator('section[aria-roledescription="slide"]'),
+      );
       expect(
         stage && Math.abs(stage.width / stage.height - 16 / 9),
       ).toBeLessThan(0.02);
@@ -529,7 +541,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       const presenting = page.locator('[data-slot="slides-presenting"]');
       await presenting.waitFor();
       await settle(page);
-      const box = await presenting.boundingBox();
+      const box = await steadyBox(presenting);
       expect(box?.width).toBe(1200);
       expect(box?.height).toBe(900);
       await page.keyboard.press("ArrowRight");
@@ -539,7 +551,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       await page.keyboard.press("ArrowLeft");
       await presenting.getByText("11 / 12").waitFor();
       await page.keyboard.press("n");
-      expect(await presenting.innerText()).toContain(
+      await expectSettled(() => presenting.innerText()).toContain(
         "Be direct about these two",
       );
       await shoot(page, "kinds-slides-presenting-light-1200");
@@ -572,54 +584,56 @@ describe.concurrent.skipIf(!asked)("slides", () => {
             (document.fullscreenElement as HTMLElement | null)?.dataset.slot ??
             null,
         );
-      try {
-        const deck = page.locator('[data-kind="slides"][data-mode="view"]');
-        await deck.getByRole("button", { name: "Present" }).click();
-        const presenting = page.getByRole("dialog", { name: "Presenting" });
-        await presenting.waitFor();
-        await until(filling, "slides-presenting", 5_000);
-        // The slide keeps 16:9 inside the screen, bars where the shapes differ.
-        const slide = await presenting
-          .locator('[data-slot="slides-presenting-slide"] [data-slot="slide"]')
-          .boundingBox();
-        expect(
-          slide && Math.abs(slide.width / slide.height - 16 / 9),
-        ).toBeLessThan(0.02);
-        await settle(page);
-        await shoot(page, `kinds-slides-present-fullscreen-${engine}`);
-        // A click on the slide goes on to the next one.
-        await presenting
-          .locator('[data-slot="slides-presenting-slide"]')
-          .click();
-        await presenting.getByText("2 / 12").waitFor();
-        // The pointer rests: the cursor and the presenter's bar step aside; a move brings them back.
-        const idle = () => presenting.getAttribute("data-idle");
-        await until(idle, "", 6_000);
-        await page.mouse.move(400, 300);
-        await page.mouse.move(420, 320);
-        await until(idle, null, 2_000);
-        // Leaving full screen the browser's way (Escape, the browser's own control) ends presenting.
-        await page.evaluate(() =>
-          Document.prototype.exitFullscreen.call(document),
-        );
-        await presenting.waitFor({ state: "detached" });
-        expect(await filling()).toBe(null);
-        await deck.getByText("2 / 12").waitFor();
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
+      // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+      atTestEnd(() => page.close());
+      const deck = page.locator('[data-kind="slides"][data-mode="view"]');
+      await deck.getByRole("button", { name: "Present" }).click();
+      const presenting = page.getByRole("dialog", { name: "Presenting" });
+      await presenting.waitFor();
+      await until(
+        filling,
+        "slides-presenting",
+        "the presented deck to fill the screen",
+      );
+      // The slide keeps 16:9 inside the screen, bars where the shapes differ.
+      const slide = await steadyBox(
+        presenting.locator(
+          '[data-slot="slides-presenting-slide"] [data-slot="slide"]',
+        ),
+      );
+      expect(
+        slide && Math.abs(slide.width / slide.height - 16 / 9),
+      ).toBeLessThan(0.02);
+      await settle(page);
+      await shoot(page, `kinds-slides-present-fullscreen-${engine}`);
+      // A click on the slide goes on to the next one.
+      await presenting.locator('[data-slot="slides-presenting-slide"]').click();
+      await presenting.getByText("2 / 12").waitFor();
+      // The pointer rests: the cursor and the presenter's bar step aside; a move brings them back.
+      const idle = () => presenting.getAttribute("data-idle");
+      await until(idle, "", "the presenter's bar to step aside while idle");
+      await page.mouse.move(400, 300);
+      await page.mouse.move(420, 320);
+      await until(idle, null, "a move to bring the presenter's bar back");
+      // Leaving full screen the browser's way (Escape, the browser's own control) ends presenting.
+      await page.evaluate(() =>
+        Document.prototype.exitFullscreen.call(document),
+      );
+      await presenting.waitFor({ state: "detached" });
+      expect(await filling()).toBe(null);
+      await deck.getByText("2 / 12").waitFor();
+      expect(errors).toEqual([]);
     }, 60_000);
 
   test("narrow: the rail runs under the slide and the slide fits the panel", async () => {
     const { page } = await open("slides", "dark", 390, READY.slides as string);
     try {
-      const rail = await page
-        .locator('[data-slot="slide-thumbnails"]')
-        .boundingBox();
-      const stage = await page
-        .locator('section[aria-roledescription="slide"]')
-        .boundingBox();
+      const rail = await steadyBox(
+        page.locator('[data-slot="slide-thumbnails"]'),
+      );
+      const stage = await steadyBox(
+        page.locator('section[aria-roledescription="slide"]'),
+      );
       expect(rail && stage && rail.y).toBeGreaterThan(
         (stage?.y ?? 0) + (stage?.height ?? 0),
       );
@@ -700,6 +714,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
 });
 
 describe.concurrent.skipIf(!asked)("dashboard", () => {
+  endWaitsAfterAll();
   test("a filter narrows every widget and Clear filters brings them back", async () => {
     const { page, errors } = await open(
       "dashboard",
@@ -709,15 +724,13 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
     );
     try {
       const total = page.locator('[data-widget-id="total_bookings"]');
-      expect(await total.innerText()).toContain("$4,750,000");
+      await expectSettled(() => total.innerText()).toContain("$4,750,000");
       await page.getByRole("combobox", { name: "Region" }).click();
       await page.getByRole("option", { name: "EMEA" }).click();
       await page.keyboard.press("Escape");
-      await expect(
-        total.getByText("$1,715,000").waitFor(),
-      ).resolves.toBeUndefined();
+      expect(await total.getByText("$1,715,000").waitFor()).toBeUndefined();
       const table = page.locator('[data-widget-id="reps_table"]');
-      expect(await table.innerText()).not.toContain("Sam Rivera");
+      await expectSettled(() => table.innerText()).not.toContain("Sam Rivera");
       await shoot(page, "kinds-dashboard-filtered-light-1200");
       await page.getByRole("button", { name: "Clear filters" }).click();
       await total.getByText("$4,750,000").waitFor();
@@ -735,15 +748,13 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
       READY.dashboard as string,
     );
     try {
-      const first = await page
-        .locator('[data-widget-id="total_bookings"]')
-        .boundingBox();
-      const second = await page
-        .locator('[data-widget-id="june_bookings"]')
-        .boundingBox();
-      const chart = await page
-        .locator('[data-widget-id="trend"]')
-        .boundingBox();
+      const first = await steadyBox(
+        page.locator('[data-widget-id="total_bookings"]'),
+      );
+      const second = await steadyBox(
+        page.locator('[data-widget-id="june_bookings"]'),
+      );
+      const chart = await steadyBox(page.locator('[data-widget-id="trend"]'));
       expect(first?.y).toBe(second?.y);
       expect(chart && first && chart.width).toBeGreaterThan(
         (first?.width ?? 0) * 1.8,
@@ -784,6 +795,7 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
 });
 
 describe.concurrent.skipIf(!asked)("sheet", () => {
+  endWaitsAfterAll();
   test("tabs, sorting, the formula bar and a header that stays put", async () => {
     const { page, errors } = await open(
       "sheet",
@@ -801,22 +813,24 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
         .first()
         .locator("td")
         .first();
-      expect(await firstAccount.innerText()).toBe("Contoso Retail");
+      await expectSettled(() => firstAccount.innerText()).toBe(
+        "Contoso Retail",
+      );
       // A formula shows in the bar.
       await grid.locator("tbody tr").first().locator("td").nth(5).click();
-      expect(
-        await page.locator('[data-slot="formula-bar"]').innerText(),
+      await expectSettled(() =>
+        page.locator('[data-slot="formula-bar"]').innerText(),
       ).toContain("=D2*E2");
       // Another tab.
       await page.getByRole("tab", { name: "Forecast" }).click();
       await grid.getByText("December").waitFor();
       // The tab shown is the tab marked chosen (it stayed on Pipeline while Forecast showed).
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("tab", { name: "Forecast" })
           .getAttribute("aria-selected"),
       ).toBe("true");
-      expect(await grid.innerText()).toContain("$3,450,000");
+      await expectSettled(() => grid.innerText()).toContain("$3,450,000");
       await shoot(page, "kinds-sheet-forecast-light-1200");
       expect(errors).toEqual([]);
     } finally {
@@ -829,12 +843,12 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
     try {
       const grid = page.locator('[data-slot="sheet-grid"]');
       const account = grid.locator("tbody tr").first().locator("td").first();
-      const before = await account.boundingBox();
+      const before = await steadyBox(account);
       await grid.evaluate((element) => {
         element.scrollLeft = 400;
       });
       await settle(page);
-      const after = await account.boundingBox();
+      const after = await steadyBox(account);
       expect(after?.x).toBe(before?.x);
       await shoot(page, "kinds-sheet-scrolled-dark-390");
     } finally {
@@ -844,6 +858,7 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
 });
 
 describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
+  endWaitsAfterAll();
   test("Mermaid draws in OpenBot's colours and draws again in dark", async () => {
     const colours: string[] = [];
     for (const theme of THEMES) {
@@ -884,14 +899,16 @@ describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
     );
     try {
       const article = page.locator('[data-kind="document"]');
-      expect(
-        await article
+      await expectSettled(() =>
+        article
           .locator('[data-slot="artifact-chart"][data-chart="bar"]')
           .count(),
       ).toBe(1);
-      expect(await article.innerText()).toContain("Bookings by region");
-      expect(await article.innerText()).toContain("$3,450,000");
-      expect(await article.innerText()).toContain("deals.reduce");
+      await expectSettled(() => article.innerText()).toContain(
+        "Bookings by region",
+      );
+      await expectSettled(() => article.innerText()).toContain("$3,450,000");
+      await expectSettled(() => article.innerText()).toContain("deals.reduce");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -941,6 +958,7 @@ describe.concurrent.skipIf(!asked)("diagrams and documents", () => {
 describe.concurrent.skipIf(!asked || !shots)(
   "side by side with the app's own cards",
   () => {
+    endWaitsAfterAll();
     for (const theme of THEMES)
       for (const kind of ["dashboard", "document", "slides", "sheet"])
         test(`${kind}, ${theme}`, async () => {
