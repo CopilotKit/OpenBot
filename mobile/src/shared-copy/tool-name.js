@@ -9800,6 +9800,13 @@ var CURRENT_ZONE_NAMES = (() => {
     for (const name of all)
       names.set(name, current);
   }
+  for (const [old, current] of [
+    ["EST5EDT", "America/New_York"],
+    ["CST6CDT", "America/Chicago"],
+    ["MST7MDT", "America/Denver"],
+    ["PST8PDT", "America/Los_Angeles"]
+  ])
+    names.set(old, current);
   return names;
 })();
 function currentZoneName(zone) {
@@ -9815,7 +9822,10 @@ function personTimeZone(value) {
   if (zone.length === 0 || zone.length > MAX_TIME_ZONE_LENGTH || !IANA_TIME_ZONE_NAME.test(zone))
     return;
   const known = intlZone(zone);
-  return known === undefined ? undefined : currentZoneName(known);
+  if (known !== undefined)
+    return currentZoneName(known);
+  const current = CURRENT_ZONE_NAMES.get(zone);
+  return current !== undefined && intlZone(current) !== undefined ? currentZoneName(current) : undefined;
 }
 function offsetAt(zone, at) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -10065,9 +10075,27 @@ var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
+  if (!card)
+    return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+function withoutNoteField(text) {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{"))
+    return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return;
+  const { [NOTE_FIELD]: note, ...answer } = parsed;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();

@@ -11,8 +11,9 @@
  *   the server);
  * - after a result that speaks of a card the app the Bot ran for doesn't draw (Slack, Teams, any
  *   AG-UI app that declared none): "No card is shown to the person for this. …"
- *   (`UNSEEN_CARD_OPENING`, the server). The conversation is still drawn here with its cards, and a
- *   card reads its result without it.
+ *   (`UNSEEN_CARD_OPENING`, the server), or, on an answer that is a JSON object, the same words as
+ *   its `openbot_note` field. The conversation is still drawn here with its cards, and a card reads
+ *   its result without it.
  *
  * They are the harness talking to the model, as a system reminder is in Claude Code; they are not the
  * tool's answer. FOUND IN THE PRODUCT (2026-12-09): a Bot asked `how_do_i` the same question again,
@@ -42,13 +43,44 @@ const STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 const UNSEEN_CARD_NOTE =
   /\s*No card is shown to the person for this\.[^\n]*\s*$/;
 
+/** The field the server gives the card's note in an answer that is a JSON object (`withNote`). */
+const NOTE_FIELD = "openbot_note";
+
 /**
  * The text without its notes. The card's note is the tool's own text, so it is only ever inside an
  * encoding, never after one: read on encoded text, its pattern would run on through the closing quote.
  */
 function withoutNotes(text: string, card = true): string {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
-  return card ? outer.replace(UNSEEN_CARD_NOTE, "") : outer;
+  if (!card) return outer;
+  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+}
+
+/**
+ * A JSON object's answer without the card's note, which the server gives it as a field of its own,
+ * or undefined when the text is not a JSON object. An object's text is never read by the note's
+ * line pattern: the note is its last field, and the pattern ran on through the closing quote and
+ * brace, so the answer was no longer JSON.
+ *
+ * FOUND IN THE FUSED CANDIDATE (12 Dec 2026): six of a Bot's eight subtasks drew "Ended", with no
+ * step count. Each answer was the subtask's JSON with `openbot_note` last; cut there, no reader
+ * could read it, so its row read as an answer nothing here knows.
+ */
+function withoutNoteField(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return undefined;
+  const { [NOTE_FIELD]: note, ...answer } = parsed as Record<string, unknown>;
+  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING)
+    ? JSON.stringify(answer)
+    : text;
 }
 
 /** The string a JSON-encoded string holds, or undefined when the text is not one. */

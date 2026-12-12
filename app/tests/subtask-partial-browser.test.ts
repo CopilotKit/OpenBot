@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { subagentThreadId } from "@openbot/shared/subagent";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -8,11 +9,13 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
- * A SUBTASK OPENBOT STOPPED AT ITS LIMIT, IN A REAL BROWSER, CLOSED AND OPENED, IN LIGHT AND DARK.
+ * EVERY WAY A SUBTASK CAN END, IN A REAL BROWSER, CLOSED AND OPENED, IN LIGHT AND DARK.
  *
- * Subagents work within a budget, and one that reaches it hands back what it found, marked partial;
- * its line says "Stopped at its limit", which limit, and its model steps, and a finished one's says
- * only its steps.
+ * Each row says how it ended and its model steps: one OpenBot stopped at its limit names the limit,
+ * one that finished says Done, one that failed, was handed back, stopped, cut off or ended any other
+ * way says so beside its count, and only the two that never ran (Not started, Blocked) have none.
+ * A result that names no model steps (one stored before every ending carried them, or one the
+ * runtime answered for a stopped turn) is counted in the subtask's own thread, served here.
  * The conversation is bundled from subtask-partial.fixture.tsx with the app's own stylesheet:
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/subtask-partial-browser.test.ts
@@ -32,7 +35,64 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 )[];
 
 const APP = join(import.meta.dir, "..");
-const ORIGIN = "http://openbot.test";
+/*
+ * Served over https, as OpenBot is: a subtask's thread id is derived with `crypto.subtle`, which a
+ * browser offers only to a secure page, so over http no row could find its thread to count its steps.
+ */
+const ORIGIN = "https://openbot.test";
+
+/** The fixture's conversation, and the subtask in it that never started (no thread). */
+const PARENT_THREAD = "0193c2a1-5b7e-8f00-9a11-2b3c4d5e6f00";
+const NOT_STARTED = "part-7";
+
+/** Each row's status by the start of what it was asked: how it ended and its model steps. */
+const STATUSES: Record<string, string> = {
+  "Closed-lost deals June": "Stopped at its limit: tool calls · 12 steps",
+  "Closed-lost deals September": "Done · 4 steps",
+  "Say which quarter": "Answered directly",
+  "Read the Fabrikam": "Didn't finish · 7 steps",
+  "Email the Contoso": "Handed back · 2 steps",
+  "Read the Tailspin": "Stopped · 3 steps",
+  "Read the Wingtip": "Not started",
+  "Read the Northwind": "Interrupted · 3 steps",
+  "Read the Adventure": "Blocked",
+  // Stored before every ending named its model steps: its thread's three, not its nine calls.
+  "Closed-lost deals in May": "Done · 3 steps",
+  "Ask Field Desk": "Field Desk · Done · 5 steps",
+  // The fused candidate's "Ended" rows: an answer with the card's note as its own field.
+  "Closed-lost deals in December": "Stopped at its limit · 6 steps",
+  "Summarise the loss": "Ended · 3 steps",
+};
+
+/** A subtask's own thread as the store serves it: three model steps, each a call and its answer. */
+const THREAD = {
+  messages: [
+    { id: "t-ask", role: "user", content: "Read the deal." },
+    ...[1, 2, 3].flatMap((step) => [
+      {
+        id: `t-call-${step}`,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: `t-${step}`,
+            type: "function",
+            function: { name: "mcp__hubspot__get_deal", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        id: `t-result-${step}`,
+        role: "tool",
+        toolCallId: `t-${step}`,
+        content: '{"ok":true}',
+      },
+    ]),
+    { id: "t-said", role: "assistant", content: "Read it." },
+  ],
+};
+
+let notStartedThread = "";
 const SIZES = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -115,6 +175,8 @@ async function open(
   const page = await browser.newPage({
     viewport: size,
     reducedMotion: "reduce",
+    // Every request is answered here; nothing reaches a server with a certificate to check.
+    ignoreHTTPSErrors: true,
   });
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -126,7 +188,10 @@ async function open(
       });
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    // A subtask's own thread, read when its row opens: none here, as a thread not kept.
+    // A subtask's own thread: three model steps, except the one that never started, which has none.
+    const read = /^\/api\/copilotkit\/threads\/([^/]+)\/messages$/.exec(path);
+    if (read && decodeURIComponent(read[1] ?? "") !== notStartedThread)
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(THREAD) });
     return route.fulfill({ status: 404, body: "{}" });
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
@@ -148,6 +213,7 @@ async function openWork(page: Page): Promise<void> {
 
 beforeAll(async () => {
   if (!asked) return;
+  notStartedThread = await subagentThreadId(PARENT_THREAD, NOT_STARTED);
   script = await bundle();
   const playwright = await import("playwright-core");
   for (const engine of engines)
@@ -162,8 +228,12 @@ beforeAll(async () => {
   const page = await open(first, "light", SIZES[0]);
   try {
     await openWork(page);
-    for (const summary of await page.locator("li details summary").all())
+    // Every row opened, so the stylesheet holds what an opened row draws too.
+    for (const summary of await page
+      .locator('ol[aria-label="Subtasks"] > li > details > summary')
+      .all())
       await summary.click();
+    await still(page);
     css = await stylesheet(
       await page.evaluate(() => [
         ...new Set(
@@ -182,37 +252,48 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-describe.if(asked)("a subtask stopped at its limit, in a real browser", () => {
+/**
+ * Each subtask row's status, the last part of its line, by the first words of what it was asked
+ * (the keys of {@link STATUSES}, passed in: this runs in the page).
+ */
+function statusesOf(starts: string[]): Record<string, string> {
+  const read: Record<string, string> = {};
+  for (const summary of document.querySelectorAll("li > details > summary")) {
+    const line = summary.lastElementChild;
+    const asked = line?.children[2]?.textContent ?? "";
+    const start = starts.find((words) => asked.startsWith(words));
+    if (start)
+      read[start] = line?.lastElementChild?.textContent?.trim() ?? "";
+  }
+  return read;
+}
+
+describe.if(asked)("every way a subtask can end, in a real browser", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const size of SIZES)
-        test(`${engine}, ${theme}, ${size.width}px: the stopped subtask says so on its line, the finished one does not, closed and opened`, async () => {
+        test(`${engine}, ${theme}, ${size.width}px: each row says how it ended and its model steps, closed and opened`, async () => {
           const browser = browsers.get(engine);
           if (!browser) throw new Error(`no ${engine}`);
           const page = await open(browser, theme, size);
           try {
             await openWork(page);
-            const lines = page.locator("li details > summary");
-            const stopped = lines.filter({ hasText: "Stopped at its limit" });
-            const finished = lines.filter({ hasText: "6 steps" });
-            const stoppedCount = await stopped.count();
-            const stoppedSays = await stopped.innerText();
-            const finishedCount = await finished.count();
-            const finishedSays = await finished.innerText();
-            expect(stoppedCount).toBe(1);
-            // The limit it reached, and its model steps: not its 50 tool calls.
-            expect(stoppedSays).toContain(
-              "Stopped at its limit: tool calls · 12 steps",
-            );
-            expect(finishedCount).toBe(1);
-            expect(finishedSays).not.toContain("Stopped at its limit");
-            // The line never runs past the window.
-            const box = await stopped.boundingBox();
-            if (!box)
-              throw new Error("the stopped subtask's line is not drawn");
-            expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+            // Rows whose result names no model steps count them once their thread is read.
+            const starts = Object.keys(STATUSES);
+            const sorted = (read: Record<string, string>) =>
+              JSON.stringify(Object.entries(read).sort());
+            for (
+              let tries = 0;
+              tries < 40 &&
+              sorted(await page.evaluate(statusesOf, starts)) !==
+                sorted(STATUSES);
+              tries++
+            )
+              await page.waitForTimeout(250);
+            // Saved before anything is compared, so a miss can be looked at.
             if (shots) {
               mkdirSync(shots, { recursive: true });
+              await still(page);
               await page.screenshot({
                 path: join(
                   shots,
@@ -221,6 +302,20 @@ describe.if(asked)("a subtask stopped at its limit, in a real browser", () => {
                 fullPage: true,
               });
             }
+            const statuses = await page.evaluate(statusesOf, starts);
+            expect(statuses).toEqual(STATUSES);
+            // No line runs past the window.
+            const widest = await page.evaluate(() =>
+              Math.max(
+                ...[
+                  ...document.querySelectorAll("li > details > summary"),
+                ].map((summary) => summary.getBoundingClientRect().right),
+              ),
+            );
+            expect(widest).toBeLessThanOrEqual(size.width);
+            const stopped = page
+              .locator("li details > summary")
+              .filter({ hasText: "Stopped at its limit: tool calls" });
             await stopped.click();
             await page.locator("li details[open]").first().waitFor();
             await still(page);

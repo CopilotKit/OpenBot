@@ -9,6 +9,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { readSubagentResult } from "@openbot/shared/subagent";
+import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -112,15 +114,46 @@ const has = (notes: Notes, note: Exclude<Notes, "both">) =>
   notes === note || notes === "both";
 
 /**
- * An answer with notes put on it the way the server puts them: the read answered again above it,
- * the card's note after it (by the tool's own door), and the run guard's after that.
+ * The card's note on an answer exactly as the server's `withNote` puts it (agents/drawn-cards.ts): a
+ * JSON object gets it as its own last field, `openbot_note`; an answer opening with OpenBot's outcome
+ * line ("Ran: …") at the end of that line; anything else after a blank line.
+ *
+ * FOUND IN THE FUSED CANDIDATE (12 Dec 2026): this table only ever put the note after a blank line,
+ * so the field the server really writes on an object went untested, and every object answer it
+ * reached (six subtasks in one turn) lost its closing quote and brace to the line pattern.
+ */
+function withCardNote(answer: string): string {
+  const trimmed = answer.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        return JSON.stringify({ ...parsed, openbot_note: UNSEEN_CARD });
+    } catch {}
+  }
+  if (/^(?:Ran|Partly ran|Already done): /.test(answer)) {
+    const end = answer.indexOf("\n");
+    return end < 0
+      ? `${answer} ${UNSEEN_CARD}`
+      : `${answer.slice(0, end)} ${UNSEEN_CARD}${answer.slice(end)}`;
+  }
+  return `${answer}\n\n${UNSEEN_CARD}`;
+}
+
+/** Whether the card's note goes inside the answer's own text rather than after it. */
+const noteInside = (answer: string) =>
+  withCardNote(answer) !== `${answer}\n\n${UNSEEN_CARD}`;
+
+/**
+ * An answer with notes put on it the way the server puts them: the card's note by the tool's own
+ * door ({@link withCardNote}), the read answered again above it, and the run guard's after that.
  */
 function noted(answer: string, notes: Notes): string {
+  const card = has(notes, "card") ? withCardNote(answer) : answer;
   const fetched = has(notes, "fetched")
-    ? `${ALREADY_FETCHED}\n\n${answer}`
-    : answer;
-  const card = has(notes, "card") ? `${fetched}\n\n${UNSEEN_CARD}` : fetched;
-  return has(notes, "steer") ? `${card}\n\n${STEER}` : card;
+    ? `${ALREADY_FETCHED}\n\n${card}`
+    : card;
+  return has(notes, "steer") ? `${fetched}\n\n${STEER}` : fetched;
 }
 
 /**
@@ -158,8 +191,13 @@ const ENCODINGS: {
     clean: (a) => [{ type: "text", text: a }],
     noted: (a, n) => [
       ...(has(n, "fetched") ? [{ type: "text", text: ALREADY_FETCHED }] : []),
-      { type: "text", text: a },
-      ...(has(n, "card") ? [{ type: "text", text: UNSEEN_CARD }] : []),
+      {
+        type: "text",
+        text: has(n, "card") && noteInside(a) ? withCardNote(a) : a,
+      },
+      ...(has(n, "card") && !noteInside(a)
+        ? [{ type: "text", text: UNSEEN_CARD }]
+        : []),
       ...(has(n, "steer") ? [{ type: "text", text: STEER }] : []),
     ],
   },
@@ -652,6 +690,27 @@ const READERS: {
     }),
     read: savedMemoryOf,
     done: (value) => value !== undefined,
+  },
+  {
+    // A subtask's row reads how it ended and its counts from its JSON answer (`subtaskStepDetails`).
+    name: "a subtask's row",
+    tool: "run_subagent",
+    answer: JSON.stringify({
+      answer: "Found three deals with no close date.",
+      threadId: "0b6f3d2e-1c2a-8d4e-9f00-112233445566",
+      steps: 12,
+      modelSteps: 5,
+      partial: true,
+      limit: "steps",
+      next: "This answer is partial.",
+    }),
+    read: (result) =>
+      result === undefined
+        ? undefined
+        : { ending: subtaskEnding(result), result: readSubagentResult(result) },
+    done: (value) =>
+      (value as { ending: { kind: string } }).ending.kind === "finished",
+    object: true,
   },
   {
     name: "a drawn component",

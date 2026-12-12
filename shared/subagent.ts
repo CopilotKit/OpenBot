@@ -50,6 +50,10 @@ export type SubagentLimit = (typeof SUBAGENT_LIMITS)[number];
  * `steps` is how many tools it called. A subagent that called none hands back no count: a finished
  * one says it answered directly (`worked`), so the Bot never reports "0 steps" for work that was
  * done. A result from before that still says `steps: 0`, and is read the same way.
+ *
+ * `modelSteps` is how many of its model steps called tools, on every result however it ended: what
+ * its step limit counts, and the count its line shows. Absent in a result from before it was given
+ * on every ending, where its line counts the steps in its thread instead.
  */
 export type SubagentResult =
   /** It finished: its answer, and where its steps are. */
@@ -82,10 +86,6 @@ export type SubagentResult =
        * it stopped for repeating itself, and in a result from before the limit was named.
        */
       limit?: SubagentLimit;
-      /**
-       * With a partial answer, its model steps that called tools: what its step limit counts.
-       * `steps` counts its tool calls, which a step can make several of at once.
-       */
       modelSteps?: number;
       /** For the model, with a partial answer: what it may do with the rest. */
       next?: string;
@@ -107,6 +107,7 @@ export type SubagentResult =
       next: string;
       threadId: string;
       steps?: number;
+      modelSteps?: number;
       bot?: string;
     }
   /** It ran and did not finish. */
@@ -114,6 +115,7 @@ export type SubagentResult =
       error: string;
       threadId: string;
       steps?: number;
+      modelSteps?: number;
       model?: string;
       bot?: string;
     };
