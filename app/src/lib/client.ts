@@ -21,6 +21,10 @@ import {
   DATA_CHANGED,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
+import {
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "@openbot/shared/person-time-zone";
 import pLimit from "p-limit";
 import {
   keepPendingWrite,
@@ -89,14 +93,17 @@ export function withClientName(
 ): Record<string, string>;
 export function withClientName(headers?: HeadersInit): HeadersInit;
 export function withClientName(headers?: HeadersInit): HeadersInit {
+  const zone = sentTimeZone();
   const own = new Set([
     CLIENT_HEADER.toLowerCase(),
     CAPABILITIES_HEADER.toLowerCase(),
+    TIME_ZONE_HEADER.toLowerCase(),
   ]);
   if (headers instanceof Headers) {
     const named = new Headers(headers);
     named.set(CLIENT_HEADER, CLIENT_NAME);
     named.set(CAPABILITIES_HEADER, CAPABILITIES);
+    if (zone) named.set(TIME_ZONE_HEADER, zone);
     return named;
   }
   if (Array.isArray(headers)) {
@@ -104,6 +111,7 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
       ...headers.filter(([name]) => !own.has(name.toLowerCase())),
       [CLIENT_HEADER, CLIENT_NAME],
       [CAPABILITIES_HEADER, CAPABILITIES],
+      ...(zone ? [[TIME_ZONE_HEADER, zone] as [string, string]] : []),
     ];
   }
   const named: Record<string, string> = {};
@@ -112,7 +120,19 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
   }
   named[CLIENT_HEADER] = CLIENT_NAME;
   named[CAPABILITIES_HEADER] = CAPABILITIES;
+  if (zone) named[TIME_ZONE_HEADER] = zone;
   return named;
+}
+
+/**
+ * The device's zone, named on every request this app sends its own OpenBot (`TIME_ZONE_HEADER`), so
+ * the person's zone is kept from whatever screen they open first, not only from a chat; their
+ * morning brief waits for it. Not when embedded: the page then talks to an OpenBot on another origin,
+ * which may be older and would refuse a header its CORS doesn't list. An embedded person's zone comes
+ * with their chat's runs, as before.
+ */
+function sentTimeZone(): string | undefined {
+  return embedConfig() ? undefined : deviceTimeZone();
 }
 
 export type ClientOptions = {

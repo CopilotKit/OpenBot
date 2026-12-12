@@ -219,6 +219,7 @@ import {
   StarIcon,
   StopCircleIcon,
   StopIcon,
+  Sun03Icon,
   SunMoonIcon,
   TableIcon,
   Tag01Icon,
@@ -301,6 +302,7 @@ export function defineIcon(
   glyph: IconSvgElement,
   { filled = false }: { filled?: boolean } = {},
 ): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load, like lucide's createLucideIcon; never during a render.
   const Component = forwardRef<SVGSVGElement, IconProps>(
     ({ className, stroke, ...props }, ref) => (
       <HugeiconsIcon
@@ -650,6 +652,8 @@ export const IconSquareCheck = defineIcon(
 export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconStar = defineIcon("star", StarIcon);
 export const IconSubtask = defineIcon("subtask", HierarchySquare02Icon);
+/** The morning brief: its card in the Chief of Staff's conversation and its settings row. */
+export const IconSun = defineIcon("sun", Sun03Icon);
 export const IconSunMoon = defineIcon("sun-moon", SunMoonIcon);
 export const IconTable = defineIcon("table", TableIcon);
 export const IconTag = defineIcon("tag", Tag01Icon);

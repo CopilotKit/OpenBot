@@ -45,6 +45,10 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  OFF_FOR_ALL_LABEL,
+  type ProactivityOff,
+} from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -65,6 +69,7 @@ import {
   ON_CHIEF_OF_STAFF_SCHEDULE,
 } from "@/lib/routines/merged";
 import { useUserPreferences } from "@/lib/settings/message-list";
+import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
 
@@ -159,8 +164,7 @@ export function useCheckInsBlocked(): string | null {
   return blockedLabel(useProactivityOff());
 }
 
-/** Who turned proactivity off for a person: their admin, or they themselves; null while it is on. */
-export type ProactivityOff = "admin" | "self" | null;
+export type { ProactivityOff };
 
 /**
  * Who turned proactivity off for this person, whatever each Bot's own setting says, or null while it
@@ -176,9 +180,7 @@ export function useProactivityOff(): ProactivityOff {
 
 /** What a proactive check's row says in place of when it runs next, while proactivity is off. */
 export function blockedLabel(off: ProactivityOff): string | null {
-  if (off === "admin") return "Turned off by your admin";
-  if (off === "self") return "Off for all your Bots";
-  return null;
+  return off ? OFF_FOR_ALL_LABEL[off] : null;
 }
 
 /**
@@ -477,6 +479,8 @@ export function checkInStatus(
 ) {
   if (!setting.enabled) return "Off";
   if (blocked) return blocked;
+  // Paused at its limit, it waits on the person's answer on the Tasks list: not a check under way.
+  if (lookWaitsOnYou(setting.lastRun)) return "Waiting for you";
   if (setting.lastStatus === "running") return "Checking now";
   return Date.parse(setting.nextRunAt) <= Date.now()
     ? "Next check due"
@@ -501,6 +505,9 @@ export function lastCheckInLine(run: LastCheckIn | null | undefined) {
    */
   if (checkStopped(run))
     return run.why ? `Stopped ${when}. ${run.why}` : `Stopped ${when}.`;
+  // Paused at its limit: its outcome reads running, and it waits on the person's answer.
+  if (lookWaitsOnYou(run))
+    return `Started ${when}. Paused at its limit, waiting for you in Tasks.`;
   switch (run.outcome) {
     case "running":
       return `Started ${when}.`;

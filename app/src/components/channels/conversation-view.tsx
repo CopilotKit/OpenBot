@@ -11,6 +11,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type NewerMessages,
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
@@ -41,6 +42,7 @@ import {
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
   canHandToBot,
   handToBot,
@@ -78,6 +80,7 @@ export function ConversationView({
   attachmentLimits,
   disabled = false,
   onSendHeld,
+  onAddressedChange,
   pending = false,
   autoFocus = false,
   stopped,
@@ -98,6 +101,7 @@ export function ConversationView({
   readOnly = false,
   kept = false,
   older,
+  newer,
   intro,
   starterSuggestions,
   onSubmit,
@@ -144,6 +148,8 @@ export function ConversationView({
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  /** Which Bot the message in the box goes to, as it changes; forwarded to the composer. */
+  onAddressedChange?: (agentId: string | null) => void;
   /**
    * A turn is in flight: the Bot has been asked something and has not come back yet.
    *
@@ -231,6 +237,8 @@ export function ConversationView({
   kept?: boolean;
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
+  /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
+  newer?: NewerMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -916,6 +924,21 @@ export function ConversationView({
   ]);
 
   const dropArea = useRef<HTMLDivElement>(null);
+  // Whether it opens where the Bot's newest answer starts (`opening-place.ts`).
+  const openedUnread = useOpenedUnread(channelId);
+  const unreadOnOpen = useCallback(() => openedUnread().unseen, [openedUnread]);
+  // Where the person left off, which several unread answers open after (`firstUnreadAfter`).
+  const readThroughOnOpen = useCallback(
+    () => openedUnread().readThrough,
+    [openedUnread],
+  );
+  // What the conversation is marked read through: the newest message on screen.
+  const onReadThrough = useCallback(
+    (messageId: string) => {
+      if (channelId !== undefined) readThrough(channelId, messageId);
+    },
+    [channelId],
+  );
 
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
@@ -943,9 +966,13 @@ export function ConversationView({
           onSendQueuedNow={disabled ? undefined : sendQueuedNow}
           queued={queued}
           restoring={restoring}
+          unreadOnOpen={unreadOnOpen}
+          readThroughOnOpen={readThroughOnOpen}
+          onReadThrough={onReadThrough}
           readOnly={readOnly}
           kept={kept}
           older={older}
+          {...(newer ? { newer } : {})}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
@@ -1035,6 +1062,7 @@ export function ConversationView({
           voiceCall={voiceCall}
           disabled={disabled}
           {...(onSendHeld ? { onSendHeld } : {})}
+          {...(onAddressedChange ? { onAddressedChange } : {})}
           droppedAttachments={droppedAttachments}
           onQueue={
             queueWhileBusy

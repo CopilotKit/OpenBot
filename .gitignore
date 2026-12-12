@@ -62,3 +62,7 @@ extension/**/*.pem
 
 # The folder scripts/start.sh mounts into the server's container for a model sign-in file.
 .openbot/
+
+# The config `bun scripts/ci-of-ci.ts run` writes beside a project for its type check, and removes
+# after it; one is left behind only when a run is stopped part way.
+tsconfig.ci-of-ci.json

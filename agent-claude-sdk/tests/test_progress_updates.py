@@ -222,7 +222,7 @@ def test_the_models_that_write_progress_updates_by_the_names_they_arrive_under()
         "claude-haiku-4-5-20251001",
         "claude-fable-5-3",
         "gpt-6.1",
-        "gemini-3-pro",
+        "gemini-3.1-pro-preview",
         "",
         None,
     ]:

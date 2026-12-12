@@ -3,6 +3,7 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { isPlainClick } from "@/lib/link-clicks";
 import { queryClient } from "@/query-client";
 
 /**
@@ -118,16 +119,7 @@ export function artifactClickTarget(
   >,
   href: string | undefined,
 ): ArtifactLinkTarget | null {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey ||
-    typeof window === "undefined"
-  )
-    return null;
+  if (!isPlainClick(event) || typeof window === "undefined") return null;
   const artifactsOrigin = queryClient.getQueryData<DeploymentCapabilities>(
     deploymentKeys.capabilities(),
   )?.artifactsOrigin;

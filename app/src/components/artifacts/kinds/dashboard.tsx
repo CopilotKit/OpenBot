@@ -14,7 +14,7 @@ import type {
   Widget,
 } from "@openbot/shared/artifacts/kinds";
 import { useState } from "react";
-import { GalleryFrame } from "@/components/gallery/frame";
+import { GalleryFrame, UnboxedFrames } from "@/components/gallery/frame";
 import { IconFilterOff, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroupAddon } from "@/components/ui/input-group";
@@ -28,11 +28,12 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { artifactTheme, designAttribute } from "./designs";
 import { ArtifactMarkdown } from "./markdown";
 import { useArtifactMedium } from "./medium";
 import { MetricFigure } from "./metric";
 import { ArtifactTable } from "./table";
-import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ArtifactThemeScope } from "./theme";
 import { ScaledThumbnail } from "./thumbnail";
 import type { KindViewProps } from "./types";
 
@@ -157,7 +158,7 @@ function WidgetView({
         (entry) => entry.key === widget.value,
       );
       return (
-        <GalleryFrame className={cn(frame, "[&>div]:py-4")}>
+        <GalleryFrame className={frame}>
           <MetricFigure
             metric={{
               label: widget.title ?? column?.label ?? widget.value,
@@ -249,7 +250,7 @@ export function DashboardView({
   theme,
   mode,
 }: KindViewProps<DashboardContent>) {
-  const merged = mergeThemes(content.theme, theme);
+  const { theme: merged, inDefault } = artifactTheme(content.theme, theme);
   // Paper can't be filtered: the filters' defaults apply, and the print page says what they are.
   const onPaper = useArtifactMedium() === "print";
   const [state, setState] = useState<FilterState>(() =>
@@ -261,7 +262,10 @@ export function DashboardView({
   const widgets = thumbnail ? content.widgets.slice(0, 6) : content.widgets;
 
   const grid = (
-    <div className="grid grid-cols-12 gap-3" data-slot="dashboard-grid">
+    <div
+      className="grid grid-cols-12 gap-x-4 gap-y-8 @3xl:gap-x-10 @3xl:gap-y-12"
+      data-slot="dashboard-grid"
+    >
       {widgets.map((widget) => {
         const span = widget.span ?? DEFAULT_SPAN[widget.type];
         return (
@@ -284,66 +288,72 @@ export function DashboardView({
 
   if (thumbnail) {
     return (
-      <ArtifactThemeScope theme={merged}>
-        <ScaledThumbnail kind="dashboard">
-          <div className="@container">{grid}</div>
-        </ScaledThumbnail>
-      </ArtifactThemeScope>
+      <UnboxedFrames.Provider value>
+        <ArtifactThemeScope design={designAttribute(inDefault)} theme={merged}>
+          <ScaledThumbnail kind="dashboard">
+            <div className="@container">{grid}</div>
+          </ScaledThumbnail>
+        </ArtifactThemeScope>
+      </UnboxedFrames.Provider>
     );
   }
 
   return (
-    <ArtifactThemeScope
-      surfaceClassName="rounded-xl bg-background p-4"
-      theme={merged}
-    >
-      <section
-        aria-label="Dashboard"
-        className="@container flex w-full flex-col gap-3"
-        data-kind="dashboard"
-        data-mode="view"
+    <UnboxedFrames.Provider value>
+      <ArtifactThemeScope
+        className={onPaper ? undefined : "px-2 py-4 sm:px-6"}
+        design={designAttribute(inDefault)}
+        surfaceClassName="rounded-xl bg-background"
+        theme={merged}
       >
-        {content.description || (filters.length > 0 && !onPaper) ? (
-          <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-center @3xl:justify-between">
-            {content.description ? (
-              <p className="text-sm text-muted-foreground">
-                {content.description}
-              </p>
-            ) : (
-              <span />
-            )}
-            {filters.length > 0 && !onPaper ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {filters.map((filter) => (
-                  <FilterControl
-                    content={content}
-                    filter={filter}
-                    key={filter.id}
-                    onChange={(value) =>
-                      setState((current) => ({
-                        ...current,
-                        [filter.id]: value,
-                      }))
-                    }
-                    value={state[filter.id] ?? ALL}
-                  />
-                ))}
-                {filtered ? (
-                  <Button
-                    onClick={() => setState({})}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <IconFilterOff />
-                    Clear filters
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {grid}
-      </section>
-    </ArtifactThemeScope>
+        <section
+          aria-label="Dashboard"
+          className="@container flex w-full flex-col gap-10"
+          data-kind="dashboard"
+          data-mode="view"
+        >
+          {content.description || (filters.length > 0 && !onPaper) ? (
+            <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+              {content.description ? (
+                <p className="text-sm text-muted-foreground">
+                  {content.description}
+                </p>
+              ) : (
+                <span />
+              )}
+              {filters.length > 0 && !onPaper ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {filters.map((filter) => (
+                    <FilterControl
+                      content={content}
+                      filter={filter}
+                      key={filter.id}
+                      onChange={(value) =>
+                        setState((current) => ({
+                          ...current,
+                          [filter.id]: value,
+                        }))
+                      }
+                      value={state[filter.id] ?? ALL}
+                    />
+                  ))}
+                  {filtered ? (
+                    <Button
+                      onClick={() => setState({})}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <IconFilterOff />
+                      Clear filters
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {grid}
+        </section>
+      </ArtifactThemeScope>
+    </UnboxedFrames.Provider>
   );
 }

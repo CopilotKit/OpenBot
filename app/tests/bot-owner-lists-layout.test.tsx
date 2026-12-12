@@ -19,12 +19,14 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin's lists of every Bot in a real browser, each saying whose its Bot is: a skill's Bots, an
@@ -395,7 +397,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Step = (page: Page) => Promise<unknown>;
 type Screen = { name: string; path: string; steps: Step[] };
@@ -473,7 +475,9 @@ const SCREENS: Screen[] = [
         const current = page.locator(
           '[data-sidebar="sidebar"] a[data-sidebar="menu-button"][aria-current="page"]',
         );
-        expect(await current.allTextContents()).toEqual(["Proactivity"]);
+        await expectSettled(() => current.allTextContents()).toEqual([
+          "Proactivity",
+        ]);
       },
     ],
   },
@@ -518,7 +522,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -527,7 +531,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

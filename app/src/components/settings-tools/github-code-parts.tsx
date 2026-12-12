@@ -520,12 +520,11 @@ function Files({ save, made }: { save: SaveView; made: boolean }) {
         {diff ? (
           /*
            * Drawn as a diff in a Bot's reply is: one surface, its lines running to the frame's own
-           * rounded edge (styles.css, `[data-reply-prose]`). In its padded frame, a long line ran
-           * into the inner box's edge at a phone's width (found in the end-to-end check, 9 Dec 2026).
+           * rounded edge (bot-markdown.css, `[data-streamdown="code-block"]`). In its padded frame, a
+           * long line ran into the inner box's edge at a phone's width (found in the end-to-end
+           * check, 9 Dec 2026).
            */
-          <div data-reply-prose="">
-            <DiffFrame text={diff} />
-          </div>
+          <DiffFrame text={diff} />
         ) : null}
         {save.diffTruncated ? (
           <p className="text-muted-foreground text-xs" data-diff-cut>

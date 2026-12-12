@@ -1,8 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { allowedDiff, candidateAt } from "./release-candidate-check";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (268 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 test("picks the highest rc number on the commit", () => {
   expect(candidateAt(["v0.3.0-rc.1", "v0.3.0-rc.2"], "0.3.0")).toBe(
@@ -122,11 +125,11 @@ test("rejects a Cargo.lock change to another package's version", () => {
 test("rejects source files and the intelligence cli pin", () => {
   const change = { before: "a", after: "b" };
   const files = new Map([
-    ["server/src/index.ts", change],
+    ["core/src/index.ts", change],
     ["desktop/intelligence-cli.json", change],
   ]);
   expect(allowedDiff(files)).toEqual([
-    "server/src/index.ts: may not change between a candidate and its final release",
+    "core/src/index.ts: may not change between a candidate and its final release",
     "desktop/intelligence-cli.json: may not change between a candidate and its final release",
   ]);
 });

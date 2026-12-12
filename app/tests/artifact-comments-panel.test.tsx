@@ -210,7 +210,11 @@ async function draw(props: Partial<CommentsPanelProps> = {}) {
 
 test("with no threads it says how the first one arrives, and a comment is left on the version on screen", async () => {
   const { view, person } = await draw();
-  expect(await view.findByText("No comments yet")).toBeTruthy();
+  expect(
+    await view.findByText(
+      "No comments yet. Select something in the artifact to comment on it.",
+    ),
+  ).toBeTruthy();
   await person.type(view.getByLabelText("New comment"), "Looks good");
   await person.click(view.getByRole("button", { name: "Comment" }));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -501,7 +505,7 @@ test("with hundreds of Bots, Send to another Bot never reads the whole list, and
 test("a thread that failed says so, and the panel reads again when the socket says comments changed", async () => {
   threads = [];
   const { view } = await draw();
-  await view.findByText("No comments yet");
+  await view.findByText(/^No comments yet\./);
   threads = [
     thread({
       botRequest: {

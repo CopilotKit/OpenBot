@@ -1,8 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ChiefOfStaffInstructionsPage } from "@/components/chief-of-staff/instructions";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** The instructions' old address: they are part of the Chief of Staff's own settings now. */
 export const Route = createFileRoute(
   "/_authed/settings/chief-of-staff_/instructions",
 )({
-  component: ChiefOfStaffInstructionsPage,
+  beforeLoad: () => {
+    throw redirect({
+      to: "/chief-of-staff/settings/instructions",
+      replace: true,
+    });
+  },
 });

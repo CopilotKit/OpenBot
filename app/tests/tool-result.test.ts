@@ -103,7 +103,7 @@ describe("telling an accepted hop from a refused one", () => {
  * hop or a boundary. One declaration in `shared/handoff-markers.ts` means the two cannot disagree
  * about the phrase, so what is left to hold is how the transcript READS a result — which is what
  * this block does. That the sentences still begin with these markers is asserted where the sentences
- * are written: `server/tests/agent-handoff-tool.test.ts` and `agent-escalation.test.ts`.
+ * are written: the server's tests and `agent-escalation.test.ts`.
  */
 describe("the markers the server and the transcript both use", () => {
   /*

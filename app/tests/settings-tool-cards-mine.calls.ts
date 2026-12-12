@@ -148,7 +148,12 @@ export const SIGN_INS_OUTPUT = {
 export const LIST_OUTPUT = {
   action: "list",
   summary:
-    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected.",
+    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected. 2 apps added for you aren't connected yet: Google Drive and Linear.",
+  // Apps an admin added for everybody that Dana hasn't connected yet.
+  toConnect: [
+    { id: "google-drive", name: "Google Drive" },
+    { id: "composio-linear", name: "Linear" },
+  ],
   apps: [
     {
       id: "gmail",

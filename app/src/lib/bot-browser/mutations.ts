@@ -158,6 +158,13 @@ export function clearBotBrowserMutationOptions(
         { fallback: "Couldn't clear the browser. Try again." },
       ),
     onSuccess: async (state) => {
+      // A cleared browser keeps no console or network log: the Developer tools panel starts again from nothing.
+      for (const log of ["console", "network", "network-request"])
+        inBackground(
+          queryClient.resetQueries({
+            queryKey: [...botBrowserKeys.all, log, botId],
+          }),
+        );
       // A cleared browser is signed in nowhere, and the server empties its list with it.
       inBackground(
         queryClient.invalidateQueries({

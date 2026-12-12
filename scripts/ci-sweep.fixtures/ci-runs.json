@@ -1,0 +1,729 @@
+{
+  "total_count": 2500,
+  "workflow_runs": [
+    {
+      "id": 48679680187,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131599602213,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "9809b91817c1c94cc8780675d2adcb06ff84fba8",
+      "head_branch": "gh-readonly-queue/main/pr-3449-992387de53106919144745e5b3b6877b507cbcf8",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679680187",
+      "created_at": "2026-12-11T00:13:45Z",
+      "updated_at": "2026-12-11T00:18:24Z",
+      "run_started_at": "2026-12-11T00:13:45Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48679284368,
+      "name": "CI",
+      "display_title": "Narrow a pull request by everything its jobs have not passed on, not only its own diff",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131598537093,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "fc90362e5c8834b2e621ed73f1f8b7bf2c244c04",
+      "head_branch": "ci/2a-root-infra",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679284368",
+      "created_at": "2026-12-11T00:11:07Z",
+      "updated_at": "2026-12-11T00:15:57Z",
+      "run_started_at": "2026-12-11T00:11:07Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3451
+        }
+      ]
+    },
+    {
+      "id": 48679283289,
+      "name": "CI",
+      "display_title": "Run the web app on CopilotKit 1.92.0, and fail CI on any pre-release pin without a dated reason",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131598534454,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "46b8306ce9b6c65e869430cb2e709e178eaf9ca9",
+      "head_branch": "deps/stable-copilotkit",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679283289",
+      "created_at": "2026-12-11T00:11:07Z",
+      "updated_at": "2026-12-11T00:18:00Z",
+      "run_started_at": "2026-12-11T00:11:07Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3287
+        }
+      ]
+    },
+    {
+      "id": 48679093670,
+      "name": "CI",
+      "display_title": "Comments and test data say what the code does, not where code outside this repository lives",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131598035913,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "80acdaabe027eeeabb6e8c67e07c9185d285be1e",
+      "head_branch": "ci/6-public-text-clean",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679093670",
+      "created_at": "2026-12-11T00:09:53Z",
+      "updated_at": "2026-12-11T00:15:57Z",
+      "run_started_at": "2026-12-11T00:09:53Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3402
+        }
+      ]
+    },
+    {
+      "id": 48679029526,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131597861724,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "a7f0e81918f1cf8119f3dec4f53eca687ff79cfb",
+      "head_branch": "gh-readonly-queue/main/pr-3449-c902c175b13ce17425b97d55ef82ccc2fab83ea3",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48679029526",
+      "created_at": "2026-12-11T00:09:26Z",
+      "updated_at": "2026-12-11T00:14:43Z",
+      "run_started_at": "2026-12-11T00:09:26Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48678986780,
+      "name": "CI",
+      "display_title": "Run the time-text test at fixed moments, not on the real clock",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131597745929,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "b5d55edf1111c371d7f43cbe406a365c2ebd9e17",
+      "head_branch": "fix/time-text-pinned-clock",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678986780",
+      "created_at": "2026-12-11T00:09:09Z",
+      "updated_at": "2026-12-11T00:13:03Z",
+      "run_started_at": "2026-12-11T00:09:09Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48678829456,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131597338609,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "78694f883822423ef67d258fa83e1c105e00cf77",
+      "head_branch": "gh-readonly-queue/main/pr-3449-10748bebc842f0a90662462a3a32cb682f0733a2",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678829456",
+      "created_at": "2026-12-11T00:08:08Z",
+      "updated_at": "2026-12-11T00:11:24Z",
+      "run_started_at": "2026-12-11T00:08:08Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48678688251,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131596950796,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "10748bebc842f0a90662462a3a32cb682f0733a2",
+      "head_branch": "gh-readonly-queue/main/pr-3377-5b4c95cc9334e4b9d87a75b14c0ac6037d0e6f04",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678688251",
+      "created_at": "2026-12-11T00:07:11Z",
+      "updated_at": "2026-12-11T00:16:03Z",
+      "run_started_at": "2026-12-11T00:07:11Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48678379574,
+      "name": "CI",
+      "display_title": "Say managed updates' approval step needs a server that asks for it",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131596148572,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "ee92b10cada12bff47028631be50c6515614cf8a",
+      "head_branch": "docs-managed-approval-depends",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678379574",
+      "created_at": "2026-12-11T00:05:16Z",
+      "updated_at": "2026-12-11T00:07:54Z",
+      "run_started_at": "2026-12-11T00:05:16Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3449
+        }
+      ]
+    },
+    {
+      "id": 48678042742,
+      "name": "CI",
+      "display_title": "Say the code is approved while connecting only when a code was shown …",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131595301792,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "head_branch": "main",
+      "event": "push",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678042742",
+      "created_at": "2026-12-11T00:03:10Z",
+      "updated_at": "2026-12-11T00:08:11Z",
+      "run_started_at": "2026-12-11T00:03:10Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48677301223,
+      "name": "CI",
+      "display_title": "ci-of-ci judges format and lint by the lines the change wrote, and names a package it could not check",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131593286160,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "0ca43293f03786f12513b27078ac77fdbffc688a",
+      "head_branch": "ci/ci-of-ci-changed-lines",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48677301223",
+      "created_at": "2026-12-10T23:58:08Z",
+      "updated_at": "2026-12-11T00:08:33Z",
+      "run_started_at": "2026-12-10T23:58:08Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3448
+        }
+      ]
+    },
+    {
+      "id": 48677037792,
+      "name": "CI",
+      "display_title": "Keep the reader in place when a group's older lines load, on a busy page too",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131592577892,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "6289f612f5e9f56785a5e1ad3c71d0f5dc07c8b0",
+      "head_branch": "fix/hold-reader-on-prepend",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48677037792",
+      "created_at": "2026-12-10T23:56:07Z",
+      "updated_at": "2026-12-11T00:07:25Z",
+      "run_started_at": "2026-12-10T23:56:07Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3437
+        }
+      ]
+    },
+    {
+      "id": 48676674876,
+      "name": "CI",
+      "display_title": "Run the web app on CopilotKit 1.92.0, and fail CI on any pre-release pin without a dated reason",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131591618977,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "609c81f235ee90ce5f36a31381306de6a1bd02b4",
+      "head_branch": "deps/stable-copilotkit",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676674876",
+      "created_at": "2026-12-10T23:53:42Z",
+      "updated_at": "2026-12-11T00:08:28Z",
+      "run_started_at": "2026-12-10T23:53:42Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3287
+        }
+      ]
+    },
+    {
+      "id": 48676573420,
+      "name": "CI",
+      "display_title": "Release-critical pull requests take the reserved runners with no label to remember",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131591350523,
+      "run_attempt": 2,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "5c343e109095c418835454c67489e433f1508ef5",
+      "head_branch": "ci/release-critical",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676573420",
+      "created_at": "2026-12-10T23:53:03Z",
+      "updated_at": "2026-12-11T00:09:01Z",
+      "run_started_at": "2026-12-10T23:54:33Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3446
+        }
+      ]
+    },
+    {
+      "id": 48676307419,
+      "name": "CI",
+      "display_title": "Supersede: a newer push ends the older heads' runs at once, always() jobs included",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131590646213,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "157d0580d4b16ebb9b745b1237185e83f10ae76c",
+      "head_branch": "ci/supersede-older-heads",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676307419",
+      "created_at": "2026-12-10T23:51:19Z",
+      "updated_at": "2026-12-11T00:06:34Z",
+      "run_started_at": "2026-12-10T23:51:19Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3445
+        }
+      ]
+    },
+    {
+      "id": 48676303900,
+      "name": "CI",
+      "display_title": "Supersede: a newer push ends the older heads' runs at once, always() jobs included",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131590636396,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "db9e6377c3b8db1c90eefba81dbb8f58c6e00840",
+      "head_branch": "ci/supersede-older-heads",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676303900",
+      "created_at": "2026-12-10T23:51:18Z",
+      "updated_at": "2026-12-10T23:51:20Z",
+      "run_started_at": "2026-12-10T23:51:18Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3445
+        }
+      ]
+    },
+    {
+      "id": 48676190442,
+      "name": "CI",
+      "display_title": "Comments and test data say what the code does, not where code outside this repository lives",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131590302584,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "fe0d7be84e72464895cb3b3d17d0634ce68bbeb8",
+      "head_branch": "ci/6-public-text-clean",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676190442",
+      "created_at": "2026-12-10T23:50:33Z",
+      "updated_at": "2026-12-11T00:03:31Z",
+      "run_started_at": "2026-12-10T23:50:33Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3402
+        }
+      ]
+    },
+    {
+      "id": 48676050637,
+      "name": "CI",
+      "display_title": "Read bun's closing list of failed tests as a repeat, not as more failures",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131589951632,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "76d9f69307fe53b564ad48d2977a2af7ab95e501",
+      "head_branch": "ci/bun-recap-not-counted",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48676050637",
+      "created_at": "2026-12-10T23:49:38Z",
+      "updated_at": "2026-12-11T00:02:41Z",
+      "run_started_at": "2026-12-10T23:49:38Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3433
+        }
+      ]
+    },
+    {
+      "id": 48675661826,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588905456,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "78061b98315f584e00663814c1af558f375249f0",
+      "head_branch": "gh-readonly-queue/main/pr-3442-35498c444e86ec84fed0d4bd2824cd832884ce7b",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675661826",
+      "created_at": "2026-12-10T23:47:05Z",
+      "updated_at": "2026-12-11T00:06:42Z",
+      "run_started_at": "2026-12-10T23:47:05Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675658015,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588896271,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "35498c444e86ec84fed0d4bd2824cd832884ce7b",
+      "head_branch": "gh-readonly-queue/main/pr-3399-7c5a8165e640a106bdedbe1d0b9bf63160a78bf0",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675658015",
+      "created_at": "2026-12-10T23:47:03Z",
+      "updated_at": "2026-12-11T00:06:15Z",
+      "run_started_at": "2026-12-10T23:47:03Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675656226,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588891902,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "head_sha": "7c5a8165e640a106bdedbe1d0b9bf63160a78bf0",
+      "head_branch": "gh-readonly-queue/main/pr-3367-086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675656226",
+      "created_at": "2026-12-10T23:47:03Z",
+      "updated_at": "2026-12-11T00:06:41Z",
+      "run_started_at": "2026-12-10T23:47:03Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675653379,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588884560,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "head_branch": "gh-readonly-queue/main/pr-3441-64c12cdc33356f2104c73baccfa753a1dd72007e",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675653379",
+      "created_at": "2026-12-10T23:47:02Z",
+      "updated_at": "2026-12-11T00:03:02Z",
+      "run_started_at": "2026-12-10T23:47:02Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675626204,
+      "name": "CI",
+      "display_title": "CI's own tests are derived from what they read, in every folder (#3425)",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588814677,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "64c12cdc33356f2104c73baccfa753a1dd72007e",
+      "head_branch": "main",
+      "event": "push",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675626204",
+      "created_at": "2026-12-10T23:46:51Z",
+      "updated_at": "2026-12-11T00:05:30Z",
+      "run_started_at": "2026-12-10T23:46:51Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675615218,
+      "name": "CI",
+      "display_title": "Cut the cross-browser list into six shards per engine, and fail when a shard would pass 8 minutes",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588785611,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "242da09b45aaef7e01d882b25e0bb513c987870f",
+      "head_branch": "ci/4-shard-long-poles",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675615218",
+      "created_at": "2026-12-10T23:46:47Z",
+      "updated_at": "2026-12-11T00:03:08Z",
+      "run_started_at": "2026-12-10T23:46:47Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3377
+        }
+      ]
+    },
+    {
+      "id": 48675603807,
+      "name": "CI",
+      "display_title": "CI's own tests are derived from what they read, in every folder",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588756049,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "93285a6fd8c73723e1173e272ce36471f5d5d6e8",
+      "head_branch": "ci/ci-of-ci",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675603807",
+      "created_at": "2026-12-10T23:46:42Z",
+      "updated_at": "2026-12-10T23:48:07Z",
+      "run_started_at": "2026-12-10T23:46:42Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675507379,
+      "name": "CI",
+      "display_title": "Supersede: a newer push ends the older heads' runs at once, always() jobs included",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588507269,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "db9e6377c3b8db1c90eefba81dbb8f58c6e00840",
+      "head_branch": "ci/supersede-older-heads",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675507379",
+      "created_at": "2026-12-10T23:46:05Z",
+      "updated_at": "2026-12-10T23:53:15Z",
+      "run_started_at": "2026-12-10T23:46:05Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3445
+        }
+      ]
+    },
+    {
+      "id": 48675391038,
+      "name": "CI",
+      "display_title": "Take over to sign in puts the person at the wheel of the Bot's browser in one press",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131588210578,
+      "run_attempt": 2,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "14384f29d3ddaf83bcd23667f90f93486dcd4f96",
+      "head_branch": "fix/take-over-sign-in-straight-to-screen",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675391038",
+      "created_at": "2026-12-10T23:45:21Z",
+      "updated_at": "2026-12-11T00:06:46Z",
+      "run_started_at": "2026-12-11T00:05:59Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3444
+        }
+      ]
+    },
+    {
+      "id": 48675294646,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131587967187,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "cfa70c99c0d74288cad6a0737d993fc3e884cee0",
+      "head_branch": "gh-readonly-queue/main/pr-3442-517df12f77de4bcd6f04153af35182ea28632896",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675294646",
+      "created_at": "2026-12-10T23:44:46Z",
+      "updated_at": "2026-12-10T23:50:38Z",
+      "run_started_at": "2026-12-10T23:44:46Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 48675013243,
+      "name": "CI",
+      "display_title": "Run the web app on CopilotKit 1.92.0, and fail CI on any pre-release pin without a dated reason",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131587229718,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "d7d5f89fec28b8a8d0c56df54aa5ac93a1e0d0f5",
+      "head_branch": "deps/stable-copilotkit",
+      "event": "pull_request",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675013243",
+      "created_at": "2026-12-10T23:42:56Z",
+      "updated_at": "2026-12-10T23:56:56Z",
+      "run_started_at": "2026-12-10T23:42:56Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": [
+        {
+          "number": 3287
+        }
+      ]
+    },
+    {
+      "id": 48674880451,
+      "name": "CI",
+      "display_title": "CI",
+      "path": ".github/workflows/ci.yml",
+      "workflow_id": 335849101,
+      "check_suite_id": 131586886010,
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "517df12f77de4bcd6f04153af35182ea28632896",
+      "head_branch": "gh-readonly-queue/main/pr-3399-34eab4a2860034b34b4fe3504abd697a7a228115",
+      "event": "merge_group",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48674880451",
+      "created_at": "2026-12-10T23:42:06Z",
+      "updated_at": "2026-12-10T23:50:38Z",
+      "run_started_at": "2026-12-10T23:42:06Z",
+      "head_repository": {
+        "full_name": "CopilotKit/OpenBot"
+      },
+      "pull_requests": []
+    }
+  ]
+}

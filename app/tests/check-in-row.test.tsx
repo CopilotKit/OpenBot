@@ -203,7 +203,7 @@ test("the row leads with how often, that it tells you, and when, whatever the fo
   const lines = [...row.querySelectorAll("[data-slot=item-description]")];
   // When it looks next in the words a routine's page uses, never a raw date and time.
   expect(lines[0]?.textContent).toBe(
-    "Every hour · Tells you · Next check in 45 minutes",
+    "Every hour · Tells you · Next check in\u00A045\u00A0minutes",
   );
   const focus = lines.find((line) => line.textContent?.includes(FOCUS));
   expect(focus?.textContent).toBe(`Looks for: ${FOCUS}`);
@@ -462,7 +462,7 @@ test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: 
   settings = [setting({ followsChiefOfStaff: true })];
   const details = page();
   const change = await details.findByRole("button", { name: "Change" });
-  expect(change.getAttribute("href")).toBe("/settings/chief-of-staff");
+  expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
   expect(details.queryByRole("combobox", { name: "How often" })).toBeNull();
   // The words the app's how-to guide names for this row.
   expect(
@@ -475,7 +475,7 @@ test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: 
   const list = draw();
   const row = await list.findByRole("link", { name: /Expenses/ });
   expect(row.querySelector("[data-slot=item-description]")?.textContent).toBe(
-    "On your Chief of Staff's schedule · Tells you · Next check in 45 minutes",
+    "On your Chief of Staff's schedule · Tells you · Next check in\u00A045\u00A0minutes",
   );
   cleanup();
 
@@ -549,7 +549,7 @@ test("while the person has proactivity off for all their Bots, a check's row and
   const details = page();
   expect(
     await details.findByText(
-      "It looks again once you turn proactivity back on in Notifications.",
+      "It looks again once you turn proactivity back on in your Chief of Staff's settings.",
     ),
   ).toBeTruthy();
 });

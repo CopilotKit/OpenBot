@@ -2,6 +2,12 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  PROVIDER_BRANDS,
+  type ProviderBrand,
+} from "@openbot/shared/ai-provider-brands";
+import {
+  addressIn,
+  bedrockRegionOf,
   presetProviderOfHost,
   providerForDesktop,
 } from "@openbot/shared/ai-providers";
@@ -72,6 +78,7 @@ test("Settings lists the setup window's providers, in its order and words", () =
     "trustedrouter",
     "privatemode",
     "cloudflare",
+    "bedrock",
   ]);
   expect<unknown>(
     AI_PROVIDERS.map(({ id, name, summary, logins, mark }) => ({
@@ -95,7 +102,7 @@ test("every picker shows the six first, in order, and every other provider after
     "OpenAI",
     "Anthropic",
     "Google Gemini",
-    "xAI",
+    "Grok",
     "OpenRouter",
     "Any OpenAI-compatible endpoint",
   ]);
@@ -104,6 +111,7 @@ test("every picker shows the six first, in order, and every other provider after
     "TrustedRouter",
     "Privatemode AI",
     "Cloudflare",
+    "Amazon Bedrock",
   ]);
   expect([...first, ...more].map(({ id }) => id).sort()).toEqual(
     AI_PROVIDERS.map(({ id }) => id).sort(),
@@ -135,6 +143,72 @@ test("each named address row fills in an address OpenAI's API answers at, and a 
   // OpenRouter's address names it; a LiteLLM proxy's, the person's own, names nobody.
   expect(presetProviderOfHost("openrouter.ai")).toBe("openrouter");
   expect(presetProviderOfHost("localhost:4000")).toBeNull();
+});
+
+/*
+ * Amazon Bedrock's address is one per AWS Region: the row asks for the region and a Bedrock API key,
+ * and connects to bedrock-runtime's OpenAI-compatible base in that region. Any region's address
+ * names Bedrock, GovCloud's too, so one saved by hand or by OpenBot Desktop (which names every
+ * address `openai-compatible`) reads as Bedrock; a look-alike host does not.
+ */
+test("Amazon Bedrock's row takes a region and a key, and its address in any region names it", () => {
+  const preset = ENDPOINT_PRESETS.bedrock;
+  expect(preset?.regions?.[0]).toEqual({
+    code: "us-east-1",
+    name: "US East (N. Virginia)",
+  });
+  expect(fixedPreset("bedrock")).toBe(preset);
+  expect(preset?.model).toBe("global.anthropic.claude-sonnet-5-5");
+  expect(preset?.keyUrl).toBe(
+    "https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create",
+  );
+  for (const region of preset?.regions ?? []) {
+    const address = addressIn(preset!, region.code);
+    expect(address).toBe(
+      `https://bedrock-runtime.${region.code}.amazonaws.com/openai/v1`,
+    );
+    expect(isEndpointAddress(address)).toBe(true);
+    expect(bedrockRegionOf(address)).toBe(region.code);
+    expect(presetProviderOfHost(new URL(address).host)).toBe("bedrock");
+  }
+  // A region the list doesn't name falls back to the first, never to an address made up.
+  expect(addressIn(preset!, "mars-north-1")).toBe(
+    "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+  );
+  expect(
+    presetProviderOfHost("bedrock-runtime.us-gov-west-1.amazonaws.com"),
+  ).toBe("bedrock");
+  expect(
+    bedrockRegionOf("https://bedrock-runtime.eu-west-1.amazonaws.com"),
+  ).toBe("eu-west-1");
+  for (const host of [
+    "bedrock-runtime.us-east-1.amazonaws.com.evil.example",
+    "bedrock.us-east-1.amazonaws.com",
+    "bedrock-mantle.us-east-1.api.aws",
+    "api.openai.com",
+  ])
+    expect(presetProviderOfHost(host)).not.toBe("bedrock");
+  expect(providerForDesktop("bedrock", "endpoint")).toBe("openai-compatible");
+});
+
+/*
+ * Every provider is named as its owner names it and drawn with its owner's own mark, or none where
+ * the owner gives none we may use (shared/ai-provider-brands.ts, where each was read). The pickers'
+ * names and marks are held to that record, and shared/marks.test.ts holds each mark's artwork to its
+ * hash, so neither can drift.
+ */
+test("every picker names each provider as its owner does, with its owner's mark or none", () => {
+  for (const row of [...AI_PROVIDERS, ...catalogue()]) {
+    const brand = (PROVIDER_BRANDS as Record<string, ProviderBrand>)[
+      row.id ?? ""
+    ];
+    expect(brand).toBeDefined();
+    expect(row.name).toBe(brand?.name);
+    expect(row.mark).toBe(brand?.mark ?? null);
+  }
+  expect(Object.keys(PROVIDER_BRANDS).sort()).toEqual(
+    AI_PROVIDERS.map(({ id }) => id).sort(),
+  );
 });
 
 /*

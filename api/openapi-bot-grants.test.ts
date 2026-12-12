@@ -103,6 +103,7 @@ test("each operation asks for its area's permission, read to look and write to c
       "replayBotGrants",
       "takeBackBotApp",
       "translateBotGrants",
+      "updateAppTeamGrants",
     ].sort(),
   );
   for (const { method, operation } of checked) {

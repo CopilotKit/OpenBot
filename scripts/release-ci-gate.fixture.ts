@@ -127,7 +127,7 @@ export function mainAt(): { repo: string; parent: string } {
     "backend-images.env": images("main"),
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- A fix.\n\n## 0.3.1\n",
     "release-policy.json": policy("v0.3.1", ["v0.3.0"]),
-    "server/src/index.ts": "export const answer = 42;\n",
+    "core/src/index.ts": "export const answer = 42;\n",
     "app/src/home.tsx": "export const Home = () => null;\n",
     [CI_PATH]: CI_YML,
     ...TESTS,
@@ -171,8 +171,13 @@ export function ciRun(overrides: Partial<Run> & { head_sha: string }): Run {
   };
 }
 
-/** CI's run in main's merge queue on the commit it merged: what a queue merge leaves at the commit. */
-export function queueRun(overrides: Partial<Run> & { head_sha: string }): Run {
+/**
+ * CI's run in main's old merge queue on the commit it merged, as the Actions API still lists it for
+ * commits from before the queue was removed. Only main's own push run counts now.
+ */
+export function oldQueueRun(
+  overrides: Partial<Run> & { head_sha: string },
+): Run {
   return ciRun({
     event: "merge_group",
     head_branch:

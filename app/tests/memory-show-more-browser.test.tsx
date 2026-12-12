@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -137,7 +138,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** 700 memories, newest first, as the server lists them: a Bot's, with the day it read each. */
 const memory = (index: number) => ({
@@ -193,12 +194,12 @@ async function open(
     held = Promise.withResolvers<void>();
     return held.resolve;
   };
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, url.pathname.split("/").pop() ?? "");
+    const font = join(inter, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (url.pathname === MEMORIES) {
@@ -343,6 +344,54 @@ describe.skipIf(!asked)("Memory past its first page, in a real browser", () => {
           await page.close();
         }
       }, 120_000);
+
+  /*
+   * The keyboard through the long list, as the sidebar's roster (#3512): with no frame drawn between
+   * presses, so the page never hears that the browser scrolled, Tab still moves from row to row past
+   * the rows first drawn, because the rows around the one with focus are drawn for it
+   * (`useFocusBand`). Without that it left the list at the last row drawn.
+   */
+  for (const engine of engines)
+    test(`Tab moves through the long list's rows with no frame drawn between presses, in ${engine}`, async () => {
+      // Safari moves between buttons on Option-Tab, as WebKit does here.
+      const tab = engine === "webkit" ? "Alt+Tab" : "Tab";
+      const { page, reads } = await open(engine, "light", 1440);
+      try {
+        expect(await settled(reads)).toBe(1);
+        await page
+          .getByRole("button", { name: "Show more" })
+          .dispatchEvent("click");
+        const list = page.locator("[data-memory-rows=near-screen]");
+        await list.waitFor({ state: "attached" });
+        expect(await settled(reads)).toBe(2);
+        await list.getByRole("button", { name: "Edit" }).first().focus();
+        await page.evaluate(() => {
+          for (const type of ["scroll", "scrollend"])
+            window.addEventListener(
+              type,
+              (event) => event.stopImmediatePropagation(),
+              true,
+            );
+        });
+        const drawnAtFirst = await list.locator("[data-index]").count();
+        let deepest = 0;
+        for (let press = 0; press < 150; press++) {
+          await page.keyboard.press(tab);
+          const at = await page.evaluate(() => {
+            const line = document.activeElement?.closest<HTMLElement>(
+              "[data-memory-rows=near-screen] > [data-index]",
+            );
+            return line ? Number(line.dataset.index) : -1;
+          });
+          expect(`${press}:${at}`).not.toBe(`${press}:-1`);
+          deepest = Math.max(deepest, at);
+        }
+        // Well past the rows drawn before the first press.
+        expect(deepest).toBeGreaterThan(drawnAtFirst);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
   for (const engine of engines)
     test(`a press of Show more reads one page, in ${engine}`, async () => {

@@ -19,8 +19,8 @@ import { settleReactWork } from "./settle-react-work";
  *   organization's data from Organization settings > Data and privacy".
  * - Grok, x.ai/legal/faq: "Please go to your Grok mobile app or Grok.com (Settings/Data Controls) to
  *   delete or download your data." Nothing about an email or how long it takes. The Grok import
- *   brings conversations, the files the person uploaded, and projects as Bots (openbot-backend
- *   server/src/imports/importers/grok.ts).
+ *   brings conversations, the files the person uploaded, and projects as Bots (the
+ *   server).
  */
 
 beforeAll(() =>

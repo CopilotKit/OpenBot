@@ -8,7 +8,7 @@
  * Two things happen here, in order:
  *  1. `sanitizeHistory` drops what a provider would refuse for ever: a tool call with no answer, an
  *     answer with no call, an empty assistant husk. A port of the server's own
- *     `sanitizeSeededHistory` (toolkit/src/history-sanitize.ts), rule for rule. A call OpenBot
+ *     `sanitizeSeededHistory` (the server), rule for rule. A call OpenBot
  *     answered after a hand-back is answered by the `tool` message the next run carries, so it stays.
  *  2. The Bot's instructions are the system messages the server writes as instructions, by their ids
  *     (`isInstruction`), in the order the thread holds them, then the AG-UI context, as ONE system

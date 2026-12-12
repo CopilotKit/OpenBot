@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import {
   type UseQueryResult,
   useMutation,
@@ -505,7 +506,7 @@ function ComponentDetail({
           </FactRow>
           <Separator />
           <FactRow label="Last changed">
-            {new Date(component.updatedAt).toLocaleString()}
+            {formatDateTime(component.updatedAt)}
             {component.updatedBy ? ` by ${component.updatedBy}` : null}
           </FactRow>
         </PageRows>

@@ -1,3 +1,4 @@
+import { isDeclaredTool } from "@openbot/shared/app-tool-aliases";
 import { appKey } from "@openbot/shared/audit-filters";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
@@ -109,15 +110,18 @@ function toolGroups(
       add(connected, "Web research", research.label);
       continue;
     }
+    // Under any connector's name, as the server loads it (`@openbot/shared/app-tool-aliases`).
     const app = apps?.find((each) =>
-      each.tools.some((tool) => tool.ref === ref),
+      each.tools.some((tool) => isDeclaredTool(ref, tool.ref)),
     );
-    const tool = app?.tools.find((each) => each.ref === ref);
+    const tool = app?.tools.find((each) => isDeclaredTool(ref, each.ref));
     const split = ref.indexOf("/");
     const key = split === -1 ? ref : ref.slice(0, split);
     // In the words every list of an app's tools uses: "Send email", not "GMAIL SEND EMAIL".
     if (app && tool) {
-      add(connected, app.title, toolName(key, tool.name));
+      // Named by the tool it matched, which may be another connector's: its own server's words.
+      const own = tool.ref.slice(0, Math.max(tool.ref.indexOf("/"), 0));
+      add(connected, app.title, toolName(own || key, tool.name));
       continue;
     }
     add(

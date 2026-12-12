@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fetchWithRetry } from "../../scripts/fetch-retry";
 
 export type CliSource =
   | { kind: "npm"; spec: string }
@@ -366,7 +367,7 @@ export async function bundleCli(
 
 /** The real fetch: global fetch, where a non-2xx answer is an error. */
 const realFetch: Fetcher = async (url) => {
-  const response = await fetch(url);
+  const response = await fetchWithRetry(url);
   if (!response.ok) {
     throw new Error(`GET ${url} failed: ${response.status}`);
   }

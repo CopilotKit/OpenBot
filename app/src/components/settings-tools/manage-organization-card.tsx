@@ -359,10 +359,16 @@ const PROVIDER_WORDS: Record<string, string> = {
   Anthropic: "anthropic",
   Google: "google",
   "Google Gemini": "google",
+  // A server from before 2026-12-10 says xAI; one since, the row's name, Grok.
   xAI: "xai",
+  Grok: "xai",
   Cloudflare: "cloudflare",
   TrustedRouter: "trustedrouter",
   Privatemode: "privatemode",
+  "Privatemode AI": "privatemode",
+  OpenRouter: "openrouter",
+  LiteLLM: "litellm",
+  "Amazon Bedrock": "bedrock",
   "Your own server": "openai-compatible",
 };
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, jest, setSystemTime, test } from "bun:test";
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
 import { VoiceSession } from "../src/lib/voice/session";
 import type {
@@ -18,7 +18,10 @@ import type {
  * the call goes on.
  *
  * Each provider session here is a stand-in that records what the session sends it, as the browser's
- * real transports (webrtc.ts, websocket.ts) do. Time is the real clock, moved forward.
+ * real transports (webrtc.ts, websocket.ts) do. Time is Bun's fake clock, pinned before the call
+ * reads it and moved forward by the test, so the call and the test read one clock. (Pinning it at a
+ * real reading taken before the call started left the call a millisecond short: 3,059 seconds
+ * against 3,060 in one CI run. tests/real-clock-bounds.test.ts fails that shape.)
  */
 
 type Leg = {
@@ -86,18 +89,33 @@ const said = (leg: Leg, id: string, role: "user" | "assistant", text: string) =>
     },
   });
 
-/** The session checks the clock once a second. */
+/** When the call starts, on the fake clock. */
+const START = Date.UTC(2026, 11, 10, 9, 0, 0);
+
+/** The clock pinned, on fake timers, before anything reads it. */
+const pinClock = () => {
+  jest.useFakeTimers();
+  setSystemTime(START);
+};
+
+/** The session checks the clock once a second: the next check runs, and what it started settles. */
 const nextCheck = async () => {
-  await Bun.sleep(1_150);
+  jest.advanceTimersByTime(1_000);
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
+/** The clock moved to `ms` after the call started, without running the checks in between. */
+const at = (ms: number) => setSystemTime(START + ms);
+
 const contextOf = (leg: Leg) => JSON.stringify(leg.sent);
 
-afterEach(() => setSystemTime());
+afterEach(() => {
+  jest.useRealTimers();
+  setSystemTime();
+});
 
 test("a call carries on past fifteen minutes and past its provider session's end, with what was said", async () => {
-  const started = Date.now();
+  pinClock();
   const { session, legs, saved } = call();
   try {
     await session.start();
@@ -107,14 +125,14 @@ test("a call carries on past fifteen minutes and past its provider session's end
     said(first, "u1", "user", "Book the 9am flight to Lisbon on Friday");
     said(first, "a1", "assistant", "The 9am Friday flight is on hold for you.");
 
-    setSystemTime(started + 16 * 60_000);
+    at(16 * 60_000);
     await nextCheck();
     expect(session.getSnapshot().phase).toBe("connected");
     expect(session.getSnapshot().error).toBeUndefined();
     expect(legs).toHaveLength(1);
 
     // Before OpenAI's 60-minute end, at a pause, the call moves to a new session.
-    setSystemTime(started + 51 * 60_000);
+    at(51 * 60_000);
     await nextCheck();
     expect(legs).toHaveLength(2);
     const second = legs[1];
@@ -128,7 +146,7 @@ test("a call carries on past fifteen minutes and past its provider session's end
     expect(contextOf(second)).toContain("on hold for you");
     expect(contextOf(second)).toContain("Plan the Lisbon trip");
     expect(session.getSnapshot()).toMatchObject({ phase: "connected" });
-    expect(session.getSnapshot().seconds).toBeGreaterThanOrEqual(51 * 60);
+    expect(session.getSnapshot().seconds).toBe(51 * 60 + 1);
 
     // The old session's goodbye is not the call's.
     first.drop("The voice call ended. You can call again.");
@@ -148,17 +166,17 @@ test("a call carries on past fifteen minutes and past its provider session's end
 });
 
 test("a move waits for a pause, then goes ahead before the provider would end the session", async () => {
-  const started = Date.now();
+  pinClock();
   const { session, legs } = call();
   try {
     await session.start();
     const [first] = legs;
     if (!first) throw new Error("No session");
     first.emit({ type: "input_audio_buffer.speech_started" });
-    setSystemTime(started + 51 * 60_000);
+    at(51 * 60_000);
     await nextCheck();
     expect(legs).toHaveLength(1);
-    setSystemTime(started + 58 * 60_000);
+    at(58 * 60_000);
     await nextCheck();
     expect(legs).toHaveLength(2);
     expect(session.getSnapshot().phase).toBe("connected");

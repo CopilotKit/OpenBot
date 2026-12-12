@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { joinWithin } from "../src/lib/copilot/join-thread";
 
 /** Joining must be FINISHED when it resolves, not merely given up on. */
@@ -138,26 +138,37 @@ describe("joinWithin", () => {
  */
 describe("a detached connect that never finishes", () => {
   test("does not hold the turn forever", async () => {
-    let ended = false;
-    const never = new Promise<void>(() => {});
+    // The grace is the behaviour under test, so the test owns the clock it runs on.
+    jest.useFakeTimers();
+    try {
+      let ended = false;
+      const never = new Promise<void>(() => {});
 
-    const settled = joinWithin({
-      connect: never,
-      deadline: Promise.resolve(),
-      detach: async () => {
-        // Asked, and ignored, which is the case this exists for.
-      },
-    }).then(() => {
-      ended = true;
-    });
+      void joinWithin({
+        connect: never,
+        deadline: Promise.resolve(),
+        detach: async () => {
+          // Asked, and ignored, which is the case this exists for.
+        },
+      }).then(() => {
+        ended = true;
+      });
 
-    await Promise.race([
-      settled,
-      new Promise((resolve) => setTimeout(resolve, 4_000)),
-    ]);
-
-    expect(ended).toBe(true);
-  }, 10_000);
+      // Every promise job run out, so the grace's timer is set and anything it settles has settled.
+      // (setImmediate is not on the fake clock.)
+      const drained = () => new Promise((resolve) => setImmediate(resolve));
+      await drained();
+      // Still waiting on the connect just short of the two seconds' grace, and over once it passes.
+      jest.advanceTimersByTime(1_999);
+      await drained();
+      expect(ended).toBe(false);
+      jest.advanceTimersByTime(1);
+      await drained();
+      expect(ended).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   test("still waits for a detached connect that does finish", async () => {
     // The behaviour the grace must not throw away: a connect that ends is waited for, so nothing is

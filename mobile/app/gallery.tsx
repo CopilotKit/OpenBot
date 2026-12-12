@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
 import type { CheckInItem } from "../src/api";
+import type { ModelChoiceInput } from "../src/api/generated/model";
 import type { AppAccess } from "../src/app-access";
 import {
   approvalCaption,
@@ -11,6 +12,7 @@ import {
   DECISION_WORDS,
   decisionLabel,
 } from "../src/approval-words";
+import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
 import {
   BotOrb,
@@ -42,6 +44,7 @@ import {
   Segmented,
   SheetTitle,
   StepsLine,
+  SwipeCard,
   SwipeRow,
   Text,
   Toggle,
@@ -50,6 +53,7 @@ import {
   AppAccessCardPreview,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { KeyFields, ProviderList } from "../src/connect-ai";
 import {
   type Answer,
   DrawnCard,
@@ -63,14 +67,17 @@ import {
   IconBook,
   IconBrain,
   IconCheck,
+  IconEyeOff,
   IconMessages,
   IconPlayerPause,
+  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { PHONE_PROVIDERS, startingForm } from "../src/setup";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -80,6 +87,61 @@ const BOTS = [
     id: "general-assistant",
     name: "General Assistant",
     seed: "general-assistant",
+  },
+];
+
+const GALLERY_MODELS = {
+  source: "openai",
+  default: "sol",
+  models: [
+    {
+      id: "sol",
+      label: "GPT-6.2-Sol",
+      efforts: ["low", "medium", "high", "xhigh"],
+      defaultEffort: "medium",
+    },
+    { id: "luna", label: "GPT-6.2-Luna" },
+  ],
+} satisfies Parameters<typeof chatModelOptions>[0];
+
+const sampleOf = (name: string, variant = "") =>
+  GALLERY_SAMPLES.find(
+    (sample) => sample.name === name && sample.toolCallId.endsWith(variant),
+  ) as (typeof GALLERY_SAMPLES)[number];
+
+/** A paused run's card in every state, under the approval card it is held to. */
+const PAUSED: {
+  component: (typeof GALLERY_SAMPLES)[number];
+  asked: "waiting" | "done";
+  answer?: Answer;
+}[] = [
+  { component: sampleOf("askApproval"), asked: "waiting" },
+  ...(["progressing", "found", "looping"] as const).map((verdict) => ({
+    component: sampleOf("openbot_run_paused", verdict),
+    asked: "waiting" as const,
+  })),
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "progressing"),
+      toolCallId: "sample-paused-kept-going",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "keep_going" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "looping"),
+      toolCallId: "sample-paused-stopped",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "stop" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "found"),
+      toolCallId: "sample-paused-not-answered",
+    },
+    asked: "done",
   },
 ];
 
@@ -171,6 +233,26 @@ const GALLERY_ITEMS: CheckInItem[] = [
   },
 ];
 
+/** A provider's page on Connect your AI: its fields as the person meets them, typed into here. */
+function ProviderKeySample({ id }: { id: string }) {
+  const provider = PHONE_PROVIDERS.find((one) => one.id === id) ?? null;
+  const [form, setForm] = useState(() => startingForm(provider));
+  if (!provider) return null;
+  return (
+    <View className="gap-4">
+      <Text variant="heading" className="text-center text-xl">
+        {provider.name}
+      </Text>
+      <KeyFields
+        provider={provider}
+        form={form}
+        busy={false}
+        onChange={setForm}
+      />
+    </View>
+  );
+}
+
 /** One part of the gallery, shown unless `only` names another. */
 function Part({
   only,
@@ -205,6 +287,11 @@ export default function Gallery() {
   const [on, setOn] = useState(true);
   const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
   const [draft, setDraft] = useState("");
+  const [pinned, setPinned] = useState(false);
+  const [modelChoice, setModelChoice] = useState<ModelChoiceInput>({
+    model: null,
+    effort: null,
+  });
   const [query, setQuery] = useState("");
   if (!__DEV__) return <Redirect href="/" />;
   return (
@@ -343,6 +430,23 @@ export default function Gallery() {
           />
         </Part>
 
+        <Part only={params.only} title="AI providers">
+          <ProviderList onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Every AI provider">
+          {/* Starts open: the provider Bots use is behind Show more. */}
+          <ProviderList using="bedrock" onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Amazon Bedrock's key">
+          <ProviderKeySample id="bedrock" />
+        </Part>
+
+        <Part only={params.only} title="LiteLLM's key">
+          <ProviderKeySample id="litellm" />
+        </Part>
+
         <Part only={params.only} title="Cards">
           <Card>
             <Text variant="label" className="font-semibold">
@@ -391,6 +495,8 @@ export default function Gallery() {
               bots={[BOTS[2]]}
               lastMessage="I just finished up the mobile app, what would you like me to tackle next?"
               when="Nov 23"
+              pinned={pinned}
+              onSetPinned={setPinned}
               onPress={() => {}}
             />
           </View>
@@ -430,6 +536,20 @@ export default function Gallery() {
                 onPress={() => {}}
               />
             </SwipeRow>
+            <SwipeCard
+              accept={{
+                label: "Work on it",
+                icon: IconPlayerPlay,
+                onSwipe: () => {},
+              }}
+              dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
+            >
+              <ListRow
+                leading={<RowGlyph icon={IconRadar} />}
+                title="Reply to Acme about the renewal"
+                description="Swipe it right to work on it, left to hide it"
+              />
+            </SwipeCard>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
@@ -583,7 +703,7 @@ export default function Gallery() {
               "",
               "> Get there before 6, the line is long.",
               "",
-              "Run `pizza --near me` or see https://tonys.com.",
+              "Run `pizza --near me` or see the [restaurant shortlist and booking notes](https://docs.google.com/document/d/gallery/edit).",
               "",
               "```",
               '{ "open": "5pm", "close": "11pm" }',
@@ -606,6 +726,25 @@ export default function Gallery() {
           </DrawnContext.Provider>
         </Part>
 
+        <Part only={params.only} title="Paused runs">
+          {/* A run paused at its limit, in each state, under a Bot's approval card waiting, to hold it to. */}
+          <View className="gap-3">
+            {PAUSED.map(({ component, asked, answer }) => (
+              <DrawnContext.Provider
+                key={component.toolCallId}
+                value={{
+                  ...CARDS,
+                  answers: new Map(
+                    answer ? [[component.toolCallId, answer]] : [],
+                  ),
+                }}
+              >
+                <DrawnCard component={component} asked={asked} />
+              </DrawnContext.Provider>
+            ))}
+          </View>
+        </Part>
+
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
         </Part>
@@ -616,6 +755,10 @@ export default function Gallery() {
             onChangeText={setDraft}
             onSend={() => setDraft("")}
             onAttach={() => {}}
+            models={{
+              ...chatModelOptions(GALLERY_MODELS, modelChoice),
+              onPick: setModelChoice,
+            }}
             onSpeak={() => {}}
             placeholder="Message Research"
           />

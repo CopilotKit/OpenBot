@@ -50,6 +50,7 @@ test("providers lists the Rust catalogue's rows, in its order", () => {
     "litellm",
     "trustedrouter",
     "privatemode",
+    "bedrock",
   ]);
   expect(
     providers.map(({ id, name, summary, mark }) => ({

@@ -20,6 +20,25 @@ mkdir -p "$STATE"
 
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 
+# Stops a "container" as `docker stop` does: SIGTERM, then wait for it to exit, and SIGKILL it
+# after the grace period (10 seconds by default), so it is gone when the command returns
+# (https://docs.docker.com/reference/cli/docker/container/stop/). Returning at the signal let a
+# service still answer after `stop.sh` said it was stopped, which failed the test on a loaded runner.
+halt() {
+  local pid waited=0
+  [ -f "$1" ] || return 0
+  pid="$(cat "$1")"
+  kill "$pid" 2>/dev/null || return 0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge 100 ]; then
+      kill -9 "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+}
+
 port_of() {
   case "$1" in
     postgres) printf '%s' "${POSTGRES_PORT:-5432}" ;;
@@ -94,21 +113,25 @@ case "$command" in
     ;;
   ps)
     # `ps -q server`, or `ps --quiet` for all of them.
-    # Written at once, as Docker writes it, so a reader that stops at the first line (`grep -q`)
-    # never cuts it off half way.
+    # One line per container, written one at a time, as Compose writes them (a `fmt.Fprintln` per
+    # container, docker/compose cmd/compose/ps.go), with a moment between them, as a loaded machine
+    # gives. A reader that stops at the first line (`| grep -q`) closes the pipe before the next, and
+    # this dies of it as Compose does (SIGPIPE): under `pipefail` that reads as "nothing running",
+    # which left a stack's database up after stop.sh said it was stopped.
     service=""
     for arg in "$@"; do
       case "$arg" in -*) ;; *) service="$arg" ;; esac
     done
-    listed=""
+    first=true
     for pid in "$mine"/*.pid; do
       [ -f "$pid" ] || continue
       name="$(basename "$pid" .pid)"
       if { [ -z "$service" ] || [ "$service" = "$name" ]; } && alive "$pid"; then
-        listed="$listed$project-$name"$'\n'
+        [ "$first" = true ] || sleep 0.05
+        first=false
+        printf '%s\n' "$project-$name"
       fi
     done
-    printf '%s' "$listed"
     ;;
   exec)
     # `exec -T postgres psql ... -c "select to_regclass('public.<table>')"`: every table is there.
@@ -120,15 +143,17 @@ case "$command" in
     ;;
   stop)
     for service in "$@"; do
-      [ -f "$mine/$service.pid" ] && kill "$(cat "$mine/$service.pid")" 2>/dev/null || true
+      halt "$mine/$service.pid"
       rm -f "$mine/$service.pid"
     done
     ;;
   down)
+    # Compose stops a project's containers side by side, each with its own grace period.
     for pid in "$mine"/*.pid; do
       [ -f "$pid" ] || continue
-      kill "$(cat "$pid")" 2>/dev/null || true
+      halt "$pid" &
     done
+    wait
     rm -rf "$mine"
     ;;
   *) echo "fake docker compose: $command $*" >&2; exit 1 ;;

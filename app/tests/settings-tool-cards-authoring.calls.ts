@@ -6,7 +6,7 @@ import { ranResult } from "./settings-tool-cards-bots.calls";
  * each: a call waiting on the person (an approval request whose target carries the tool's preview), a
  * call still running, a call that ran (the tool's structured output with its change, as the server
  * writes it for the model), and a call that was refused. The shapes are the server's
- * (openbot-backend server/src/plugins/builtin-settings/tools/authoring.ts), word for word.
+ * (the server), word for word.
  *
  * Shared by the page, the component test and the browser test, so the three say the same thing.
  */

@@ -24,7 +24,7 @@ test("a sign-in is offered only where the server lists it and the phone knows ho
 test("each says what people know the plan by", () => {
   expect(signInLabel("openai")).toBe("Sign in with ChatGPT");
   expect(signInLabel("anthropic")).toBe("Sign in with Claude");
-  expect(signInLabel("xai")).toBe("Sign in with xAI");
+  expect(signInLabel("xai")).toBe("Sign in with Grok");
 });
 
 test("ChatGPT signs in with a code, which a phone can show, and the others their one way", () => {

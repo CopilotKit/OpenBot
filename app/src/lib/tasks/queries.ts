@@ -21,7 +21,7 @@ import { stoppedLabel } from "@/lib/run-stop";
  * of its own, as the person's own turn, so every send or change it makes meets the approval gate.
  *
  * `status` is the server's word, worked out on every read from the work queue, the approval inbox and
- * the questions its Bot asked, never stored (server/src/tasks). The app adds one thing the server
+ * the questions its Bot asked, never stored (the server). The app adds one thing the server
  * cannot see: a turn running in the person's own browser, from the conversation's live busy signal.
  */
 

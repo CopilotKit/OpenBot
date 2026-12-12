@@ -19,6 +19,7 @@ import {
   attachmentLimitsFrom,
   DEFAULT_ATTACHMENT_LIMITS,
 } from "@/lib/channels/attachments";
+import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -49,6 +50,12 @@ export type DeploymentCapabilities = {
    */
   selfHostBanner: boolean;
   /**
+   * Whether this OpenBot looks for newer releases of itself and tells its admins when one is out
+   * (`lib/openbot-update/queries.ts`). Only an OpenBot a company runs itself does, where its check
+   * wasn't turned off. Absent from a server older than it, which reads as false: nothing is asked.
+   */
+  openbotUpdates?: boolean;
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -76,6 +83,12 @@ export type DeploymentCapabilities = {
    * waits for the turn to end, as before.
    */
   midTurnMessages?: boolean;
+  /**
+   * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
+   * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
+   * Proactivity tab offers no Wakes when.
+   */
+  eventWakeUps?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -121,6 +134,18 @@ export type DeploymentCapabilities = {
    * one (`lib/bot-browser/queries.ts`). Absent from a server older than it, where neither is offered.
    */
   botBrowserSignIns?: boolean;
+  /**
+   * Whether this OpenBot keeps the console and network log of a Bot's browser, which the person reads
+   * in the browser's Developer tools panel (`lib/bot-browser/queries.ts`). Absent from a server older
+   * than it, where the panel is not offered.
+   */
+  botBrowserLogs?: boolean;
+  /**
+   * Whether a person who took over a Bot's browser to sign in can go back to the private sign-in
+   * form (`backToSignInForm`). Absent from a server older than it, where the take-over is answered
+   * only by signing in by hand or cancelling.
+   */
+  signInBackToForm?: boolean;
   /**
    * Whether people sign in through the hosted sign-in, with their account with OpenBot by
    * CopilotKit: a hosted OpenBot. There an invitation is an email from OpenBot by CopilotKit, accepted
@@ -183,6 +208,49 @@ export type DeploymentCapabilities = {
    * doesn't say, which refuses it: the composer offers no Bot to switch to there.
    */
   conversationBotChange?: boolean;
+  /**
+   * Whether a list can be changed an entry at a time (`listEntryChanges`): a team's models, the teams
+   * an app or a skill is granted to, where each kind of update goes, and the model and connector
+   * allowlists. False from a server that doesn't say: a change there sends the whole list, worked
+   * out from the list as last read.
+   */
+  listEntryChanges?: boolean;
+  /**
+   * Whether a change to a Bot may name only what changes (`partialBotChanges`), every field it leaves
+   * out keeping its value. False from a server that doesn't say, which needs the name, title, what it
+   * does and visibility on every change: a change there sends those as the Bot was last read.
+   */
+  partialBotChanges?: boolean;
+  /**
+   * Whether a skill may be changed naming only what changes (`partialSkillChanges`, `updateSkill`),
+   * its tools one at a time. False from a server that doesn't say, which answers 405 to it: a change
+   * there saves the whole skill with `replaceSkill`, as before.
+   */
+  partialSkillChanges?: boolean;
+  /**
+   * Whether replaceApp on a server already here may leave out its title and url, each kept as the
+   * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
+   * every replaceApp: a change there sends them as the server was last read.
+   */
+  partialAppChanges?: boolean;
+  /**
+   * Whether a network policy can be changed in part (`partialNetworkPolicyChanges`, updateNetworkPolicy),
+   * every part a change leaves out keeping its value. False from a server that doesn't say: a change
+   * there sets the whole policy, as the dialog holds it.
+   */
+  partialNetworkPolicyChanges?: boolean;
+  /**
+   * Whether the Windows programs list takes only what changes (`partialWindowsAllowlistChanges`): the
+   * switch alone, or one program added or taken off. False from a server that doesn't say, which
+   * needs the switch and the whole list on every change: a change there sends both as last read.
+   */
+  partialWindowsAllowlistChanges?: boolean;
+  /**
+   * Whether a component's draft can be changed in part (`partialComponentDraftChanges`,
+   * updateComponentDraft). False from a server that doesn't say: a change there saves the whole
+   * draft, as last read.
+   */
+  partialComponentDraftChanges?: boolean;
   /**
    * Whether a conversation search can leave out its Bots' names (`match=words` on
    * listConversations), so the Bots search lists the conversations that match by their own words
@@ -250,11 +318,26 @@ function showsOpenBotOnThisComputer(): Promise<boolean> {
  * browser it had let in: no deployment facts, so no release check and no attachment limits, and a
  * failed request in the console each time. That refusal is about the browser, not about a person,
  * so the page asks once more with its cookies. Any other OpenBot answers the first ask.
+ *
+ * A BROWSER THAT CAME IN THROUGH THE ENTRY ADDRESS ASKS WITH ITS COOKIES FIRST. The install's own
+ * cookie is one the page cannot read, so beside it the entry address sets one the page can
+ * ({@link INSTALL_ENTERED_COOKIE}), saying only that it came in there. Seen in the owner
+ * click-through of 10 Dec 2026: the first ask, without cookies, was refused on every load, two red
+ * 403s in the console each time. Told "not found" with them (the cookie outlived the install, and
+ * the person is signed in elsewhere, or another OpenBot on this host set it: a browser keeps cookies
+ * by host, not port), it is asked as nobody, as on any other OpenBot.
  */
 async function asNobody(options: {
   signal?: AbortSignal;
   fallback: string;
 }): Promise<Deployment> {
+  if (cameInThroughEntryAddress()) {
+    try {
+      return await getDeployment(DEPLOYMENT_ORGANIZATION, options);
+    } catch (error) {
+      if (!(error instanceof ClientError) || error.status !== 404) throw error;
+    }
+  }
   try {
     return await getDeployment(DEPLOYMENT_ORGANIZATION, {
       ...options,
@@ -264,6 +347,19 @@ async function asNobody(options: {
     if (!(error instanceof ClientError) || error.status !== 403) throw error;
     return getDeployment(DEPLOYMENT_ORGANIZATION, options);
   }
+}
+
+/**
+ * The cookie a single-user OpenBot's entry address (`/api/install/enter`) sets beside the install's
+ * own, which the page can read. It carries no secret: only that this browser came in there.
+ */
+export const INSTALL_ENTERED_COOKIE = "openbot_install_entered";
+
+function cameInThroughEntryAddress(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
 export async function readDeployment(options: {
@@ -309,6 +405,7 @@ export const deploymentKeys = {
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
+  servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -345,6 +442,35 @@ export function deploymentCompatibilityQueryOptions(
         }),
         app,
       ),
+  });
+}
+
+/** How often an open page asks which build its OpenBot serves, while it is shown. */
+export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
+
+/**
+ * The build the OpenBot serves now, by the entry script its `index.html` names (`askServedBuild`),
+ * or null when that couldn't be read (no answer, or an answer that isn't the app's page). Compared with the build this page loaded (`thisBuild`), it says
+ * whether loading the page again would bring a newer one: the new-version bar.
+ *
+ * The page's own `/`, which the server sends with `no-cache` and which answers anybody, so it is the
+ * same question a reload asks, on every OpenBot and in OpenBot Desktop's window alike. The answer
+ * names no version: two builds of one release differ too, and a page loads the one it is served.
+ *
+ * Read when the page is looked at again, at most once a minute, and every five minutes while it is
+ * shown, never while it is hidden: one small page, no-store. Only where this page itself loaded from
+ * a built script, so a page that was not (a test's, an embed's) asks nothing.
+ */
+export function servedPageQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.servedPage(),
+    queryFn: async () => (await askServedBuild())?.build ?? null,
+    enabled: typeof document !== "undefined" && thisBuild() !== null,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: SERVED_PAGE_CHECK_MS,
+    refetchIntervalInBackground: false,
+    retry: false,
   });
 }
 
@@ -499,6 +625,7 @@ export function deploymentCapabilitiesQueryOptions() {
         dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
+        openbotUpdates: body.openbotUpdates === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
@@ -509,6 +636,9 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         botBrowserSignIns:
           body.botComputers !== false && body.botBrowserSignIns === true,
+        botBrowserLogs:
+          body.botComputers !== false && body.botBrowserLogs === true,
+        signInBackToForm: body.signInBackToForm === true,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
@@ -520,12 +650,22 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        eventWakeUps: body.eventWakeUps === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        listEntryChanges: body.listEntryChanges === true,
+        partialBotChanges: body.partialBotChanges === true,
+        partialSkillChanges: body.partialSkillChanges === true,
+        partialAppChanges: body.partialAppChanges === true,
+        partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
+        partialWindowsAllowlistChanges:
+          body.partialWindowsAllowlistChanges === true,
+        partialComponentDraftChanges:
+          body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
@@ -603,6 +743,28 @@ export function useOffersBotBrowserSignIns(): boolean {
 }
 
 /**
+ * Whether this OpenBot keeps a Bot's browser's console and network log, so its bar offers Developer
+ * tools: true only once the server has said so, so an older server is never asked for a log it
+ * doesn't have.
+ */
+export function useOffersBotBrowserLogs(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.botBrowserLogs === true;
+}
+
+/**
+ * Whether a take-over of a sign-in can go back to the private form: true only once the server has
+ * said so, so an older server is never asked for a step it doesn't have.
+ */
+export function useOffersSignInBackToForm(enabled = true): boolean {
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled,
+  });
+  return capabilities.data?.signInBackToForm === true;
+}
+
+/**
  * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
  * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
  * asks for the list only where there is one.
@@ -670,6 +832,15 @@ export function useConversationSearchWords(): boolean {
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
+ * so an older server is never asked for wake-ups it doesn't have.
+ */
+export function useEventWakeUps(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.eventWakeUps === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

@@ -14,6 +14,7 @@ import {
 } from "./artifacts-screens.harness";
 import { ownBrowsersAsked } from "./browser-engines";
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * An artifact open beside a conversation, in the same right-hand pane as the canvas, is resized by dragging the line
@@ -51,7 +52,7 @@ function sides(page: Page) {
 
 /** Drags the line by `by` pixels from its middle (to the left is negative, and widens the pane), over the frame. */
 async function dragBy(page: Page, handle: Locator, by: number) {
-  const box = await handle.boundingBox();
+  const box = await steadyBox(handle);
   if (!box) throw new Error("no line to drag");
   const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(from.x, from.y);

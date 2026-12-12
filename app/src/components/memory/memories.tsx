@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -44,6 +45,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useFocusBand } from "@/hooks/use-focus-band";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -279,6 +281,9 @@ export function MemoryList({
 /** From this many rows the list draws only the ones near the screen. */
 export const DRAW_NEAR_SCREEN_FROM = 100;
 
+/** Rows drawn past each end of the screen, and either side of the row with focus. */
+const NEAR_SCREEN_OVERSCAN = 8;
+
 /**
  * The rows. A short list is drawn whole. A long one draws only the rows in and near the screen, in a
  * box as tall as the whole list (TanStack Virtual, each row measured as it draws, since a memory can
@@ -355,6 +360,8 @@ function NearScreenRows({
     const height = rows.current?.offsetHeight;
     return drawn && height ? height / drawn : 120;
   });
+  // The row with focus, and the rows either side, stay drawn wherever the scroll is.
+  const { rangeExtractor, focusProps } = useFocusBand(NEAR_SCREEN_OVERSCAN);
   const virtualizer = useVirtualizer({
     count: memories.length,
     getScrollElement: () => scroller,
@@ -365,7 +372,14 @@ function NearScreenRows({
      */
     initialOffset: () => scroller.scrollTop,
     estimateSize: () => rowHeight,
-    overscan: 8,
+    /*
+     * A row's height as drawn, fraction and all. The virtualizer's own measure rounds it to a whole
+     * pixel, and a row of text is rarely a whole pixel tall: the rounding added up row by row, and
+     * the rows on screen slid as the list turned into this one.
+     */
+    measureElement: (element) => element.getBoundingClientRect().height,
+    overscan: NEAR_SCREEN_OVERSCAN,
+    rangeExtractor,
     scrollMargin,
     getItemKey: (index) => memories[index]?.id ?? index,
   });
@@ -373,6 +387,7 @@ function NearScreenRows({
     <div
       className="relative w-full"
       data-memory-rows="near-screen"
+      {...focusProps}
       style={{ height: virtualizer.getTotalSize() }}
     >
       {virtualizer.getVirtualItems().map((item) => {
@@ -516,7 +531,7 @@ function MoreMemories({
 function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

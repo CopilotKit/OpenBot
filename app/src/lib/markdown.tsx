@@ -31,7 +31,12 @@ import {
 } from "@/lib/artifacts/artifact-links";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { apiUrl } from "@/lib/embed/config";
-import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
+import {
+  MarkdownTable,
+  MarkdownTableHead,
+  TABLE_EXPORT_SKIP,
+} from "@/lib/markdown-table";
+import { isPlainClick } from "@/lib/link-clicks";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
 import {
@@ -156,16 +161,7 @@ function AppLink({
       className="underline underline-offset-2 hover:no-underline"
       href={path}
       onClick={(event) => {
-        if (
-          !router ||
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        )
-          return;
+        if (!router || !isPlainClick(event)) return;
         // The app's own link to an artifact (`/?artifact=<id>`) opens it where the person is.
         const artifact = artifactClickTarget(event, path);
         event.preventDefault();
@@ -514,6 +510,7 @@ function FileLink({
 export const markdownComponents = {
   // Streamdown's table, whose Copy and Download keep the table's links (`lib/markdown-table.tsx`).
   table: MarkdownTable,
+  thead: MarkdownTableHead,
   a: ({ href, children, ...rest }: ComponentProps<"a">) => {
     const path = inAppPath(href);
     const file = path === null ? null : fileAddress(path);
@@ -603,7 +600,7 @@ function bare<
 
 /**
  * A Bot's reply in a conversation, set by shadcn/typeset (`typeset.css`, tuned by `.typeset-reply`
- * in styles.css). Pass both to `BotMarkdown`.
+ * in bot-markdown.css). Pass both to `BotMarkdown`.
  *
  * WHY THE BARE ELEMENTS. Streamdown dresses its headings, lists, list items, quotes and rules in
  * Tailwind utilities (`mt-6 mb-2 text-2xl`, `list-inside`, `py-1 [&>p]:inline`, an italic muted
@@ -613,7 +610,7 @@ function bare<
  * `contains-task-list`), which typeset reads. Links, tables and code are the app's or Streamdown's
  * components and keep their own styles: typeset leaves anything with `data-slot` alone.
  *
- * Streamdown spaces its blocks with `space-y-4`, a utility too; `.typeset-reply` in styles.css
+ * Streamdown spaces its blocks with `space-y-4`, a utility too; `.typeset-reply` in bot-markdown.css
  * hands that spacing back to typeset.
  */
 export const replyMarkdownComponents = {

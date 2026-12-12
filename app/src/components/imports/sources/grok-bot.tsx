@@ -8,7 +8,7 @@ import { SourceStep } from "./grok";
  * makes a Bot write its own setup as one `grok-bot-export` JSON document, and all three read the same
  * shape. This is OpenBot's prompt for it: the same shape, word for word where theirs agree (with
  * Rakazo's `description` and MausBot's `handover`), so a file written for any of them uploads here
- * too. The server reads it in openbot-backend `server/src/imports/importers/grok-bot.ts`, which
+ * too. The server reads it, and
  * keeps the same text as `GROK_BOT_EXPORT_PROMPT`: change both together.
  */
 export const GROK_BOT_EXPORT_PROMPT = `I'm moving to OpenBot and need a complete, machine-readable copy of your setup. Do not change, pause or delete anything.

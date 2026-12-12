@@ -7,7 +7,7 @@
  * alternatives (joined with OR), the way `eventType` has always taken several.
  */
 
-/** What an action does, as the boundary sees it (`intent` in `server/src/computer/policy.ts`). */
+/** What an action does, as the boundary sees it (`intent` in the server). */
 export const AUDIT_INTENTS = [
   "activate",
   "type",
@@ -166,7 +166,7 @@ const BROKERS = /^(composio|arcade)-/i;
  *
  * The broker an app came through is how it was connected, not which app it is, and the person asking
  * "what did Bots do in Gmail" means every one of them. The same normalisation runs in SQL in
- * `server/src/audit-filters.ts`; a test holds the two together.
+ * the server; a test holds the two together.
  */
 export function appKey(server: string): string {
   return server

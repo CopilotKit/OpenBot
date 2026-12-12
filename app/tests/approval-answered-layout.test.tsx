@@ -5,7 +5,9 @@ import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An approval the person answered stays in the conversation, in a real browser, live and after a
@@ -278,7 +280,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Window = { width: number; height: number };
 
@@ -296,7 +298,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -307,7 +309,7 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify(server.messages),
       });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -459,8 +461,8 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await styled(page);
             await shoot(page, `answered-2-allowed-live-${name}`);
             expect(await oneLine(page, "Allowed once")).toBe(true);
-            expect(
-              await answerLine(page, "Allowed once")
+            await expectSettled(() =>
+              answerLine(page, "Allowed once")
                 .locator("> summary")
                 .textContent(),
             ).toContain("Create event on Google Calendar");
@@ -511,11 +513,11 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             const closed = (line: ReturnType<typeof answerLine>) =>
               line.evaluate((element) => (element as HTMLDetailsElement).open);
             const denied = answerLine(page, "Denied");
-            expect(await denied.isVisible()).toBe(true);
+            await expectSettled(() => denied.isVisible()).toBe(true);
             expect(await closed(denied)).toBe(false);
             expect(await oneLine(page, "Denied")).toBe(true);
             const work = workLine(page);
-            expect(await work.isVisible()).toBe(true);
+            await expectSettled(() => work.isVisible()).toBe(true);
             expect(await closed(work)).toBe(false);
             expect(
               ((await work.locator("> summary").boundingBox())?.height ?? 99) <=
@@ -526,16 +528,14 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             await allowed.waitFor({ timeout: 15_000 });
             expect(await closed(allowed)).toBe(false);
             expect(await oneLine(page, "Allowed once")).toBe(true);
-            expect(await allowed.locator("> summary").textContent()).toContain(
-              "Create event on Google Calendar",
-            );
-            expect(
-              await answerLine(page, "Denied")
-                .locator("> summary")
-                .textContent(),
+            await expectSettled(() =>
+              allowed.locator("> summary").textContent(),
+            ).toContain("Create event on Google Calendar");
+            await expectSettled(() =>
+              answerLine(page, "Denied").locator("> summary").textContent(),
             ).toContain("Click on shop.example");
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("region", { name: "Waiting for your approval" })
                 .count(),
             ).toBe(0);
@@ -546,8 +546,8 @@ describe.skipIf(!asked)("an answered approval in a conversation", () => {
             const opened = answerLine(page, "Denied").locator(
               '[data-slot="decision-card"]',
             );
-            expect(await opened.isVisible()).toBe(true);
-            expect(await opened.textContent()).toContain(
+            await expectSettled(() => opened.isVisible()).toBe(true);
+            await expectSettled(() => opened.textContent()).toContain(
               "Paying for something asks you first.",
             );
             const box = await opened.boundingBox();

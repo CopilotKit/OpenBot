@@ -61,9 +61,9 @@ function signedIn(
       };
     case "xai-oauth":
       return {
-        provider: "xAI",
-        signIn: "xAI account",
-        said: "Signed in with your xAI account.",
+        provider: "Grok",
+        signIn: "Grok account",
+        said: "Signed in with your Grok account.",
       };
     case "cloudflare-oauth":
       return {

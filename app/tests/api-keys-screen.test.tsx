@@ -16,6 +16,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { ApiKeysPage } from "@/components/settings/api-keys";
@@ -31,13 +32,14 @@ import {
   CreateApiKeyBody,
   ListApiKeysResponse,
 } from "@/lib/api/generated/api-keys/api-keys.zod";
+import type { ApiKey } from "@/lib/api/generated/model";
 import {
   getGetDeploymentMockHandler,
   getGetDeploymentResponseMock,
 } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { getListOrganizationsMockHandler } from "@/lib/api/generated/organizations/organizations.msw";
-import type { ApiKey } from "@/lib/api/generated/model";
 import { queryClient as appQueryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -76,7 +78,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw() {
   const rootRoute = createRootRoute();
@@ -116,7 +118,22 @@ function problem(status: number, code: string, detail: string) {
 }
 
 test("lists the person's keys with when each was made, last used and expires", async () => {
-  const [example] = getListApiKeysResponseMock().apiKeys;
+  // Its end a month from whenever the test runs, not the spec example's fixed date, which a later
+  // day would read as already past (the nightly Date bomb runs this months ahead).
+  const ends = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const example = {
+    ...getListApiKeysResponseMock().apiKeys[0],
+    expiresAt: ends.toISOString(),
+  } as ApiKey;
+  const ended: ApiKey = {
+    id: "0a1b2c3d4e5f6789",
+    name: "Old export",
+    start: "obk_Zz",
+    createdAt: "2026-10-01T10:00:00.000Z",
+    expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    lastUsedAt: null,
+  };
+  const day = dateTimeFormat({ dateStyle: "medium" });
   const never: ApiKey = {
     id: "9f8e7d6c5b4a3210",
     name: "Laptop script",
@@ -126,7 +143,10 @@ test("lists the person's keys with when each was made, last used and expires", a
     lastUsedAt: null,
   };
   server.use(
-    getListApiKeysMockHandler({ apiKeys: [example, never], nextCursor: null }),
+    getListApiKeysMockHandler({
+      apiKeys: [example, ended, never],
+      nextCursor: null,
+    }),
   );
   const view = draw();
 
@@ -134,9 +154,12 @@ test("lists the person's keys with when each was made, last used and expires", a
     '[data-slot="item"]',
   );
   expect(used?.textContent).toContain("obk_Xy");
-  expect(used?.textContent).toContain("Created Nov 14, 2026");
+  expect(used?.textContent).toContain("Created Nov\u00A014,\u00A02026");
   expect(used?.textContent).toMatch(/Last used .+ ago|Last used/);
-  expect(used?.textContent).toContain("Expires Feb 12, 2027");
+  expect(used?.textContent).toContain(`Expires ${day.format(ends)}`);
+
+  const past = view.getByText("Old export").closest('[data-slot="item"]');
+  expect(past?.textContent).toContain("Expired");
 
   const unused = view.getByText("Laptop script").closest('[data-slot="item"]');
   expect(unused?.textContent).toContain("Never used");

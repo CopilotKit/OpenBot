@@ -1,17 +1,10 @@
+import { slideBackground } from "@openbot/shared/artifacts/default-design";
 import type {
   Slide,
   SlideBlock,
   SlidesContent,
   ThemeOverride,
 } from "@openbot/shared/artifacts/kinds";
-import {
-  IconChevronLeft,
-  IconChevronRight,
-  IconMaximize,
-  IconMinimize,
-  IconNotes,
-  IconPresentation,
-} from "@/components/icons";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -22,8 +15,22 @@ import {
 } from "react";
 import useMeasure from "react-use-measure";
 import { byPosition } from "@/components/gallery/positions";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconMaximize,
+  IconMinimize,
+  IconNotes,
+  IconPresentation,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  artifactTheme,
+  DefaultDesignContext,
+  designAttribute,
+  useInDefaultDesign,
+} from "./designs";
 import { usePrintHold } from "./medium";
 import { MetricFigure } from "./metric";
 import {
@@ -33,7 +40,7 @@ import {
   SlideMarkdown,
   TitleView,
 } from "./slide-blocks";
-import { ArtifactThemeScope, mergeThemes } from "./theme";
+import { ArtifactThemeScope, useDarkMode } from "./theme";
 import type { KindViewProps } from "./types";
 
 /**
@@ -304,13 +311,13 @@ export function SlideCanvas({
   const showNumber = content.slideNumbers !== false && index > 0;
   // Not over a picture that runs to the slide's edge.
   const showFooter = !!content.footer && index > 0 && slide.layout !== "image";
+  const inDefault = useInDefaultDesign();
+  const background = slideBackground(slide, inDefault, useDarkMode());
   return (
-    <ArtifactThemeScope theme={theme}>
+    <ArtifactThemeScope design={designAttribute(inDefault)} theme={theme}>
       <div
-        className={cn(
-          "relative overflow-hidden",
-          BACKGROUND[slide.background ?? "default"],
-        )}
+        className={cn("relative overflow-hidden", BACKGROUND[background])}
+        data-background={background}
         data-layout={slide.layout}
         data-slot="slide"
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
@@ -470,6 +477,64 @@ function Thumbnails({
   );
 }
 
+type WebkitDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => void;
+};
+type WebkitElement = HTMLElement & { webkitRequestFullscreen?: () => void };
+
+/** What fills the screen, in Safari before 16.4 by its own name too. */
+function fullscreenElement(): Element | null {
+  const doc = document as WebkitDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function enterFullscreen(element: WebkitElement) {
+  try {
+    if (element.requestFullscreen)
+      void element.requestFullscreen().catch(() => {});
+    else element.webkitRequestFullscreen?.();
+  } catch {
+    // Refused: the overlay fills the window instead.
+  }
+}
+
+function leaveFullscreen() {
+  const doc = document as WebkitDocument;
+  try {
+    if (doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
+    else doc.webkitExitFullscreen?.();
+  } catch {
+    // Already out.
+  }
+}
+
+/** How long the pointer rests before the presenter's bar and the cursor step aside. */
+const IDLE_MS = 2500;
+
+/** Whether the pointer has rested over `area` for a while, as a slideshow hides its cursor. */
+function useIdle(area: { current: HTMLElement | null }): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    const element = area.current;
+    if (!element) return;
+    let timer = setTimeout(() => setIdle(true), IDLE_MS);
+    const moved = () => {
+      setIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), IDLE_MS);
+    };
+    element.addEventListener("pointermove", moved);
+    element.addEventListener("pointerdown", moved);
+    return () => {
+      clearTimeout(timer);
+      element.removeEventListener("pointermove", moved);
+      element.removeEventListener("pointerdown", moved);
+    };
+  }, [area]);
+  return idle;
+}
+
 /** The deck shown full screen, to present: the slide as large as the screen allows. */
 function Presenting({
   content,
@@ -486,21 +551,25 @@ function Presenting({
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState(false);
+  const idle = useIdle(stage);
   const slide = content.slides[current] as Slide;
 
   useEffect(() => {
     const element = stage.current;
     element?.focus();
-    // Full screen where the browser allows it; the overlay alone where it doesn't (a phone).
-    element?.requestFullscreen?.().catch(() => {});
+    // The whole screen, past the browser's tabs and address bar, as Google Slides and PowerPoint for
+    // the web present. Where the browser has none for a page (an iPhone), the overlay fills the
+    // window instead.
+    if (element) enterFullscreen(element);
     const left = () => {
-      if (!document.fullscreenElement) onExit();
+      if (!fullscreenElement()) onExit();
     };
     document.addEventListener("fullscreenchange", left);
+    document.addEventListener("webkitfullscreenchange", left);
     return () => {
       document.removeEventListener("fullscreenchange", left);
-      if (document.fullscreenElement)
-        void document.exitFullscreen().catch(() => {});
+      document.removeEventListener("webkitfullscreenchange", left);
+      if (fullscreenElement()) leaveFullscreen();
     };
   }, [onExit]);
 
@@ -520,7 +589,11 @@ function Presenting({
     <div
       aria-label="Presenting"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex flex-col bg-sidebar outline-none"
+      className={cn(
+        "fixed inset-0 z-50 flex flex-col bg-sidebar outline-none",
+        idle && "cursor-none",
+      )}
+      data-idle={idle ? "" : undefined}
       data-slot="slides-presenting"
       onKeyDown={onKeyDown}
       ref={stage}
@@ -533,7 +606,10 @@ function Presenting({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the stage's own keys (above) move the slides. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: see the comment above. */}
       <div
-        className="min-h-0 flex-1 cursor-pointer p-4"
+        className={cn(
+          "min-h-0 flex-1 p-4",
+          idle ? "cursor-none" : "cursor-pointer",
+        )}
         data-slot="slides-presenting-slide"
         onClick={() => go(current + 1)}
       >
@@ -551,7 +627,14 @@ function Presenting({
           <SlideMarkdown>{slide.notes}</SlideMarkdown>
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-2 px-4 pb-3 text-xs text-muted-foreground">
+      {/* Out of the way while the person only talks, back on a move of the mouse or a Tab to it. */}
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2 px-4 pb-3 text-xs text-muted-foreground transition-opacity duration-300 focus-within:opacity-100",
+          idle && "opacity-0",
+        )}
+        data-slot="slides-presenting-bar"
+      >
         <span className="tabular-nums">
           {current + 1} / {content.slides.length}
         </span>
@@ -611,7 +694,7 @@ export function SlidesView({
   slide?: number;
   onSlideChange?: (index: number) => void;
 }) {
-  const merged = mergeThemes(content.theme, theme);
+  const { theme: merged, inDefault } = artifactTheme(content.theme, theme);
   const [own, setOwn] = useState(0);
   const count = content.slides.length;
   const current = Math.min(Math.max(controlled ?? own, 0), count - 1);
@@ -636,23 +719,25 @@ export function SlidesView({
     // card shorter than 16:9 shows all of it, title to last line, on the surface around it. Given no
     // height, it is as tall as its width makes it.
     return (
-      <div
-        className="flex h-full items-center justify-center bg-muted p-3"
-        data-kind="slides"
-        data-mode="thumbnail"
-      >
-        <ScaledSlide
-          fitHeight
-          frameClassName="rounded-md shadow-xs ring-1 ring-border"
+      <DefaultDesignContext.Provider value={inDefault}>
+        <div
+          className="flex h-full items-center justify-center bg-muted p-3"
+          data-kind="slides"
+          data-mode="thumbnail"
         >
-          <SlideCanvas
-            content={content}
-            index={0}
-            slide={first}
-            theme={merged}
-          />
-        </ScaledSlide>
-      </div>
+          <ScaledSlide
+            fitHeight
+            frameClassName="rounded-md shadow-xs ring-1 ring-border"
+          >
+            <SlideCanvas
+              content={content}
+              index={0}
+              slide={first}
+              theme={merged}
+            />
+          </ScaledSlide>
+        </div>
+      </DefaultDesignContext.Provider>
     );
   }
 
@@ -669,7 +754,7 @@ export function SlidesView({
   };
 
   return (
-    <>
+    <DefaultDesignContext.Provider value={inDefault}>
       <section
         aria-label="Slides"
         aria-roledescription="slide deck"
@@ -798,6 +883,6 @@ export function SlidesView({
           theme={merged}
         />
       ) : null}
-    </>
+    </DefaultDesignContext.Provider>
   );
 }

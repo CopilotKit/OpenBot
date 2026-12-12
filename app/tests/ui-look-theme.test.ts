@@ -50,25 +50,27 @@ describe("the look's theme values", () => {
   });
 
   /*
-   * A hairline is one opaque gray, the design's `Lines/border` (Figma UI Kit, 2026-12-03): #E7E7E8
-   * in light and #2B323A in dark, about 1.24:1 against a card in light and 1.36:1 in dark, as light
-   * as the lines in ChatGPT, Claude and Grok. One value for lines between things, a field's edge and
+   * A hairline is the text color seen through, 10% in light and 12% in dark, as Linear draws its
+   * lines: about 1.23:1 on any surface in light and 1.30:1 to 1.42:1 in dark. One value for lines between things, a field's edge and
    * the sidebar's lines. On a gray fill it is fainter than on a card: a line never has to carry a
    * control. An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
    */
   test.each([
-    [":root", "oklch(0.928 0.001 252)"],
-    [".dark", "oklch(0.314 0.017 251.8)"],
-  ])("%s draws every line in one opaque gray, %s", (selector, gray) => {
-    const block =
-      new RegExp(
-        `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
-      ).exec(withoutComments)?.[1] ?? "";
-    const value = (name: string) =>
-      new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
-    for (const name of ["border", "input", "sidebar-border"])
-      expect({ name, value: value(name) }).toEqual({ name, value: gray });
-  });
+    [":root", "oklch(0.179 0.0108 272 / 10%)"],
+    [".dark", "oklch(0.962 0.002 286 / 12%)"],
+  ])(
+    "%s draws every line in one color, the text seen through: %s",
+    (selector, gray) => {
+      const block =
+        new RegExp(
+          `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
+        ).exec(withoutComments)?.[1] ?? "";
+      const value = (name: string) =>
+        new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
+      for (const name of ["border", "input", "sidebar-border"])
+        expect({ name, value: value(name) }).toEqual({ name, value: gray });
+    },
+  );
 
   /*
    * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the

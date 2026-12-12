@@ -19,7 +19,8 @@ import { answerScheduleLists, pathOf, ROUTINES_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * The Routines page: one box, then the routines grouped by Bot, then nothing else: the check-ins switch is in Settings → Notifications.
+ * The Routines page: one box, then the routines grouped by Bot, then a pointer to each proactive
+ * Bot's Proactivity tab. Proactive checks aren't routines, so they never make the page non-empty.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -65,6 +66,7 @@ function serving({
   shown = [] as unknown[],
   hidden = [] as unknown[],
   routines = [] as unknown[],
+  checkIns = [] as unknown[],
   routinesFail = false,
   botsFail = false,
   readable = [] as { id: string; name: string }[],
@@ -72,6 +74,8 @@ function serving({
   shown?: unknown[];
   hidden?: unknown[];
   routines?: unknown[];
+  /** Proactive checks: every person who uses a Bot has some, from their Chief of Staff. */
+  checkIns?: unknown[];
   routinesFail?: boolean;
   botsFail?: boolean;
   /** Bots no list has that the person can still read by id (readBots): shared with them. */
@@ -102,7 +106,10 @@ function serving({
       return new Response(null, { status: 500 });
     const bots = answerBotsList(input, init, { visible: shown, hidden });
     if (bots) return bots;
-    const lists = answerScheduleLists(input, init, { routines });
+    const lists = answerScheduleLists(input, init, {
+      routines,
+      checkIns: checkIns as never,
+    });
     if (lists) return lists;
     return Response.json({});
   }) as unknown as typeof fetch;
@@ -214,6 +221,52 @@ test("the empty page shows three examples, and pressing one fills the box and se
   );
   await settleReactWork();
   expect(writes).toEqual([]);
+});
+
+/*
+ * FOUND IN THE END-TO-END TEST OF PROACTIVITY 2: proactive checks left the Routines list, but still
+ * counted as something on the page. Every person who uses a Bot has checks from their Chief of Staff
+ * (decision 1), so nobody with no routines saw the welcome or its examples any more.
+ */
+test("no routines welcomes the first one, whatever the Bots watch, with Proactivity below", async () => {
+  const now = new Date().toISOString();
+  serving({
+    shown: [bot("atlas", "Atlas")],
+    checkIns: [
+      {
+        id: "watch",
+        botId: "atlas",
+        conversationId: "c-atlas",
+        focus: null,
+        subject: "",
+        sourceLink: null,
+        enabled: true,
+        intervalMinutes: 240,
+        nextRunAt: now,
+        lastRunAt: null,
+        lastStatus: "idle",
+        lastError: null,
+        createdAt: now,
+        updatedAt: now,
+        lastRun: null,
+      },
+    ],
+  });
+  const view = draw();
+  expect(
+    await view.findByRole("heading", {
+      name: "Give your Bots some work",
+      level: 1,
+    }),
+  ).toBeTruthy();
+  expect(
+    view.getByRole("button", {
+      name: "Every weekday at 9, send me yesterday's new leads",
+    }),
+  ).toBeTruthy();
+  // The Bot that watches is still pointed to, under the welcome.
+  const pointer = (await view.findByText("Atlas's proactivity")).closest("a");
+  expect(pointer?.getAttribute("href")).toBe("/bots/atlas/proactivity");
 });
 
 test("a page with routines shows no examples", async () => {

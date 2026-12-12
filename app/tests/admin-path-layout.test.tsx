@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "This app needs an admin", in a real browser, as a member and an admin read it.
@@ -143,7 +145,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, with its motion finished. */
 async function style(page: Page) {
@@ -154,16 +156,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, `width` wide. */
@@ -181,12 +182,12 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   // The app's own face (app/src/styles.css): the page is measured in the type it ships with.
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/admin-path.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -272,12 +273,12 @@ describe.skipIf(!asked)("this app needs an admin", () => {
             .getByText(SHARED, { exact: true })
             .waitFor({ timeout: 15_000 });
           await card.getByText(SENT, { exact: true }).waitFor();
-          expect(
-            await card.getByText("Requested", { exact: true }).count(),
+          await expectSettled(() =>
+            card.getByText("Requested", { exact: true }).count(),
           ).toBe(1);
           // No dead end: adding it and connecting their own account is still theirs.
-          expect(
-            await card.getByRole("button", { name: "Connect TikHub" }).count(),
+          await expectSettled(() =>
+            card.getByRole("button", { name: "Connect TikHub" }).count(),
           ).toBe(1);
           await style(page);
           await shoot(page, "card-shared-bot", name);
@@ -368,7 +369,7 @@ describe.skipIf(!asked)("this app needs an admin", () => {
             name: "Give Gmail to My Assistant",
           });
           await give.waitFor({ timeout: 15_000 });
-          expect(await card.getByText(/Request/).count()).toBe(0);
+          await expectSettled(() => card.getByText(/Request/).count()).toBe(0);
           await give.click();
           await card
             .getByRole("alert")
@@ -414,16 +415,17 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           await style(page);
           await shoot(page, "bot-page-shared", name);
           expect(sectionSaid).toBe(SHARED_APPS_TAB);
-          expect(
-            await row.locator("[data-slot=item-description]").innerText(),
+          await expectSettled(() =>
+            row.locator("[data-slot=item-description]").innerText(),
           ).toBe("TikHub isn't turned on yet.");
-          expect(
-            await row.getByRole("button", { name: "Connect TikHub" }).count(),
+          await expectSettled(() =>
+            row.getByRole("button", { name: "Connect TikHub" }).count(),
           ).toBe(1);
-          expect(
-            (await page.locator("body").innerText()).split(
-              "This is a shared Bot.",
-            ).length - 1,
+          await expectSettled(
+            async () =>
+              (await page.locator("body").innerText()).split(
+                "This is a shared Bot.",
+              ).length - 1,
           ).toBe(1);
           expect(await fits(row)).toEqual({ inside: true, sideways: false });
           // The note opens under the row, the whole width of it.
@@ -473,22 +475,21 @@ describe.skipIf(!asked)("this app needs an admin", () => {
             expect(text).toBe(said);
             if (path === "/bot?bot=everyday") {
               // Once on the page, and the waiting request keeps its Requested beside Connect.
-              expect(
-                (await page.locator("body").innerText()).split(
-                  "This is a shared Bot.",
-                ).length - 1,
+              await expectSettled(
+                async () =>
+                  (await page.locator("body").innerText()).split(
+                    "This is a shared Bot.",
+                  ).length - 1,
               ).toBe(1);
               const row = page.locator(`[data-app="composio-tik_hub"]`);
-              expect(
-                await row.locator("[data-slot=item-description]").innerText(),
+              await expectSettled(() =>
+                row.locator("[data-slot=item-description]").innerText(),
               ).toBe("TikHub isn't turned on yet.");
-              expect(await row.getByText(SENT, { exact: true }).count()).toBe(
-                1,
-              );
-              expect(
-                await row
-                  .getByRole("button", { name: "Connect TikHub" })
-                  .count(),
+              await expectSettled(() =>
+                row.getByText(SENT, { exact: true }).count(),
+              ).toBe(1);
+              await expectSettled(() =>
+                row.getByRole("button", { name: "Connect TikHub" }).count(),
               ).toBe(1);
               expect(await fits(section)).toEqual({
                 inside: true,
@@ -523,11 +524,11 @@ describe.skipIf(!asked)("this app needs an admin", () => {
         try {
           const shared = page.getByRole("link", { name: /Everyday Work/ });
           await shared.waitFor({ timeout: 15_000 });
-          expect(await shared.innerText()).toContain(
+          await expectSettled(() => shared.innerText()).toContain(
             "Shared with everyone in the organization",
           );
           const mine = page.getByRole("link", { name: /My Assistant/ });
-          expect(await mine.innerText()).not.toContain("Shared");
+          await expectSettled(() => mine.innerText()).not.toContain("Shared");
           await style(page);
           await shoot(page, "bots-list", name);
         } finally {
@@ -542,9 +543,9 @@ describe.skipIf(!asked)("this app needs an admin", () => {
           await row
             .getByText(/^Urgent\. Sam Lee asked/)
             .waitFor({ timeout: 15_000 });
-          expect(await row.innerText()).toContain(`“${NOTE}”`);
+          await expectSettled(() => row.innerText()).toContain(`“${NOTE}”`);
           const plain = page.locator('[data-request="req_notion"]');
-          expect(await plain.innerText()).not.toContain("Urgent");
+          await expectSettled(() => plain.innerText()).not.toContain("Urgent");
           await style(page);
           await shoot(page, "admin-requests", name);
           expect(await fits(row)).toEqual({ inside: true, sideways: false });

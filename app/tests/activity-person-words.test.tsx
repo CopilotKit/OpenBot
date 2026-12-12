@@ -229,7 +229,7 @@ test("Admin keeps an admin's one-press approval as an approval", async () => {
   });
 });
 
-/** What a tool search answers the model, as `server/src/agents/tool-search.ts` writes it. */
+/** What a tool search answers the model, as the server writes it. */
 const SEARCH_ANSWER = [
   "Tools found: mcp__composio-gmail__GMAIL_SEND_EMAIL, mcp__composio-gmail__GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
   'You can call them from your next step, for "send an email". What each one does, in its app\'s words:',

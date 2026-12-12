@@ -169,10 +169,10 @@ const PROVIDERS = [
   },
   {
     id: "xai",
-    name: "xAI",
-    summary: "Use an xAI API key or sign in to your xAI account.",
+    name: "Grok",
+    summary: "Use a Grok API key or sign in to your Grok account.",
     logins: ["endpoint", "oauth"],
-    mark: "xai",
+    mark: null,
     caution: null,
   },
   {
@@ -249,6 +249,17 @@ export const PAGE_DEFAULTS: Partial<Record<PageCommand, unknown>> = {
   "plugin:openbot-desktop|set_organization": null,
   "plugin:openbot-desktop|speech_abort": null,
   "plugin:openbot-desktop|speech_stop": null,
+  // Nothing read yet: no license banner. A scene sets a license that ends soon.
+  "plugin:openbot-desktop|licence": null,
+  "plugin:openbot-desktop|renew_licence": { outcome: "completed" },
+  "plugin:openbot-desktop|licence_terms": {
+    status: "required",
+    accepted: false,
+    version: "developer-edition-2026-10-01-web",
+    url: "https://openbot.example.com/license-agreement",
+    organizationName: "Acme",
+  },
+  "plugin:openbot-desktop|licence_sign_in": { signedIn: true },
   ...handbacks,
 };
 

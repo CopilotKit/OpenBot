@@ -42,8 +42,10 @@ describe("relativeTime", () => {
   });
 
   test("still formats a valid date", () => {
-    const iso = new Date(Date.now() - 30_000).toISOString();
-    expect(relativeTime(iso)).toMatch(/second/);
+    // Against a fixed now, so what it says does not hang on where the real clock is.
+    const now = new Date("2026-12-10T12:00:00.000Z");
+    const iso = new Date(now.getTime() - 30_000).toISOString();
+    expect(relativeTime(iso, now)).toMatch(/second/);
   });
 });
 

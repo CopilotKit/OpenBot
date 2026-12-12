@@ -1605,7 +1605,14 @@ test("a second step a turn never heard keeps the notice and its Carry on, rather
   }
 }, 30_000);
 
-test("a run that failed on the server while this browser heard only its start still says it stopped, with Carry on", async () => {
+/*
+ * The run failed on the server while this browser heard only its start; the thread kept its RUN_ERROR.
+ * Read back, the turn says why in the run's own words, as it would have had it heard them, not "The
+ * Bot stopped before it finished" (found through a wedged port forward: a reload showed the model
+ * provider's refusal while the live turn said only that the Bot had stopped). And like a failure it
+ * heard, it offers no Carry on: that is for a turn cut off part way, not one the Bot said failed.
+ */
+test("a run that failed on the server while this browser heard only its start says why in its own words, as a failure it heard would", async () => {
   const period = quietRunPeriod.ms;
   quietRunPeriod.ms = 200;
   try {
@@ -1624,9 +1631,11 @@ test("a run that failed on the server while this browser heard only its start st
       { timeout: 15_000 },
     );
     expect(within(shown).getByRole("alert").textContent).toBe(
-      RUN_ENDED_UNHEARD,
+      "Model connection dropped.",
     );
-    within(shown).getByRole("button", { name: "Carry on" });
+    expect(
+      within(shown).queryByRole("button", { name: "Carry on" }),
+    ).toBeNull();
     await waitFor(() =>
       expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     );

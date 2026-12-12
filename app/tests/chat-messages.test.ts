@@ -1091,7 +1091,7 @@ describe("toVisibleChatItems", () => {
   /*
    * THE GATE IS THE SOURCE URL, NOT `part.type`, WHICH IS THE RULE THE SERVER ALREADY APPLIES.
    *
-   * `attachmentIdFor` in `server/src/channels/attachment-parts.ts` reads the source and deliberately
+   * `attachmentIdFor` in the server reads the source and deliberately
    * never reads `part.type`, with the alternative spelled out in its comment: AG-UI's part union is
    * `text | image | audio | video | document | binary`, and a client writing its own content can
    * send any of the six naming one of our urls. The server therefore RESOLVES such a part — inlines
@@ -1161,7 +1161,7 @@ describe("toVisibleChatItems", () => {
 /*
  * THE MODALITY IS THE SERVER'S ANSWER ABOUT THE BYTES, NOT THE BROWSER'S GUESS ABOUT THE FILE.
  *
- * These are the client half of the defect `server/src/channels/attachment-parts.ts` was fixed for.
+ * These are the client half of the defect the server was fixed for.
  * The chain, verified against the installed SDK rather than assumed:
  *
  *   1. `useAttachments.processFiles` sets `type: getModalityFromMimeType(file.type)` on the

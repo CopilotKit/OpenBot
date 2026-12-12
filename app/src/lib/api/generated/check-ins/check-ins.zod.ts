@@ -112,7 +112,7 @@ export const ListCheckInsResponse = zod.object({
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -165,6 +165,12 @@ export const ListCheckInsResponse = zod.object({
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -267,7 +273,10 @@ export const CreateCheckInBody = zod.object({
     .min(1)
     .max(createCheckInBodyConversationIdMax)
     .regex(createCheckInBodyConversationIdRegExp)
-    .describe("A conversation the caller and the Bot share."),
+    .optional()
+    .describe(
+      "A conversation the caller and the Bot share. Left out, the caller's own conversation with the Bot, made if they have none yet, as a Bot's Proactivity tab turns it on.",
+    ),
   focus: zod
     .string()
     .max(createCheckInBodyFocusMax)
@@ -355,7 +364,7 @@ export const CreateCheckInResponse = zod.object({
               outcome: zod
                 .enum(["running", "quiet", "raised", "failed", "skipped"])
                 .describe(
-                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                 ),
               trigger: zod
                 .enum(["schedule", "run_now"])
@@ -406,6 +415,12 @@ export const CreateCheckInResponse = zod.object({
                 .datetime({ offset: true })
                 .nullable()
                 .describe("When it ended, or null while it runs."),
+              pausedRunId: zod
+                .string()
+                .nullish()
+                .describe(
+                  "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                ),
             })
             .describe(
               "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -544,7 +559,7 @@ export const UpdateCheckInResponse = zod.object({
               outcome: zod
                 .enum(["running", "quiet", "raised", "failed", "skipped"])
                 .describe(
-                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                  "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                 ),
               trigger: zod
                 .enum(["schedule", "run_now"])
@@ -595,6 +610,12 @@ export const UpdateCheckInResponse = zod.object({
                 .datetime({ offset: true })
                 .nullable()
                 .describe("When it ended, or null while it runs."),
+              pausedRunId: zod
+                .string()
+                .nullish()
+                .describe(
+                  "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                ),
             })
             .describe(
               "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -651,7 +672,7 @@ export const DeleteCheckInHeader = zod.object({
 export const DeleteCheckInResponse = zod.void();
 
 /**
- * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. Refused when one is running already, or one ran in the last ten minutes.
+ * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
  * @summary Run a check-in now
  */
 
@@ -706,7 +727,26 @@ export const RunCheckInResponse = zod
     why: zod
       .string()
       .optional()
-      .describe("Why it was skipped, in one sentence. Present when skipped."),
+      .describe(
+        "Why none was queued, in one sentence for the person. Present when skipped, and with `look`.",
+      ),
+    look: zod
+      .object({
+        runId: zod.string().describe("The look's run."),
+        startedAt: zod.iso
+          .datetime({ offset: true })
+          .describe("When it started."),
+        conversationId: zod
+          .string()
+          .describe(
+            "The conversation it looks in, where it can be watched or read.",
+          ),
+        running: zod.boolean().describe("Whether it is still running."),
+      })
+      .optional()
+      .describe(
+        "The look Run now gave the person instead of starting one, the one already running or the one that ran in the last ten minutes, to open in its conversation.",
+      ),
   })
   .describe(
     "What Run now did: queued, or skipped at once with the reason and its sentence.",
@@ -853,6 +893,12 @@ export const ListCheckInItemsResponse = zod.object({
             .describe(
               "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
             ),
+          speed: zod
+            .string()
+            .optional()
+            .describe(
+              "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -976,6 +1022,12 @@ export const GetCheckInItemResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(
@@ -1102,6 +1154,12 @@ export const StartCheckInItemResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(
@@ -1248,6 +1306,12 @@ export const WorkOnCheckInItemResponse = zod
           .optional()
           .describe(
             "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+          ),
+        speed: zod
+          .string()
+          .optional()
+          .describe(
+            "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
           ),
       })
       .describe(
@@ -1410,6 +1474,12 @@ export const DismissCheckInItemResponse = zod.object({
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
         ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1559,6 +1629,12 @@ export const GiveCheckInItemFeedbackResponse = zod.object({
         .optional()
         .describe(
           "What the person said of it, Useful or Not useful, or null until they said. A server from before feedback leaves it out.",
+        ),
+      speed: zod
+        .string()
+        .optional()
+        .describe(
+          "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
     })
     .describe(

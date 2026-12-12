@@ -12,7 +12,7 @@ import { join } from "node:path";
 import {
   AGENT_CHART_HEADER,
   agentChartVersion,
-  type Command,
+  BOUND_COMMANDS_HEADER,
   CommandResult,
   DESIRED_STATE_KIND,
   DESIRED_STATE_TTL_SECONDS,
@@ -24,6 +24,7 @@ import {
   HeartbeatReply,
   heldManifestDigest,
   type MaintenanceWindow,
+  readsBoundCommands,
   replyFor,
   type SignedDesiredState,
   signCommand,
@@ -170,6 +171,8 @@ export class FakeManagementService {
   readonly held: (string | null)[] = [];
   /** The agent chart each heartbeat named (`AGENT_CHART_HEADER`), null where it named none. */
   readonly agentCharts: (string | null)[] = [];
+  /** Whether each heartbeat said its agent reads bound commands (`BOUND_COMMANDS_HEADER`). */
+  readonly bound: boolean[] = [];
   /** Every OTLP metrics export the collector sent, as it sent it. */
   readonly metrics: {
     path: string;
@@ -199,7 +202,7 @@ export class FakeManagementService {
     | null = null;
   /** The counter of the last desired state signed, which only goes up. */
   counter = 0;
-  private pending: Command[] = [];
+  private pending: UnsignedCommand[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
   publicKey = "";
   private privateKey: CryptoKey | null = null;
@@ -241,23 +244,33 @@ export class FakeManagementService {
     this.server?.stop(true);
   }
 
-  /** Queues a command, signed with the service's key. */
+  /**
+   * Queues a command, signed with the service's key when it goes out: as the service does, for this
+   * service's install when the agent says it reads bound commands (`BOUND_COMMANDS_HEADER`), and
+   * naming no install for one that does not. `installId` names another install instead.
+   */
   async command(
     command: Omit<UnsignedCommand, "issuedAt" | "expiresAt"> &
       Partial<UnsignedCommand>,
   ) {
     if (!this.privateKey) throw new Error("start the service first");
     const now = Date.now();
-    const signed = await signCommand(
-      {
-        issuedAt: new Date(now - 1000).toISOString(),
-        expiresAt: new Date(now + 15 * 60_000).toISOString(),
-        ...command,
-      },
+    const unsigned: UnsignedCommand = {
+      issuedAt: new Date(now - 1000).toISOString(),
+      expiresAt: new Date(now + 15 * 60_000).toISOString(),
+      ...command,
+    };
+    this.pending.push(unsigned);
+    return unsigned;
+  }
+
+  private async deliver(unsigned: UnsignedCommand, bound: boolean) {
+    if (!this.privateKey) throw new Error("start the service first");
+    const { installId, ...rest } = unsigned;
+    return signCommand(
+      bound ? { ...rest, installId: installId ?? this.installId } : rest,
       this.privateKey,
     );
-    this.pending.push(signed);
-    return signed;
   }
 
   /** Signs this service's desired state for its install with the next counter; `overrides` changes
@@ -326,13 +339,22 @@ export class FakeManagementService {
         request.headers.get(AGENT_CHART_HEADER),
       );
       this.agentCharts.push(agentChart);
-      // As the service signs it: the release's agent chart only for an agent that named its own.
+      const bound = readsBoundCommands(
+        request.headers.get(BOUND_COMMANDS_HEADER),
+      );
+      this.bound.push(bound);
+      // As the service signs it: the release's agent chart only for an agent that named its own,
+      // and the cut-over to bound commands only for an agent that reads them.
       const signed =
         this.signedDesired === undefined
           ? await this.signDesired({
               desired: forAgent(this.desired, agentChart),
+              ...(bound ? { boundCommands: true as const } : {}),
             })
           : this.signedDesired;
+      const commands = await Promise.all(
+        this.pending.splice(0).map((entry) => this.deliver(entry, bound)),
+      );
       // As the service sends it: what it signs, and the unsigned fields older agents read, never
       // with the agent chart.
       const reply: HeartbeatReply = {
@@ -344,7 +366,7 @@ export class FakeManagementService {
         ),
         window: this.window,
         paused: this.paused,
-        commands: this.pending.splice(0),
+        commands,
       };
       const full = HeartbeatReply.parse(reply);
       // The signed desired state is one the service would sign (`signedDesired` is any value a

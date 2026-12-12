@@ -1,4 +1,5 @@
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { formatTime } from "@openbot/shared/time-text";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -356,7 +357,7 @@ export function ComputersPage({
   /** Whether its browser runs, and when it starts again. */
   const stateOf = (computer: ComputerProfile): string => {
     const since = computer.running
-      ? `Browser running since ${new Date(computer.startedAt ?? "").toLocaleTimeString()}`
+      ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
       : "No browser running";
     if (!isOwnBrowser(computer))
       return computer.running

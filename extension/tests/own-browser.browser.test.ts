@@ -25,6 +25,7 @@ import {
   TakeRecorderBrowserTaskQueryParams,
   TakeRecorderBrowserTaskResponse,
 } from "../../app/src/lib/api/generated/recorder/recorder.zod";
+import { BROWSER_TEARDOWN_MS } from "../../app/tests/browser-teardown";
 import { buildExtension } from "../scripts/build";
 import type {
   RecorderBrowserTask,
@@ -290,7 +291,7 @@ describe.skipIf(!asked)(
       openbot?.server.stop(true);
       site?.server.stop(true);
       if (dist) rmSync(dist, { recursive: true, force: true });
-    });
+    }, BROWSER_TEARDOWN_MS);
 
     test("reads a page only this browser's sign-in can see, after the person allows it, and stops when they press Stop", async () => {
       openbot = fakeOpenBot();
@@ -315,7 +316,6 @@ describe.skipIf(!asked)(
                 target.url === `${EXTENSION}/service-worker.js`,
             ),
           "the Recorder's service worker",
-          15_000,
         );
       const inWorker = async <T>(expression: string) =>
         onTarget(cdp, (await worker()).targetId, (session) =>
@@ -328,7 +328,6 @@ describe.skipIf(!asked)(
               (target) => target.type === "page" && match(target.url),
             ),
           label,
-          20_000,
         );
       const shoot = async (
         targetId: string,
@@ -472,7 +471,6 @@ describe.skipIf(!asked)(
       await until(
         () => openbot?.polls.at(-1)?.consented === true,
         "a poll that says the person allowed it",
-        30_000,
       );
 
       // 3. Its tabs land in one group.
@@ -577,7 +575,6 @@ describe.skipIf(!asked)(
         const button = await until(
           () => markButton(session),
           "the mark's Stop",
-          10_000,
         );
         const { model } = await cdp.send<{ model: { content: number[] } }>(
           "DOM.getBoxModel",
@@ -596,7 +593,6 @@ describe.skipIf(!asked)(
         await until(
           async () => (await markButton(session)) === null,
           "the mark going away",
-          10_000,
         );
       });
       const after = await openbot.ask({

@@ -30,7 +30,7 @@ import { settleReactWork } from "./settle-react-work";
  * the person sends answers it.
  *
  * The group, the inbox, the badge and the answer route are played at the HTTP boundary, the way the
- * server answers them (`server/tests/group-ask-person.integration.test.ts` holds the server to its
+ * server answers them (the server's own test holds the server to its
  * half). Everything above it is the real GroupChat and the real badge.
  */
 

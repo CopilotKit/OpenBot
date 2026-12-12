@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import {
   IconDeviceDesktopOff,
@@ -105,7 +106,7 @@ export function SavedLogins() {
                   <ItemDescription>
                     {login.username}
                     {login.lastUsedAt
-                      ? ` · last used ${new Date(login.lastUsedAt).toLocaleDateString()}`
+                      ? ` · last used ${formatDate(login.lastUsedAt)}`
                       : " · never used"}
                   </ItemDescription>
                 </ItemContent>

@@ -1,3 +1,4 @@
+import { sayScheduleIn } from "@openbot/shared/scheduled-time";
 import type { RunStopReason } from "@/lib/api/generated/model";
 import { relativeTime } from "@/lib/relative-time";
 import { STOPPED_STATUS, stoppedLabel } from "@/lib/run-stop";
@@ -19,18 +20,23 @@ export function viewerTimeZone(): string {
 }
 
 /**
- * When a routine starts, as its row says it: the schedule, with its time zone only where it isn't
- * the reader's own. "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York
- * it does. The details always name the zone.
+ * When a routine starts, as its row says it: the schedule, on its own clock, with its zone named
+ * only where this device keeps another (shared/scheduled-time.ts, the one rule every scheduled time
+ * follows). "Weekdays at 09:00" in Madrid, read in Madrid, needs no zone; read in New York it is
+ * "Weekdays at 09:00 · Central European Time".
  */
 export function scheduleWords(
   routine: Pick<RoutineRecord, "schedule" | "timezone">,
   localZone: string = viewerTimeZone(),
 ): string {
-  return routine.timezone === localZone
-    ? routine.schedule
-    : `${routine.schedule} · ${routine.timezone}`;
+  return sayScheduleIn(routine.schedule, {
+    zone: routine.timezone,
+    device: localZone,
+  });
 }
+
+/** A run that waits on the person's answer before it goes on. */
+export const WAITING_STATUS = "waiting";
 
 /**
  * What the last-run cell says, and in what tone.
@@ -59,12 +65,30 @@ export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   // OpenBot stopped it before its Bot finished: not a success, and not a failure either.
   if (lastRun.status === STOPPED_STATUS)
     return { text: `Stopped ${when}`, className: "text-warning" };
+  // It waits on the person: an approval, or a run nobody was watching that paused at its limit to
+  // ask them whether to keep going. Their move, never a run that finished.
+  if (lastRun.status === WAITING_STATUS)
+    return { text: "Waiting for you", className: "text-warning" };
   if (lastRun.status === "succeeded")
     return { text: `Ran ${when}`, className: "text-muted-foreground" };
-  // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
-  // success: the contract typing makes a fourth outcome a build-time error, and this is the runtime
-  // fallback if that ever slips through.
+  // An outcome this app doesn't know degrades to a neutral label rather than an invented success.
   return { text: `Finished ${when}`, className: "text-muted-foreground" };
+}
+
+/**
+ * Whether a routine's last run is one to tell the person about on a list that leaves out a quiet
+ * success: it failed, was skipped, OpenBot stopped it, or it waits on them.
+ *
+ * FOUND IN THE PRODUCT (2026-12-11): a routine paused at its step limit to ask its person read
+ * "Finished" on its page and nothing on the Routines list, so nobody knew it was waiting on them.
+ */
+export function lastRunNeedsYou(status: string | null | undefined): boolean {
+  return (
+    status === "failed" ||
+    status === "skipped" ||
+    status === STOPPED_STATUS ||
+    status === WAITING_STATUS
+  );
 }
 
 /**

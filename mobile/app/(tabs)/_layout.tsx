@@ -12,11 +12,12 @@ const ORB_FILLED = require("../../assets/tab-orb-filled.png");
 /**
  * The signed-in app's tabs, in the platform's own tab bar: UIKit's on iOS (iOS 26's glass, with SF
  * Symbols), Material 3's navigation bar on Android (with Material Symbols), as icons with no words
- * under them: Chats, Bots (OpenBot's orb), Notifications and your account. Each tab is a stack of its own with
+ * under them: Chats, Bots (OpenBot's orb), Tasks and your account. Each tab is a stack of its own with
  * the native header. A conversation, a Bot and the rest of what is pushed from a tab open in the app's stack
  * over the tabs, so the tab bar steps aside for them.
  *
- * Notifications' badge counts what waits on the person there (app/approvals.tsx). Everything else a person
+ * Tasks' badge counts what needs the person there (app/approvals.tsx). Its route group keeps the name it had as
+ * Notifications, so every address a released app or a notification opens still opens it. Everything else a person
  * sets (routines, memory, skills, connections, approvals, AI providers, organizations) is listed on Account.
  */
 export default function TabsLayout() {
@@ -59,20 +60,16 @@ export default function TabsLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(notifications)"
-        // Icons only, so a screen reader is told what the tab is, and how many wait behind it.
+        // Icons only, so a screen reader is told what the tab is, and how many need the person behind it.
         accessibilityLabel={
-          waiting > 0
-            ? `Notifications, ${waiting} waiting for you`
-            : "Notifications"
+          waiting > 0 ? `Tasks, ${waiting} need you` : "Tasks"
         }
       >
         <NativeTabs.Trigger.Icon
-          sf={{ default: "bell", selected: "bell.fill" }}
-          md="notifications"
+          sf={{ default: "checklist", selected: "checklist.checked" }}
+          md="checklist"
         />
-        <NativeTabs.Trigger.Label hidden>
-          Notifications
-        </NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label hidden>Tasks</NativeTabs.Trigger.Label>
         {waiting > 0 ? (
           <NativeTabs.Trigger.Badge>
             {waiting > 99 ? "99+" : String(waiting)}

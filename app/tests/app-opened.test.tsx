@@ -15,6 +15,7 @@ import { createElement, StrictMode } from "react";
 import { AppOpenedReport } from "@/components/auth/app-opened";
 import { getRecordAppOpenMockHandler } from "@/lib/api/generated/product-events/product-events.msw";
 import { RecordAppOpenHeader } from "@/lib/api/generated/product-events/product-events.zod";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * That the person opened the signed-in app (`recordAppOpen`), sent once per load of the page.
@@ -97,7 +98,7 @@ afterEach(() => {
 afterAll(async () => {
   server.close();
   await GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 let fresh = 0;
 /** The module as a new page load has it: once per page. */

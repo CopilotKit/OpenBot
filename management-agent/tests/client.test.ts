@@ -3,7 +3,16 @@
  * server's certificate and the install's client certificate, and the service refuses any client
  * without a certificate from that CA.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { rmSync } from "node:fs";
 import { ManagementClient } from "../src/client";
 import {
@@ -11,6 +20,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (10 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const installId = "6f1c1a52-2f0e-4c3b-9b1e-6a3f0f6b2d11";
 let pki: TestPki;
@@ -30,13 +42,16 @@ const heartbeat = () => ({
   sentAt: new Date().toISOString(),
 });
 
-beforeAll(async () => {
+beforeAll(() => {
   pki = makePki(installId, ["127.0.0.1"]);
+});
+// Each test its own service: what one test sent it is never counted in the next, in any order.
+beforeEach(async () => {
   service = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await service.start()}`;
 });
+afterEach(() => service.stop());
 afterAll(() => {
-  service.stop();
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
@@ -50,6 +65,15 @@ describe("management client", () => {
     expect(
       reply.commands.map((entry) => (entry as { kind: string }).kind),
     ).toEqual(["pause", "desired-state"]);
+    // It says it reads commands bound to its install, so the command names it, and the signed
+    // desired state carries the cut-over.
+    expect(service.bound).toEqual([true]);
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ id: "c1", installId }),
+    );
+    expect(reply.commands).toContainEqual(
+      expect.objectContaining({ kind: "desired-state", boundCommands: true }),
+    );
     await client.result({
       commandId: "c1",
       ok: true,
@@ -68,7 +92,7 @@ describe("management client", () => {
       ca: pki.ca,
     });
     await expect(anonymous.heartbeat(heartbeat())).rejects.toThrow();
-    expect(service.heartbeats).toHaveLength(1);
+    expect(service.heartbeats).toHaveLength(0);
   });
 
   test("a server the agent's CA did not issue is refused", async () => {

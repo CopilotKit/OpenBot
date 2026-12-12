@@ -45,7 +45,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Every event the trail records, by the type it is stored under. `server/tests/audit-words.test.ts`
+ * Every event the trail records, by the type it is stored under. The server's own test
  * fails on a type the server registers without words here, so a new one cannot reach the screen as
  * its stored name.
  */
@@ -144,6 +144,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_created": "Create a Windows computer",
   "computer.windows_create_failed": "Windows computer creation failed",
   "computer.windows_removed": "Remove a Windows computer",
+  "computer.windows_slept": "Put a Windows computer to sleep",
+  "computer.windows_woken": "Wake a Windows computer",
   "computer.secret_requested": "Ask a person to fill in a field",
   "computer.secret_supplied": "Fill in a field for a Bot",
   "computer.sign_in_requested": "Ask a person to sign in",
@@ -151,6 +153,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.sign_in_completed": "Sign in on the computer",
   "computer.sign_in_failed": "Sign in on the computer",
   "computer.sign_in_cancelled": "Cancel a sign-in",
+  "computer.sign_in_back_to_form": "Go back to the private sign-in",
   "computer.stopped": "Stop the computer",
   "computer.reset": "Reset the computer",
   "computer.browser_cleared": "Clear the browser",
@@ -462,7 +465,7 @@ export function taskRefusalWords(reason: unknown): string | undefined {
 }
 
 /**
- * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`
+ * What each of a component's data functions reads, in a person's words. The server's own test
  * fails on a function the server ships without words here.
  */
 export const DATA_FUNCTION_WORDS: Readonly<Record<string, string>> = {

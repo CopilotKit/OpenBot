@@ -34,7 +34,7 @@ from agno.run.base import RunStatus
 _NOT_CONVERSATION = {"reasoning", "activity"}
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run it sends only its own carry one.
 # Only these become system messages. Every other system or developer row is part of the
 # conversation, not the Bot's instructions: a skill's instructions from the browser, the server's

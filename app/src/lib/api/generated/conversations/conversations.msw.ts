@@ -25,6 +25,7 @@ import type {
   ConversationThread,
   ConversationThreadStatus,
   CreateConversationRequest,
+  MarkConversationReadRequest,
   MidTurnMessageResponse,
   RefusedTurnPage,
   RouteMessageRequest,
@@ -71,6 +72,7 @@ export const getListConversationsResponseMock = (): ConversationPage => ({
       createdAt: "2026-11-13T09:00:00.000Z",
       pinned: false,
       lastReadAt: "2026-11-14T12:00:05.000Z",
+      lastReadMessageId: "msg_01JD8Q2X4N7K",
       canRename: true,
       task: false,
       work: [],
@@ -487,19 +489,25 @@ export const getMarkConversationReadMockHandler = (
     | void
     | ((
         info: Parameters<
-          HttpResponseResolver<{
-            organizationId: string;
-            conversationId: string;
-          }>
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            MarkConversationReadRequest
+          >
         >[0],
       ) => Promise<void> | void),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string; conversationId: string }>(
+  return http.post<
+    { organizationId: string; conversationId: string },
+    MarkConversationReadRequest
+  >(
     "*/api/v2/organizations/:organizationId/conversations/:conversationId/mark-read",
     async (
       info: Parameters<
-        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          MarkConversationReadRequest
+        >
       >[0],
     ) => {
       if (typeof overrideResponse === "function") {

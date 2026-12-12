@@ -12,6 +12,8 @@
  * tests/approval-words.test.ts holds each copy to the original. Apart from the screen so it is
  * testable without React Native.
  */
+import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
+import { appName as sharedAppName } from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
 export type ApprovalActionWords = {
@@ -284,27 +286,22 @@ function words(name: string): string {
     .toLowerCase();
 }
 
-/** The brokers whose apps a deployment keys `<broker>-<app>`. A copy of shared/tool-name.ts. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
-
 /** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
 function wordsIn(name: string): string[] {
   return words(name).split(" ").filter(Boolean);
 }
 
 /**
- * An app by its key, as a person says it: "composio-google-drive" as "Google Drive", "notes" as
- * "Notes". A copy of `connectorName` in shared/tool-name.ts.
+ * An app by its key, as a person says it: "composio-googlesheets" as "Google Sheets", "github" as
+ * "GitHub". The web's one naming rule (shared/app-name.ts), from the phone's generated copy: this
+ * kept a rule of its own and read "Github" where the web said "GitHub".
  */
 export function appName(server: string): string {
-  if (server === SETTINGS_APP) return "OpenBot settings";
-  const prefix = BROKER_PREFIXES.find(
-    (each) => server.startsWith(each) && server.length > each.length,
-  );
-  return wordsIn(prefix ? server.slice(prefix.length) : server)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  return sharedAppName(server);
 }
+
+/** The brokers whose apps a deployment keys `<broker>-<app>`, for taking the app's words off an action. */
+const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /**
  * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
@@ -422,38 +419,14 @@ export type PhoneDecision =
   | "deny"
   | "handled";
 
-/** What each answer is called, what it does, and what the answered line says: the web app's `CHOICE_WORDS`. */
+/**
+ * What each answer is called, what it does, and what the answered line says: the web app's words, from the phone's
+ * copy of shared/approval-choices.ts, each naming how far it reaches as the server saves it.
+ */
 export const DECISION_WORDS: Record<
   PhoneDecision,
   { label: string; description: string; done: string }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-  },
-};
+> = APPROVAL_CHOICES;
 
 export const DECISION_LABELS: Record<PhoneDecision, string> = {
   allow_once: DECISION_WORDS.allow_once.label,

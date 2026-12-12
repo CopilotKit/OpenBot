@@ -178,7 +178,7 @@ def test_every_other_system_row_reaches_the_model_as_conversation_data(monkeypat
 def test_a_row_the_run_also_sends_as_context_is_said_once(monkeypatch):
     """The server sends the person's memory twice: as a system row and as AG-UI context.
 
-    `PersonalMemoryMiddleware` in `server/src/memory/tools.ts` does both, for Bots that read only
+    `PersonalMemoryMiddleware` in the server does both, for Bots that read only
     one of them, and the library already gives the model the context. Said again as a row, every
     run would carry every record twice.
     """

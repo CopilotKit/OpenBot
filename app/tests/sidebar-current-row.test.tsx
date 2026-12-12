@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 /*
  * A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts). Found in CI on
@@ -12,6 +13,7 @@ import { still } from "./page-still";
  * for nothing it checks, and passed alone and on that shard at two workers.
  */
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
@@ -134,7 +136,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Style the page for every class it has drawn so far, menus and dialogs included. */
 async function style(page: Page) {
@@ -264,7 +266,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
             await switcher.click();
             const entry = page.getByRole("menuitem", { name: /Invitations/ });
             await entry.waitFor();
-            const box = await entry.boundingBox();
+            const box = await steadyBox(entry);
             await entry.click();
             await page.waitForURL(`${ORIGIN}/invitations`);
             // The account menu and its switcher both gone.
@@ -311,7 +313,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               const routines = page.locator("[data-slot=strip-item]", {
                 hasText: "Routines",
               });
-              const at = await routines.boundingBox();
+              const at = await steadyBox(routines);
               await page.mouse.move(
                 (at?.x ?? 0) + (at?.width ?? 0) / 2,
                 (at?.y ?? 0) + (at?.height ?? 0) / 2,

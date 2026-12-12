@@ -15,6 +15,11 @@ export interface ChiefOfStaffClosedItem {
    * @nullable
    */
   raisedAsItemId: string | null;
+  /**
+   * Why the Chief of Staff held it back, in its own words: the reason it gave for this item, or else what it said at the end of the look. "No reason given" when it said nothing; never blank. Null when it was raised. Absent from an older server.
+   * @nullable
+   */
+  why?: string | null;
   /** When the Chief of Staff closed it. */
   closedAt: string;
 }

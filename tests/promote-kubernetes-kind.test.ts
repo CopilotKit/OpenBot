@@ -37,10 +37,13 @@ import { parseReleaseManifest } from "../shared/release-manifest";
 setDefaultTimeout(600_000);
 const kubeconfig = process.env.OPENBOT_KIND_KUBECONFIG;
 const namespace = `openbot-promotion-${randomBytes(3).toString("hex")}`;
-// oven/bun:1.4.3-slim, pinned. Any image with bun on its PATH would do.
-const image =
-  "oven/bun@sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288";
-const [repository = "", digest = ""] = image.split("@");
+// Any image with bun on its PATH would do. The tag names the Bun every pin names
+// (scripts/bun-pins.test.ts); the digest is what is pulled.
+const pinned =
+  "oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643";
+const [named = "", digest = ""] = pinned.split("@");
+const repository = named.split(":")[0] ?? "";
+const image = `${repository}@${digest}`;
 
 const SERVER = `Bun.serve({ port: 3001, fetch(request) {
   if (new URL(request.url).pathname !== "/release") return new Response("ok");

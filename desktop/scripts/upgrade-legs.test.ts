@@ -1,5 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { previousRelease, type Release, windowLegs } from "./upgrade-legs";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 // The releases the Desktop upgrade job runs from (upgrade-legs.ts), against part of OpenBot's real
 // published releases as GitHub listed them on 2026-11-17, and that day's release-policy.json.

@@ -4,6 +4,8 @@
  */
 import {
   AGENT_CHART_HEADER,
+  BOUND_COMMANDS_HEADER,
+  BOUND_COMMANDS_VERSION,
   type CommandResult,
   commandResultPath,
   HEARTBEAT_PATH,
@@ -91,6 +93,8 @@ export class ManagementClient {
     agentChart: string | null = null,
   ) {
     const response = await this.post(HEARTBEAT_PATH, heartbeat, {
+      // This agent reads commands bound to its install, and refuses one bound to another.
+      [BOUND_COMMANDS_HEADER]: BOUND_COMMANDS_VERSION,
       ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
       ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
     });

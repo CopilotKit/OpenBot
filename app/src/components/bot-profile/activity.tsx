@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
+import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import {
   IconArrowsExchange,
   type IconBell,
@@ -25,6 +26,7 @@ import {
   useCheckInsBlocked,
 } from "@/components/suggestions/proactive-panel";
 import { TaskRow } from "@/components/tasks/task-row";
+import { TASKS_TAB } from "@/components/tasks-list/parts";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -54,6 +56,7 @@ import {
   type BotActivity,
   botCompletedActivityPagesQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { conversationTitle } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -86,12 +89,17 @@ const KIND_LABEL: Record<ActivityKind, string> = {
   follow_up: "Follow-up",
 };
 
-/** Where an item opens: its conversation when it has one, otherwise the screen that owns its kind. */
+/**
+ * Where an item opens: its conversation when it has one, otherwise the screen that owns its kind. A
+ * run paused at its limit with no conversation (a scheduled check, a Chief of Staff's look) opens the
+ * Tasks list, where its card is answered.
+ */
 function linkFor(item: ActivityItem, agentId: string) {
   if (item.channelId)
     return (
       <Link to="/channel/$channelId" params={{ channelId: item.channelId }} />
     );
+  if (item.pausedRunId) return <Link to={TASKS_TAB as never} />;
   switch (item.kind) {
     case "approval":
     case "question":
@@ -563,7 +571,10 @@ export function BotActivitySections({
     .filter((group) => FINISHED_GROUPS.has(group.id))
     .at(-1)?.id;
   const bots = useQuery(agentListQueryOptions());
-  const blocked = useCheckInsBlocked();
+  // Its check rows say it doesn't look while it doesn't: off for all, or paused (`useBotLooking`).
+  const offForAll = useCheckInsBlocked();
+  const looking = useBotLooking(agentId);
+  const blocked = looking ? stoppedLabel(looking) : offForAll;
   if (pending || activity.isPending) return null;
   if (activity.error)
     return (

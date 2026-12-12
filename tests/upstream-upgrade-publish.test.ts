@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // A namespace import, so each test fails on its own if a function it drives is missing.
 import * as upstreamIntegration from "../scripts/integrate-upstream";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (802 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /** A GitHub Actions expression, written so the linter does not read it as a template literal. */
 const expression = (value: string) => ["$", "{{ ", value, " }}"].join("");
@@ -479,11 +482,12 @@ describe("the upstream upgrade workflow", () => {
         expression("steps.app-token.outputs.token || secrets.GITHUB_TOKEN"),
       );
     const propose = publish.steps.find((step) =>
-      step.run?.includes("gh pr create"),
+      step.run?.includes("bash scripts/gh.sh pr create"),
     )!.run!;
-    // Said plainly in the PR body and the job summary when falling back.
+    // Falling back to GITHUB_TOKEN, whose pushes start no checks (and a ruleset never counts a
+    // dispatched one), the run says so and how to start them.
     expect(propose).toContain('if [ "$TOKEN_KIND" != app ]; then');
-    expect(propose.match(/CI must be started by hand/g)).toHaveLength(2);
+    expect(propose).toContain("::warning::Opened with GITHUB_TOKEN");
     expect(propose).toContain("cannot push changes to");
     expect(propose).toContain("GITHUB_STEP_SUMMARY");
   });

@@ -73,6 +73,7 @@ export function pageAgent(command: Op): PageRead | Located | boolean {
       );
     }
     const text = clean(
+      // biome-ignore lint/performance/useDomNodeTextContent: the name as a person reads it, so hidden text stays out; textContent is the fallback.
       (element as HTMLElement).innerText ?? element.textContent,
     );
     if (text) return text;
@@ -152,6 +153,7 @@ export function pageAgent(command: Op): PageRead | Located | boolean {
       url: location.href,
       title: document.title,
       text:
+        // biome-ignore lint/performance/useDomNodeTextContent: the page as a person reads it, without hidden text, scripts or styles.
         document.body?.innerText ?? document.documentElement?.innerText ?? "",
       elements,
     };

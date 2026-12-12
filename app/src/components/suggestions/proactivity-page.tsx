@@ -19,25 +19,9 @@ import {
   writeNoteMutationOptions,
 } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
-import { ProactiveResearchSettings, SuggestionsInbox } from "./proactive-panel";
 
 /** Characters as the API counts them: code points, so an emoji is one. */
 const characters = (text: string) => [...text].length;
-
-/**
- * A Bot's Proactivity for the person: whether it is paused, what it raised, its check-ins, and what
- * it has learned is and isn't worth raising.
- */
-export function ProactivityPage({ agentId }: { agentId: string }) {
-  return (
-    <>
-      <PausedNotice agentId={agentId} />
-      <SuggestionsInbox agentId={agentId} />
-      <LearnedNote agentId={agentId} />
-      <ProactiveResearchSettings agentId={agentId} />
-    </>
-  );
-}
 
 /**
  * Said when nothing the Bot raised got an answer for a while and it stopped checking, with the one
@@ -74,7 +58,14 @@ export function PausedNotice({ agentId }: { agentId: string }) {
  * and change it. Each Useful, Not useful, Hide and Work on it adds a line; every check-in of this Bot
  * reads it. Editable like ChatGPT's and Claude's memory, so a wrong lesson is one edit away.
  */
-export function LearnedNote({ agentId }: { agentId: string }) {
+export function LearnedNote({
+  agentId,
+  titled = true,
+}: {
+  agentId: string;
+  /** False on its own screen, whose title already names it. */
+  titled?: boolean;
+}) {
   const stored = useQuery(proactivityNoteQueryOptions(agentId));
   const save = useMutation(writeNoteMutationOptions(queryClient));
   const [draft, setDraft] = useState<string | null>(null);
@@ -109,8 +100,12 @@ export function LearnedNote({ agentId }: { agentId: string }) {
 
   return (
     <PageSection
-      description="What this Bot has learned is and isn't worth raising for you. It reads this every time it checks in. Change anything that's wrong."
-      title="What it has learned"
+      description={
+        titled
+          ? "What this Bot has learned is and isn't worth raising for you. It reads this every time it checks in. Change anything that's wrong."
+          : undefined
+      }
+      title={titled ? "What it has learned" : undefined}
     >
       {stored.isPending ? null : stored.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

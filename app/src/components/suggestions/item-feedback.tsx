@@ -39,7 +39,8 @@ export function ItemFeedback({
   give,
   disabled = false,
 }: {
-  suggestion: ProactiveSuggestion;
+  /** The item: its id, the Bot whose note the answer goes into, and what the person said before. */
+  suggestion: Pick<ProactiveSuggestion, "id" | "botId" | "feedback">;
   /** The row's request for this item's feedback, so the row can say when Useful fails. */
   give: ReturnType<typeof useItemFeedback>;
   disabled?: boolean;

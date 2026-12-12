@@ -9,6 +9,7 @@ import {
   readOlderThreadMessages,
 } from "@/lib/copilot/thread-messages";
 import { asText } from "@/lib/plugins/tool-result";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A CONVERSATION FOLLOWED LIVE KEEPS ITS OLDER STEPS' RESULTS SHORT, AND READS ONE BACK WHEN IT IS
@@ -426,3 +427,4 @@ export function forgetCutResults(): void {
   settled.clear();
   settledVersion += 1;
 }
+keptByThePage(forgetCutResults);

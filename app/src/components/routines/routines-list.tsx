@@ -11,10 +11,6 @@ import {
 import { KIND_LABEL } from "@/components/responsibilities/triggers";
 import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
 import {
-  SettingRow,
-  useCheckInsBlocked,
-} from "@/components/suggestions/proactive-panel";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -25,7 +21,6 @@ import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { useGoalEventSources } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import {
   type ResponsibilityRecord,
   responsibilitiesQueryOptions,
@@ -41,8 +36,9 @@ import {
   type RoutineRecord,
   routinesQueryOptions,
 } from "@/lib/routines/queries";
-import { STOPPED_STATUS } from "@/lib/run-stop";
+import { lastRunNeedsYou } from "@/lib/routines/words";
 import { NewRoutineButton } from "./new-routine-button";
+import { ProactivityPointer } from "./proactivity-pointer";
 import { lastRunLabel, scheduleWords } from "./routine-page";
 
 type BotDirectory = Map<string, AgentProfile>;
@@ -99,9 +95,7 @@ function RoutineItem({
           <ItemDescription className="line-clamp-1">{does}</ItemDescription>
         ) : null}
         {/* Only a last run worth stopping for: a quiet success is in the details. */}
-        {outcome === "failed" ||
-        outcome === "skipped" ||
-        outcome === STOPPED_STATUS ? (
+        {lastRunNeedsYou(outcome) ? (
           <ItemDescription className={lastRun.className}>
             {lastRun.text}
           </ItemDescription>
@@ -227,9 +221,10 @@ const EMPTY_BODY =
   "Like “every weekday at 9, send me yesterday's new leads”. Or ask a Bot in a conversation.";
 
 /**
- * Every routine a Bot has, in one list: its routines, its goals, and its check-ins, each row the
- * same four-part sentence (`lib/routines/merged.ts`). Built from the three reads each kind already
- * has, so each row opens and changes its own record the way it always did.
+ * Every routine a Bot has, in one list: its routines and its goals, each row the same four-part
+ * sentence (`lib/routines/merged.ts`). Built from the reads each kind already has, so each row opens
+ * and changes its own record the way it always did. Proactive checks tell rather than work, so they
+ * live on each Bot's Proactivity tab, and a row after the list points there.
  *
  * Scoped by `agentId` on a Bot's Routines page, unscoped on Routines. One query per kind
  * either way: each is owner-scoped and small, so the scope is a filter here.
@@ -245,8 +240,6 @@ export function RoutinesList({
 } = {}) {
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  const checkIns = useQuery(proactiveSettingsQueryOptions());
-  const blocked = useCheckInsBlocked();
   /* Names and faces for each row's Bot, hidden Bots included: a routine outlives hiding its Bot. */
   const shownBots = useQuery(agentListQueryOptions());
   const hiddenBots = useQuery({
@@ -263,15 +256,15 @@ export function RoutinesList({
   const rows = mergeRoutines({
     routines: routines.data?.routines ?? [],
     goals: goals.data ?? [],
-    checkIns: checkIns.data ?? [],
+    // Proactive checks live on each Bot's Proactivity tab; the pointer below leads there.
+    checkIns: [],
     agentId,
   });
   const showBot = agentId === undefined;
-  const pending = routines.isPending || goals.isPending || checkIns.isPending;
+  const pending = routines.isPending || goals.isPending;
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,
-    checkIns.error ? "proactive checks" : null,
   ].filter((name): name is string => name !== null);
 
   return (
@@ -280,7 +273,7 @@ export function RoutinesList({
       {failed.length > 0 ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
-            [routines.error, goals.error, checkIns.error],
+            [routines.error, goals.error],
             `Couldn't load your ${failed.join(" and ")}. Try again in a moment.`,
           )}
         </p>
@@ -328,19 +321,15 @@ export function RoutinesList({
                   goal={row.goal}
                   routines={routines.error ? undefined : row.routines}
                 />
-              ) : (
-                <SettingRow
-                  agentId={agentId}
-                  blocked={blocked}
-                  botName={bots.get(row.agentId)?.name ?? "A Bot"}
-                  label="Proactive"
-                  setting={row.checkIn}
-                  showBot={showBot}
-                />
-              )}
+              ) : null}
             </Fragment>
           ))}
         </PageRows>
+      )}
+      {pending ? null : (
+        <div className="mt-4">
+          <ProactivityPointer agentId={agentId} />
+        </div>
       )}
     </PageSection>
   );

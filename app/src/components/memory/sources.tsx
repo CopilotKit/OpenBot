@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -162,7 +163,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                         : source.syncStatus
                       : "Turned off"}
                     {source.lastSyncAt
-                      ? ` · Last read ${new Date(source.lastSyncAt).toLocaleString()}`
+                      ? ` · Last read ${formatDateTime(source.lastSyncAt)}`
                       : ""}
                   </ItemDescription>
                   {source.syncError && (

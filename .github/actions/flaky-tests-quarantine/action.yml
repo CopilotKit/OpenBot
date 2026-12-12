@@ -1,16 +1,17 @@
 name: Flaky tests set aside
 description: >-
-  Writes the tests set aside, as CI's `changes` job read them once for the whole run (the open
-  flaky-test issues scripts/flaky-tests-watch.ts marked), to flaky-tests-quarantine.json in the
-  runner's temporary folder, where the job's test steps read them (scripts/flaky-tests.ts). It asks
-  GitHub nothing: the test steps hold no token, and neither does a test they run. An empty or
-  missing list sets nothing aside.
+  Writes the tests set aside, as the workflow's first job read them once for the whole run (the open
+  flaky-test issues the flaky tests watch marked; here, CI's `changes`), to
+  flaky-tests-quarantine.json in the runner's temporary folder, where the job's test steps read them
+  (scripts/flaky-tests.ts, or a test runner's own flaky reporter). It asks GitHub nothing: the test
+  steps hold no token, and neither does a test they run. An empty or missing list sets nothing aside.
 
-# The caller checks the repository out first.
+# Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): used as
+# `<owner>/<repo>/.github/actions/flaky-tests-quarantine@<sha>`, it needs no checkout of its own.
 
 inputs:
   list:
-    description: The tests set aside, as JSON (`changes`'s `flaky_tests` output).
+    description: The tests set aside, as JSON (the first job's `flaky_tests` output).
     required: false
     default: ""
 

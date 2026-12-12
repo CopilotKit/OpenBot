@@ -6,6 +6,11 @@
  * carry a closer one in `link` as well: the one item it is about (`check-in-item`), or the Bot whose Proactivity paused
  * (`bot-proactivity`). This app opens `link` when it reads it, and `url` otherwise, so an app from before those screens
  * still opens its Needs you list from the same notification.
+ *
+ * Proactivity 2 adds two. A Now push about one thing on the Tasks list can name it there (`tasks?itemId=`), and the
+ * morning brief opens the Chief of Staff's conversation by name (`chief-of-staff`), for a server that doesn't say
+ * which conversation that is. A Now item that is a check-in item keeps naming the item itself (`check-in-item`), so
+ * an app from before the Tasks tab opens it too; `needs-you` opens Tasks.
  */
 export type NotificationDestination =
   | {
@@ -13,6 +18,8 @@ export type NotificationDestination =
       params: { channelId: string; requestId?: string };
     }
   | { pathname: "/needs-you"; params: Record<string, never> }
+  | { pathname: "/approvals"; params: { itemId?: string } }
+  | { pathname: "/chief-of-staff-chat"; params: Record<string, never> }
   | { pathname: "/check-in-item"; params: { itemId: string } }
   | { pathname: "/bot-proactivity"; params: { botId: string } };
 
@@ -47,6 +54,13 @@ function destinationOf(link: unknown): NotificationDestination | null {
     return null;
   if (url.hostname === "needs-you")
     return url.search ? null : { pathname: "/needs-you", params: {} };
+  if (url.hostname === "chief-of-staff")
+    return url.search ? null : { pathname: "/chief-of-staff-chat", params: {} };
+  if (url.hostname === "tasks") {
+    if (!url.search) return { pathname: "/approvals", params: {} };
+    const itemId = onlyId(url, "itemId");
+    return itemId ? { pathname: "/approvals", params: { itemId } } : null;
+  }
   if (url.hostname === "check-in-item") {
     const itemId = onlyId(url, "itemId");
     return itemId ? { pathname: "/check-in-item", params: { itemId } } : null;

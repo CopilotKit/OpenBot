@@ -59,9 +59,13 @@ export function lastRunLine(
   return label ? `Last run: ${label}` : null;
 }
 
-/** When a routine runs or ran, as a sentence reads it ("Tomorrow, 9:00 AM"); "Not yet" when it hasn't. */
-export const when = (iso: string | null | undefined) =>
-  momentWhen(iso) || "Not yet";
+/**
+ * When a routine runs or ran, as a sentence reads it ("Tomorrow, 9:00 AM"); "Not yet" when it hasn't. On the routine's
+ * own clock (`zone`, the one its schedule is kept in), named when the phone keeps another, so its next run and its
+ * schedule are one clock (shared/scheduled-time.ts).
+ */
+export const when = (iso: string | null | undefined, zone?: string | null) =>
+  momentWhen(iso, new Date(), zone) || "Not yet";
 /**
  * What a routine's row says under its name: when it runs next (or that it is paused), and its last
  * run only when that wasn't the usual success. A failed last run is the row's alert, in the color
@@ -71,6 +75,7 @@ export const when = (iso: string | null | undefined) =>
 export function routineLines(routine: {
   enabled: boolean;
   nextRunAt?: string | null;
+  timezone?: string | null;
   lastRun?: { status: string | null; stopReason?: string | null } | null;
 }): { description: string; alert?: string } {
   const status = routine.lastRun?.status;
@@ -80,7 +85,9 @@ export function routineLines(routine: {
       : null;
   return {
     description: [
-      routine.enabled ? `Next run ${when(routine.nextRunAt)}` : "Paused",
+      routine.enabled
+        ? `Next run ${when(routine.nextRunAt, routine.timezone)}`
+        : "Paused",
       unusual,
     ]
       .filter(Boolean)

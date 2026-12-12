@@ -1,0 +1,9 @@
+{
+  "$comment": "The mentions of names and paths that are not public which cannot go, per file, each with its count and why (scripts/public-text.ts). A file may only go down from its count here, and a file not listed holds none. Lower a count with `bun scripts/public-text.ts baseline` once a mention goes.",
+  "files": {
+    "CHANGELOG.md": {
+      "count": 3,
+      "why": "Release history: only the release writes this file, and CI's release note check fails any pull request that changes it. The three are in a past release's notes."
+    }
+  }
+}

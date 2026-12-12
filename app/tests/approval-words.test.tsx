@@ -175,7 +175,7 @@ test("in the conversation, an app's approval names the action in words and the a
     name: "Waiting for your approval",
   });
   expect(cards.map((card) => card.querySelector("p")?.textContent)).toEqual([
-    "Get request on Requests",
+    "Get request on requests",
     "Send email on Gmail",
     "Click on example.com",
   ]);
@@ -233,7 +233,9 @@ test("on the Bot's page, the row says what the Bot wants to do, over the app's n
   const view = draw(<WaitingForYou agentId="assistant" />);
   const row = (await view.findByText("General Assistant wants to get request"))
     .parentElement as HTMLElement;
-  expect(row.textContent).toContain("Requests");
+  // The server the admin named "requests", as they named it.
+  expect(row.textContent).toContain("requests");
+  expect(row.textContent).not.toContain("Requests");
   expect(row.textContent).not.toContain("requests/");
   expect(
     view.getByText("General Assistant wants to send email").parentElement

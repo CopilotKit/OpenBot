@@ -1,0 +1,71 @@
+name: Bot pull request canary
+
+# The live check that a bot's pull request starts main's required checks by itself
+# (scripts/bot-pr-canary.ts): a pull request opened with the CopilotKit CI App's token, as the
+# release PR, the merge back, the main images move, the main-red revert and the model lock refresh
+# are, must start `release freeze` within five minutes. It closes itself. A red run means those pull
+# requests are waiting for a person again.
+#
+# Runs on a schedule and by hand only, never on a pull request.
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bot-pr-canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    name: bot pull request canary
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15 # nine minutes of waiting at most: five for the check, four to settle its runs
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key. Only the jobs that open a bot's pull request name
+    # this environment (scripts/bot-prs.test.ts).
+    environment: ci-app
+    permissions:
+      contents: read
+      # To cancel the canary's runs once they started.
+      actions: write
+      # To see its check start.
+      checks: read
+      # To read the pull request back: a private repository refuses the read without it.
+      pull-requests: read
+    steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/secrets-preflight
+            scripts/bot-pr-canary.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open a pull request with the App's token, and wait for its checks
+        env:
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+        run: bun scripts/bot-pr-canary.ts

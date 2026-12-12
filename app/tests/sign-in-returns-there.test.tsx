@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -10,8 +16,13 @@ import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
 import { resumeUrlFor, signInReturnPath } from "@/lib/auth/resume";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Signing in brings a person back to the page they opened, not to home.
@@ -28,7 +39,7 @@ import { test } from "./renderer-crash";
  * - OpenBot Cloud: the app's link to `/api/auth/hosted/sign-in?returnTo=`, the server on to Ops'
  *   handoff page (another origin, where the person signs in), Ops back to the server's callback with
  *   a one-time code, and the callback on to the return address Ops handed back at the exchange,
- *   only when it is on the app's own origin (openbot-backend hosted-sign-in.ts `returnAddress`).
+ *   only when it is on the app's own origin (the server's `returnAddress`).
  * - Every other OpenBot: Better Auth's social sign-in (`POST /api/auth/sign-in/social` with
  *   `callbackURL`), the provider's page (another origin), and Better Auth's callback on to
  *   `callbackURL`, only on a trusted origin, as Better Auth checks it.
@@ -144,7 +155,7 @@ class FakeServers {
 
   /**
    * The return address the server sends a person to once they are signed in: an address on the
-   * app's own origin, else the app itself. openbot-backend server/src/organizations/hosted-sign-in.ts
+   * app's own origin, else the app itself. The server's
    * `returnAddress`, and Better Auth's trusted-origin check on `callbackURL`, both come to this for
    * an app served at one origin.
    */
@@ -174,7 +185,7 @@ class FakeServers {
       const font = join(
         // The app's own face (app/src/styles.css); Inter is no longer installed, so this served
         // no font at all and the page was measured in the browser's fallback.
-        packageDir("@fontsource-variable/figtree"),
+        packageDir("@fontsource-variable/inter"),
         "files",
         path.split("/").pop() ?? "",
       );
@@ -459,7 +470,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * A browser opening `path` on this OpenBot, signed out unless `signedIn`, and the servers behind
@@ -626,9 +637,9 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             await home(page);
             await page.locator("[data-app-ask]").waitFor();
             await shoot(page, `sign-in-lands-${way}-long-ask-${engine}`);
-            expect(await page.locator("[data-app-ask]").textContent()).toBe(
-              ask,
-            );
+            await expectSettled(() =>
+              page.locator("[data-app-ask]").textContent(),
+            ).toBe(ask);
             expect(new URL(page.url()).searchParams.get("ask")).toBe(ask);
             expect(new URL(page.url()).searchParams.has("openbot-return")).toBe(
               false,
