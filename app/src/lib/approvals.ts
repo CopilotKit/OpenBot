@@ -497,7 +497,28 @@ export function finishedInConversation(
  * A call whose decision the server could not carry the conversation on from, with its answer, and
  * the server's sentence for what came of it and why the turn went no further (`left.message`).
  */
-export type LeftCall = { toolCallId: string; answer: string; message: string };
+export type LeftCall = {
+  toolCallId: string;
+  answer: string;
+  message: string;
+  /**
+   * Why the conversation went no further (`left.kind`): declined, stopped, moved_on or failed.
+   * Missing from a server from before it said so.
+   */
+  kind?: string;
+};
+
+/**
+ * How a turn the server gave up after a decision is said, by the server's `left.kind`: the model
+ * declining, the person's stop, or else a failure. A kind this app doesn't know is a failure.
+ */
+export function leftEndingKind(
+  kind: string,
+): "declined" | "stopped" | "failed" {
+  if (kind === "declined") return "declined";
+  if (kind === "stopped") return "stopped";
+  return "failed";
+}
 
 /**
  * The calls in this conversation whose decision the server could not carry the conversation on
@@ -517,6 +538,7 @@ export function leftInConversation(
             toolCallId: request.action.toolCallId,
             answer: request.left.answer,
             message: request.left.message,
+            ...(request.left.kind ? { kind: request.left.kind } : {}),
           },
         ]
       : [],

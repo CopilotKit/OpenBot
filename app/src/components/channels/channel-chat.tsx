@@ -67,6 +67,7 @@ import {
   type LeftCall,
   leftAnswers,
   leftInConversation,
+  leftEndingKind,
   leftStoppedOn,
   useCarryingOnAfterApproval,
   withLeftAnswers,
@@ -4298,10 +4299,20 @@ export function ChannelChat({
     message: TURN_STOPPED,
     ending: "stopped",
   };
+  /*
+   * Its kind as the server says it (`left.kind`). FOUND ON THE REAL STACK IN CHROMIUM: read only from
+   * the run that carried the turn on, a refusal this page never heard was said as a failure. From a
+   * server that doesn't say, still from that run.
+   */
   const leftEnding: TurnEnding | null = left
     ? {
         message: left.message,
-        ending: lastHeard?.ending === "declined" ? "declined" : "failed",
+        ending:
+          left.kind !== undefined
+            ? leftEndingKind(left.kind)
+            : lastHeard?.ending === "declined"
+              ? "declined"
+              : "failed",
       }
     : null;
   const said: TurnEnding | null =
