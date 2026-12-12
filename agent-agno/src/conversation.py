@@ -94,6 +94,9 @@ def replay_budget(model_id: str) -> int:
     `REPLAY_BUDGET_TOKENS`, and where the model has a price cliff on the route its calls take
     (Claude Haiku 5.5 from 100,000 prompt tokens), no more than where every engine clears below it,
     a step under the cliff. Grok 4's cliff, 200,000, is past the 100,000 this replays anyway."""
+    # `openai/responses/<model>` is LiteLLM's name for the model on the Responses API; its window is
+    # the model's own.
+    model_id = model_id.replace("/responses/", "/", 1)
     try:
         listed = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
