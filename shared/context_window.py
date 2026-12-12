@@ -20,7 +20,8 @@ from model_call_policy import price_cliff, provider_behind, route_for, table_win
 logger = logging.getLogger(__name__)
 
 UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
-MOST_TRIGGER_TOKENS = 150_000
+# Held at 100,000 for now; 150,000 is the one-line change (see context-window.ts).
+MOST_TRIGGER_TOKENS = 100_000
 AUTO_WINDOW_TOKENS = 400_000
 WINDOW_RESERVE_TOKENS = 33_000
 _LARGEST_WINDOW_TOKENS = 100_000_000
