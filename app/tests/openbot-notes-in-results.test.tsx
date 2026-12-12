@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { readSubagentResult } from "@openbot/shared/subagent";
+import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,8 +11,6 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { readSubagentResult } from "@openbot/shared/subagent";
-import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -41,12 +41,12 @@ import {
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
-import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
-import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
-import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
+import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";

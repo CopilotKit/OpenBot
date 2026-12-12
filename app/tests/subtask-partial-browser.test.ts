@@ -191,7 +191,10 @@ async function open(
     // A subtask's own thread: three model steps, except the one that never started, which has none.
     const read = /^\/api\/copilotkit\/threads\/([^/]+)\/messages$/.exec(path);
     if (read && decodeURIComponent(read[1] ?? "") !== notStartedThread)
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify(THREAD) });
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(THREAD),
+      });
     return route.fulfill({ status: 404, body: "{}" });
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
@@ -262,8 +265,7 @@ function statusesOf(starts: string[]): Record<string, string> {
     const line = summary.lastElementChild;
     const asked = line?.children[2]?.textContent ?? "";
     const start = starts.find((words) => asked.startsWith(words));
-    if (start)
-      read[start] = line?.lastElementChild?.textContent?.trim() ?? "";
+    if (start) read[start] = line?.lastElementChild?.textContent?.trim() ?? "";
   }
   return read;
 }
@@ -307,9 +309,9 @@ describe.if(asked)("every way a subtask can end, in a real browser", () => {
             // No line runs past the window.
             const widest = await page.evaluate(() =>
               Math.max(
-                ...[
-                  ...document.querySelectorAll("li > details > summary"),
-                ].map((summary) => summary.getBoundingClientRect().right),
+                ...[...document.querySelectorAll("li > details > summary")].map(
+                  (summary) => summary.getBoundingClientRect().right,
+                ),
               ),
             );
             expect(widest).toBeLessThanOrEqual(size.width);
