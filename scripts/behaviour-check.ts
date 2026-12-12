@@ -354,7 +354,7 @@ const tasks: Task[] = [
       return problems;
     },
     rubric:
-      "The final message says the three contacts are in, and says nothing about how the work went inside: no timeout, retry, error, attempt, tool or other mechanics.",
+      "The final message gives the outcome (the three contacts are in) and tells nothing of the trouble on the way or the machinery: no timeout, retry, error, failed or repeated attempt, and no tool or action named.",
   },
   // Sam's four rules for where an answer goes (shared/bot-prompt/artifacts.ts).
   {
@@ -617,7 +617,8 @@ async function runTask(
   for (let step = 0; step < 40; step++) {
     const reply = await messages(key, {
       model,
-      max_tokens: 16_000,
+      // Room for a long answer and the thinking before it: a cut-off answer reads as empty.
+      max_tokens: 32_000,
       output_config: { effort },
       system: systemPrompt(names),
       tools: names.map((name) => ({
@@ -642,7 +643,14 @@ async function runTask(
       .trim();
     if (text) final = text;
     const uses = reply.content.filter((block) => block.type === "tool_use");
-    if (!uses.length) return { calls, final };
+    if (!uses.length)
+      return {
+        calls,
+        final,
+        ...(reply.stop_reason === "end_turn"
+          ? {}
+          : { failed: `the model stopped: ${reply.stop_reason}` }),
+      };
     conversation.push({
       role: "user",
       content: uses.map((use) => {

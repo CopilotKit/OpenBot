@@ -724,9 +724,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain(
       "then anything you could not confirm, a sentence each",
     );
-    expect(said).toContain(
-      "say what you checked, read back, left out or got past",
-    );
+    expect(said).toContain("say what you checked, read back or left out");
     expect(said).toContain(
       "a whole report is: 'i saved this week's 4 invoices to [invoices, week 46](link) and posted the list in #finance.",
     );
@@ -814,23 +812,21 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     const said = flat(REPLY_GUIDANCE);
     expect(said).not.toContain("or change your approach");
     // Nor in the last message: a recorded closing (2026-12-12, Opus 5.5) told the person "the first
-    // try timed out" (the server's no-mechanics-one-answer replay). The rule names the last message
-    // and a timeout, and says what to give instead.
+    // try timed out" (the server's no-mechanics-one-answer replay). The rule names a step that failed
+    // and then worked, the last message and a timeout, and says what to give instead.
     expect(said).toContain(
-      "never tell of your own trouble, even in your last message (a timeout, a retry, a missing path): say the outcome.",
+      "a step that failed and then worked is done: never tell of it or any trouble of yours (a timeout, a retry), even in your last message. say the outcome.",
     );
     // PX-38: "I couldn't get an actual time", then a second full report with 11:00 AM. A change
     // after the report is one short message, marked.
     expect(said).toContain(
       "with the result or a link to it, once: a later change to it is one short message starting 'correction:', with only what changed.",
     );
-    // Nor does the report tell of a failure the Bot got past.
-    expect(said).toContain("read back, left out or got past");
     // Every Bot is told it the same way, OpenBot's own and a brought one.
     for (const brought of [false, true])
       expect(
         flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
-      ).toContain("never tell of your own trouble, even in your last message");
+      ).toContain("a step that failed and then worked is done");
   });
 
   test("a run nobody is watching writes no progress lines, only its answer", () => {
