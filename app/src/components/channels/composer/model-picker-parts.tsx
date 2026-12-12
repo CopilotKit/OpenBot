@@ -73,9 +73,12 @@ export function ModelMark({
 }
 
 /**
- * A connection's mark: its provider's, or a cloud for a server of your own. A named provider whose
- * owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock: shared/ai-provider-brands.ts)
- * is named alone, never drawn with the cloud that means a server of your own.
+ * What stands for a connection on a button with no room for its name (the providers rail in All
+ * models, the providers row in Simplified): its provider's mark, or a cloud for a server of your
+ * own. A provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
+ * shared/ai-provider-brands.ts), or one this app doesn't know yet, shows its name in words, as
+ * shared/marks/README.md has it: never a mark we drew, never the cloud, and never nothing. Drawn
+ * as nothing, those buttons were empty squares, and a tester read Gemini and Grok as missing.
  */
 export function ConnectionMark({
   connection,
@@ -87,8 +90,17 @@ export function ConnectionMark({
     return (
       <HarnessMark className="size-4" id={provider.mark} name={provider.name} />
     );
-  if (provider && provider.id !== "openai-compatible") return null;
-  return <IconCloud aria-hidden className="size-4 text-muted-foreground" />;
+  if (provider?.id === "openai-compatible")
+    return <IconCloud aria-hidden className="size-4 text-muted-foreground" />;
+  return (
+    <span
+      aria-hidden
+      className="whitespace-nowrap font-medium text-[0.625rem] leading-none"
+      data-slot="provider-name"
+    >
+      {provider?.shortName ?? provider?.name ?? connection.provider}
+    </span>
+  );
 }
 
 /**

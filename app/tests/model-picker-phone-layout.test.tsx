@@ -608,7 +608,10 @@ describe.skipIf(!asked)("every connected provider in the picker", () => {
             });
             const errors: string[] = [];
             page.on("pageerror", (error) => errors.push(error.message));
-            const inter = join(packageDir("@fontsource-variable/inter"), "files");
+            const inter = join(
+              packageDir("@fontsource-variable/inter"),
+              "files",
+            );
             await page.route(`${ORIGIN}/**`, (route) => {
               const path = new URL(route.request().url()).pathname;
               if (path === "/screens.js")
@@ -664,7 +667,10 @@ describe.skipIf(!asked)("every connected provider in the picker", () => {
                       const rect = element.getBoundingClientRect();
                       if (rect.width < 4 || rect.height < 4) return false;
                       const style = getComputedStyle(element);
-                      if (style.visibility === "hidden" || style.opacity === "0")
+                      if (
+                        style.visibility === "hidden" ||
+                        style.opacity === "0"
+                      )
                         return false;
                       const picture =
                         element.tagName === "IMG" ||

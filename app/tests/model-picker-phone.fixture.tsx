@@ -34,8 +34,7 @@ const several =
  * OpenAI-compatible address. Three of them have no mark (shared/ai-provider-brands.ts), and the
  * rail drew their buttons empty.
  */
-const every =
-  new URLSearchParams(location.search).get("providers") === "every";
+const every = new URLSearchParams(location.search).get("providers") === "every";
 
 function connection(
   overrides: Partial<CatalogueConnection> &
@@ -168,40 +167,40 @@ const catalogue: ModelCatalogue = every
       connections: EVERY,
     }
   : several
-  ? {
-      provider: "openai",
-      source: "chatgpt",
-      exposure: "all",
-      default: "gpt-6.2-sol",
-      choosable: true,
-      models: CHATGPT.models,
-      connections: [CHATGPT, CLAUDE, GEMINI],
-    }
-  : {
-      provider: "openai",
-      source: "openai",
-      exposure: "allowed",
-      default: "gpt-6.1-terra",
-      choosable: true,
-      models: [
-        {
-          id: "gpt-6.1-terra",
-          label: "GPT-6.1 Terra",
-          vendor: "openai",
-          ...(thinks
-            ? { efforts: ["none", "low", "medium", "high", "xhigh", "max"] }
-            : {}),
-        },
-        { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", vendor: "openai" },
-        { id: "gpt-4.1", label: "GPT-4.1", vendor: "openai" },
-        // A longer name, as a gateway's alias or a dated release reads.
-        {
-          id: "claude-sonnet-4-5-20250929",
-          label: "Claude Sonnet 4.5 (September 2025)",
-          vendor: "anthropic",
-        },
-      ],
-    };
+    ? {
+        provider: "openai",
+        source: "chatgpt",
+        exposure: "all",
+        default: "gpt-6.2-sol",
+        choosable: true,
+        models: CHATGPT.models,
+        connections: [CHATGPT, CLAUDE, GEMINI],
+      }
+    : {
+        provider: "openai",
+        source: "openai",
+        exposure: "allowed",
+        default: "gpt-6.1-terra",
+        choosable: true,
+        models: [
+          {
+            id: "gpt-6.1-terra",
+            label: "GPT-6.1 Terra",
+            vendor: "openai",
+            ...(thinks
+              ? { efforts: ["none", "low", "medium", "high", "xhigh", "max"] }
+              : {}),
+          },
+          { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", vendor: "openai" },
+          { id: "gpt-4.1", label: "GPT-4.1", vendor: "openai" },
+          // A longer name, as a gateway's alias or a dated release reads.
+          {
+            id: "claude-sonnet-4-5-20250929",
+            label: "Claude Sonnet 4.5 (September 2025)",
+            vendor: "anthropic",
+          },
+        ],
+      };
 
 function Composer() {
   const [pick, setPick] = useState<ModelPick>(

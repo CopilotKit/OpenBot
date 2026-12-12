@@ -110,7 +110,15 @@ function catalogueOf(connections: CatalogueConnection[]): ModelCatalogue {
   };
 }
 
-beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+const originalFetch = globalThis.fetch;
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  // Opening the picker asks whether the person may connect another AI: this server serves no answer.
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ error: "not served" }, { status: 404 }),
+    { preconnect: originalFetch.preconnect },
+  );
+});
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -118,6 +126,7 @@ afterEach(() => {
 });
 afterAll(async () => {
   await settleReactWork();
+  globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
 
@@ -139,12 +148,21 @@ async function openPicker(mode: "all" | "simplified") {
     <ModelPicker
       catalogue={catalogueOf(EVERY_WAY_IN)}
       onChange={() => {}}
-      value={{ model: "claude-opus-5-5", effort: null, connection: "anthropic" }}
+      value={{
+        model: "claude-opus-5-5",
+        effort: null,
+        connection: "anthropic",
+      }}
     />,
     { wrapper },
   );
   const user = userEvent.setup({ document });
-  await user.click(view.getByRole("combobox"));
+  // All models' trigger opens a searchable list; Simplified's a popover.
+  await user.click(
+    view.getByRole(mode === "all" ? "combobox" : "button", {
+      name: /^Model:/,
+    }),
+  );
   const providers = await view.findByRole("group", { name: "AI providers" });
   return { view, user, providers };
 }
