@@ -131,7 +131,11 @@ test("every step the server can name draws its own sentence, and an unknown one 
     { reason: "<script>", code: "Call 555", ref: "anything" },
     null,
   );
-  expect(forged).toEqual({ text: CONNECT_FAILED_FALLBACK, reference: null });
+  expect(forged).toEqual({
+    text: CONNECT_FAILED_FALLBACK,
+    reference: null,
+    retry: true,
+  });
 });
 
 test("?authorized= is said once and then dropped from the URL", async () => {
