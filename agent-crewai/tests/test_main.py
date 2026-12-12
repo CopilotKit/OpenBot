@@ -1260,7 +1260,9 @@ def run_loopback_proof(proof_case, output):
     elif proof_case == "system-in-place":
         assert [(m["role"], m.get("content")) for m in records[0]["messages"][1:]] == [
             ("system", "You are Ada, a Bot-specific finance analyst."),
-            ("user", "What should I review first?"),
+            # The earlier request as CrewAI sent it when it was the turn's request, so the
+            # conversation repeats as it was sent (`_requests_as_sent`).
+            ("user", "\nCurrent Task: What should I review first?\n\nProvide your complete response:"),
             ("assistant", "The ledger."),
             ("system", "The ledger was closed at noon."),
             # The newest, as CrewAI makes it the turn's request.

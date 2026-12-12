@@ -1133,6 +1133,39 @@ def _with_instructions(
     return [*leading, *placed]
 
 
+def _requests_as_sent(conversation: list[dict[str, Any]], agent: Agent) -> list[dict[str, Any]]:
+    """The conversation with each earlier request as CrewAI sent it when it was the turn's request.
+
+    CrewAI sends a turn's request, the newest user message, in its task framing (`\\nCurrent Task:
+    ...`), and every earlier message as it is. So the person's first message went to the model
+    framed on every step of its turn, and plain on every turn after, and everything after it was
+    sent after a different message: a carried thinking block is bound to what came before it, so
+    Anthropic dropped every one on the next turn (aimock's prefix check showed it), and the prompt
+    cache missed from that message on (both, https://platform.claude.com/docs/en/build-with-claude/
+    preserved-thinking/prefix-checks). Each earlier request goes in the framing it was sent in,
+    built from the same template CrewAI frames this turn's request with.
+    """
+    users = [at for at, message in enumerate(conversation) if message.get("role") == "user"]
+    if len(users) < 2:
+        return conversation
+    prompt, _, _ = agent._build_execution_prompt(agent.tools or [])
+    # The request's own template, as CrewAI's executor reads it (`prompt["user"]`).
+    try:
+        framing = prompt["user"]
+    except (KeyError, TypeError):
+        framing = None
+    if not isinstance(framing, str) or "{input}" not in framing:
+        # No system prompt, or a template of the person's own: CrewAI then sends the request in
+        # the one prompt, and the history as it is.
+        return conversation
+    sent = list(conversation)
+    for at in users[:-1]:
+        message = sent[at]
+        if isinstance(message.get("content"), str):
+            sent[at] = {**message, "content": framing.replace("{input}", message["content"])}
+    return sent
+
+
 def _agent(tools: list[CallerTool]) -> Agent:
     """The Bot, as a CrewAI Agent, for one turn.
 
@@ -1187,6 +1220,7 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
         hand_back = HandBack()
         tools = _caller_tools(self.state.openbot_caller_tools, hand_back)
         agent = _agent(tools)
+        conversation = _requests_as_sent(conversation, agent)
         with (
             self._conversation_streaming_enabled(agent.llm),
             _handing_back(agent, tools),
