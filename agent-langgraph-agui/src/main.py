@@ -487,7 +487,8 @@ builder.add_edge("tools", "answer")
 graph = builder.compile(checkpointer=MemorySaver())
 
 # On a Claude model with preserved thinking, a thinking block sent back whose prefix changed is
-# dropped, never the request refused (reasoning.py, shared/reasoning_carry.py).
+# dropped, never the request refused (reasoning.py, shared/reasoning_carry.py). At import, so it
+# sits under anything a test later puts in front of the HTTP client.
 reasoning.install(current_tools)
 
 app = FastAPI()

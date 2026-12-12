@@ -182,14 +182,23 @@ function runLangGraphAguiModelProbe(
       join(dir, "langgraph", "checkpoint", "memory.py"),
       ["class MemorySaver:", "    pass", ""].join("\n"),
     );
-    // The ChatGPT plan's model list (`chatgpt_models`) imports httpx at module level. The probe
-    // only builds a model, so a stand-in is enough, like the packages above.
+    // The ChatGPT plan's model list (`chatgpt_models`) imports httpx at module level, and the
+    // thinking-binding control (shared/reasoning_carry.py) wraps both clients' `send` at import.
+    // The probe only builds a model, so a stand-in is enough, like the packages above.
     writeFileSync(
       join(dir, "httpx.py"),
       [
+        "class Client:",
+        "    def __init__(self, *_args, **_kwargs):",
+        "        pass",
+        "    def send(self, *_args, **_kwargs):",
+        "        raise RuntimeError('the probe sends nothing')",
+        "",
         "class AsyncClient:",
         "    def __init__(self, *_args, **_kwargs):",
         "        pass",
+        "    async def send(self, *_args, **_kwargs):",
+        "        raise RuntimeError('the probe sends nothing')",
         "",
       ].join("\n"),
     );

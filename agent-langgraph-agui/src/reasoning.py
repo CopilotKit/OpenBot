@@ -39,8 +39,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage
-
+# No framework import at the top, as in main.py: this module is imported to read a deployment's
+# provider configuration in places that install no provider package at all.
 # The format and the provider table every engine shares, one level above this Bot (and above
 # /app/src in the image).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
@@ -141,15 +141,20 @@ def for_model(carry: ReasoningCarry, model) -> None:
 
 def value_of(message, carry: ReasoningCarry) -> str | None:
     """The reasoning value of one finished step, as the model answered it, or None."""
+    from langchain_core.messages import AIMessage
+
     if not isinstance(message, AIMessage) or not isinstance(message.content, list):
         return None
     return artefact(carry.family, carry.model, message.content)
 
 
-def said_of(message: AIMessage) -> str:
-    content = message.content
+def said_of(message) -> str:
+    """A step's words: its content as a string, or its `text` parts."""
+    content = getattr(message, "content", None)
     if isinstance(content, str):
         return content
+    if not isinstance(content, list):
+        return ""
     return "".join(
         part.get("text", "")
         for part in content
@@ -162,6 +167,8 @@ def with_reasoning(messages, carry: ReasoningCarry):
     reasoning, in the provider's own form. Every other message as it is."""
     if not carry.thread or carry.family is None:
         return messages
+    from langchain_core.messages import AIMessage
+
     result = []
     for message in messages:
         value = carry.thread.get(message.id) if isinstance(message, AIMessage) else None
