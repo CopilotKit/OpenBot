@@ -389,16 +389,9 @@ function reachesEveryone(
   return false;
 }
 
-/**
- * What reaching every Bot means, said on the card whatever the server's words. An approval whose skill
- * isn't written yet isn't used from the next conversation: it says who may use it, as sharing does.
- */
-function everyoneNote(
-  action: Action | null,
-  scope: string,
-  notWritten = false,
-): string {
-  if (action === "approve" && scope === "organization" && !notWritten)
+/** What reaching every Bot means, said on the card whatever the server's words. */
+function everyoneNote(action: Action | null, scope: string): string {
+  if (action === "approve" && scope === "organization")
     return "Each of them uses it from its next conversation.";
   if (action === "set_sharing")
     return "Every Bot in your organization can draw on the skills you share.";
@@ -427,12 +420,16 @@ function ReviewBody({
 }) {
   const view = changeViewOf(change);
   const wide = reachesEveryone(action, scope, status, value);
+  /*
+   * No note for an approval whose skill isn't written yet: no Bot uses anything until a skill is
+   * published, so any sentence about using it would be untrue.
+   */
   const reach = (
     <Reach
       affected={view?.affected.summary ? view.affected : null}
       made={made}
       wide={wide}
-      {...(wide ? { note: everyoneNote(action, scope, notWritten) } : {})}
+      {...(wide && !notWritten ? { note: everyoneNote(action, scope) } : {})}
     />
   );
   return (

@@ -413,7 +413,9 @@ test("an organization approval whose skill isn't written yet is never called pub
     } else {
       expect(text).toContain(APPROVED_NOT_WRITTEN.row);
       expect(text).not.toContain("Published");
+      // No sentence about using it at all: nothing can, until the skill is published.
       expect(text).not.toContain("next conversation");
+      expect(text).not.toContain("may use it");
     }
     cleanup();
   }
