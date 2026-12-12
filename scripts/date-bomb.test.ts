@@ -29,6 +29,7 @@ import {
   realClock,
   TITLE,
 } from "./date-bomb";
+import { sharedMonotonic } from "./date-bomb-time-of-day";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
 
@@ -407,6 +408,34 @@ describe("what a leg reports", () => {
     });
   });
 
+  test.skipIf(!existsSync("/proc/uptime"))(
+    "a process started well after the leg reads the leg's real time, not one behind by its own late start",
+    async () => {
+      // The leg's start, as clockEnv hands it to every process under it.
+      const leg = {
+        DATE_BOMB_REAL_NOW: String(Date.now()),
+        DATE_BOMB_MONOTONIC: String(sharedMonotonic()),
+      };
+      // A test process of a shard starts seconds or minutes into the leg.
+      await Bun.sleep(1_500);
+      const child = Bun.spawnSync(
+        [
+          "bun",
+          "-e",
+          `const { legRealNow } = await import(${JSON.stringify(join(ROOT, "scripts/date-bomb-time-of-day.ts"))}); console.log(JSON.stringify({ leg: legRealNow(), now: Date.now() }));`,
+        ],
+        { env: { ...readableBunEnv(), ...leg }, stdout: "pipe" },
+      );
+      const seen = JSON.parse(child.stdout.toString()) as {
+        leg: number;
+        now: number;
+      };
+      // The clock is unmoved here, so the leg's real time is the child's own. /proc/uptime counts in
+      // hundredths of a second.
+      expect(Math.abs(seen.leg - seen.now)).toBeLessThan(250);
+    },
+  );
+
   test("a proof meant to fail passes only on the exit it expects, never on a pass or a hang", () => {
     // cargo test's failure is 101, bun test's 1.
     expect(proofVerdict(101, { exitCode: 101 })).toBeUndefined();
@@ -444,6 +473,43 @@ describe("what a leg reports", () => {
       "FAKETIME_NO_CACHE",
     ])
       expect(names).toContain(name);
+  });
+
+  test("the browser leg prepares and runs the real-browser list as CI's app-browser job does", () => {
+    type Job = {
+      env?: Record<string, string>;
+      steps?: { run?: string }[];
+    };
+    const job = (file: string, name: string) =>
+      (
+        Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as {
+          jobs: Record<string, Job>;
+        }
+      ).jobs[name] as Job;
+    const ci = job(".github/workflows/ci.yml", "app-browser");
+    const bomb = job(".github/workflows/date-bomb.yml", "browser");
+    const runs = (j: Job) => (j.steps ?? []).map((s) => s.run?.trim() ?? "");
+    // Every `bun run` CI does before the list (the app config, the app's build for the print page).
+    const prepared = runs(ci).filter((run) => /^bun run [^\n]+$/.test(run));
+    expect(prepared.length).toBeGreaterThan(0);
+    for (const run of prepared) expect(runs(bomb)).toContain(run);
+    // The list's bun test runs under the same limits.
+    const flags = (j: Job) =>
+      [
+        ...(runs(j)
+          .find((run) => run.includes("bun test --parallel"))
+          ?.match(/--[\w-]+(=\S+)?/g) ?? []),
+      ].filter((flag) => !flag.startsWith("--volume"));
+    const bombFlags = flags(bomb);
+    for (const flag of flags(ci).filter((f) =>
+      /^--(parallel|max-concurrency|timeout|retry)\b/.test(f),
+    ))
+      expect(bombFlags).toContain(flag);
+    expect(bomb.env?.TEST_TIMEOUT_MS).toBe(ci.env?.TEST_TIMEOUT_MS);
+    // CI's own value on a pull request from this repository: the last of its expression's choices.
+    expect(bomb.env?.TEST_CONCURRENCY).toBe(
+      ci.env?.TEST_CONCURRENCY?.match(/'(\d+)' \}\}$/)?.[1],
+    );
   });
 
   test("the issue expects one result from every leg the workflow runs, the times of day included", () => {

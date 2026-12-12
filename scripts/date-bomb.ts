@@ -73,7 +73,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { legRealNow, timeOfDayOffset } from "./date-bomb-time-of-day";
+import {
+  legRealNow,
+  sharedMonotonic,
+  timeOfDayOffset,
+} from "./date-bomb-time-of-day";
 import { fetchWithRetry } from "./fetch-retry";
 import { identity, parseBunOutput, readableBunEnv } from "./flaky-tests";
 import { GitHub } from "./flaky-tests-watch";
@@ -247,10 +251,10 @@ export function clockEnv(
     FAKETIME_DISABLE_SHM: "1",
     // Files keep the times the kernel gave them, as Bun's own stat calls already read them.
     NO_FAKE_STAT: "1",
-    // The real time when the leg started, and the monotonic clock then (which no leg moves), so a
-    // process inside the leg can still tell the real time.
+    // The real time when the leg started, and the shared monotonic clock then (which no leg moves),
+    // so any process inside the leg can still tell the real time.
     DATE_BOMB_REAL_NOW: String(realNow),
-    DATE_BOMB_MONOTONIC: String(process.hrtime.bigint()),
+    DATE_BOMB_MONOTONIC: String(sharedMonotonic() ?? ""),
     DATE_BOMB_DAYS: String(days),
   };
 }

@@ -13,20 +13,42 @@
  *
  * Outside a test run, or outside such a leg, it does nothing.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const DAY = 86_400_000;
 
-/** The real time, from a leg's start and the monotonic clock, which no leg moves. */
+/**
+ * Milliseconds on a clock that every process on the machine shares and no leg moves: the kernel's
+ * uptime (/proc/uptime, Linux; a container reads its host's). libfaketime fakes the clock calls,
+ * not this file. Not Bun's process.hrtime: that counts from each process's own start, so a time
+ * read in one process meant nothing in its children, and each test process of a leg put its
+ * clock off by however long after the leg it started (the detector's own time-of-day tests failed
+ * by about 30 s in every leg, run 48932816638). Undefined where there is no such file.
+ */
+export function sharedMonotonic(): number | undefined {
+  try {
+    const seconds = Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]);
+    return Number.isFinite(seconds) ? Math.round(seconds * 1000) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The real time, from a leg's start and the shared monotonic clock, which no leg moves. */
 export function legRealNow(
   env: Record<string, string | undefined> = process.env,
 ): number | undefined {
   const realNow = Number(env.DATE_BOMB_REAL_NOW);
-  const monotonic = env.DATE_BOMB_MONOTONIC;
-  if (!Number.isFinite(realNow) || !monotonic) return undefined;
-  return (
-    realNow + Number((process.hrtime.bigint() - BigInt(monotonic)) / 1_000_000n)
-  );
+  const start = Number(env.DATE_BOMB_MONOTONIC);
+  const now = sharedMonotonic();
+  if (
+    !Number.isFinite(realNow) ||
+    !env.DATE_BOMB_MONOTONIC ||
+    !Number.isFinite(start) ||
+    now === undefined
+  )
+    return undefined;
+  return realNow + (now - start);
 }
 
 /**

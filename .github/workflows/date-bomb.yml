@@ -95,7 +95,10 @@ jobs:
 
   # CI's Chromium list of the app's real-browser tests (ci.yml's `app-browser`, found from the tree
   # by the same scripts/browser-files.ts so it never drifts), in Playwright's image as CI runs it, with the library mounted in and the clock
-  # moved for the test runner, the server it starts and the browser.
+  # moved for the test runner, the server it starts and the browser. Prepared and run as that job
+  # is: the same `bun run` steps before it and the same bun test limits (scripts/date-bomb.test.ts
+  # holds them equal). Without the app's build and CI's concurrency, its list failed on a missing
+  # print page and on pages that never loaded, not on any date (run 48932816638).
   browser:
     name: app (real browser, +${{ matrix.days }} days)
     if: github.repository == 'CopilotKit/OpenBot'
@@ -109,6 +112,8 @@ jobs:
         days: [7, 30]
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      TEST_TIMEOUT_MS: "15000"
+      TEST_CONCURRENCY: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,6 +123,7 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
+      - run: bun run --cwd app build
       - uses: $/.github/actions/date-bomb
         with:
           days: ${{ matrix.days }}
@@ -149,7 +155,7 @@ jobs:
               --volume "$DATE_BOMB_LIB:$DATE_BOMB_LIB:ro" \
               --env-file "$DATE_BOMB_ENV_FILE" --env OPENBOT_APP_BROWSER=1 \
               "$PLAYWRIGHT_IMAGE" \
-              bun test --parallel --retry=1 "${files[@]}"
+              bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
