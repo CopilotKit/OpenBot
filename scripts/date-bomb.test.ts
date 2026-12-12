@@ -359,13 +359,14 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
 
   const marks = (text: string) =>
     Object.fromEntries(
-      [...text.matchAll(/^(first|second|child) (\d{13})$/gm)].map((m) => [
+      [...text.matchAll(/^(first|second|child|start) (\d{13})$/gm)].map((m) => [
         m[1],
         Number(m[2]),
       ]),
-    ) as Record<"first" | "second" | "child", number>;
+    ) as Record<"first" | "second" | "child" | "start", number>;
 
-  test("every test starts at that moment of the moved day, and a process it spawns reads it too", () => {
+  test("every test file starts at that moment of the moved day, and its clock runs forward from there, in a process it spawns too", () => {
+    // Two files, run as scripts/test-ci.ts runs the serial lane in such a leg.
     const run = runScript([
       "run",
       "--days",
@@ -375,7 +376,9 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       "--",
       "bun",
       "test",
+      ...laneSchedule({ DATE_BOMB_AT: "23:58:30" }).serial,
       "./scripts/date-bomb.fixtures/time-of-day.fixture.ts",
+      "./scripts/date-bomb.fixtures/one-second.fixture.ts",
     ]);
     expect(run.exitCode).toBe(0);
     const seen = marks(run.stdout);
@@ -383,10 +386,29 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
       Math.floor(realClock() / DAY) * DAY +
       7 * DAY +
       (23 * 3600 + 58 * 60 + 30) * 1000;
-    // Each within a second or two of the moment: the second test too, after the first took 1.5 s.
-    for (const name of ["first", "second", "child"] as const)
-      expect(Math.abs(seen[name] - moment)).toBeLessThan(1_200);
-    expect(seen.second - seen.first).toBeLessThan(1_000);
+    // Each file within a second of the moment; within a file, never put back: the second test
+    // starts after the first's 1.5 s, and the process it spawns reads that same clock.
+    expect(Math.abs(seen.first - moment)).toBeLessThan(1_200);
+    expect(Math.abs(seen.start - moment)).toBeLessThan(1_200);
+    expect(seen.second - seen.first).toBeGreaterThanOrEqual(1_400);
+    expect(seen.second - seen.first).toBeLessThan(4_000);
+    expect(Math.abs(seen.child - seen.second)).toBeLessThan(1_000);
+  }, 60_000);
+
+  test("a test run that a test starts leaves that test's clock running forward", () => {
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      "./scripts/date-bomb.fixtures/nested-run.fixture.ts",
+    ]);
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
   }, 60_000);
 
   test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {

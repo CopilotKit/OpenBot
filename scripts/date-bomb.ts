@@ -46,7 +46,7 @@ import { spawn } from "node:child_process";
  *     <code> on its own (not stopped at its limit), and its expected failure raises no error
  *     annotation, neither this script's nor its test runner's. With --probe the
  *     command is `bun scripts/date-bomb.ts probe` (directly, or inside `docker run`), and the run
- *     fails unless every clock the probe read was moved by <n> days. With --at, every test starts
+ *     fails unless every clock the probe read was moved by <n> days. With --at, every test file starts
  *     at that time of day (UTC) on the moved day (scripts/date-bomb-time-of-day.ts): a run moved by
  *     whole days keeps the time of day it ran at, so a test that only fails near midnight needs this.
  *
@@ -206,7 +206,7 @@ export async function buildLibrary(
 }
 
 /** The variables that move the clock of a process and of everything it starts. */
-/** A leg pinned to a time of day before each test (`run --at`). */
+/** A leg pinned to a time of day before each test file (`run --at`). */
 export type TimeOfDay = { at: string; file: string; preload: string };
 
 /** The variables that move the clock of a process and of everything it starts. */
@@ -225,7 +225,7 @@ export function clockEnv(
     .filter((option) => option && !option.endsWith("date-bomb-time-of-day.ts"));
   return {
     LD_PRELOAD: [library, ...others].join(" "),
-    // The offset: a fixed number of days, or, at a time of day, the file each test rewrites (which
+    // The offset: a fixed number of days, or, at a time of day, the file each test file rewrites (which
     // libfaketime reads only when FAKETIME is not set).
     ...(timeOfDay
       ? {
@@ -439,7 +439,7 @@ export type LegResult = {
   failures: Failure[];
   /** Why the leg is not a clean result when no test explains its failure. */
   reason?: string;
-  /** The time of day (UTC) each test started at, on a time-of-day leg (`run --at`). */
+  /** The time of day (UTC) each test file started at, on a time-of-day leg (`run --at`). */
   at?: string;
   /** Set when the leg ran past its time limit and was stopped: a tooling hang, not a date bomb. */
   hung?: { minutes: number; running: string[] };
@@ -799,7 +799,7 @@ function renderBody(night: Night, state: State, red: boolean): string {
   }
   const unfinished = unfinishedLegs(night);
   const lines = [
-    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day (each test started at that moment, UTC) fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
+    "The nightly Date bomb workflow runs the suites with the clock moved forward (scripts/date-bomb.ts). A test named here passes today and fails once that many days have passed: it judges a fixed or recorded date against the real clock. One that fails only at a time of day (each test file started at that moment, UTC) fails when a run reaches it then: it reads the real clock and assumes it is not near midnight. Fix the test (pin its clock, or make its dates relative to the clock it reads), not the product's dates.",
     "",
     red
       ? `**Last night: red,** in [run ${night.id}](${night.url}).`

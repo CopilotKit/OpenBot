@@ -359,16 +359,17 @@ export function bunfigIgnores(root: string): string[] {
  * time-of-day leg (DATE_BOMB_AT, scripts/date-bomb-time-of-day.ts) each test puts the leg's one clock
  * back to the same moment, so two test processes at once move it under each other's running tests
  * (a one-second wait measured as a few milliseconds, run 48934694308). There, one test process at a
- * time: the lanes one after the other, the parallel lane in a single worker, each file still in a
- * fresh global.
+ * time: the lanes one after the other, the parallel lane in a single worker. And every file in a
+ * fresh global, the serial lane's too (--isolate), as the clock is put back when a file is loaded.
  */
 export function laneSchedule(env: Record<string, string | undefined>): {
   together: boolean;
   parallel: string;
+  serial: string[];
 } {
   return env.DATE_BOMB_AT
-    ? { together: false, parallel: "--parallel=1" }
-    : { together: true, parallel: "--parallel" };
+    ? { together: false, parallel: "--parallel=1", serial: ["--isolate"] }
+    : { together: true, parallel: "--parallel", serial: [] };
 }
 
 export function suiteIgnores(root: string): string[] {

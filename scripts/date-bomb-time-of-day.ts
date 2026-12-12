@@ -1,15 +1,21 @@
 /**
  * The Date bomb's time-of-day legs (scripts/date-bomb.ts, `run --at`): loaded into every Bun process
- * of such a leg (BUN_OPTIONS --preload), it puts the clock back at the same moment before each test,
- * DATE_BOMB_AT (UTC) on the leg's moved day, by writing libfaketime's offset to its timestamp file
- * (FAKETIME_TIMESTAMP_FILE, read on every clock call: FAKETIME_NO_CACHE). So every test, in every
- * file, starts a minute and a half before midnight, say.
+ * of such a leg (BUN_OPTIONS --preload), it puts the clock back at the same moment before each test
+ * file, DATE_BOMB_AT (UTC) on the leg's moved day, by writing libfaketime's offset to its timestamp
+ * file (FAKETIME_TIMESTAMP_FILE, read on every clock call: FAKETIME_NO_CACHE). So every file starts
+ * a minute and a half before midnight, say, and its clock runs forward from there.
  *
- * Why each test: a test that takes its start from the real clock and steps a day-bucketed clock by a
- * minute passes all day except for the minute before midnight UTC (one went red at 00:01 UTC on 11
- * Dec 2026). A whole run moved by days keeps the time of day it ran at, and a run that
- * starts just before midnight reaches only its first few tests there. Pinned per test, every test
- * meets the boundary.
+ * Why: a test that takes its start from the real clock and steps a day-bucketed clock by a minute
+ * passes all day except for the minute before midnight UTC (one went red at 00:01 UTC on 11 Dec
+ * 2026). A whole run moved by days keeps the time of day it ran at, and a run that starts just
+ * before midnight reaches only its first few files there.
+ *
+ * Why each file and not each test: the clock never goes back under code that already read it. Put
+ * back before each test, it went back under what the file had made in its first tests or at load:
+ * a TLS certificate issued a second earlier was "not yet valid", a cached time was in the future
+ * (run 48947279459). A real clock does not go back, and a file is where tests share what they make.
+ * For the same reason one test process at a time runs on the leg's clock (laneSchedule), and a test
+ * run started by a test leaves the clock to the outer run (underAnotherTestRun).
  *
  * Outside a test run, or outside such a leg, it does nothing.
  */
@@ -110,19 +116,63 @@ export function movedClockEnv(
   );
 }
 
+/** Whether a command line is a Bun process that runs test files: `bun test`, or a test worker. */
+export function runsTestFiles(argv: string[]): boolean {
+  return argv[1] === "test" || argv.includes("--test-worker");
+}
+
+/** A Linux process's command line, parent and environment, from /proc. Undefined where unreadable. */
+function processInfo(
+  pid: number,
+): { argv: string[]; parent: number; env: string[] } | undefined {
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8")
+      .split("\0")
+      .filter(Boolean);
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // pid (comm) state ppid ...: the name can hold spaces and parentheses, so read after the last ")".
+    const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    return { argv, parent, env };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a test process above this one already runs on the same clock file: a test that starts a
+ * `bun test` of its own (a runner's own tests do). Only the outermost test process puts the clock
+ * back, or the inner one would move it back under the outer one's running test.
+ */
+function underAnotherTestRun(file: string): boolean {
+  let pid = process.ppid;
+  for (let depth = 0; pid > 1 && depth < 64; depth++) {
+    const info = processInfo(pid);
+    if (!info) return false;
+    if (
+      runsTestFiles(info.argv) &&
+      info.env.includes(`FAKETIME_TIMESTAMP_FILE=${file}`)
+    )
+      return true;
+    pid = info.parent;
+  }
+  return false;
+}
+
 const file = process.env.FAKETIME_TIMESTAMP_FILE;
 const at = process.env.DATE_BOMB_AT;
 const days = Number(process.env.DATE_BOMB_DAYS);
 if (file && at && Number.isFinite(days)) {
+  let testRun = false;
   try {
-    const { beforeEach } = await import("bun:test");
-    beforeEach(() => {
-      const realNow = legRealNow();
-      if (realNow !== undefined) {
-        writeFileSync(file, `${timeOfDayOffset(realNow, days, at)}\n`);
-      }
-    });
+    await import("bun:test");
+    testRun = true;
   } catch {
     // Not a test run: a script or a server the tests started. Its clock reads the same file.
   }
+  // Run before each test file's own code, with each file in a fresh global (--isolate, or
+  // --parallel, which scripts/test-ci-lanes.ts gives such a leg).
+  const realNow = legRealNow();
+  if (testRun && realNow !== undefined && !underAnotherTestRun(file))
+    writeFileSync(file, `${timeOfDayOffset(realNow, days, at)}\n`);
 }
