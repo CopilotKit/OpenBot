@@ -111,6 +111,8 @@ import {
   CUT_OFF_SENTENCE,
   cutOffStep,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -709,6 +711,22 @@ function readDetails(
       interrupted: true,
       pages: 0,
       output: CUT_OFF_SENTENCE,
+    };
+  }
+  /*
+   * A step held for the check against what the Bot read: named as it was about to be ("Draft an
+   * email"), neither failed nor refused, since nothing went wrong and the Bot carried on. What the
+   * Bot was told (which items, and why) is for the Bot.
+   */
+  if (heldForCheck(step.result)) {
+    const { result: _told, ...underWay } = step;
+    const details = readDetails(underWay, folders, true, appName);
+    return {
+      ...details,
+      pending: false,
+      pages: 0,
+      inputs: [],
+      output: HELD_FOR_CHECK_SENTENCE,
     };
   }
   const args = objectOf(step.toolCall.function.arguments);
