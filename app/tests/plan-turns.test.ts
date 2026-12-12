@@ -192,7 +192,13 @@ describe("a job that ended on the Bot's answer", () => {
       ],
       false,
     );
-    expect(items.map((item) => item.id)).toEqual(["u1", "p1", "g1", "g2", "a1"]);
+    expect(items.map((item) => item.id)).toEqual([
+      "u1",
+      "p1",
+      "g1",
+      "g2",
+      "a1",
+    ]);
     expect(statusesOf(items[1])).toEqual([
       "completed",
       "failed",
