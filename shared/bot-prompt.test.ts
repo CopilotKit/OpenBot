@@ -1241,6 +1241,26 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   /*
+   * Measured on staging (11 Dec 2026): helpers took 83 of 207 minutes; follow-up batches, often
+   * re-checking the first, cost 34. Anthropic's research system scales effort to the request, its
+   * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
+   * a capped one's output marked partial.
+   */
+  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("two to four subagents");
+    expect(said).toContain("never start one to check, verify or redo work");
+    expect(said).toContain(
+      "start another round only for parts that need the answers of the first",
+    );
+    expect(said).toContain("name the apps it needs");
+    expect(said).toContain("about 300 words or a table");
+    expect(said).toContain("marked partial");
+    // How many run at once is the connection's, no longer a set number.
+    expect(said).not.toContain("a set number");
+  });
+
+  /*
    * Found on OpenBot Cloud: asked for a subagent on Claude Opus 5.5 with Claude connected, a Bot found
    * no way to name a model and asked to send the customer's brief to another app's cloud agent.
    */
