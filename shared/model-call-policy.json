@@ -71,7 +71,11 @@
         "on_miss": "full_request",
         "verified": true
       },
-      "speed_tier": { "field": "service_tier", "value": "fast", "default_on": false },
+      "speed_tier": {
+        "field": "service_tier",
+        "value": "fast",
+        "default_on": false
+      },
       "price_cliffs": [],
       "step_budget": { "default_max_output_tokens": null },
       "sources": [
@@ -138,7 +142,10 @@
         },
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
           { "model": "opus-4-[56]|opus-4\\.[56]|haiku-4", "tokens": 4096 },
           { "model": ".*", "tokens": 1024 }
@@ -179,7 +186,11 @@
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
-        { "model": "haiku-5", "above_input_tokens": 100000, "applies_to": "whole_request" }
+        {
+          "model": "haiku-5",
+          "above_input_tokens": 100000,
+          "applies_to": "whole_request"
+        }
       ],
       "step_budget": { "default_max_output_tokens": 32000 },
       "sources": [
@@ -198,7 +209,9 @@
       "provider": "anthropic",
       "hosts": [],
       "sign_in": "claude",
-      "sources": ["A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."]
+      "sources": [
+        "A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."
+      ]
     },
     "bedrock-claude": {
       "extends": "anthropic-api",
@@ -226,7 +239,10 @@
         "long_lifetime_when": "before_known_long_wait",
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
           { "model": ".*", "tokens": 1024 }
         ]
@@ -336,7 +352,9 @@
         "lifetime_seconds": null,
         "long_lifetime_seconds": null,
         "explicit_cache": null,
-        "uncached_tail_tokens": [{ "model": "gemini-3\\.8-flash", "tokens": 2200 }],
+        "uncached_tail_tokens": [
+          { "model": "gemini-3\\.8-flash", "tokens": 2200 }
+        ],
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
       },
       "reasoning": {
@@ -347,9 +365,18 @@
         "history_before_must_be_unchanged": false,
         "pin_per_conversation": "thinking_level",
         "thinking_levels": [
-          { "model": "gemini-4-(neon|hydrogen)", "levels": ["low", "medium", "high", "xhigh"] },
-          { "model": "gemini-3\\.8-flash", "levels": ["low", "medium", "high"] },
-          { "model": "gemini-3\\.5-flash-lite", "levels": ["minimal", "low", "medium", "high"] }
+          {
+            "model": "gemini-4-(neon|hydrogen)",
+            "levels": ["low", "medium", "high", "xhigh"]
+          },
+          {
+            "model": "gemini-3\\.8-flash",
+            "levels": ["low", "medium", "high"]
+          },
+          {
+            "model": "gemini-3\\.5-flash-lite",
+            "levels": ["minimal", "low", "medium", "high"]
+          }
         ]
       },
       "tools": {
@@ -406,7 +433,11 @@
       "continuation": null,
       "speed_tier": null,
       "price_cliffs": [
-        { "model": "grok-4", "above_input_tokens": 200000, "applies_to": "whole_request" }
+        {
+          "model": "grok-4",
+          "above_input_tokens": 200000,
+          "applies_to": "whole_request"
+        }
       ],
       "step_budget": { "default_max_output_tokens": null },
       "sources": [
@@ -478,7 +509,10 @@
         "lifetime_seconds": 300,
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [
-          { "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5", "tokens": 512 },
+          {
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "tokens": 512
+          },
           { "model": ".*", "tokens": 1024 }
         ]
       },

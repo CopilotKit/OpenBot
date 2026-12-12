@@ -277,7 +277,10 @@ function requireOneOf<T extends string>(
   allowed: readonly T[],
 ): T {
   const value = at(row, path);
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value))
+  if (
+    typeof value !== "string" ||
+    !(allowed as readonly string[]).includes(value)
+  )
     fail(`${where}.${path} must be one of ${allowed.join(", ")}.`);
   return value as T;
 }
@@ -325,7 +328,9 @@ function readPolicy(): {
     if (typeof parent !== "string" || !Object.hasOwn(rawRoutes, parent))
       fail(`routes.${id}.extends names no route: ${JSON.stringify(parent)}.`);
     if (seen.includes(parent))
-      fail(`routes.${id}.extends goes round: ${[...seen, parent].join(" -> ")}.`);
+      fail(
+        `routes.${id}.extends goes round: ${[...seen, parent].join(" -> ")}.`,
+      );
     const { extends: _parent, ...own } = row;
     return merged(resolve(parent, [...seen, parent]), own);
   };
@@ -361,20 +366,27 @@ function readPolicy(): {
     requireOneOf(row, "tools.on_demand", where, ON_DEMAND_TOOLS);
     if (row.cache && isObject(row.cache)) {
       if (row.cache.mode === "explicit_marks" && !isObject(row.cache.marks))
-        fail(`${where}.cache.marks must say where the marks go: the mode is explicit_marks.`);
+        fail(
+          `${where}.cache.marks must say where the marks go: the mode is explicit_marks.`,
+        );
     }
     const betas = row.betas_accepted;
     if (
       betas !== undefined &&
       (!isObject(betas) ||
-        !Object.values(betas).every((taken) => typeof taken === "string" && taken))
+        !Object.values(betas).every(
+          (taken) => typeof taken === "string" && taken,
+        ))
     )
-      fail(`${where}.betas_accepted must map each beta to the beta the route takes.`);
+      fail(
+        `${where}.betas_accepted must map each beta to the beta the route takes.`,
+      );
     requirePerModel(row, "cache.min_cacheable_tokens", where);
     requirePerModel(row, "price_cliffs", where);
     const hosts = row.hosts;
     if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
-    hosts.forEach((host, index) => requirePattern(host, `${where}.hosts[${index}]`));
+    for (const [index, host] of hosts.entries())
+      requirePattern(host, `${where}.hosts[${index}]`);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 
@@ -483,7 +495,7 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     const chosen = (family && forFamily) || forAny || atHost[0];
     if (chosen) return ROUTES[chosen];
   } else if (!question.baseUrl?.trim()) {
-    const provider = (question.provider?.trim().toLowerCase() || "openai");
+    const provider = question.provider?.trim().toLowerCase() || "openai";
     const own = ROUTE_IDS.find(
       (id) => ROUTES[id].provider === provider && ROUTES[id].hosts.length > 0,
     );

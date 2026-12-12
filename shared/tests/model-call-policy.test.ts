@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
@@ -83,7 +88,9 @@ describe("what every route says, once its extends are merged", () => {
     expect(bedrock.betas_accepted?.["advanced-tool-use-2025-11-20"]).toBe(
       "tool-search-tool-2025-10-19",
     );
-    expect(bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"]).toBeUndefined();
+    expect(
+      bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"],
+    ).toBeUndefined();
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
@@ -125,7 +132,9 @@ describe("what every route says, once its extends are merged", () => {
       const own = route.hosts.length > 0 || route.sign_in !== undefined;
       if (own) expect(route.cache.key_refusable).toBe(false);
     }
-    expect(MODEL_CALL_ROUTES["openai-compatible"].cache.key_refusable).toBe(true);
+    expect(MODEL_CALL_ROUTES["openai-compatible"].cache.key_refusable).toBe(
+      true,
+    );
   });
 
   test("every row cites where its facts came from", () => {
@@ -147,7 +156,9 @@ describe("the model family behind an address", () => {
   test("a router's namespace, a Bedrock profile and a Vertex path all name their family", () => {
     expect(familyOf("anthropic/claude-sonnet-5.5")).toBe("claude");
     expect(familyOf("global.anthropic.claude-opus-5-5-v1:0")).toBe("claude");
-    expect(familyOf("publishers/google/models/gemini-3.8-flash")).toBe("gemini");
+    expect(familyOf("publishers/google/models/gemini-3.8-flash")).toBe(
+      "gemini",
+    );
     expect(familyOf("x-ai/grok-4.7")).toBe("grok");
     expect(familyOf("openai/gpt-6.1-sol")).toBe("gpt");
     expect(familyOf("o3-pro")).toBe("gpt");
@@ -162,20 +173,42 @@ describe("the model family behind an address", () => {
 });
 
 describe("a wrong file stops the process at startup with the key it got wrong", () => {
+  type EditableRoute = {
+    extends?: string;
+    wire?: string;
+    hosts?: string[];
+    cache: { marks: unknown };
+  };
+  type EditableFile = { routes: Record<string, EditableRoute> };
+
+  /** One row of the copy, to change. */
+  function row(file: EditableFile, id: string): EditableRoute {
+    const found = file.routes[id];
+    if (!found) throw new Error(`no ${id} row in the file`);
+    return found;
+  }
+
   /** Loads the module beside a changed copy of the file, in its own process. */
-  function loadWith(change: (file: Record<string, any>) => void): {
+  function loadWith(change: (file: EditableFile) => void): {
     code: number;
     said: string;
   } {
     const dir = mkdtempSync(join(tmpdir(), "model-call-policy-"));
-    copyFileSync(join(SHARED, "model-call-policy.ts"), join(dir, "model-call-policy.ts"));
+    copyFileSync(
+      join(SHARED, "model-call-policy.ts"),
+      join(dir, "model-call-policy.ts"),
+    );
     const file = JSON.parse(
       readFileSync(join(SHARED, "model-call-policy.json"), "utf8"),
     );
     change(file);
     writeFileSync(join(dir, "model-call-policy.json"), JSON.stringify(file));
     const run = Bun.spawnSync({
-      cmd: [process.execPath, "-e", `await import(${JSON.stringify(join(dir, "model-call-policy.ts"))})`],
+      cmd: [
+        process.execPath,
+        "-e",
+        `await import(${JSON.stringify(join(dir, "model-call-policy.ts"))})`,
+      ],
       stderr: "pipe",
       stdout: "pipe",
     });
@@ -188,7 +221,7 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
 
   test("a route nobody has heard of", () => {
     const { code, said } = loadWith((file) => {
-      file.routes["mystery"] = file.routes["openai-compatible"];
+      file.routes.mystery = row(file, "openai-compatible");
     });
     expect(code).not.toBe(0);
     expect(said).toContain("routes has a mystery row");
@@ -196,7 +229,7 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
 
   test("an extends that names no route", () => {
     const { code, said } = loadWith((file) => {
-      file.routes["claude-plan"].extends = "anthropic";
+      row(file, "claude-plan").extends = "anthropic";
     });
     expect(code).not.toBe(0);
     expect(said).toContain("routes.claude-plan.extends names no route");
@@ -204,7 +237,7 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
 
   test("a wire nobody speaks", () => {
     const { code, said } = loadWith((file) => {
-      file.routes["xai-api"].wire = "grpc";
+      row(file, "xai-api").wire = "grpc";
     });
     expect(code).not.toBe(0);
     expect(said).toContain("routes.xai-api.wire must be one of");
@@ -212,17 +245,21 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
 
   test("explicit marks with nowhere to put them", () => {
     const { code, said } = loadWith((file) => {
-      file.routes["anthropic-api"].cache.marks = null;
+      row(file, "anthropic-api").cache.marks = null;
     });
     expect(code).not.toBe(0);
-    expect(said).toContain("routes.anthropic-api.cache.marks must say where the marks go");
+    expect(said).toContain(
+      "routes.anthropic-api.cache.marks must say where the marks go",
+    );
   });
 
   test("a host pattern that is not one", () => {
     const { code, said } = loadWith((file) => {
-      file.routes["openai-api"].hosts = ["(api.openai.com"];
+      row(file, "openai-api").hosts = ["(api.openai.com"];
     });
     expect(code).not.toBe(0);
-    expect(said).toContain("routes.openai-api.hosts[0] is not a regular expression");
+    expect(said).toContain(
+      "routes.openai-api.hosts[0] is not a regular expression",
+    );
   });
 });
