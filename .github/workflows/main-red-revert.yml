@@ -17,7 +17,9 @@ name: Main red revert
 #   assigned to the author(s), and a comment on the culprit's pull request.
 #
 # Cancelled, superseded and passing runs, and runs off main or from pull requests, start nothing
-# (each job's `if`, so they take no runner). It runs main's own script, never a pull request's code.
+# (each job's `if`, so they take no runner). A run whose job hit its time limit is `cancelled` to
+# GitHub too, so it starts nothing here; when a later red run starts this, the culprit search counts
+# it red, not untested (scripts/timed-out.ts). It runs main's own script, never a pull request's code.
 on:
   workflow_run:
     workflows: [CI, Desktop]
@@ -61,6 +63,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
+            scripts/timed-out.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
