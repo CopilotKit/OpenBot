@@ -18,21 +18,24 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type {
-  Boundaries,
-  BoundariesInput,
-  BoundaryRule,
-} from "@/lib/api/generated/model";
+import type { Boundaries, BoundariesInput } from "@/lib/api/generated/model";
 import { PERMIT_EVERYTHING, RULE_TEMPLATES } from "@/lib/boundaries/rules";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
+import {
+  type BoundaryWrite,
+  boundaries,
+  boundariesServer,
+  everythingElse,
+  rule,
+} from "./boundaries-api";
 import { answerBotsList } from "./bots-api";
 
 /**
  * The Boundaries screens: the list reads rules in words, adding one saves it in Cedar with its name,
- * and removing one sends the rest back as they were. The server is a fake that stores what it is
- * sent, as records (`rules`), with the deprecated CEL lists beside them.
+ * and removing one names that rule alone. The server is a fake that applies each write as the real
+ * one does (boundaries-api.ts), as records (`rules`) with the deprecated CEL lists beside them.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -71,95 +74,22 @@ afterEach(() => {
 const custom = 'tool.name == "computer_run" && contains(command, "rm")';
 const template = RULE_TEMPLATES[1]!;
 
-/** A rule as the server answers it, decided in Cedar unless it has only CEL. */
-function rule(
-  id: string,
-  fields: Partial<BoundaryRule> & { cedar?: string | null },
-): BoundaryRule {
-  const cedar = fields.cedar ?? null;
-  return {
-    id,
-    effect: "forbid",
-    language: cedar ? "cedar" : "cel",
-    cedar,
-    cel: null,
-    name: null,
-    description: null,
-    english: null,
-    englishFrom: null,
-    conversion: null,
-    ...fields,
-  };
-}
-
-const everythingElse = rule("rule_rest", {
-  effect: "permit",
-  cedar: PERMIT_EVERYTHING,
-  cel: "true",
-});
-
-/** The boundaries as the server answers them: the records, and the CEL view beside them. */
-function boundaries(
-  rules: BoundaryRule[],
-  mode: Boundaries["mode"] = "enforce",
-): Boundaries {
-  const cel = (effect: string) =>
-    rules
-      .filter((one) => one.effect === effect && one.cel)
-      .map((one) => one.cel as string);
-  return { mode, rules, deny: cel("forbid"), allow: cel("permit"), labels: {} };
-}
-
-let stored: Boundaries;
-const saved: BoundariesInput[] = [];
+let server: ReturnType<typeof boundariesServer>;
+/** Every write the screens sent, in order (boundaries-api.ts). */
+let saved: BoundaryWrite[] = [];
 /** Every candidate the screens asked the server to replay. */
-const replayed: unknown[] = [];
-const NOTHING_REPLAYED = Response.json({
-  scanned: 0,
-  wouldRefuse: 0,
-  wouldAllow: 0,
-  unchanged: 0,
-  changes: [],
-});
-let replay: (candidate: BoundariesInput) => Response = () =>
-  NOTHING_REPLAYED.clone();
+let replayed: unknown[] = [];
+let replay: (candidate: BoundariesInput) => Response;
 function serving(policy: Boundaries) {
-  stored = policy;
-  saved.length = 0;
-  replayed.length = 0;
-  replay = () => NOTHING_REPLAYED.clone();
+  server = boundariesServer(policy);
+  saved = server.writes;
+  replayed = server.replayed;
+  replay = server.replay;
+  server.replay = (candidate) => replay(candidate);
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
-    if (
-      path.endsWith("/api/v2/organizations/default/boundaries") &&
-      init?.method === "PUT"
-    ) {
-      const body = JSON.parse(String(init.body)) as BoundariesInput;
-      saved.push(body);
-      stored = boundaries(
-        (body.rules ?? []).map((one, index) =>
-          rule(one.id ?? `rule_${index}`, {
-            effect: one.effect,
-            cedar: one.cedar ?? null,
-            cel: one.cel ?? null,
-            name: one.name ?? null,
-            description: one.description ?? null,
-            english: one.english ?? null,
-          }),
-        ),
-        body.mode,
-      );
-      return Response.json(stored);
-    }
-    if (path.endsWith("/api/v2/organizations/default/boundaries"))
-      return Response.json(stored);
-    if (path.endsWith("/api/v2/organizations/default/boundaries/replay")) {
-      const { boundaries: candidate } = JSON.parse(String(init?.body)) as {
-        boundaries: BoundariesInput;
-      };
-      replayed.push(candidate);
-      return replay(candidate);
-    }
+    const answered = server.answer(path, init);
+    if (answered) return answered;
     const bots = answerBotsList(path, init, {
       visible: [{ id: "general-assistant", name: "General Assistant" }],
     });
@@ -325,18 +255,21 @@ test("adding from a template saves the rule in Cedar with its name and returns t
   fireEvent.click(view.getByRole("button", { name: "Add rule" }));
 
   await waitFor(() => expect(saved).toHaveLength(1));
+  // The one rule, added after the rules in force: never the list as the page read it.
   expect(saved[0]).toEqual({
-    mode: "enforce",
-    rules: [
-      { id: "rule_kept", effect: "permit", cedar: PERMIT_EVERYTHING },
-      {
-        effect: "forbid",
-        cedar: template.rule,
-        name: template.name,
-        description: template.description,
-      },
-    ],
+    method: "POST",
+    path: "/rules",
+    body: {
+      effect: "forbid",
+      cedar: template.rule,
+      name: template.name,
+      description: template.description,
+    },
   });
+  expect(server.stored.rules?.map((one) => one.id)).toEqual([
+    "rule_kept",
+    expect.any(String),
+  ]);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/boundaries"),
   );
@@ -349,7 +282,7 @@ test("a template already in place, in either language, can't be added twice", as
   expect(await view.findByText("Already one of your rules.")).toBeTruthy();
 });
 
-test("removing a rule is confirmed, and the others are sent back as they were", async () => {
+test("removing a rule is confirmed, and names that rule alone", async () => {
   serving(
     boundaries([
       rule("rule_template", { cedar: template.rule }),
@@ -364,11 +297,15 @@ test("removing a rule is confirmed, and the others are sent back as they were", 
   fireEvent.click(await view.findByRole("button", { name: "Remove" }));
 
   await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]?.rules).toEqual([
-    { id: "rule_template", effect: "forbid", cedar: template.rule },
-    { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
+  expect(saved[0]).toEqual({
+    method: "DELETE",
+    path: "/rules/rule_rm",
+    body: undefined,
+  });
+  expect(server.stored.rules?.map((one) => one.id)).toEqual([
+    "rule_template",
+    "rule_rest",
   ]);
-  expect(saved[0]?.deny).toBeUndefined();
 });
 
 test("a rule is still found by its place in the list, for a link from before rules had ids", async () => {
