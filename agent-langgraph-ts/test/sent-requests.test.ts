@@ -82,6 +82,10 @@ type Provider = {
   signs?: true;
   /** Claude's answers open with signed thinking. */
   thinks?: true;
+  /** The Responses API's answers open with an encrypted reasoning item. */
+  reasons?: true;
+  /** The gateway route the run names, as OpenBot's server sends every Bot on a connection. */
+  route?: Record<string, string>;
 };
 
 const PROVIDERS: Provider[] = [
@@ -102,6 +106,17 @@ const PROVIDERS: Provider[] = [
       OPENAI_BASE_URL: `${base}/v1`,
     }),
     model: { model: "gpt-5.6-terra", reasoningEffort: "high" },
+  },
+  {
+    // Through OpenBot's model gateway: OpenAI's own route, stateless, each step's reasoning carried.
+    name: "openai-responses-gateway",
+    env: (base) => ({
+      BOT_PROVIDER: "openai",
+      OPENBOT_MODEL_GATEWAY_URL: base,
+    }),
+    model: { model: "gpt-5.6-terra", reasoningEffort: "high" },
+    route: { via: "openai", token: "token-run" },
+    reasons: true,
   },
   {
     name: "anthropic",
@@ -200,6 +215,9 @@ function turnFor(provider: Provider, index: number): Turn {
           ],
         }
       : {}),
+    ...(provider.reasons
+      ? { reasoning: [{ id: `rs_${index}`, encrypted: `sealed-${index}` }] }
+      : {}),
   };
 }
 
@@ -231,7 +249,10 @@ async function converse(provider: Provider): Promise<Recorded[]> {
     await withEngine({ env: provider.env(fake.base) }, async (base) => {
       let input = conversation({
         tools: [WEATHER_TOOL, SEARCH_TOOL, CALL_FOUND_TOOL],
-        forwardedProps: { openbotModel: provider.model },
+        forwardedProps: {
+          openbotModel: provider.model,
+          ...(provider.route ? { openbotModelRoute: provider.route } : {}),
+        },
       });
       for (let runIndex = 1; runIndex <= 8; runIndex += 1) {
         const { status, events } = await run(base, input);

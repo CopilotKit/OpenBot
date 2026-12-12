@@ -19,6 +19,7 @@
  *     (quoted personal memory, anything a browser sent) is conversation, quoted as data.
  */
 import type { Context, Message } from "@ag-ui/core";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type BaseMessage,
@@ -27,6 +28,7 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 import { DEFERRED_TOOLS_CONTEXT } from "./deferred-tools.ts";
+import { withReasoning } from "./reasoning.ts";
 
 /**
  * The id OpenBot gives a Bot's standing role (`standing-role:<bot id>`, `standingRoleMessage` in the
@@ -50,6 +52,11 @@ type AnyMessage = Message & {
   content?: unknown;
   toolCalls?: ToolCallShape[];
   toolCallId?: string;
+  /**
+   * The provider's opaque artefact for the whole message, as AG-UI carries it (sent as
+   * REASONING_ENCRYPTED_VALUE with `subtype: "message"`): a step's reasoning (`reasoning.ts`).
+   */
+  encryptedValue?: string;
 };
 
 function isSilent(message: AnyMessage): boolean {
@@ -269,6 +276,8 @@ function joined(first: HumanMessage, second: HumanMessage): HumanMessage {
 export function modelMessages(
   thread: readonly Message[],
   context: readonly Context[] = [],
+  /** The run's model, for each step's reasoning (`reasoning.ts`); none, and no step carries any. */
+  model?: BaseChatModel,
 ): BaseMessage[] {
   const messages = sanitizeHistory(thread) as AnyMessage[];
   const system: string[] = [];
@@ -346,8 +355,16 @@ export function modelMessages(
       }));
       // An assistant turn that said nothing and called nothing is refused by some providers.
       if (!said && calls.length === 0) continue;
+      const step = new AIMessage({
+        id: message.id,
+        content: said,
+        tool_calls: calls,
+      });
+      // The step's reasoning, sent back to the model whose provider wrote it (reasoning.ts).
       conversation.push(
-        new AIMessage({ id: message.id, content: said, tool_calls: calls }),
+        model && message.encryptedValue
+          ? withReasoning(step, message.encryptedValue, model)
+          : step,
       );
       continue;
     }

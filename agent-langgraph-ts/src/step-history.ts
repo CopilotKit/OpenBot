@@ -20,6 +20,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { BaseEvent, Message, RunAgentInput } from "@ag-ui/core";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type AIMessageChunk,
@@ -59,6 +60,7 @@ import { forGemini } from "./history.ts";
 import { remindersFor, withReminders } from "./progress-reminder.ts";
 import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
+import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
 import { type Carry, counted, type RunContext } from "./run-context.ts";
 import { signatureOf, signedSteps } from "./thought-signatures.ts";
@@ -432,14 +434,18 @@ export function keptStep(
 export function asAgui(
   message: BaseMessage,
   progressUpdates: boolean,
+  model: BaseChatModel,
 ): Message | undefined {
   const type = message.getType();
   if (type === "ai") {
     const ai = message as AIMessage;
     const calls = ai.tool_calls ?? [];
+    // A snapshot restates a message whole: its reasoning with it, or the caller loses it (AG-UI).
+    const reasoning = reasoningOf(ai, model);
     return {
       id: ai.id ?? randomUUID(),
       role: "assistant",
+      ...(reasoning ? { encryptedValue: reasoning } : {}),
       content: progressUpdates ? progressWords(ai.content) : ai.text,
       ...(calls.length
         ? {
