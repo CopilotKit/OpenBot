@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { APP_TOOL_ALIASES, isDeclaredTool } from "../app-tool-aliases";
+import {
+  APP_TOOL_ALIASES,
+  isDeclaredTool,
+  toolNamesOf,
+} from "../app-tool-aliases";
 
 /*
  * A skill OpenBot ships works whichever connector provides its app.
@@ -88,6 +92,18 @@ test("a declared tool matches its own ref and Composio's name for it, on any ser
       held,
       expected,
     ]);
+});
+
+test("every connector's name for a declared tool, from either connector's ref", () => {
+  expect(toolNamesOf("google-drive/search_files")).toEqual([
+    "search_files",
+    "GOOGLEDRIVE_FIND_FILE",
+  ]);
+  expect(toolNamesOf("srv_1/GOOGLEDRIVE_FIND_FILE")).toEqual([
+    "search_files",
+    "GOOGLEDRIVE_FIND_FILE",
+  ]);
+  expect(toolNamesOf("acme-wiki/search_pages")).toEqual(["search_pages"]);
 });
 
 test("each alias carries its app's toolkit, so its name alone says which app it is", () => {

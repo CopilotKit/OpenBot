@@ -56,6 +56,19 @@ function entryOf(ref: string): string | null {
 }
 
 /**
+ * Every connector's name for the tool this ref declares, for a lookup by name: `search_files` and
+ * Composio's `GOOGLEDRIVE_FIND_FILE` for `google-drive/search_files`, and the same for either. Just
+ * the ref's own tool name for a ref no entry knows. A row found by one of these names is the tool
+ * only when {@link isDeclaredTool} says so: `search_files` on another server is not Drive's.
+ */
+export function toolNamesOf(ref: string): readonly string[] {
+  const entry = entryOf(ref);
+  const own = toolNameOf(ref);
+  if (entry === null) return own === null ? [] : [own];
+  return [toolNameOf(entry) ?? entry, ...(APP_TOOL_ALIASES[entry] ?? [])];
+}
+
+/**
  * Whether a granted tool (`held`) is the tool a skill declared (`declared`): the same ref, or the
  * same app tool under another connector's name. Either side may be written in either connector's
  * words.
