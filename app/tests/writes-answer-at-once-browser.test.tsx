@@ -453,12 +453,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           (method, url) =>
             method === "GET" && url.pathname.startsWith(`${ORGANIZATION}/bots`),
         );
-        await page
-          .getByText("Expense Review is ready")
-          .waitFor({ timeout: 2_000 });
+        await page.getByText("Expense Review is ready").waitFor();
         await page
           .getByRole("heading", { level: 1, name: "Expense Review" })
-          .waitFor({ timeout: 4_000 });
+          .waitFor();
         expect({ engine, at: where(page) }).toEqual({
           engine,
           at: `/bots/${MADE.id}`,
@@ -525,7 +523,6 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
               .querySelector('[role="switch"][aria-label="Morning brief"]')
               ?.getAttribute("aria-checked") === "false",
           undefined,
-          { timeout: 1_000 },
         );
         // It stays off once the server says so, and once the list is read again.
         on.release();

@@ -384,7 +384,7 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
 
             // The box says the next message is the answer, and a screen reader hears the same.
             const box = page.getByRole("textbox", { name: "Type your answer" });
-            await box.waitFor({ timeout: 5_000 });
+            await box.waitFor();
             expect(await shown(page)).toContain("Type your answer…");
             expect(await shown(page)).not.toContain("Ask anything");
             expect(

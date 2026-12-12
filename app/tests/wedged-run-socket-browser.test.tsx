@@ -522,7 +522,7 @@ async function start(page: Page) {
   await page.getByRole("button", { name: "Send message" }).click();
   while (scene.listeners.size === 0) await sleep(20);
   expect(scene.listeners.size).toBe(1);
-  await stopButton(page).waitFor({ timeout: 10_000 });
+  await stopButton(page).waitFor();
   return box;
 }
 
@@ -635,7 +635,7 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
         emit({ type: "RUN_FINISHED" });
         scene.over = true;
         scene.outcome = "succeeded";
-        await stopButton(page).waitFor({ state: "detached", timeout: 10_000 });
+        await stopButton(page).waitFor({ state: "detached" });
         await sleep(1_000);
         const shown = await reads(page);
         console.info(

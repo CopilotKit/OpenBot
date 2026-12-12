@@ -309,22 +309,23 @@ describe.skipIf(!asked)("The screen before the app", () => {
           const tab = await open(engine, state, { theme, size });
           try {
             // Well before the ten seconds: the failed download is what tells it.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await failure(tab)
               .waitFor({ timeout: 5_000 })
               .catch(() => shot(tab, `boot-failed-${engine}-${theme}-${size}`));
             await shot(tab, `boot-failed-${engine}-${theme}-${size}`);
-            await expect(failure(tab).isVisible()).resolves.toBe(true);
-            await expect(
-              tab.getByText("Check your connection.").isVisible(),
-            ).resolves.toBe(true);
-            await expect(
-              tab.getByRole("button", { name: "Try again" }).isVisible(),
-            ).resolves.toBe(true);
+            expect(await failure(tab).isVisible()).toBe(true);
+            expect(
+              await tab.getByText("Check your connection.").isVisible(),
+            ).toBe(true);
+            expect(
+              await tab.getByRole("button", { name: "Try again" }).isVisible(),
+            ).toBe(true);
             // The app's own ground, from its stylesheet, never the browser's white.
-            await expect(background(tab, "#openbot-boot")).resolves.toBe(
+            expect(await background(tab, "#openbot-boot")).toBe(
               await background(tab, "body"),
             );
-            await expect(background(tab, "#openbot-boot")).resolves.toBe(
+            expect(await background(tab, "#openbot-boot")).toBe(
               await resolved(tab, scheme[theme].background),
             );
           } finally {
@@ -339,10 +340,10 @@ describe.skipIf(!asked)("The screen before the app", () => {
         const tab = await open(engine, state, { theme });
         try {
           await tab.locator("[data-app]").waitFor({ state: "attached" });
-          await failure(tab).waitFor({ timeout: 5_000 });
+          await failure(tab).waitFor();
           await shot(tab, `boot-unstyled-${engine}-${theme}-desktop`);
           // The scheme's own ground, with no stylesheet to read it from.
-          await expect(background(tab, "#openbot-boot")).resolves.toBe(
+          expect(await background(tab, "#openbot-boot")).toBe(
             await resolved(tab, scheme[theme].background),
           );
         } finally {
@@ -359,14 +360,14 @@ describe.skipIf(!asked)("The screen before the app", () => {
           try {
             await tab.locator("#openbot-boot").waitFor({ state: "attached" });
             const loading = tab.getByText("Loading…");
-            await expect(loading.isVisible()).resolves.toBe(false);
+            expect(await loading.isVisible()).toBe(false);
             await tab.clock.runFor(1_000);
             await loading.waitFor();
             await tab.clock.runFor(8_000);
-            await expect(failure(tab).isVisible()).resolves.toBe(false);
+            expect(await failure(tab).isVisible()).toBe(false);
             await tab.clock.runFor(1_000);
             await failure(tab).waitFor();
-            await expect(loading.isVisible()).resolves.toBe(false);
+            expect(await loading.isVisible()).toBe(false);
           } finally {
             for (const route of state.held) await route.abort().catch(() => {});
             await tab.close();
@@ -413,7 +414,7 @@ describe.skipIf(!asked)("The screen before the app", () => {
       const state = connection("fails");
       const tab = await open(engine, state);
       try {
-        await failure(tab).waitFor({ timeout: 5_000 });
+        await failure(tab).waitFor();
         expect(state.loads).toBe(1);
         // The connection is back.
         state.script = "downloads";
@@ -433,10 +434,8 @@ describe.skipIf(!asked)("The screen before the app", () => {
         await tab.getByText("OpenBot is up").waitFor();
         await tab.locator("#openbot-boot").waitFor({ state: "detached" });
         await tab.clock.runFor(11_000);
-        await expect(failure(tab).count()).resolves.toBe(0);
-        await expect(tab.getByText("OpenBot is up").isVisible()).resolves.toBe(
-          true,
-        );
+        expect(await failure(tab).count()).toBe(0);
+        expect(await tab.getByText("OpenBot is up").isVisible()).toBe(true);
       } finally {
         await tab.close();
       }

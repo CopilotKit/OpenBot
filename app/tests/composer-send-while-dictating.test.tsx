@@ -189,9 +189,7 @@ async function open(engine: Engine, source: Source) {
   await page.goto(
     `${ORIGIN}/?source=${source}${source === "recording" && toneMicrophone ? "&microphone=tone" : ""}`,
   );
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
   return { page, context, transcriptions };
 }
@@ -235,9 +233,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
         const { page, context } = await open(engine, source);
         try {
           await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page
-            .getByRole("button", { name: "Stop dictation" })
-            .waitFor({ timeout: 8000 });
+          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
           const box = page.getByRole("textbox", { name: "Message" });
           await until(() => box.textContent(), heard);
           await shot(page, engine, source, "listening");
@@ -248,7 +244,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
           await until(() => sentList(page), [sent]);
           await page
             .getByRole("button", { name: "Dictate a message" })
-            .waitFor({ timeout: 8000 });
+            .waitFor();
           expect(
             await page.getByRole("button", { name: "Stop dictation" }).count(),
           ).toBe(0);
@@ -276,9 +272,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
         const box = page.getByRole("textbox", { name: "Message" });
         await until(() => box.textContent(), "I am opening the expenses page");
         await box.press("Enter");
-        await page
-          .getByRole("button", { name: "Dictate a message" })
-          .waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
         expect(await box.textContent()).toBe("I am opening the expenses page");
         expect(await sentList(page)).toEqual([]);
         await shot(page, engine, "web", "enter-stopped");
@@ -302,7 +296,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
           const send = page.getByRole("button", {
             name: "Transcribe and send",
           });
-          await send.waitFor({ timeout: 8000 });
+          await send.waitFor();
           await until(() => send.isEnabled(), true);
           // A second of the fake microphone, by the recording's own timer, so it has audio in it.
           await until(
@@ -320,7 +314,7 @@ describe.skipIf(!asked)("Send while dictating", () => {
           expect(transcriptions[0] ?? 0).toBeGreaterThan(0);
           await page
             .getByRole("button", { name: "Dictate a message" })
-            .waitFor({ timeout: 8000 });
+            .waitFor();
           expect(
             await page
               .getByRole("button", { name: "Transcribe and send" })

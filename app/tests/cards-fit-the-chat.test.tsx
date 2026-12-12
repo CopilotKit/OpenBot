@@ -387,7 +387,10 @@ describe("every card a Bot draws is measured here", () => {
   });
 });
 
-describe.skipIf(!asked)(
+// Side by side: each test opens its own page in the one browser and closes it, and shares nothing
+// else. One after another its 111 tests took 4.5 minutes, the whole of Chromium's second shard and
+// most of WebKit's (main run 48925409621), against the 2.5 a file may take (scripts/browser-timings.ts).
+describe.concurrent.skipIf(!asked)(
   "a card a Bot draws fits the chat it is drawn in",
   () => {
     test("every component the gallery registers has a large fixture", async () => {

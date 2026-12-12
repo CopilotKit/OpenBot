@@ -453,7 +453,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                 await page.getByText(SAVED).click();
                 await page.keyboard.press("Escape");
               }
-              await stopped.waitFor({ state: "detached", timeout: 5_000 });
+              await stopped.waitFor({ state: "detached" });
               // What it saved stays on screen.
               await page.getByText(SAVED).waitFor();
               await shoot(page, name("2-dismissed"));

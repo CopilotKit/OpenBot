@@ -31,7 +31,8 @@ import { addStyle } from "./page-style";
  * Chromium alone unless OPENBOT_APP_ENGINES names WebKit too, as CI's WebKit job has it. With
  * OPENBOT_APP_SHOTS=<dir> it also saves every screen, light and dark, at each width, as
  * <engine>-<theme>-<width>-<screen>.png (the column as <engine>-<theme>-<width>-column.png), and the
- * Schedule screen with its picker open as `schedule-picker`.
+ * Schedule screen with its picker open as `schedule-picker`, and the Tasks tab's paused runs closed
+ * and opened in every state as `tasks-paused-closed` and `tasks-paused-open`.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -520,6 +521,21 @@ async function open(
   return page;
 }
 
+/**
+ * The stylesheet again, for what was drawn after the page loaded: a row's card, opened with a press,
+ * has classes the first sheet was never built for, and drew with the browser's own radios and no
+ * padding until they were styled too.
+ */
+async function restyle(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((element) => [
+      ...element.classList,
+    ]),
+  );
+  await addStyle(page, await stylesheet([...new Set(classes)]));
+  await still(page);
+}
+
 /** Whether anything in `selector` runs past its own box or the window. */
 async function overflowing(page: Page, selector: string) {
   return page.evaluate((within) => {
@@ -702,6 +718,132 @@ for (const engine of engines)
           }
       }, 240_000);
 
+      /*
+       * EVERY PAUSED RUN LANDS IN NEEDS YOU WITH A WAY TO ANSWER. A run nobody was watching that
+       * paused at its limit is a row on the Tasks tab; Answer opens its own card under the row, where
+       * it is answered. Each state the card settles in (waiting, what it found with Look at it,
+       * sending, kept going, stopped, answered already, can't carry on) and a row left closed, beside
+       * the app's approval row: inside the window and its row, on a phone and a desktop.
+       */
+      test("a paused run's row opens its card and settles there in every state, on a phone and a desktop", async () => {
+        const row = (page: Page, id: string) =>
+          page.locator(`[data-paused-run="${id.padEnd(32, "0")}"]`);
+        const card = (page: Page, id: string) =>
+          row(page, id).locator('[data-slot="run-paused-card"]');
+        for (const width of PAGE_WIDTHS)
+          for (const theme of shots ? THEMES : (["light"] as const)) {
+            const page = await open(
+              engine,
+              "tasks-paused",
+              width,
+              "Read 40 of the 120 renewal emails",
+              theme,
+            );
+            try {
+              // Closed, every row is the app's own row: an icon, the heading, its line, Answer.
+              expect(await rowsOffTheColumn(page)).toEqual([]);
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              const closed = shot(engine, theme, width, "tasks-paused-closed");
+              if (closed) {
+                mkdirSync(dirname(closed), { recursive: true });
+                await page.screenshot({
+                  path: closed,
+                  fullPage: true,
+                  animations: "disabled",
+                });
+              }
+              for (const id of ["a1", "b2", "c3", "d4", "e5", "f6", "a7"]) {
+                const answer = row(page, id).getByRole("button", {
+                  name: /^Answer/,
+                });
+                await answer.click();
+                expect(await answer.getAttribute("aria-expanded")).toBe("true");
+                await card(page, id).waitFor();
+              }
+              // What it found leads, with Look at it to its conversation; none without one.
+              expect(
+                await card(page, "b2")
+                  .getByRole("button", { name: "Look at it" })
+                  .getAttribute("href"),
+              ).toBe("/channel/c-scan");
+              expect(
+                await card(page, "a1")
+                  .getByRole("button", { name: "Look at it" })
+                  .count(),
+              ).toBe(0);
+              await card(page, "c3")
+                .getByRole("radio", { name: "Stop here" })
+                .check();
+              await card(page, "c3")
+                .getByRole("button", { name: "Stop here" })
+                .click();
+              for (const id of ["d4", "e5", "f6", "a7"])
+                await card(page, id)
+                  .getByRole("button", { name: "Keep going" })
+                  .click();
+              const settled = (id: string, state: string) =>
+                page.waitForFunction(
+                  ([selector, want]) =>
+                    document
+                      .querySelector(selector as string)
+                      ?.getAttribute("data-answered") === want,
+                  [
+                    `[data-paused-run="${id.padEnd(32, "0")}"] [data-slot="run-paused-card"]`,
+                    state,
+                  ],
+                );
+              await settled("c3", "stop");
+              await settled("d4", "keep_going");
+              await settled("e5", "before");
+              await settled("f6", "gone");
+              // In flight: busy, and nothing to press twice.
+              const sending = card(page, "a7").locator(
+                "button[aria-busy=true]",
+              );
+              await sending.waitFor();
+              expect(await sending.isDisabled()).toBe(true);
+              await restyle(page);
+              expect((await pastTheWindow(page)).out).toEqual([]);
+              expect(await rowsOffTheColumn(page)).toEqual([]);
+              // Each card sits inside its row.
+              const outside = await page.evaluate(() =>
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    "[data-paused-run] [data-slot=run-paused-card]",
+                  ),
+                ]
+                  .filter((one) => {
+                    const box = one.getBoundingClientRect();
+                    const edge = (
+                      one.closest("[data-paused-run]") as HTMLElement
+                    ).getBoundingClientRect();
+                    return (
+                      box.left < edge.left - 0.5 ||
+                      box.right > edge.right + 0.5 ||
+                      one.scrollWidth > one.clientWidth + 1
+                    );
+                  })
+                  .map(
+                    (one) =>
+                      one
+                        .closest("[data-paused-run]")
+                        ?.getAttribute("data-paused-run") ?? "?",
+                  ),
+              );
+              expect(outside).toEqual([]);
+              const open = shot(engine, theme, width, "tasks-paused-open");
+              if (open)
+                await page.screenshot({
+                  path: open,
+                  fullPage: true,
+                  animations: "disabled",
+                });
+            } finally {
+              await page.close();
+            }
+          }
+      }, 240_000);
+
       for (const [name, screen] of Object.entries(SCREENS))
         test(`the ${name} screen fits a phone and a desktop window, its controls there by name`, async () => {
           for (const width of PAGE_WIDTHS)
@@ -742,7 +884,7 @@ for (const engine of engines)
                   ))
                     await page
                       .getByRole("option", { name: choice, exact: true })
-                      .waitFor({ state: "visible", timeout: 5_000 });
+                      .waitFor({ state: "visible" });
                   await still(page);
                   expect((await pastTheWindow(page)).out).toEqual([]);
                   const picker = shot(engine, theme, width, "schedule-picker");

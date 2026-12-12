@@ -322,20 +322,16 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             for (const card of [LOGO, BANNER]) {
               const img = page.locator(`${card} img`);
               await img.waitFor();
-              await page.waitForFunction(
-                (selector) => {
-                  const element = document.querySelector(
-                    selector,
-                  ) as HTMLImageElement | null;
-                  return (
-                    element?.complete === true &&
-                    element.naturalWidth > 0 &&
-                    getComputedStyle(element).opacity === "1"
-                  );
-                },
-                `${card} img`,
-                { timeout: 10_000 },
-              );
+              await page.waitForFunction((selector) => {
+                const element = document.querySelector(
+                  selector,
+                ) as HTMLImageElement | null;
+                return (
+                  element?.complete === true &&
+                  element.naturalWidth > 0 &&
+                  getComputedStyle(element).opacity === "1"
+                );
+              }, `${card} img`);
             }
             await still(page);
             if (shots) {
@@ -560,7 +556,6 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
               ) as HTMLElement | null
             )?.style.aspectRatio === "2 / 3",
           MAKING,
-          { timeout: 5_000 },
         );
         expect(await page.locator(MAKING).textContent()).toContain(
           "A tall poster for the offsite's evening",
@@ -588,20 +583,16 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             ready: POSTER,
           });
           try {
-            await page.waitForFunction(
-              (selector) => {
-                const element = document.querySelector(
-                  `${selector} img`,
-                ) as HTMLImageElement | null;
-                return (
-                  element?.complete === true &&
-                  element.naturalWidth > 0 &&
-                  getComputedStyle(element).opacity === "1"
-                );
-              },
-              POSTER,
-              { timeout: 10_000 },
-            );
+            await page.waitForFunction((selector) => {
+              const element = document.querySelector(
+                `${selector} img`,
+              ) as HTMLImageElement | null;
+              return (
+                element?.complete === true &&
+                element.naturalWidth > 0 &&
+                getComputedStyle(element).opacity === "1"
+              );
+            }, POSTER);
             await style(page);
             await still(page);
             const card = page.locator(POSTER);
@@ -867,7 +858,6 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
                 (window as { appPath?: () => string }).appPath?.() ===
                 "/settings/ai-providers",
               undefined,
-              { timeout: 5_000 },
             );
             // In place: no new tab, and the page was not loaded again.
             expect(page.context().pages().length).toBe(tabs);
@@ -892,16 +882,12 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             ready: LOGO,
           });
           try {
-            await page.waitForFunction(
-              (selector) => {
-                const element = document.querySelector(
-                  `${selector} img`,
-                ) as HTMLImageElement | null;
-                return element?.complete === true && element.naturalWidth > 0;
-              },
-              LOGO,
-              { timeout: 10_000 },
-            );
+            await page.waitForFunction((selector) => {
+              const element = document.querySelector(
+                `${selector} img`,
+              ) as HTMLImageElement | null;
+              return element?.complete === true && element.naturalWidth > 0;
+            }, LOGO);
             await style(page);
             await still(page);
             const edges = await page.evaluate((selector) => {

@@ -22,7 +22,7 @@
  * Each run is counted once per issue (its id is kept in the issue), so a run read twice changes
  * nothing. The repository's token is shared by every workflow (a sweep that scanned hours of runs
  * spent it and held up a deploy on 5 December), so one watch reads only its own run, makes at most
- * MAX_REQUESTS requests, stops when the token's hour runs low (LEAVE_FOR_OTHERS), and never fails:
+ * MAX_REQUESTS requests, stops when the token's hour runs low (RESERVE_PERCENT), and never fails:
  * a rate limit or an API error is a warning, and the watch ends green.
  *
  * Runs from forks are left alone. Env: GITHUB_REPOSITORY, GITHUB_EVENT_PATH (a workflow_run event),
@@ -31,7 +31,16 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { fetchWithRetry } from "./fetch-retry";
+import { prefetched } from "./ci-tick";
+import {
+  belowReserve,
+  fetchWithRetry,
+  type Quota,
+  quotaOf,
+  RESERVE_PERCENT,
+  rateLimited,
+  reserveText,
+} from "./fetch-retry";
 import {
   LABEL,
   NOTE_TITLE,
@@ -376,17 +385,20 @@ export const MAX_REQUESTS = 25;
 const MAX_JOBS = 12;
 const MAX_OWNERS = 3;
 /**
- * When the token's hour has fewer requests left than this, the watch stops and says so: the
- * repository's token is shared by every workflow, and a deploy needs it more than this does.
+ * The repository's token is shared by every workflow, and the checks people wait on need it more
+ * than this does: when an answer says fewer than RESERVE_PERCENT of the hour's limit is left
+ * (scripts/fetch-retry.ts, the one reserve rule the CI sweep keeps too), the watch stops and says so.
  */
-export const LEAVE_FOR_OTHERS = 300;
+export { RESERVE_PERCENT };
 
-/** Thrown when a watch has made all the requests it may. */
-class Spent extends Error {}
+/** Thrown when a watch has made all the requests it may, or reached the token's reserve. */
+export class Spent extends Error {}
 
-/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor below LEAVE_FOR_OTHERS. */
+/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor into the reserve. */
 export class GitHub {
   requests = 0;
+  /** The token's count, as GitHub's last answer gave it. */
+  quota: Quota | undefined;
   constructor(
     private readonly api: string,
     private readonly token: string,
@@ -395,6 +407,9 @@ export class GitHub {
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     if (this.requests >= MAX_REQUESTS) {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
+    }
+    if (belowReserve(this.quota)) {
+      throw new Spent(reserveText(this.quota as Quota));
     }
     this.requests += 1;
     const url = `${this.api}/${path}`;
@@ -410,22 +425,20 @@ export class GitHub {
     // A read is tried again through a blip (scripts/fetch-retry.ts).
     const response =
       method === "GET"
-        ? await fetchWithRetry(url, init, { timeoutMs: 15_000 })
+        ? // Low priority: a rate limit stops the watch, never holds it waiting.
+          await fetchWithRetry(url, init, {
+            timeoutMs: 15_000,
+            maxRateLimitWaitMs: 0,
+          })
         : // not a download: a write is sent once, so an issue is never filed or edited twice.
           await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
-    const remaining = Number(response.headers.get("x-ratelimit-remaining"));
+    this.quota = quotaOf(response.headers) ?? this.quota;
     if (!response.ok) {
       throw new Error(
-        `${method} ${path}: HTTP ${response.status}${remaining === 0 ? " (rate limit)" : ""}`,
+        `${method} ${path}: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
       );
     }
-    const result = (await response.json()) as T;
-    if (Number.isFinite(remaining) && remaining < LEAVE_FOR_OTHERS) {
-      throw new Spent(
-        `the token has ${remaining} requests left this hour, kept for other workflows`,
-      );
-    }
-    return result;
+    return (await response.json()) as T;
   }
 }
 
@@ -435,6 +448,7 @@ export type FinishedRun = {
   html_url: string;
   check_suite_id: number;
   event: string;
+  run_attempt?: number;
   head_repository?: { full_name: string } | null;
 };
 
@@ -454,6 +468,17 @@ export async function notesOf(
     name: string;
     output: { annotations_count: number };
   };
+  // A sweep's tick read every test job's notes up front, in a GraphQL query of many runs
+  // (scripts/ci-tick.ts): no request here.
+  const held = prefetched(run.id, run.run_attempt)?.checks;
+  if (held) {
+    const observations: Observation[] = [];
+    for (const check of held.filter((c) => jobs.test(c.name)))
+      for (const annotation of check.annotations)
+        if (annotation.title === NOTE_TITLE)
+          observations.push(...parseNote(annotation.message));
+    return observations;
+  }
   const checks: Check[] = [];
   for (let page = 1; page <= 2; page++) {
     const listed = await github.call<{
