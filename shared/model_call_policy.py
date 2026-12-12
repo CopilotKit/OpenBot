@@ -209,6 +209,8 @@ def _load() -> tuple[
             )
         _require_per_model(row, "cache.min_cacheable_tokens", where)
         _require_per_model(row, "price_cliffs", where)
+        if "model_families" in row:
+            _require_per_model(row, "model_families", where)
         hosts = row.get("hosts")
         if not isinstance(hosts, list):
             raise _fail(f"{where}.hosts must be a list.")
@@ -355,6 +357,12 @@ def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
 def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
     """The input size past which this model on this route is billed higher for the whole request."""
     return _first_for(route["price_cliffs"], model)
+
+
+def model_family(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
+    """How this model's family is called on a route that serves many vendors, if the route says."""
+    families = route.get("model_families")
+    return _first_for(families, model) if families else None
 
 
 def marks_apply(route: dict[str, Any], model: str | None) -> bool:

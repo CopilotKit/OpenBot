@@ -83,14 +83,40 @@
       "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
       "model": "us.amazon.nova-pro-v1:0",
       "route": "bedrock-other",
-      "marks_apply": true
+      "marks_apply": true,
+      "family_cache": "cachePoint"
     },
     {
       "name": "gpt-oss on Bedrock",
       "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
       "model": "openai.gpt-oss-120b-1:0",
       "route": "bedrock-other",
-      "marks_apply": false
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "GPT 6.1 Sol on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.openai.gpt-6.1-sol",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Grok on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.xai.grok-4.7",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "Mistral on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "mistral.mistral-large-3-675b-instruct",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
     },
     {
       "name": "Nova 2 Lite on Bedrock",
@@ -104,7 +130,8 @@
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
       "model": "meta.llama4-maverick-17b-instruct-v1:0",
       "route": "bedrock-other",
-      "marks_apply": false
+      "marks_apply": false,
+      "family_cache": "none"
     },
     {
       "name": "Gemini API key, default address",

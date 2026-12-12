@@ -203,7 +203,22 @@ export type RoutePolicy = {
   readonly betas_accepted?: Readonly<Record<string, string>>;
   readonly betas_accepted_verified?: boolean;
   readonly always_send_max_tokens?: boolean;
+  /** On a route that serves many vendors' models (Bedrock), how each family is called. */
+  readonly model_families?: PerModel<ModelFamily>;
   readonly sources: readonly string[];
+};
+
+/** How one family of models behind a shared route caches, reasons and picks tools. */
+export type ModelFamily = {
+  readonly family: string;
+  /** A cache point it takes, caching it does by itself, or none (a mark is refused). */
+  readonly cache: "cachePoint" | "automatic" | "none";
+  readonly reasoning: "signed" | "unsigned" | "none";
+  /** Whether its reasoning must be sent back for the next step to work. */
+  readonly reasoning_needed_back: boolean;
+  readonly tool_choice: readonly string[];
+  /** Probed against the provider ("live"), or read from its docs only ("docs"). */
+  readonly checked: "live" | "docs";
 };
 
 export const ROUTE_IDS = [
@@ -383,6 +398,8 @@ function readPolicy(): {
       );
     requirePerModel(row, "cache.min_cacheable_tokens", where);
     requirePerModel(row, "price_cliffs", where);
+    if (row.model_families !== undefined)
+      requirePerModel(row, "model_families", where);
     const hosts = row.hosts;
     if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
     for (const [index, host] of hosts.entries())
@@ -535,6 +552,16 @@ export function priceCliff(
   model: string | undefined,
 ): PriceCliff | undefined {
   return firstFor(route.price_cliffs, model);
+}
+
+/** How this model's family is called on a route that serves many vendors, if the route says. */
+export function modelFamily(
+  route: RoutePolicy,
+  model: string | undefined,
+): ModelFamily | undefined {
+  return route.model_families
+    ? firstFor(route.model_families, model)
+    : undefined;
 }
 
 /** Whether this route's cache marks apply to this model (some Bedrock models take none). */
