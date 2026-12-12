@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -344,19 +345,23 @@ describe.skipIf(!asked)(
         const { page, asks } = await open(browser(), "/admin", c);
         try {
           await notice(page).waitFor();
-          expect(await notice(page).getAttribute("role")).toBe("status");
-          expect(await notice(page).getAttribute("data-variant")).toBe(
-            "default",
+          await expectSettled(() => notice(page).getAttribute("role")).toBe(
+            "status",
           );
-          expect(await notice(page).getAttribute("data-openbot-update")).toBe(
-            "newer",
-          );
+          await expectSettled(() =>
+            notice(page).getAttribute("data-variant"),
+          ).toBe("default");
+          await expectSettled(() =>
+            notice(page).getAttribute("data-openbot-update"),
+          ).toBe("newer");
           const said = (await notice(page).textContent()) ?? "";
           expect(said).toContain("1.2.10");
           expect(said).toContain("1.2.18");
           expect(await href(page, "release-notes")).toBe(RELEASE_NOTES);
           expect(await href(page, "update-steps")).toBe(UPDATE_STEPS_URL);
-          expect(await link(page, "managed-updates").count()).toBe(0);
+          await expectSettled(() => link(page, "managed-updates").count()).toBe(
+            0,
+          );
           expect(asks()).toBeGreaterThan(0);
 
           // Managed updates says it too.
@@ -371,8 +376,8 @@ describe.skipIf(!asked)(
           await adminTab(page)
             .locator("[data-openbot-update-dot]")
             .waitFor({ state: "attached" });
-          expect(
-            await adminTab(page)
+          await expectSettled(() =>
+            adminTab(page)
               .locator("[data-openbot-update-dot]")
               .getAttribute("data-openbot-update-dot"),
           ).toBe("newer");
@@ -386,13 +391,15 @@ describe.skipIf(!asked)(
         const { page } = await open(browser(), "/admin", c);
         try {
           await notice(page).waitFor();
-          expect(await notice(page).getAttribute("role")).toBe("alert");
-          expect(await notice(page).getAttribute("data-variant")).toBe(
-            "warning",
+          await expectSettled(() => notice(page).getAttribute("role")).toBe(
+            "alert",
           );
-          expect(await notice(page).getAttribute("data-openbot-update")).toBe(
-            "security",
-          );
+          await expectSettled(() =>
+            notice(page).getAttribute("data-variant"),
+          ).toBe("warning");
+          await expectSettled(() =>
+            notice(page).getAttribute("data-openbot-update"),
+          ).toBe("security");
           expect(await href(page, "update-steps")).toBe(UPDATE_STEPS_URL);
           expect(await href(page, "release-notes")).toBe(RELEASE_NOTES);
 
@@ -400,9 +407,9 @@ describe.skipIf(!asked)(
           await onSettings(page, "admin");
           const dot = adminTab(page).locator("[data-openbot-update-dot]");
           await dot.waitFor({ state: "attached" });
-          expect(await dot.getAttribute("data-openbot-update-dot")).toBe(
-            "security",
-          );
+          await expectSettled(() =>
+            dot.getAttribute("data-openbot-update-dot"),
+          ).toBe("security");
         } finally {
           await page.context().close();
         }
@@ -420,12 +427,14 @@ describe.skipIf(!asked)(
           await notice(page).waitFor();
           await link(page, "managed-updates").waitFor();
           expect(await href(page, "managed-updates")).toBe("/admin/management");
-          expect(await link(page, "update-steps").count()).toBe(0);
+          await expectSettled(() => link(page, "update-steps").count()).toBe(0);
           await link(page, "managed-updates").click();
           await page.waitForURL(`${ORIGIN}/admin/management`);
           // On Managed updates itself, no link back to itself.
           await notice(page).waitFor();
-          expect(await link(page, "managed-updates").count()).toBe(0);
+          await expectSettled(() => link(page, "managed-updates").count()).toBe(
+            0,
+          );
         } finally {
           await page.context().close();
         }
@@ -440,12 +449,12 @@ describe.skipIf(!asked)(
             await answered(asks);
             await still(page);
             expect(asks()).toBeGreaterThan(0);
-            expect(await notice(page).count()).toBe(0);
+            await expectSettled(() => notice(page).count()).toBe(0);
             await page.goto(`${ORIGIN}/settings`);
             await onSettings(page, "admin");
             await still(page);
-            expect(
-              await page.locator("[data-openbot-update-dot]").count(),
+            await expectSettled(() =>
+              page.locator("[data-openbot-update-dot]").count(),
             ).toBe(0);
           } finally {
             await page.context().close();
@@ -465,10 +474,10 @@ describe.skipIf(!asked)(
           await page.goto(`${ORIGIN}/admin/management`);
           await sidebar(page).getByRole("link", { name: "People" }).waitFor();
           await still(page);
-          expect(await notice(page).count()).toBe(0);
-          expect(await page.locator("[data-openbot-update-dot]").count()).toBe(
-            0,
-          );
+          await expectSettled(() => notice(page).count()).toBe(0);
+          await expectSettled(() =>
+            page.locator("[data-openbot-update-dot]").count(),
+          ).toBe(0);
           expect(asks()).toBe(0);
         } finally {
           await page.context().close();
@@ -485,9 +494,9 @@ describe.skipIf(!asked)(
             await page.goto(`${ORIGIN}/settings`);
             await onSettings(page, "admin");
             await still(page);
-            expect(await notice(page).count()).toBe(0);
-            expect(
-              await page.locator("[data-openbot-update-dot]").count(),
+            await expectSettled(() => notice(page).count()).toBe(0);
+            await expectSettled(() =>
+              page.locator("[data-openbot-update-dot]").count(),
             ).toBe(0);
             expect(asks()).toBe(0);
           } finally {
