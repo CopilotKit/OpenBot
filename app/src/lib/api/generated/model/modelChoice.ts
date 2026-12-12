@@ -14,6 +14,11 @@ export interface ModelChoice {
   model: string | null;
   /** @nullable */
   effort: string | null;
+  /**
+   * The faster tier picked for the conversation's model, one of its speedTiers (fast: OpenAI's Fast mode, up to 2.5 times faster at twice the price). Null or absent: the provider's standard speed, which is what every conversation runs at unless someone picks it. Null too while the pick can't be used (its model no longer offers it).
+   * @nullable
+   */
+  speedTier?: string | null;
   /** The Bot default saved when the conversation was created. Absent when it follows the deployment default. */
   defaultModel?: ModelChoiceDefaultModel;
   unverified?: UnverifiedModel;

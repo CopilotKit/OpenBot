@@ -38,6 +38,11 @@ export type ModelOption = {
   efforts?: string[];
   /** The effort the model uses when none is sent, when its provider says. Absent when unknown. */
   defaultEffort?: string;
+  /**
+   * The faster tiers a person may pick with it: `fast`, Fast mode (OpenAI's faster tier on an OpenAI
+   * API key). Absent from a model that has none, and from an older server.
+   */
+  speedTiers?: string[];
 };
 
 /**

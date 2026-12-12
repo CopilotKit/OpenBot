@@ -7,6 +7,7 @@ import { failureToastType } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { canChoose, everyModel } from "./connections";
 import {
+  asksSomething,
   type ModelPick,
   offeredBotDefault,
   requestFor,
@@ -282,10 +283,7 @@ export function useDraftModel(
     defaultPick: botDefault,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
-    requested:
-      requested && (requested.model !== null || requested.effort !== null)
-        ? requested
-        : null,
+    requested: requested && asksSomething(requested) ? requested : null,
     choose: (pick: ModelPick) =>
       setPicked(requestFor(pick, catalogue, botDefault)),
   };
@@ -361,7 +359,7 @@ export function usePickedBotModel(
       offeredBotDefault(bot?.defaultModel, catalogue),
     );
     return {
-      pick: request.model === null && request.effort === null ? null : request,
+      pick: asksSomething(request) ? request : null,
     };
   };
   return { ...draft, pickFor };

@@ -22,7 +22,31 @@ export type ModelPick = {
    * Absent or null: the default connection, and the only one there is with one connection.
    */
   connection?: string | null;
+  /**
+   * Fast mode: the provider's faster tier, at a higher price, on every call of the conversation's
+   * runs. Only where the model offers it (`speedTiers`); absent or false is standard speed, which is
+   * every pick's until someone picks Fast.
+   */
+  fast?: boolean;
 };
+
+/** Whether a model offers Fast mode (OpenAI's faster tier, on an OpenAI API key). */
+export function offersFast(model: ModelOption | undefined): boolean {
+  return model?.speedTiers?.includes("fast") ?? false;
+}
+
+/** The option a pick names, on its own connection where several are connected. */
+function optionOfPick(
+  catalogue: ModelCatalogue | undefined,
+  pick: Pick<ModelPick, "model" | "connection">,
+): ModelOption | undefined {
+  if (!catalogue) return undefined;
+  const on =
+    pickerGroups(catalogue).length > 0
+      ? connectionOf(catalogue, pick.connection ?? null)
+      : undefined;
+  return (on?.models ?? catalogue.models).find(({ id }) => id === pick.model);
+}
 
 const EFFORT_LABELS: Record<string, string> = {
   none: "None",
@@ -67,11 +91,15 @@ export function shownEffort(
   return model?.defaultEffort;
 }
 
-/** Another model, keeping the effort when that model accepts it, else its own default. */
+/**
+ * Another model, keeping the effort when that model accepts it, else its own default, and Fast
+ * mode when that model offers it too (as Claude Code keeps fast mode across a switch of model).
+ */
 export function switchModel(pick: ModelPick, next: ModelOption): ModelPick {
   return {
     model: next.id,
     effort: accepts(next, pick.effort) ? pick.effort : null,
+    ...(pick.fast && offersFast(next) ? { fast: true } : {}),
   };
 }
 
@@ -126,6 +154,20 @@ export function offeredBotDefault(
  * someone picks.
  */
 export function shownPick(
+  saved: ConversationModel | null | undefined,
+  catalogue: ModelCatalogue | undefined,
+  botDefault?: ModelPick,
+): ModelPick | undefined {
+  const pick = shownModelPick(saved, catalogue, botDefault);
+  // Fast mode shows only where it was picked and the model shown still offers it.
+  return pick &&
+    saved?.speedTier === "fast" &&
+    offersFast(optionOfPick(catalogue, pick))
+    ? { ...pick, fast: true }
+    : pick;
+}
+
+function shownModelPick(
   saved: ConversationModel | null | undefined,
   catalogue: ModelCatalogue | undefined,
   botDefault?: ModelPick,
@@ -198,6 +240,27 @@ function shownPickIn(
  * or one it does not accept, so the server is never asked for an effort it would refuse.
  */
 export function requestFor(
+  pick: ModelPick,
+  catalogue: ModelCatalogue | undefined,
+  botDefault?: ModelPick,
+): ConversationModelInput {
+  const request = requestForModel(pick, catalogue, botDefault);
+  // Fast mode is sent only when picked, on a model that offers it: left out, standard speed.
+  return pick.fast && offersFast(optionOfPick(catalogue, pick))
+    ? { ...request, speedTier: "fast" }
+    : request;
+}
+
+/** Whether a request asks for anything: a model, an effort, or Fast mode. */
+export function asksSomething(request: ConversationModelInput): boolean {
+  return (
+    request.model !== null ||
+    request.effort !== null ||
+    request.speedTier === "fast"
+  );
+}
+
+function requestForModel(
   pick: ModelPick,
   catalogue: ModelCatalogue | undefined,
   botDefault?: ModelPick,
