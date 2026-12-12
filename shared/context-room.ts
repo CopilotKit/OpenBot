@@ -1,0 +1,838 @@
+/**
+ * THE ONE CONTEXT ROOM: WHAT EVERY ENGINE KEEPS OF A LONG RUN, WHATEVER THE PROVIDER.
+ *
+ * A long task piles up tool results, and every step sends the whole conversation, so past a point
+ * (shared/context-window.ts: 150,000 input tokens, earlier on a small window) old results are
+ * cleared. This module is the rule, once, for the server's room in front of every Bot, the built-in
+ * agent, the LangGraph engine and (in Python, shared/context_room.py) the Claude Agent SDK engine.
+ * Each engine turns its own messages into {@link RoomEntry}s, asks {@link planRoom} what to send, and
+ * keeps what it is told to keep ({@link HeldRoom}) with the thread. The numbers come from the provider
+ * table (`context_room` in shared/model-call-policy.json).
+ *
+ * FOUND IN THE PARITY RUNS, 11 Dec 2026 (20 office tasks on staging): five copies of this rule each
+ * counted 2.3 characters to a token, where those results measure 3.4, so "150,000" was about 100,000;
+ * 54 clearings each broke the provider's cache; the Bot read cleared results back 101 times, because
+ * a cleared result left only "[This result was cleared]" behind; and the LangGraph engine kept how
+ * hard it had cleared in one server copy's memory, so a step on another copy started again.
+ *
+ * So, as the leaders do it (searched 11 Dec 2026):
+ * - COUNTED IN THE PROVIDER'S OWN TOKENS. A request comes to what the provider said the last one
+ *   came to (input, cached included), plus an estimate only for what changed since, as Codex counts
+ *   its context (codex-rs/core/src/context_manager/history.rs, `get_total_token_usage`: the last
+ *   server-reported usage plus an estimate of the items after it). The table's characters per token
+ *   is used only where no provider said anything ({@link HeldRoom.last}).
+ * - THE NEWEST RESULTS WHOLE, OLDER ONES AS A SHORT PREVIEW AND A HANDLE. The newest
+ *   `keep_recent_results` stay whole (Anthropic's context editing keeps 3, platform.claude.com,
+ *   Context editing); an older one becomes its first `preview_chars` characters and the handle that
+ *   reads it back in one step (the OpenAI Agents SDK trims older outputs to a 200-character preview,
+ *   `ToolOutputTrimmer`; Claude Code, Cursor and Gemini CLI keep a preview and a path to the whole).
+ *   The handle is the call's id, read by `recall_earlier_results`; a result already kept whole behind
+ *   a `res_` handle (the result budget) keeps that handle.
+ * - HELD. Once a result is cleared it stays cleared, in the same words, and nothing before the last
+ *   cleared result is rewritten again, so every later request starts with the one before it and the
+ *   provider reads it from cache ("Any change anywhere in the prefix invalidates everything after it",
+ *   claude.com/blog, prompt caching is everything; GPT-6.2+ also drops its reasoning after a prefix
+ *   change, developers.openai.com, Reasoning). What was cleared is kept with the thread, not worked out
+ *   again, so another server copy, a restart or a new release lands on the same request.
+ * - IN BATCHES THAT PAY FOR THE MISS. A clearing breaks the cache from its first result on, so it runs
+ *   only past the trigger, clears down to `low_share` of it, and only if it frees at least
+ *   `clear_at_least_tokens` (Anthropic's `clear_at_least`, "whether context clearing is worth breaking
+ *   your prompt cache").
+ * - THE PROVIDER'S OWN WHERE IT HAS ONE. On a route the table gives native clearing (Anthropic's
+ *   `clear_tool_uses_20250919`) or native compaction (OpenAI's), the room steps aside
+ *   ({@link stepsAside}) and the request carries the provider's edit with the same numbers
+ *   ({@link anthropicClearing}), instead of trimming on top of it.
+ *
+ * NOTHING IS LOST. Only what is sent is cut. The thread stays whole, and the handle reads any cleared
+ * result back.
+ */
+import {
+  CONTEXT_ROOM,
+  type ContextRoom,
+  type RoutePolicy,
+} from "./model-call-policy";
+import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
+import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
+
+/** About what a provider charges for a picture: Anthropic's estimate for a 1,092-pixel square. */
+export const IMAGE_TOKENS = 1_600;
+
+/**
+ * Steps never left out, and results the provider's own clearing never clears: a search's answer names
+ * the tools a Bot may call, on its first line ({@link TOOLS_FOUND_LINE}), which is what the server
+ * reads to send them. The room clears a search's answer like any other but keeps that line whole.
+ * FOUND IN THE ROOM'S LONG-RUN TEST: kept whole, a 300-step task's sixty searches came to about 50,000
+ * tokens that nothing could ever take out.
+ */
+export const NEVER_CLEARED: readonly string[] = [SEARCH_TOOLS];
+
+/**
+ * HOW THE ROOM TRAVELS OVER PLAIN AG-UI, SO EVERY BOT GETS IT.
+ *
+ * The server makes room in what it sends every Bot, and keeps the thread's room with the thread. It
+ * forwards each run what it applied (`forwardedProps[CONTEXT_ROOM_PROP]`, a {@link ForwardedRoom}),
+ * so a Bot that calls the model itself counts from the same place and starts at the same level.
+ * A Bot that learns something the server can't see hands it back as a `CUSTOM` event named
+ * {@link CONTEXT_ROOM_EVENT} whose value is a {@link RoomReport}: the level a refusal took its turn
+ * to, and what its first model call of the run came to in the provider's own count. A Bot that
+ * sends the provider's own clearing when told declares {@link CONTEXT_ROOM_CAPABILITY} in its AG-UI
+ * capabilities (`{"custom": {"openbot.contextRoom": {"native": true}}}`), and the server then steps
+ * aside for it on a route that has one. A stock AG-UI agent ignores all three: the server makes room
+ * for it, and counts by its RUN_FINISHED usage.
+ */
+export const CONTEXT_ROOM_PROP = "openbotContextRoom";
+export const CONTEXT_ROOM_EVENT = "openbot.context_room";
+export const CONTEXT_ROOM_CAPABILITY = "openbot.contextRoom";
+
+/** The words a result kept whole behind the result budget's handle carries, and its handle. */
+const KEPT_HANDLE = /kept whole under handle "(res_[0-9a-f]{24})"/;
+/** The result budget's own note line, kept word for word in a preview. */
+const KEPT_NOTE =
+  /\[OpenBot: this answer is [^\]\n]*kept whole under handle "res_[0-9a-f]{24}"[^\]\n]*\]/;
+
+/** One message of a conversation, as the room sees it, whatever the engine's message type. */
+export type RoomEntry =
+  | {
+      readonly kind: "result";
+      /** The call this result answers: also its handle. */
+      readonly callId: string;
+      /** The tool that was called. */
+      readonly tool: string;
+      /** The result's words, as they would be sent. */
+      readonly text: string;
+      readonly images?: number;
+    }
+  | {
+      readonly kind: "other";
+      /** How many characters it sends: text, reasoning, a call's name and arguments. */
+      readonly chars: number;
+      readonly images?: number;
+      /** The calls it makes, where it is the model's step. */
+      readonly callIds?: readonly string[];
+      /** A message from the person: a new turn begins here. */
+      readonly fromPerson?: boolean;
+      /** Its id, for a message from the person (the turn a level belongs to). */
+      readonly id?: string;
+    };
+
+/** A result cleared, and the words sent in its place, word for word for the rest of the thread. */
+export type Cleared = { readonly callId: string; readonly note: string };
+
+/**
+ * What a thread keeps of its room between steps, wherever it is kept (the server's database, or a
+ * Bot's own store): a plain JSON value.
+ */
+export type HeldRoom = {
+  readonly v: 1;
+  /** Every result cleared, in the order it was cleared. */
+  readonly cleared: readonly Cleared[];
+  /**
+   * Every step left out whole, call and results, by its first call's id, in the order left out. A task
+   * of hundreds of steps outgrows the room on its notes alone; then its oldest steps go.
+   */
+  readonly leftOut?: readonly string[];
+  /**
+   * The last request the provider counted: how many characters the room counted in it, and the
+   * input tokens the provider said it came to, cached included.
+   */
+  readonly last?: { readonly chars: number; readonly tokens: number };
+  /**
+   * How hard the turn had to be cleared after a provider refused it as too long: kept so every later
+   * step of the same turn starts there instead of being refused first. `turn` is the id of the
+   * person's message that began the turn; a new message starts again at stage 0.
+   */
+  readonly level?: {
+    readonly turn: string;
+    readonly stage: number;
+    readonly trigger: number;
+    readonly accepted: number;
+  };
+};
+
+export const EMPTY_ROOM: HeldRoom = { v: 1, cleared: [] };
+
+/** The rule one request is made room in by. */
+export type RoomRule = {
+  /** Make room once a request passes this many tokens. */
+  readonly trigger: number;
+  /** Down to this many, then hold. */
+  readonly low: number;
+  /** How many of the newest results stay whole. The latest step's always do. */
+  readonly keep: number;
+  /** Clear nothing unless at least this many tokens would go. */
+  readonly clearAtLeast: number;
+  /** How much of a cleared result stays, beside its handle. */
+  readonly previewChars: number;
+  /** Characters per token, only where no provider count is known. */
+  readonly charsPerToken: number;
+  /**
+   * Whether nothing before the last cleared result may be cleared now (the boundary holds). A harder
+   * try after a refusal lets go of it: fitting matters more than the cache then.
+   */
+  readonly holdBoundary: boolean;
+  /**
+   * Whether the room clears results itself. Not where the provider clears them on its side
+   * ({@link stepsAside} "clearing"): then only old steps are left out here, once what the provider
+   * counted passes the trigger, a result older than the newest `keep` taken as the provider's
+   * placeholder.
+   */
+  readonly clearResults: boolean;
+  /** Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back. */
+  readonly recall: boolean;
+  /**
+   * The room old steps (every result cleared) may take, in tokens, before the oldest are left out
+   * whole, down to `lowShare` of it.
+   */
+  readonly oldSteps: number;
+  /** The share of a room it is brought down to once passed: the table's `low_share`. */
+  readonly lowShare: number;
+};
+
+/**
+ * How much of a request old steps may take as their calls and notes, in tokens, before the oldest
+ * are left out whole: about two hundred steps. The server's room has held old steps to it since a
+ * task of 2,400 steps outgrew its window on calls and notes alone.
+ */
+export const OLD_STEPS_TOKENS = 25_000;
+
+/** About how long the provider's own placeholder for a result it cleared is, in characters. */
+const PROVIDER_PLACEHOLDER_CHARS = 100;
+
+/** The rule past `trigger`, with the table's numbers; `native` where the provider makes room itself. */
+export function roomRule(
+  trigger: number,
+  table: ContextRoom = CONTEXT_ROOM,
+  native?: NativeRoom,
+): RoomRule {
+  return {
+    trigger,
+    low: Math.floor(trigger * table.low_share),
+    keep: table.keep_recent_results,
+    clearAtLeast: table.clear_at_least_tokens,
+    previewChars: table.preview_chars,
+    charsPerToken: table.chars_per_token_fallback,
+    holdBoundary: table.hold_boundary,
+    clearResults: native !== "clearing",
+    recall: true,
+    oldSteps: OLD_STEPS_TOKENS,
+    lowShare: table.low_share,
+  };
+}
+
+/**
+ * Each try after the provider still refused a request as too long, cleared harder: fewer results
+ * kept, down to none, any size of clearing, and the boundary let go of. Three tries, as Claude Code
+ * gives up compacting after three failures in a row. `stage` 1 to 3; 0 is {@link roomRule}.
+ */
+export function harderRule(
+  trigger: number,
+  stage: number,
+  table: ContextRoom = CONTEXT_ROOM,
+): RoomRule {
+  const base = roomRule(trigger, table);
+  if (stage <= 0) return base;
+  const keep = [3, 1, 0][Math.min(stage, 3) - 1] ?? 0;
+  return { ...base, keep, clearAtLeast: 0, holdBoundary: false };
+}
+
+/** Whitespace run together, so a preview's few characters carry words, not indentation. */
+function squeezed(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** A string cut at `length` UTF-16 units, never inside a surrogate pair. */
+function headOf(text: string, length: number): string {
+  if (text.length <= length) return text;
+  const code = text.charCodeAt(length - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? length - 1 : length);
+}
+
+/** The result budget's note line in a result kept whole behind its handle, as it is written. */
+function keptNoteOf(text: string): string | undefined {
+  const line = KEPT_NOTE.exec(text)?.[0];
+  if (line) return line;
+  // A JSON result carries the note in its "openbot_note" field.
+  const field = /"openbot_note"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(text)?.[1];
+  if (!field) return undefined;
+  try {
+    const note = JSON.parse(field) as unknown;
+    return typeof note === "string" && KEPT_HANDLE.test(note)
+      ? note
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What a cleared result says in its place: its tool, its first characters, how long it was, and how
+ * to read it whole in one step. Written for the model. Where the result is already kept whole behind
+ * a `res_` handle, that handle's own note is kept word for word, and reads it back.
+ */
+export function previewNote(
+  entry: {
+    readonly callId: string;
+    readonly tool: string;
+    readonly text: string;
+  },
+  previewChars: number = CONTEXT_ROOM.preview_chars,
+  recall = true,
+): string {
+  // A search's first line names the tools it found, and stays whole: the server reads it.
+  const first = entry.text.split("\n", 1)[0] ?? "";
+  const found =
+    NEVER_CLEARED.includes(entry.tool) && first.startsWith(TOOLS_FOUND_LINE)
+      ? first
+      : undefined;
+  const body = found ? entry.text.slice(first.length) : entry.text;
+  const kept = keptNoteOf(body);
+  const flat = squeezed(kept ? body.replace(kept, "") : body);
+  const head = headOf(flat, previewChars);
+  const more = head.length < flat.length ? "…" : "";
+  const tool = entry.tool || "a tool";
+  // Where the Bot is offered no way to read it back (`recall`), the note says nothing of one.
+  const how = kept
+    ? ` ${kept}`
+    : recall
+      ? ` Call ${RECALL_EARLIER_RESULTS} with call_id "${entry.callId}" to read it whole.`
+      : "";
+  const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, cleared to make room: "${head}${more}"${how}]`;
+  return found ? `${found}\n${note}` : note;
+}
+
+/** The id of the note that says where earlier steps were left out. Never kept in a conversation. */
+export const LEFT_OUT_ID = "openbot:context-room:left-out";
+
+/**
+ * What stands, as a message from the person right after their latest one, where earlier steps were
+ * left out. Its count changes only when more steps are left out, never from one request to the next.
+ */
+export function leftOutNote(steps: number, recall = true): string {
+  return `[${steps} earlier steps of this task, each a tool call and its result, were left out here to make room in the conversation. They were done: do not do them again.${recall ? ` Call ${RECALL_EARLIER_RESULTS} with a few words to read any of their results back.` : ""}]`;
+}
+
+/** Whether a result's words are already a room's note. */
+export function isRoomNote(text: string): boolean {
+  return (
+    text.startsWith("[Earlier result of ") ||
+    text.startsWith("[This result was cleared to make room") ||
+    (text.startsWith(TOOLS_FOUND_LINE) &&
+      text.includes("\n[Earlier result of "))
+  );
+}
+
+function entryChars(entry: RoomEntry, note: string | undefined): number {
+  // A picture, in the characters its tokens come to, so it counts as a picture does.
+  const pictures =
+    (entry.images ?? 0) * IMAGE_TOKENS * CONTEXT_ROOM.chars_per_token_fallback;
+  if (entry.kind === "other") return entry.chars + pictures;
+  return note !== undefined ? note.length : entry.text.length + pictures;
+}
+
+/** What one request comes to, and how it was counted. */
+export type RoomPlan = {
+  /** Every result sent as its note, by call id: what was cleared before, and now. */
+  readonly notes: ReadonlyMap<string, string>;
+  /** What this request cleared, to keep with the thread. Empty when nothing new was cleared. */
+  readonly added: readonly Cleared[];
+  /**
+   * Every call whose step is left out whole, by id: the step's message and every result of its calls
+   * are not sent. Earlier left out and now.
+   */
+  readonly leftOut: ReadonlySet<string>;
+  /** The steps this request left out, by first call id, to keep with the thread. */
+  readonly leftOutAdded: readonly string[];
+  /** How many steps are left out in all: the note's count ({@link leftOutNote}), 0 for no note. */
+  readonly leftOutSteps: number;
+  /** About how many tokens the request comes to, as sent. */
+  readonly tokens: number;
+  /** How the count was made: from the provider's last count, or by characters alone. */
+  readonly counted: "usage" | "estimate";
+  /** How many characters the room counted in what is sent: kept with the provider's count after. */
+  readonly chars: number;
+};
+
+type Step = { at: number; id: string; calls: readonly string[] };
+
+/**
+ * What one request sends: everything already cleared or left out, as before, and past the trigger,
+ * one batch, down to `low`, if it frees `clearAtLeast`:
+ *  1. the oldest results after the boundary become their notes: never the newest `keep`, any result
+ *     of the latest step, a `search_tools` result, or one as short as its note;
+ *  2. where that can't reach `low` (a task of hundreds of steps fills the room with notes alone), the
+ *     oldest steps after the boundary are left out whole, call and results: never the latest step,
+ *     one that searched for tools, or one with a result still whole.
+ * `extraChars` is what else the request carries that the room counts (the tools' definitions).
+ */
+export function planRoom(
+  entries: readonly RoomEntry[],
+  held: HeldRoom | undefined,
+  rule: RoomRule,
+  extraChars = 0,
+): RoomPlan {
+  const before = new Map(
+    (held?.cleared ?? []).map((each) => [each.callId, each.note]),
+  );
+  const leftOutBefore = new Set(held?.leftOut ?? []);
+  const notes = new Map<string, string>();
+  const leftOut = new Set<string>();
+  const resultAt = new Map<string, number>();
+  const steps: Step[] = [];
+  entries.forEach((entry, at) => {
+    if (entry.kind === "result") resultAt.set(entry.callId, at);
+    else if (entry.callIds?.length)
+      steps.push({ at, id: entry.callIds[0] ?? "", calls: entry.callIds });
+  });
+  const latest = steps.at(-1);
+  // The boundary: the last place anything was cleared or left out. Nothing before it changes.
+  let boundary = -1;
+  let leftOutSteps = 0;
+  for (const step of steps) {
+    if (step === latest || !leftOutBefore.has(step.id)) continue;
+    leftOutSteps += 1;
+    boundary = Math.max(boundary, step.at);
+    for (const call of step.calls) {
+      leftOut.add(call);
+      boundary = Math.max(boundary, resultAt.get(call) ?? -1);
+    }
+  }
+  let chars =
+    extraChars +
+    (leftOutSteps > 0 ? leftOutNote(leftOutSteps, rule.recall).length : 0);
+  const results: number[] = [];
+  entries.forEach((entry, at) => {
+    if (entry.kind === "result") {
+      if (leftOut.has(entry.callId)) return;
+      results.push(at);
+      const note = before.get(entry.callId);
+      if (note !== undefined) {
+        notes.set(entry.callId, note);
+        boundary = Math.max(boundary, at);
+      }
+      chars += entryChars(entry, note);
+      return;
+    }
+    if (
+      entry.callIds?.length &&
+      entry.callIds.every((call) => leftOut.has(call))
+    )
+      return;
+    chars += entryChars(entry, undefined);
+  });
+  const cpt = rule.charsPerToken;
+  const last = held?.last;
+  const counted = last && last.tokens > 0 ? "usage" : "estimate";
+  const tokens =
+    last && last.tokens > 0
+      ? last.tokens + (chars - last.chars) / cpt
+      : chars / cpt;
+  const unchanged: RoomPlan = {
+    notes,
+    added: [],
+    leftOut,
+    leftOutAdded: [],
+    leftOutSteps,
+    tokens,
+    counted,
+    chars,
+  };
+  if (tokens <= rule.trigger) return unchanged;
+
+  const latestCalls = new Set(latest?.calls ?? []);
+  const kept = new Set(
+    results.slice(Math.max(0, results.length - rule.keep)).concat(
+      results.filter((at) => {
+        const entry = entries[at];
+        return entry?.kind === "result" && latestCalls.has(entry.callId);
+      }),
+    ),
+  );
+  const open = (at: number) => !rule.holdBoundary || at > boundary;
+
+  // 1. The oldest results after the boundary, as their notes.
+  const added: Cleared[] = [];
+  const newNotes = new Map<string, string>();
+  // What the provider no longer reads, and what the room no longer counts: the same, but where the
+  // provider clears results itself (it reads a placeholder where the room counts the whole result).
+  let freedChars = 0;
+  let freedOwnChars = 0;
+  const over = () => tokens - freedChars / cpt > rule.low;
+  for (const at of results) {
+    if (!rule.clearResults || !over()) break;
+    if (!open(at) || kept.has(at)) continue;
+    const entry = entries[at];
+    if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
+    if (isRoomNote(entry.text)) continue;
+    const note = previewNote(entry, rule.previewChars, rule.recall);
+    const gain = entryChars(entry, undefined) - note.length;
+    if (gain <= 0) continue;
+    added.push({ callId: entry.callId, note });
+    newNotes.set(entry.callId, note);
+    freedChars += gain;
+    freedOwnChars += gain;
+  }
+
+  // 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
+  const leftOutAdded: string[] = [];
+  const newlyLeftOut = new Set<string>();
+  if (over()) {
+    const old: { step: Step; gain: number; ownGain: number }[] = [];
+    for (const step of steps) {
+      // Not held to the boundary: leaving out old steps rewrites from the oldest on, once in a long
+      // stretch, as a compaction does, and the request after it reads it from cache again.
+      if (step === latest || leftOutBefore.has(step.id)) continue;
+      const answers = step.calls.map((call) => resultAt.get(call));
+      const eligible = answers.every((at) => {
+        if (at === undefined) return true;
+        const entry = entries[at];
+        if (entry?.kind !== "result" || kept.has(at)) return false;
+        if (NEVER_CLEARED.includes(entry.tool)) return false;
+        // The provider cleared every result older than the newest it keeps.
+        if (!rule.clearResults) return true;
+        // Every result of it cleared already, cleared now, or no longer than its note would be.
+        return (
+          notes.has(entry.callId) ||
+          newNotes.has(entry.callId) ||
+          entry.text.length <=
+            previewNote(entry, rule.previewChars, rule.recall).length
+        );
+      });
+      if (!eligible) continue;
+      const own = entryChars(entries[step.at] as RoomEntry, undefined);
+      let gain = own;
+      let ownGain = own;
+      for (const at of answers) {
+        if (at === undefined) continue;
+        const entry = entries[at] as Extract<RoomEntry, { kind: "result" }>;
+        const counted = entryChars(
+          entry,
+          notes.get(entry.callId) ?? newNotes.get(entry.callId),
+        );
+        ownGain += counted;
+        gain += rule.clearResults
+          ? counted
+          : Math.min(counted, PROVIDER_PLACEHOLDER_CHARS);
+      }
+      old.push({ step, gain, ownGain });
+    }
+    let total = old.reduce((sum, each) => sum + each.gain, 0) / cpt;
+    // Only once they pass their room, and then down to a share of it: rarely, and in one go.
+    if (total > rule.oldSteps)
+      for (const { step, gain, ownGain } of old) {
+        if (total <= rule.oldSteps * rule.lowShare) break;
+        // The note that says steps were left out comes with the first.
+        const note =
+          leftOutSteps + leftOutAdded.length === 0
+            ? leftOutNote(1, rule.recall).length
+            : 0;
+        leftOutAdded.push(step.id);
+        for (const call of step.calls) newlyLeftOut.add(call);
+        freedChars += gain - note;
+        freedOwnChars += ownGain - note;
+        total -= gain / cpt;
+      }
+  }
+  if (
+    (added.length === 0 && leftOutAdded.length === 0) ||
+    freedChars / cpt < rule.clearAtLeast
+  )
+    return unchanged;
+  for (const [callId, note] of newNotes) notes.set(callId, note);
+  for (const call of newlyLeftOut) {
+    leftOut.add(call);
+    notes.delete(call);
+  }
+  const keptAdded = added.filter((each) => !newlyLeftOut.has(each.callId));
+  return {
+    notes,
+    added: keptAdded,
+    leftOut,
+    leftOutAdded,
+    leftOutSteps: leftOutSteps + leftOutAdded.length,
+    tokens: tokens - freedChars / cpt,
+    counted,
+    chars: chars - freedOwnChars,
+  };
+}
+
+/** The room a thread keeps after this request: what it cleared and left out added, in order. */
+export function heldAfter(
+  held: HeldRoom | undefined,
+  plan: RoomPlan,
+): HeldRoom {
+  const base = held ?? EMPTY_ROOM;
+  if (plan.added.length === 0 && plan.leftOutAdded.length === 0) return base;
+  return {
+    ...base,
+    cleared: [...base.cleared, ...plan.added],
+    ...(plan.leftOutAdded.length > 0 || base.leftOut
+      ? { leftOut: [...(base.leftOut ?? []), ...plan.leftOutAdded] }
+      : {}),
+  };
+}
+
+/**
+ * The room after the provider counted the request: `tokens` is the input it said the request came
+ * to, cached included, and `chars` what the room counted in it ({@link RoomPlan.chars}). A count of
+ * nothing (a provider that reports no usage) changes nothing.
+ */
+export function withCount(
+  held: HeldRoom | undefined,
+  chars: number,
+  tokens: number | undefined,
+): HeldRoom {
+  const base = held ?? EMPTY_ROOM;
+  if (!tokens || tokens <= 0 || !Number.isFinite(tokens)) return base;
+  return {
+    ...base,
+    last: { chars: Math.round(chars), tokens: Math.round(tokens) },
+  };
+}
+
+/**
+ * Where a step starts after a refusal: the stage and trigger its turn last needed, if the turn is the
+ * same (`turn`, the person's latest message), never above `trigger`; else stage 0 at `trigger`.
+ */
+export function levelOf(
+  held: HeldRoom | undefined,
+  turn: string | undefined,
+  trigger: number,
+): { stage: number; trigger: number; accepted: number } {
+  const level = held?.level;
+  if (!turn || !level || level.turn !== turn)
+    return { stage: 0, trigger, accepted: 0 };
+  return {
+    stage: level.stage,
+    trigger: Math.min(level.trigger, trigger),
+    accepted: level.accepted,
+  };
+}
+
+/** The room with the turn's level kept, or let go of where it is stage 0 with nothing taken. */
+export function withLevel(
+  held: HeldRoom | undefined,
+  turn: string | undefined,
+  level: { stage: number; trigger: number; accepted: number },
+): HeldRoom {
+  const { level: _gone, ...base } = held ?? EMPTY_ROOM;
+  if (!turn || (level.stage <= 0 && level.accepted <= 0)) return base;
+  return {
+    ...base,
+    level: {
+      turn,
+      stage: Math.floor(level.stage),
+      trigger: Math.floor(level.trigger),
+      accepted: Math.floor(level.accepted),
+    },
+  };
+}
+
+/** The id of the person's latest message in `entries`, the turn a level belongs to. */
+export function turnOf(entries: readonly RoomEntry[]): string | undefined {
+  for (let at = entries.length - 1; at >= 0; at -= 1) {
+    const entry = entries[at];
+    if (entry?.kind === "other" && entry.fromPerson) return entry.id;
+  }
+  return undefined;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * A room read from outside (a database row, `forwardedProps`, a Bot's event), or undefined where it is
+ * not one. Never throws: a room that can't be read is a thread that starts with nothing cleared.
+ */
+export function readHeldRoom(value: unknown): HeldRoom | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  if (raw.v !== 1 || !Array.isArray(raw.cleared)) return undefined;
+  const cleared: Cleared[] = [];
+  for (const each of raw.cleared) {
+    const item = each as Record<string, unknown> | null;
+    if (
+      !item ||
+      typeof item.callId !== "string" ||
+      typeof item.note !== "string" ||
+      !item.callId
+    )
+      return undefined;
+    cleared.push({ callId: item.callId, note: item.note });
+  }
+  const room: { -readonly [K in keyof HeldRoom]: HeldRoom[K] } = {
+    v: 1,
+    cleared,
+  };
+  if (Array.isArray(raw.leftOut)) {
+    if (!raw.leftOut.every((id) => typeof id === "string" && id))
+      return undefined;
+    room.leftOut = raw.leftOut as string[];
+  }
+  const last = raw.last as Record<string, unknown> | undefined;
+  if (last && isCount(last.chars) && isCount(last.tokens))
+    room.last = { chars: last.chars, tokens: last.tokens };
+  const level = raw.level as Record<string, unknown> | undefined;
+  if (
+    level &&
+    typeof level.turn === "string" &&
+    isCount(level.stage) &&
+    isCount(level.trigger) &&
+    isCount(level.accepted)
+  )
+    room.level = {
+      turn: level.turn,
+      stage: level.stage,
+      trigger: level.trigger,
+      accepted: level.accepted,
+    };
+  return room;
+}
+
+/** What the provider does itself on a route, so the room steps aside there. */
+export type NativeRoom = "clearing" | "compaction";
+
+/**
+ * What the server forwards a run: the room its thread holds after this request (what was cleared and
+ * left out is already applied to the messages), and, where the room stepped aside, what the Bot must
+ * ask of the provider instead.
+ */
+export type ForwardedRoom = {
+  readonly held: HeldRoom;
+  readonly native?: NativeRoom;
+};
+
+/** What a Bot hands back in a {@link CONTEXT_ROOM_EVENT}. */
+export type RoomReport = {
+  /** The level a refusal took the turn to, for every later step of the turn. */
+  readonly level?: {
+    readonly stage: number;
+    readonly trigger: number;
+    readonly accepted: number;
+  };
+  /** The input tokens the run's first model call came to, cached included, as the provider said. */
+  readonly firstCallTokens?: number;
+};
+
+/**
+ * What the server forwards a run of `held`: what it was counted at and the turn's level. What was
+ * cleared and left out is already in the messages it sends, so it is not sent twice.
+ */
+export function forwardedRoom(
+  held: HeldRoom,
+  native?: NativeRoom,
+): ForwardedRoom {
+  const slim: { -readonly [K in keyof HeldRoom]: HeldRoom[K] } = {
+    v: 1,
+    cleared: [],
+  };
+  if (held.last) slim.last = held.last;
+  if (held.level) slim.level = held.level;
+  return native ? { held: slim, native } : { held: slim };
+}
+
+/** The room a run was forwarded, or undefined (a run from a server that forwards none). */
+export function readForwardedRoom(
+  forwardedProps: unknown,
+): ForwardedRoom | undefined {
+  const value = (forwardedProps as Record<string, unknown> | undefined)?.[
+    CONTEXT_ROOM_PROP
+  ] as Record<string, unknown> | undefined;
+  const held = readHeldRoom(value?.held);
+  if (!held) return undefined;
+  const native = value?.native;
+  return native === "clearing" || native === "compaction"
+    ? { held, native }
+    : { held };
+}
+
+/** A Bot's report, or undefined where it is not one. */
+export function readRoomReport(value: unknown): RoomReport | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const report: { -readonly [K in keyof RoomReport]: RoomReport[K] } = {};
+  const level = raw.level as Record<string, unknown> | undefined;
+  if (
+    level &&
+    isCount(level.stage) &&
+    isCount(level.trigger) &&
+    isCount(level.accepted)
+  )
+    report.level = {
+      stage: level.stage,
+      trigger: level.trigger,
+      accepted: level.accepted,
+    };
+  if (isCount(raw.firstCallTokens) && raw.firstCallTokens > 0)
+    report.firstCallTokens = raw.firstCallTokens;
+  return report.level || report.firstCallTokens ? report : undefined;
+}
+
+/**
+ * Whether the room steps aside on `route`: where the table gives the provider's own clearing, and the
+ * request carries it ({@link anthropicClearing}); or its own compaction, where the caller turned it
+ * on. Undefined: the room makes room here.
+ */
+export function stepsAside(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  options: { clearingSent: boolean; compactionOn: boolean },
+): NativeRoom | undefined {
+  if (!route) return undefined;
+  if (route.context.native_compaction && options.compactionOn)
+    return "compaction";
+  if (route.context.native_clearing && options.clearingSent) return "clearing";
+  return undefined;
+}
+
+/**
+ * Anthropic's own clearing (`clear_tool_uses_20250919`) with the room's numbers, for a route whose
+ * table row offers it, or undefined where it does not. `latestStepResults` is how many results the
+ * latest step made: they are never cleared, whatever `keep_recent_results` says, as the room keeps
+ * them.
+ */
+export function anthropicClearing(
+  route: Pick<RoutePolicy, "context"> | undefined,
+  trigger: number,
+  latestStepResults = 0,
+  table: ContextRoom = CONTEXT_ROOM,
+):
+  | {
+      beta: string;
+      contextManagement: {
+        edits: Array<{
+          type: string;
+          trigger: { type: "input_tokens"; value: number };
+          keep: { type: "tool_uses"; value: number };
+          clear_at_least?: { type: "input_tokens"; value: number };
+          exclude_tools: string[];
+        }>;
+      };
+    }
+  | undefined {
+  const native = route?.context.native_clearing;
+  if (native?.kind !== "anthropic_context_editing") return undefined;
+  return {
+    beta: native.beta,
+    contextManagement: {
+      edits: [
+        {
+          type: native.edit,
+          trigger: { type: "input_tokens", value: Math.floor(trigger) },
+          keep: {
+            type: "tool_uses",
+            value: Math.max(table.keep_recent_results, latestStepResults),
+          },
+          ...(native.clear_at_least
+            ? {
+                clear_at_least: {
+                  type: "input_tokens" as const,
+                  value: table.clear_at_least_tokens,
+                },
+              }
+            : {}),
+          exclude_tools: [...NEVER_CLEARED],
+        },
+      ],
+    },
+  };
+}
