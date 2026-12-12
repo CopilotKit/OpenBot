@@ -198,9 +198,6 @@
     "corner": 2,
     "shadowStep": 1
   },
-  "lib/copilot/generative-ui.ts": {
-    "shadowStep": 1
-  },
   "routes/_authed/admin/components/$name.tsx": {
     "cornerStep": 1,
     "card": 1
