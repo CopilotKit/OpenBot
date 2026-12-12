@@ -183,7 +183,7 @@ ${NAMES.map((name) => `test("${name}", () => { appendFileSync("order", "${name}\
       ["bun", join(import.meta.dir, "test-ci.ts"), "--shard=1/1"],
       {
         cwd: directory,
-        env: { ...process.env, TEST_SEED: "12; rm -rf /", TEST_SHARD: "" },
+        env: { ...process.env, TEST_SEED: "2147483648", TEST_SHARD: "" },
         stdout: "pipe",
         stderr: "pipe",
       },
