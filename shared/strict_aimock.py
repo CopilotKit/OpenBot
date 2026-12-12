@@ -30,6 +30,33 @@ from aimock_pytest import AIMockServer, NodeManager
 _SHIM = Path(__file__).resolve().with_name("strict-aimock-cli.mjs")
 
 
+def messages_calls(provider: AIMockServer) -> list[dict[str, Any]]:
+    """Each Anthropic Messages call that reached the provider, as aimock's journal holds it."""
+    return [
+        entry
+        for entry in provider.get_journal()
+        if str(entry.get("path", "")).split("?")[0].endswith("/messages")
+    ]
+
+
+def refused_sampling_sent(provider: AIMockServer) -> list[str]:
+    """Every Messages call that carried a sampling setting its model refuses, by the shared
+    model-call table (`sampling_to_drop`), under the `anthropic-version` it was sent with. A call
+    aimock refused carries no body; its status says so instead."""
+    from model_call_policy import sampling_to_drop
+
+    found = []
+    for entry in messages_calls(provider):
+        body = entry.get("body")
+        if not isinstance(body, dict):
+            continue
+        headers = {str(name).lower(): value for name, value in (entry.get("headers") or {}).items()}
+        dropped = sampling_to_drop(body.get("model"), body, headers.get("anthropic-version"))
+        if dropped:
+            found.append(f"{body.get('model')}: {', '.join(dropped)}")
+    return found
+
+
 @contextmanager
 def strict_aimock(fixtures: list[dict[str, Any]]) -> Iterator[AIMockServer]:
     """A strict aimock on a free loopback port, answering `fixtures`, stopped when the block ends."""
