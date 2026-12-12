@@ -45,6 +45,14 @@ export type RunContext = {
    */
   answersRecall: boolean;
   /**
+   * The caller turned this step's tools off (`forwardedProps.openbotToolsOff`: the last step of a
+   * turn its run guard wound up). The tool list goes as the step before, so the provider's cache
+   * holds; `choiceNone` sends `tool_choice: "none"` where the route says so
+   * (`tools.off_step` in shared/model-call-policy.json), and any call made anyway goes back to the
+   * caller, which refuses it. Even the recall is not answered here.
+   */
+  toolsOff?: { choiceNone: boolean };
+  /**
    * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
    * too-long request through is where every later step starts, so it is not refused again first.
    */
