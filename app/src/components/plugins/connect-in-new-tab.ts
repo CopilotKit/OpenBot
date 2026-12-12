@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
+import { appAccessKeys } from "@/lib/app-access/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
 import { failureOf } from "@/lib/load-failure";
@@ -64,6 +65,15 @@ export function useConnectInNewTab(
    */
   const queryClient = useQueryClient();
   const [waiting, setWaiting] = useState(false);
+  /*
+   * THE SIGN-IN TAB CLOSED AND THE PERSON CAME BACK: set once the reads it set off have answered,
+   * so whoever drew the button says the sign-in didn't finish only while the app is still not
+   * connected, and never in the instant before a finished one is read. The app's own sign-in page
+   * may have refused (the person said no, or their organization has to approve the app), and that
+   * page's words never reach this tab. Reported: a person whose sign-in the app refused came back
+   * to a card that silently said Connect again, and started over from the beginning.
+   */
+  const [unfinished, setUnfinished] = useState(false);
   /** This app takes a key somebody types, so there is no page to send them to. */
   const [needsKey, setNeedsKey] = useState(false);
   /** The authorization url, when the browser refused to open the tab holding it. */
@@ -74,7 +84,10 @@ export function useConnectInNewTab(
       : connectAccountMutationOptions(),
   );
   // Stable, so a caller can list it in an effect's dependencies without re-running it every render.
-  const stopWaiting = useCallback(() => setWaiting(false), []);
+  const stopWaiting = useCallback(() => {
+    setWaiting(false);
+    setUnfinished(false);
+  }, []);
   /*
    * HOW MANY PRESSES ARE STILL ON THEIR WAY TO THE SIGN-IN. A press that turns an app on first has
    * three steps before anything opens: the turn-on, a read of what is left, and the connect route.
@@ -119,7 +132,11 @@ export function useConnectInNewTab(
     const finish = () => {
       onReturn.current = null;
       setWaiting(false);
-      void queryClient.invalidateQueries({ queryKey: pluginKeys.all });
+      // A Bot's card reads the app's access for this person, a separate read from the plugin lists.
+      void Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: pluginKeys.all }),
+        queryClient.invalidateQueries({ queryKey: appAccessKeys.all }),
+      ]).then(() => setUnfinished(true));
     };
     const timer = setInterval(() => {
       if (!handle.current?.closed || onReturn.current) return;
@@ -185,6 +202,7 @@ export function useConnectInNewTab(
    * shows why.
    */
   const open = (serverId: string, first?: () => Promise<unknown>) => {
+    setUnfinished(false);
     if (first) {
       openAfter(() => first().then(() => serverId));
       return;
@@ -220,6 +238,7 @@ export function useConnectInNewTab(
    * to whatever replaced the sign-in.
    */
   const openAfter = (first: () => Promise<string | null>): Promise<void> => {
+    setUnfinished(false);
     const tab = claimTab();
     handle.current = tab;
     const from = here();
@@ -362,6 +381,11 @@ export function useConnectInNewTab(
     waiting,
     /** Called once the server lists the connection, so the button stops saying it is waiting. */
     stopWaiting,
+    /**
+     * The sign-in tab closed and the reads it set off have answered. Whoever drew the button says
+     * the sign-in didn't finish while the app is still not connected, beside the same Connect.
+     */
+    unfinished,
     needsKey,
     blockedUrl,
     /** From the click until the sign-in opens, the key form is next, or the press was refused. */

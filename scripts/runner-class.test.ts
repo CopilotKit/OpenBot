@@ -1,15 +1,19 @@
 /**
- * Every job runs on Depot or GitHub's own runners; drafts run the fast set.
+ * Every job runs on Depot or GitHub's own runners, as small as it can; drafts run the fast set.
  *
- * Every 16-core job runs on Depot's depot-ubuntu-24.04-16 (depot-windows-2025-16), by its label. A
- * repository variable once sent releases, main and release-blocking pull requests to a self-hosted
- * "priority" pool instead; on 11 December 2026 that pool jammed and work queued on it while Depot
- * had room. So no job reads a variable for its runner, and none names a self-hosted pool:
+ * Every job names its Depot runner by its label. A repository variable once sent releases, main and
+ * release-blocking pull requests to a self-hosted "priority" pool instead; on 11 December 2026 that
+ * pool jammed and work queued on it while Depot had room. So no job reads a variable for its runner,
+ * and none names a self-hosted pool:
  *
  * - every run's runner, with the variables set as they once were, is a Depot or GitHub-hosted label;
  * - no workflow or action names OPENBOT_PRIORITY_RUNNER or a self-hosted `openbot-*` pool.
- * - draft: a draft pull request runs only the fast set; the rest runs when it is marked ready
- *   (`ready_for_review`).
+ * - size: Depot bills cores times minutes. CI was sized for speed alone and nobody priced the cores:
+ *   in December 2026 the browser shards, the test shards, a one-test memory soak and the model lock's
+ *   harness checks all took 16 cores, a few-second API call among them. A job on more than 4 cores
+ *   is listed in .github/runner-sizes.json with the most it may take and what was measured.
+ * - draft: a draft pull request runs only the fast set on the larger runners; the rest runs when it
+ *   is marked ready (`ready_for_review`).
  *
  * Each workflow's `runs-on`, `if` and `strategy` are evaluated here with GitHub's own expression
  * evaluator (@actions/expressions) against the contexts each kind of run gets.
@@ -25,11 +29,24 @@ setDefaultTimeout(15_000);
 const REPOSITORY = "CopilotKit/OpenBot";
 const directory = join(import.meta.dir, "..", ".github/workflows");
 
-/** The shared 16-core pool, and the platform of each label. */
-const SHARED: Record<string, "linux" | "windows"> = {
-  "depot-ubuntu-24.04-16": "linux",
-  "depot-windows-2025-16": "windows",
-};
+/**
+ * The cores a runner label gives, as Depot lists them (https://depot.dev/docs/github-actions/runner-types,
+ * read 12 December 2026): `depot-ubuntu-24.04` and `depot-windows-2025` are 2, a `-N` suffix is N,
+ * and the macOS runners have one size each. GitHub's standard runners count 0: free on this public
+ * repository, and the fork fallback.
+ */
+const MACOS_CORES: Record<string, number> = { "depot-macos-15": 7 };
+function cores(label: string): number {
+  const sized = /^depot-(?:ubuntu|windows)-[\d.]+(?:-arm)?(?:-(\d+))?$/.exec(
+    label,
+  );
+  if (sized) return Number(sized[1] ?? 2);
+  if (label.startsWith("depot-macos-")) return MACOS_CORES[label] ?? 8;
+  return 0;
+}
+/** A runner on more than 4 cores: listed with its reason in .github/runner-sizes.json. */
+const LARGE = 4;
+const large = (runner: string) => cores(runner) > LARGE;
 /**
  * The variables that once sent a release to a self-hosted pool, set again as someone might: no job
  * may read them (the self-hosted labels they held are what they would say).
@@ -39,18 +56,17 @@ const VARIABLES = {
   OPENBOT_PRIORITY_RUNNER_WINDOWS: "openbot-windows-16core-priority",
 };
 /**
- * The jobs a draft still runs on the 16-core pool: the unit tests (the shards, or only the tests the
- * change reaches), the build, the lock checks.
+ * The jobs a draft still runs on a larger runner: the unit tests (the shards, or only the tests the
+ * change reaches).
  */
 const DRAFT_FAST_SET: Record<string, string[]> = {
-  "ci.yml": ["test", "changed-tests", "build"],
-  "model-lock.yml": ["changed", "check"],
+  "ci.yml": ["test", "changed-tests"],
 };
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */
 const CALL_INPUTS: Record<string, Record<string, unknown>> = {
   "desktop-build.yml": { platforms: '["macos","windows","linux"]' },
 };
-/** The most legs of one matrix a pull request may hold on the 16-core pool at once. */
+/** The most legs of one matrix a pull request may hold on the larger runners at once. */
 const PULL_REQUEST_CAP = 16;
 
 type Job = {
@@ -63,6 +79,8 @@ type Job = {
     matrix?: Record<string, unknown> | string;
     "max-parallel"?: number | string;
   };
+  env?: Record<string, unknown>;
+  steps?: { run?: string }[];
 };
 type Workflow = {
   on?: string | string[] | Record<string, Record<string, unknown> | null>;
@@ -394,24 +412,157 @@ const allJobs = files.flatMap((file) =>
 );
 const runnerJobs = allJobs.filter(([, , job]) => job["runs-on"] !== undefined);
 
-/** Jobs that reach the 16-core pool on some run, with the platform of each leg there. */
+/** Jobs that reach a larger runner on some run. */
 const poolJobs = runnerJobs.filter(([file, , job]) =>
   [...PRIORITY_RUNS, ...STANDARD_RUNS].some((run) =>
-    runners(file, job, run, {}).some((runner) => runner in SHARED),
+    runners(file, job, run, {}).some(large),
   ),
 );
 
-describe("the jobs on the 16-core pool are found", () => {
+describe("the jobs on the larger runners are found", () => {
   test("in CI, Desktop and the images", () => {
     const found = poolJobs.map(([file, id]) => `${file}:${id}`);
     for (const expected of [
       "ci.yml:test",
       "ci.yml:app-browser",
-      "ci.yml:startup",
       "desktop-build.yml:app",
       "images.yml:component-images",
     ])
       expect(found).toContain(expected);
+  });
+
+  test("Depot's labels count the cores Depot gives them", () => {
+    expect(cores("depot-ubuntu-24.04")).toBe(2);
+    expect(cores("depot-ubuntu-24.04-4")).toBe(4);
+    expect(cores("depot-ubuntu-24.04-8")).toBe(8);
+    expect(cores("depot-ubuntu-24.04-arm-16")).toBe(16);
+    expect(cores("depot-windows-2025")).toBe(2);
+    expect(cores("depot-windows-2025-16")).toBe(16);
+    expect(cores("depot-macos-26")).toBe(8);
+    expect(cores("depot-macos-15")).toBe(7);
+    expect(cores("ubuntu-latest")).toBe(0);
+  });
+});
+
+/**
+ * CI was sized for speed alone and nobody priced the cores (December 2026: about $28K of Depot in
+ * two days). Every job on more than 4 cores, on any kind of run, is listed in
+ * .github/runner-sizes.json with the most cores it may take and why, measured; a job moved to a
+ * smaller runner still passes, a job moved to a bigger one must say why first.
+ */
+type Sizes = {
+  jobs: Record<string, { cores: number; why: string; runs: number[] }>;
+};
+const SIZES = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, "..", ".github/runner-sizes.json"),
+    "utf8",
+  ),
+) as Sizes;
+
+describe("a job on more than 4 cores is listed with what was measured", () => {
+  test.each(
+    poolJobs.map(([file, id, job]) => [`${file}:${id}`, file, job] as const),
+  )("%s", (key, file, job) => {
+    const most = Math.max(
+      ...[...PRIORITY_RUNS, ...STANDARD_RUNS].flatMap((run) =>
+        runners(file, job, run, {}).map(cores),
+      ),
+    );
+    const entry = SIZES.jobs[key];
+    expect({ job: key, listed: entry !== undefined }).toEqual({
+      job: key,
+      listed: true,
+    });
+    expect(entry.cores).toBeGreaterThanOrEqual(most);
+    expect(entry.why.length).toBeGreaterThan(20);
+    expect(Array.isArray(entry.runs)).toBe(true);
+  });
+
+  test("the guard sees a job that takes more cores than its entry allows", () => {
+    // ci.yml's shards at Depot's 16 cores, where the list allows 8.
+    const job = {
+      "runs-on": `\${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}`,
+    };
+    const most = Math.max(
+      ...PRIORITY_RUNS.flatMap((run) =>
+        runners("ci.yml", job, run, {}).map(cores),
+      ),
+    );
+    expect(most).toBe(16);
+    expect(most).toBeGreaterThan(SIZES.jobs["ci.yml:test"].cores);
+  });
+});
+
+/**
+ * A test list's files at once follow the cores of the runner it lands on. The WebKit list was tuned
+ * on 16 cores as eight files (two on a fork's 4), written as a fixed eight; moved to 8 cores it ran a
+ * browser page per core and timed a template-library test out twice in a row (December 2026). So a
+ * `bun test --parallel=` count is worked out from `nproc` where it runs, as browserParallel
+ * (scripts/ci-run-tests.ts), and a process's tests at once, fixed in the job, stay at four: what one
+ * file of the larger runners' lists runs.
+ */
+const MOST_AT_ONCE = 4;
+function fixedCounts(run: string, env: Record<string, unknown> = {}) {
+  const problems: string[] = [];
+  if (/--parallel=["']?\d/.test(run)) problems.push("a fixed --parallel count");
+  const workers = /--parallel="?\$\{?(\w+)/.exec(run)?.[1];
+  if (workers && !run.includes(`${workers}=$(( $(nproc) / 2 ))`))
+    problems.push(`--parallel's ${workers} is not worked out from nproc`);
+  const fixed = /--max-concurrency=["']?(\d+)/.exec(run)?.[1];
+  if (fixed && Number(fixed) > MOST_AT_ONCE)
+    problems.push(`--max-concurrency=${fixed}`);
+  const name = /--max-concurrency="?\$\{?(\w+)/.exec(run)?.[1];
+  if (name && !run.includes(`${name}=$(( $(nproc)`)) {
+    const value = String(env[name] ?? "");
+    const numbers = /^\d+$/.test(value)
+      ? [Number(value)]
+      : [...value.matchAll(/'(\d+)'/g)].map((match) => Number(match[1]));
+    if (!numbers.length)
+      problems.push(`${name} is neither a number nor nproc's`);
+    else if (Math.max(...numbers) > MOST_AT_ONCE)
+      problems.push(`${name} allows ${Math.max(...numbers)} at once`);
+  }
+  return problems;
+}
+
+describe("a test list's files at once follow its runner's cores", () => {
+  const lists = allJobs.flatMap(([file, id, job]) =>
+    (job.steps ?? []).flatMap((step) =>
+      step.run && /\bbun test --parallel\b/.test(step.run)
+        ? [[`${file}:${id}`, step.run, job.env] as const]
+        : [],
+    ),
+  );
+
+  test("the lists are found", () => {
+    const found: string[] = lists.map(([key]) => key);
+    for (const expected of [
+      "ci.yml:app-browser",
+      "ci.yml:app-browser-webkit",
+      "ci.yml:app-browser-desktop",
+    ])
+      expect(found).toContain(expected);
+  });
+
+  test.each(lists)("%s", (_, run, env) => {
+    expect(fixedCounts(run, env)).toEqual([]);
+  });
+
+  test("the guard sees the fixed counts that oversubscribed a smaller runner", () => {
+    expect(
+      fixedCounts('bun test --parallel="$TEST_WORKERS" --max-concurrency=4', {
+        TEST_WORKERS: `\${{ github.event_name == 'pull_request' && '2' || '8' }}`,
+      }),
+    ).toEqual(["--parallel's TEST_WORKERS is not worked out from nproc"]);
+    expect(
+      fixedCounts('bun test --parallel --max-concurrency="$TEST_CONCURRENCY"', {
+        TEST_CONCURRENCY: `\${{ github.event_name == 'pull_request' && '2' || '8' }}`,
+      }),
+    ).toEqual(["TEST_CONCURRENCY allows 8 at once"]);
+    expect(fixedCounts("bun test --parallel=8 a.test.ts")).toEqual([
+      "a fixed --parallel count",
+    ]);
   });
 });
 
@@ -512,18 +663,18 @@ describe("every Arm leg runs on 16 Arm cores", () => {
 const called = (uses: string | undefined) =>
   /^(?:\$|\.)\/\.github\/workflows\/([^@]+)$/.exec(uses ?? "")?.[1];
 
-/** A job that holds the 16-core pool on a pull request: its own runner, or one of a workflow it calls. */
+/** A job that holds a larger runner on a pull request: its own runner, or one of a workflow it calls. */
 function onPoolForPullRequest(file: string, job: Job): boolean {
   const callee = called(job.uses);
   if (callee)
     return Object.values(workflows.get(callee)?.jobs ?? {}).some(
       (inner) =>
         inner["runs-on"] !== undefined &&
-        runners(callee, inner, READY, VARIABLES).some((r) => r in SHARED),
+        runners(callee, inner, READY, VARIABLES).some(large),
     );
   return (
     job["runs-on"] !== undefined &&
-    runners(file, job, READY, VARIABLES).some((r) => r in SHARED)
+    runners(file, job, READY, VARIABLES).some(large)
   );
 }
 
@@ -534,7 +685,7 @@ const pullRequestJobs = allJobs.filter(
     onPoolForPullRequest(file, job),
 );
 
-describe("a draft runs only the fast set on the 16-core pool", () => {
+describe("a draft runs only the fast set on the larger runners", () => {
   test.each(
     pullRequestJobs.map(
       ([file, id, job]) => [`${file}: ${id}`, file, job] as const,
@@ -562,7 +713,7 @@ describe("a draft runs only the fast set on the 16-core pool", () => {
   });
 });
 
-describe("a pull request's big matrix holds only part of the 16-core pool at once", () => {
+describe("a pull request's big matrix holds only part of the larger runners at once", () => {
   const matrices = poolJobs.filter(
     ([file]) => "pull_request" in triggers(file),
   );
@@ -578,11 +729,11 @@ describe("a pull request's big matrix holds only part of the 16-core pool at onc
   });
 });
 
-// Stop a run cancels a pull request's run once its failed job has ended. On the shared 16-core pool
+// Stop a run cancels a pull request's run once its failed job has ended. On GitHub's shared 16-core pool
 // it queued 4 min 49 s behind the very jobs it was to cancel (10 Dec 2026). It is shared with other
 // repositories, so it names no runner of its own: it runs where its `runner` input says, and every
 // stop here passes Depot's small runner with its dispatch (the stop-on-failure action's `runner`),
-// never the 16-core pool. The start check dispatches nothing, so it passes none.
+// never a larger runner. The start check dispatches nothing, so it passes none.
 describe("Stop a run runs on the small runner every stop passes it", () => {
   const STOP = "$/.github/actions/stop-on-failure";
   type StopStep = { uses?: string; with?: Record<string, unknown> };
@@ -628,7 +779,7 @@ describe("Stop a run runs on the small runner every stop passes it", () => {
     };
     expect(given("depot-ubuntu-24.04-4")).toBe("depot-ubuntu-24.04-4");
     expect(given(undefined)).toBe("ubuntu-latest");
-    expect(given(undefined) in SHARED).toBe(false);
+    expect(large(given(undefined))).toBe(false);
     // Its input, on both ways in, defaults to a standard runner.
     const on = triggers("stop-run.yml") as Record<
       string,

@@ -11,7 +11,13 @@ import {
 } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useContext, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionDetails,
   ShareItem,
@@ -128,6 +134,29 @@ export function InlineApproval({
     ? requests.find((candidate) => candidate.action.toolCallId === toolCallId)
     : undefined;
   const pending = request?.status === "pending";
+  /*
+   * ASKED AGAIN, SO ANSWERED AGAIN. The server puts a request it could not carry out back in front of
+   * the person (the answer ran out before it was used, or what it changes moved since), and the
+   * caption says why. The answer given here was to the card as it was then, so it no longer stands:
+   * once the request has left waiting and comes back to it, the card offers its choices again.
+   * FOUND IN THE SETTINGS MCP V4 END-TO-END RUN: the card came back saying "Allowed once" with
+   * nothing to press, the Bot never replied, and "1 thing needs you" stayed until a reload.
+   */
+  const leftWaiting = useRef(false);
+  useEffect(() => {
+    if (!answered) {
+      leftWaiting.current = false;
+      return;
+    }
+    if (!pending) {
+      leftWaiting.current = true;
+      return;
+    }
+    if (leftWaiting.current) {
+      leftWaiting.current = false;
+      setAnswered(null);
+    }
+  }, [answered, pending]);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []

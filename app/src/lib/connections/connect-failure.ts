@@ -140,7 +140,20 @@ export type ConnectFailureNotice = {
   text: string;
   /** For whoever looks into it: the reference, and the app's own code where it sent one. */
   reference: string | null;
+  /**
+   * Whether connecting again from here can help, so the screen offers Connect again in one press.
+   * False where the next step is an admin's or the app's owner's (a sign-in that isn't set up, one
+   * from a different sign-in service, access the app won't give), which another press can't fix.
+   */
+  retry: boolean;
 };
+
+/** The steps another press can't fix: they wait on an admin, or on the app's owner. */
+const NOT_RETRIED_STEPS: ReadonlySet<string> = new Set([
+  "wrong-issuer",
+  "not-set-up",
+]);
+const NOT_RETRIED_REFUSALS: ReadonlySet<string> = new Set(["invalid_scope"]);
 
 /**
  * What to tell the person about a failed sign-in, from the codes the server sent back. `app` is the
@@ -170,7 +183,15 @@ export function connectFailureNotice(
   const reference = ref
     ? `Reference ${ref}${code && code !== "other" ? ` (${code})` : ""}`
     : null;
-  return { text, reference: words ? reference : null };
+  const retry =
+    !(words && read.reason && NOT_RETRIED_STEPS.has(read.reason)) &&
+    !(
+      words &&
+      read.reason === "refused" &&
+      code &&
+      NOT_RETRIED_REFUSALS.has(code)
+    );
+  return { text, reference: words ? reference : null, retry };
 }
 
 /** "the app said no" at the start of a sentence. */

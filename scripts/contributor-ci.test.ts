@@ -274,7 +274,7 @@ describe("contributor CI looks every tick of the CI sweep, on a small runner of 
   test("it runs on a schedule, never per run, on the small runner", () => {
     expect(workflow.on.workflow_run).toBeUndefined();
     for (const job of Object.values(workflow.jobs))
-      expect(job["runs-on"]).toBe("depot-ubuntu-24.04-4");
+      expect(job["runs-on"]).toBe("depot-ubuntu-24.04");
     const crons = (workflow.on.schedule ?? []).map(({ cron }) => cron);
     expect(crons).toHaveLength(1);
     const [minute, ...rest] = (crons[0] ?? "").split(" ");

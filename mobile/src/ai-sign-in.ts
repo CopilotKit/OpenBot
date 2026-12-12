@@ -15,6 +15,7 @@
 import type {
   AiConnectionInput,
   AiConnectionProvider,
+  AiSignIn,
   AiSignInInput,
 } from "./api/generated/model";
 import { CHATGPT_DEVICE_CODE_OFF } from "./shared-copy/outside-steps";
@@ -66,6 +67,35 @@ export function signedInConnection(
  * work or school account, for their workspace. The same words as the web app (shared/outside-steps.ts).
  */
 export const CHATGPT_NO_CODE = CHATGPT_DEVICE_CODE_OFF;
+
+/**
+ * Begin a started sign-in: its page opens at once only when it has no code for the person to take there (Claude, whose
+ * page gives a code back). A sign-in with a code (ChatGPT, xAI) waits for the person: the phone's browser sheet covers
+ * the app, so a page opened at once hid the code a moment after it showed, and people arrived on OpenAI's page without
+ * it. Its page opens from {@link copyAndContinue}, as the GitHub CLI shows its one-time code and waits for Enter before
+ * it opens the browser. Returns whether the page opened.
+ */
+export function beginSignIn(
+  signIn: Pick<AiSignIn, "url" | "userCode">,
+  open: (url: string) => void,
+): boolean {
+  if (signIn.userCode) return false;
+  open(signIn.url);
+  return true;
+}
+
+/** "Copy code and continue": the code is copied, then the provider's page opens, in that order, every time. */
+export async function copyAndContinue(
+  signIn: Pick<AiSignIn, "url" | "userCode">,
+  steps: {
+    copy: (code: string) => Promise<unknown>;
+    open: (url: string) => void;
+  },
+): Promise<void> {
+  // A copy the phone refused still leaves the code on screen, big, to type.
+  if (signIn.userCode) await steps.copy(signIn.userCode).catch(() => false);
+  steps.open(signIn.url);
+}
 
 /** What a sign-in that ended without an approval says, where the server gave no reason. */
 export const SIGN_IN_DIDNT_FINISH = "The sign-in didn't finish. Try again.";
