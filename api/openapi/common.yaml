@@ -250,6 +250,8 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
   /api/v2/organizations/{organizationId}/capabilities: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities' }
   /api/v2/organizations/{organizationId}/capabilities/{capabilityId}: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1{capabilityId}' }
@@ -465,6 +467,8 @@ paths:
   /api/v2/organizations/{organizationId}/reviewer-guidance/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1check' }
   /api/v2/organizations/{organizationId}/reviewer-guidance/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1replay' }
   /api/v2/organizations/{organizationId}/boundaries: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries' }
+  /api/v2/organizations/{organizationId}/boundaries/rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules' }
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules~1{boundaryRuleId}' }
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }

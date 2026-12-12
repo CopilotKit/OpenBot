@@ -78,6 +78,10 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * retry sentence matters on its own: Anthropic measured that naming a retry as allowed raised retries
  * from almost none to about half, where a general nudge to act more freely changed nothing.
  *
+ * ONE SENTENCE ON BATCHING, NOT TWO. "Only batch tool calls that are independent of each other" said
+ * again what "run reads that do not depend on each other together" says, and its room went to the
+ * every-source rule in `<grounding>` (2026-12-12), so the first call did not grow.
+ *
  * ACT ON WHAT WAS ASKED, SAID ONCE. The push to act used to be said three times (here, in the ask
  * test's "keep going" and again in the starter's role), with nothing about scope, and a Bot asked
  * "are you able to build a sequence in Smartlead?" read two live campaigns nobody asked about and
@@ -178,8 +182,8 @@ const HOW_TO_WORK_LINES = [
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
   "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Only batch",
-  "tool calls that are independent of each other. Keep anything that depends on another result, and",
+  "together, a few at a time (about five), and read every result before the next batch. Keep anything",
+  "that depends on another result, and",
   "every change, one after another. Draw a component",
   "only from results you have already read: call it after the tools that fetch them, never in the",
   "same step.",
