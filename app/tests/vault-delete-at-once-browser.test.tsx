@@ -17,6 +17,7 @@ import {
   WIDE,
 } from "./answers-at-once-vault-computers";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Deleting a saved login in Settings → Vault, in a real browser, with the server's answer held.
@@ -80,17 +81,17 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
         await page
           .locator(`[aria-label="${deleteFor(FIRST)}"]:disabled`)
           .waitFor();
-        expect(
-          await page
-            .getByRole("button", { name: deleteFor(SECOND) })
-            .isDisabled(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: deleteFor(SECOND) }).isDisabled(),
         ).toBe(false);
         // The server deletes it, and the list's read again is held: the row leaves on the answer.
         const read = deferred();
         state.read = () => read.promise;
         write.release();
         await page.getByText(FIRST).waitFor({ state: "detached" });
-        expect(await page.getByText(SECOND).isVisible()).toBe(true);
+        await expectSettled(() => page.getByText(SECOND).isVisible()).toBe(
+          true,
+        );
         read.release();
         expect(state.writes).toEqual([
           "DELETE /api/v2/organizations/default/people/me/saved-logins/login-1",
@@ -114,11 +115,9 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
           .getByRole("alert")
           .filter({ hasText: "That login is in use by a sign-in right now." })
           .waitFor();
-        expect(await page.getByText(FIRST).isVisible()).toBe(true);
-        expect(
-          await page
-            .getByRole("button", { name: deleteFor(FIRST) })
-            .isDisabled(),
+        await expectSettled(() => page.getByText(FIRST).isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("button", { name: deleteFor(FIRST) }).isDisabled(),
         ).toBe(false);
       } finally {
         await page.close();

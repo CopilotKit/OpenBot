@@ -8,6 +8,7 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's reply reads as the conversation stored it, however a person switches between
@@ -974,8 +975,8 @@ describe.skipIf(!asked)("opening a long conversation", () => {
           // Still being read: the conversation says it is loading, not that it is empty.
           await sleep(2_500);
           await shoot(page, "long-loading", name);
-          expect(
-            await page.getByText("Couldn't load earlier messages").count(),
+          await expectSettled(() =>
+            page.getByText("Couldn't load earlier messages").count(),
           ).toBe(0);
 
           await page
@@ -986,9 +987,11 @@ describe.skipIf(!asked)("opening a long conversation", () => {
           await sleep(LONG_REPLAY_MS - LONG_READ_MS + 1_000);
           await shoot(page, "long-opened", name);
 
-          expect(await page.getByText(LONG_LAST_ANSWER).count()).toBe(1);
-          expect(
-            await page.getByText("Couldn't load earlier messages").count(),
+          await expectSettled(() =>
+            page.getByText(LONG_LAST_ANSWER).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByText("Couldn't load earlier messages").count(),
           ).toBe(0);
           expect(longReads).toBe(1);
         } finally {

@@ -25,6 +25,7 @@ import {
 } from "./models-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -722,7 +723,7 @@ describe.skipIf(!asked)(
           await still(page);
           const trigger = page.locator("[data-slot=composer-model]");
           // The catalogue's default, a model no size runs, named by its name.
-          expect(await trigger.getAttribute("aria-label")).toBe(
+          await expectSettled(() => trigger.getAttribute("aria-label")).toBe(
             "Model: GPT-5.5 · Medium",
           );
           await trigger.tap();

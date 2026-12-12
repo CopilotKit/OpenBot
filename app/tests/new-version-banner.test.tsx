@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A page left open across a release says a new version of OpenBot is out, with Reload, and a page
@@ -263,9 +264,9 @@ describe.skipIf(!asked)("the new-version bar", () => {
         const before = await answers(page);
         await backAfter(page, 61_000);
         await answered(page, before);
-        expect(await page.getByRole("complementary", NEW_VERSION).count()).toBe(
-          0,
-        );
+        await expectSettled(() =>
+          page.getByRole("complementary", NEW_VERSION).count(),
+        ).toBe(0);
       } finally {
         await page.close();
       }
@@ -276,9 +277,9 @@ describe.skipIf(!asked)("the new-version bar", () => {
       const page = await open(engine, state);
       try {
         await answered(page, 0);
-        expect(await page.getByRole("complementary", NEW_VERSION).count()).toBe(
-          0,
-        );
+        await expectSettled(() =>
+          page.getByRole("complementary", NEW_VERSION).count(),
+        ).toBe(0);
         // A release while the tab stays open. Within the minute it isn't asked again.
         state.build = 2;
         const before = await answers(page);
@@ -298,9 +299,9 @@ describe.skipIf(!asked)("the new-version bar", () => {
         await page.locator("[data-below]").waitFor();
         expect(state.loads).toBe(2);
         await answered(page, 0);
-        expect(await page.getByRole("complementary", NEW_VERSION).count()).toBe(
-          0,
-        );
+        await expectSettled(() =>
+          page.getByRole("complementary", NEW_VERSION).count(),
+        ).toBe(0);
       } finally {
         await page.close();
       }
@@ -337,7 +338,7 @@ describe.skipIf(!asked)("the new-version bar", () => {
         let before = await answers(page);
         await backAfter(page, 61_000);
         await answered(page, before);
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
         // Another release: the bar is back.
         state.build = 3;
         before = await answers(page);
@@ -363,10 +364,12 @@ describe.skipIf(!asked)("the new-version bar", () => {
           .getByRole("button", { name: "Update and restart" })
           .waitFor();
         // The page is older than the served one too, and Update and restart brings both: one bar.
-        expect(await page.getByRole("complementary", NEW_VERSION).count()).toBe(
-          0,
+        await expectSettled(() =>
+          page.getByRole("complementary", NEW_VERSION).count(),
+        ).toBe(0);
+        await expectSettled(() => page.getByRole("complementary").count()).toBe(
+          1,
         );
-        expect(await page.getByRole("complementary").count()).toBe(1);
       } finally {
         await page.close();
       }
@@ -380,7 +383,9 @@ describe.skipIf(!asked)("the new-version bar", () => {
         await answered(page, 0);
         await backAfter(page, 61_000);
         await page.getByRole("complementary", NEW_VERSION).waitFor();
-        expect(await page.getByRole("complementary").count()).toBe(1);
+        await expectSettled(() => page.getByRole("complementary").count()).toBe(
+          1,
+        );
       } finally {
         await page.close();
       }

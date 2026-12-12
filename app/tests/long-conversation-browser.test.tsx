@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -445,7 +446,9 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page
                 .getByText(`Answer ${total - 1}.`, { exact: false })
                 .waitFor();
-              expect(await page.getByText("Question 0:").count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Question 0:").count(),
+              ).toBe(0);
               await shoot(page, `${name}-open`);
 
               // Scrolled to the top of what is held, the older page is asked for, and said so.
@@ -510,8 +513,8 @@ describe.skipIf(!asked)("a long conversation", () => {
             expect(
               groupReads.filter((read) => read.includes("cursor")),
             ).toEqual([]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
                 .count(),
             ).toBe(0);
