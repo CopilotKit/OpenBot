@@ -14,8 +14,14 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
+import reasoning_wire
+
+# Each step's reasoning back to the model on every later step and turn: Claude's signed thinking
+# and the Responses API's encrypted items. Agno's LiteLLM model keeps only the reasoning's words.
+# See reasoning_wire.py.
+reasoning_wire.setup("agent-agno")
 
 from agno.agent import Agent
 from agno.models.litellm import LiteLLM
@@ -67,10 +73,18 @@ def _model_id() -> str:
     `openai/openai/gpt-5.6-terra`. Treating a slash as "already a provider" dropped the prefix,
     and litellm then either routed to a provider nobody configured (`LLM Provider NOT provided`)
     or sent only the second half to the endpoint.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is named `openai/responses/<model>`,
+    LiteLLM's own way to send a chat call there
+    (https://docs.litellm.ai/docs/providers/openai/responses_api, "Chat Completions Bridge"). Otherwise
+    LiteLLM sends `gpt-6.1-sol` to Chat Completions, which hands no reasoning back at all.
     """
     settings = bot_settings("agent-agno")
     provider = settings.provider
     model = settings.model
+    if provider == "openai" and openai_api(model) == "responses":
+        return litellm_model_id(provider, f"responses/{model}")
     return litellm_model_id(provider, model)
 
 
@@ -114,6 +128,8 @@ agent = Agent(
 app = AgentOS(agents=[agent], interfaces=[AGUI(agent=agent)]).get_app()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")
