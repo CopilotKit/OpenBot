@@ -85,6 +85,10 @@ export const MAX_FILE_MINUTES = 2.5;
 export const ONE_TEST_AT_A_TIME: Record<string, string> = {
   "app/tests/plan-notices-layout.test.tsx":
     "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
+  // Split out of plan-notices-layout.test.tsx (one test at a time it ran 2.7 minutes, alone at
+  // the end of its shard), with the same tests and the same reason.
+  "app/tests/plan-notices-trial-layout.test.tsx":
+    "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
   "app/tests/free-runs-heads-up-layout.test.tsx":
     "Playwright's client lost objects with its tests side by side (two runs on 11 December)",
 };
