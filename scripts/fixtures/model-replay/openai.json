@@ -2,7 +2,25 @@
   "fixtures": [
     {
       "match": {
+        "model": "gpt-6.1-terra-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
         "model": "gpt-6.2-astra-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.3-astra-healthcare",
         "userMessage": "Reply with the single word OK."
       },
       "response": {
@@ -30,6 +48,15 @@
     {
       "match": {
         "model": "gpt-6.2-sol-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6-luna-healthcare",
         "userMessage": "Reply with the single word OK."
       },
       "response": {
@@ -249,7 +276,7 @@
         "userMessage": "Reply with the single word OK."
       },
       "response": {
-        "content": "OK"
+        "content": "Certainly! OK."
       }
     }
   ]

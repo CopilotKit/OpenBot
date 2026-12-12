@@ -81,7 +81,7 @@ test("a model a provider released yesterday that the lock doesn't know is new, o
   // What the daily run posts to #staging-alerts names both.
   const line = newModelsAlert(found, errors);
   expect(line).toContain("gpt-6.3-astra (ChatGPT plan)");
-  expect(line).toContain("gpt-6.3-astra,");
+  expect(line).toMatch(/gpt-6\.3-astra(?! \(ChatGPT plan\))[,.]/);
   expect(renderNewModels(found, errors)).toContain("`gpt-6.3-astra`");
 });
 
