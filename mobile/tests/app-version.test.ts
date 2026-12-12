@@ -33,6 +33,25 @@ test("the version reads as the web app's does, with the store's build beside it"
   ).toBe("OpenBot Mobile · build 1.0.1 (42)");
 });
 
+/*
+ * Found fixing it: Report a problem read the store's version and build from expo-constants' `nativeAppVersion`
+ * and `nativeBuildVersion`, which SDK 58's expo-constants no longer has. Both were undefined on every phone, so no
+ * report carried the build, and TypeScript let it through because Constants takes any key. They are read from
+ * expo-application, whose types name them; `native types` in CI typechecks that against the package.
+ */
+test("the store's version and build are read from expo-application, which has them", () => {
+  const shared = source("src", "share-details.ts");
+  expect(shared).toContain('import * as Application from "expo-application"');
+  expect(shared).toContain("Application.nativeApplicationVersion");
+  expect(shared).toContain("Application.nativeBuildVersion");
+  expect(shared).not.toMatch(/Constants\.native/);
+  // A direct dependency, so the store build links it (a package only another one pulls in is not linked).
+  const manifest = JSON.parse(source("package.json")) as {
+    dependencies: Record<string, string>;
+  };
+  expect(manifest.dependencies["expo-application"]).toBeTruthy();
+});
+
 test("Account says it at its foot, from what Report a problem shares, and it can be copied", () => {
   const account = source("app", "(tabs)", "(account)", "account.tsx");
   const shared = source("src", "share-details.ts");
