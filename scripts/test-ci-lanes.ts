@@ -354,6 +354,23 @@ export function bunfigIgnores(root: string): string[] {
  * What the suite's run leaves out: the separate Node LangGraph engine (bunfig's own pattern, which a
  * pattern on the command line replaces), Workbench, a manual dev tool, and the fake native modules.
  */
+/**
+ * How the two lanes run. Side by side, the parallel lane one worker per core; but in a Date bomb
+ * time-of-day leg (DATE_BOMB_AT, scripts/date-bomb-time-of-day.ts) each test puts the leg's one clock
+ * back to the same moment, so two test processes at once move it under each other's running tests
+ * (a one-second wait measured as a few milliseconds, run 48934694308). There, one test process at a
+ * time: the lanes one after the other, the parallel lane in a single worker, each file still in a
+ * fresh global.
+ */
+export function laneSchedule(env: Record<string, string | undefined>): {
+  together: boolean;
+  parallel: string;
+} {
+  return env.DATE_BOMB_AT
+    ? { together: false, parallel: "--parallel=1" }
+    : { together: true, parallel: "--parallel" };
+}
+
 export function suiteIgnores(root: string): string[] {
   return [
     ...new Set([

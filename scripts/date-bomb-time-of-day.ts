@@ -73,6 +73,43 @@ export function timeOfDayOffset(
   return `${offset >= 0 ? "+" : ""}${offset}`;
 }
 
+/** The variables a Date bomb leg moves the clock with (scripts/date-bomb.ts, clockEnv). */
+export const CLOCK_VARIABLES = [
+  "LD_PRELOAD",
+  "FAKETIME",
+  "FAKETIME_TIMESTAMP_FILE",
+  "FAKETIME_NO_CACHE",
+  "FAKETIME_DONT_FAKE_MONOTONIC",
+  "FAKETIME_DONT_RESET",
+  "FAKETIME_DISABLE_SHM",
+  "NO_FAKE_STAT",
+  "BUN_OPTIONS",
+  "DATE_BOMB_AT",
+  "DATE_BOMB_REAL_NOW",
+  "DATE_BOMB_MONOTONIC",
+  "DATE_BOMB_DAYS",
+] as const;
+
+/**
+ * A leg's moved clock, for a test that starts a child with an environment it writes out itself
+ * (`env: { PATH, ... }`) rather than spreading process.env: spread into it, the child reads the
+ * same moved date as the test. Without it the child is on the real clock while the test is days
+ * ahead, and a deadline the test sets from its own clock is days off in the child (a token's reset
+ * waited for 30 days, a slot idle for six hours read as not yet idle; run 48934694308). Empty
+ * outside a leg.
+ */
+export function movedClockEnv(
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  if (!env.DATE_BOMB_DAYS) return {};
+  return Object.fromEntries(
+    CLOCK_VARIABLES.flatMap((name) => {
+      const value = env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
+}
+
 const file = process.env.FAKETIME_TIMESTAMP_FILE;
 const at = process.env.DATE_BOMB_AT;
 const days = Number(process.env.DATE_BOMB_DAYS);

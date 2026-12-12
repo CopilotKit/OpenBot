@@ -44,7 +44,10 @@ jobs:
     if: github.repository == 'CopilotKit/OpenBot'
     # Depot's 16 cores, as ci.yml's (scripts/runner-class.test.ts).
     runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
-    timeout-minutes: 25 # a CI shard is usually about 4 minutes
+    # A CI shard is usually about 4 minutes. A time-of-day leg runs its tests one process at a time
+    # (scripts/test-ci-lanes.ts, laneSchedule), since each test puts back the one clock they share:
+    # about 8 minutes of tests, from scripts/test-timings.json.
+    timeout-minutes: 40
     permissions:
       contents: read
     strategy:
@@ -82,8 +85,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           at=()
-          if [ -n "$AT" ]; then at=(--at "$AT"); fi
-          bun "$DATE_BOMB" run --days "$DAYS" "${at[@]}" --label "tests (shard $SHARD of 5)" --limit 18 \
+          limit=18
+          if [ -n "$AT" ]; then at=(--at "$AT"); limit=32; fi
+          bun "$DATE_BOMB" run --days "$DAYS" "${at[@]}" --label "tests (shard $SHARD of 5)" --limit "$limit" \
             --out "$RUNNER_TEMP/date-bomb/result.json" -- bun run test:ci
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

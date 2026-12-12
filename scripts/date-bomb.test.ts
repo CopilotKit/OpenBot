@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildLibrary,
+  clockEnv,
   GREEN_TO_CLOSE,
   type Issue,
   type LegResult,
@@ -29,9 +30,14 @@ import {
   realClock,
   TITLE,
 } from "./date-bomb";
-import { sharedMonotonic } from "./date-bomb-time-of-day";
+import {
+  CLOCK_VARIABLES,
+  movedClockEnv,
+  sharedMonotonic,
+} from "./date-bomb-time-of-day";
 import { browserFilesAt, discoveryLine } from "./browser-files";
 import { readableBunEnv } from "./flaky-tests";
+import { laneSchedule } from "./test-ci-lanes";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -399,9 +405,46 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(at("12:00:00")).toBe(0);
     expect(at("23:58:30")).not.toBe(0);
   }, 60_000);
+
+  test("the suite runs one test process at a time there, so a second's wait beside other files' tests still reads as a second", () => {
+    // As scripts/test-ci.ts runs a shard's parallel lane in such a leg. With a worker per file, the
+    // short tests put the shared clock back under the wait, which then read as a few milliseconds.
+    const schedule = laneSchedule({ DATE_BOMB_AT: "23:58:30" });
+    expect(schedule.together).toBe(false);
+    const run = runScript([
+      "run",
+      "--days",
+      "7",
+      "--at",
+      "23:58:30",
+      "--",
+      "bun",
+      "test",
+      schedule.parallel,
+      "./scripts/date-bomb.fixtures/one-second.fixture.ts",
+      "./scripts/date-bomb.fixtures/short-tests.fixture.ts",
+    ]);
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
+  }, 60_000);
 });
 
 describe("what a leg reports", () => {
+  test("a child given a hand-written environment carries every variable that moves the leg's clock, and nothing outside a leg", () => {
+    const realNow = realClock();
+    const set = new Set<string>();
+    for (const timeOfDay of [
+      undefined,
+      { at: "23:58:30", file: "/tmp/offset", preload: "/tmp/preload.ts" },
+    ]) {
+      const leg = clockEnv("/tmp/libfaketime.so.1", 7, realNow, {}, timeOfDay);
+      for (const name of Object.keys(leg)) set.add(name);
+      expect(movedClockEnv({ ...leg, HOME: "/home/runner" })).toEqual(leg);
+    }
+    expect([...set].sort()).toEqual([...CLOCK_VARIABLES].sort());
+    expect(movedClockEnv({ LD_PRELOAD: "/other.so", HOME: "/x" })).toEqual({});
+  });
+
   test("a test that failed on its retry too is a failure; one that passed on its retry is not", () => {
     const stderr = [
       "scripts/a.test.ts:",
