@@ -35,6 +35,7 @@ import {
 } from "./cards-fit-the-chat.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 // A card in each column, light and dark, in a real browser: 5x its slowest on a loaded runner.
@@ -394,6 +395,7 @@ describe("every card a Bot draws is measured here", () => {
 describe.concurrent.skipIf(!asked)(
   "a card a Bot draws fits the chat it is drawn in",
   () => {
+    endWaitsAfterAll();
     test("every component the gallery registers has a large fixture", async () => {
       const page = await open("showRecord", COLUMNS[0], "light");
       try {

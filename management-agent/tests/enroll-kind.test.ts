@@ -32,6 +32,7 @@ import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENROLLMENT_TOKEN_AUDIENCE } from "../../shared/management-contract";
+import { waitUntil } from "../../tests/support/wait-until";
 import { FakeEnrollmentService, FakeOpenBotInternal } from "./fake-enrollment";
 import {
   commonName,
@@ -76,23 +77,28 @@ async function shAsync(command: string, args: string[]) {
     throw new Error(`${command} ${args.join(" ")} failed: ${stderr}`);
   return stdout;
 }
-async function until<T>(
+/**
+ * Waits for `check` to hold, asked every 3 seconds. A check that throws (a read of the cluster that
+ * failed, say) is asked again. The test's own limit (the half hour above) ends a wait that never
+ * holds, and the wait says what it waited for and the check's last error.
+ */
+function until<T>(
   what: string,
   check: () => T | undefined | false | Promise<T | undefined | false>,
-  minutes = 10,
 ) {
-  const deadline = Date.now() + minutes * 60_000;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await check();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await Bun.sleep(3_000);
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
+  return waitUntil(
+    async () => {
+      try {
+        return await check();
+      } catch (error) {
+        last = error;
+        return undefined;
+      }
+    },
+    () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
+    { every: 3_000 },
+  );
 }
 const canI = (...args: string[]) => {
   try {
