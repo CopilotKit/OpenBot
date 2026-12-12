@@ -12,6 +12,8 @@ import { test } from "./renderer-crash";
 /**
  * A throwaway probe, never merged: a pull request that adds only this real-browser test runs it in a
  * browser, in each engine its run selects, with no workflow edit.
+ *
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/zz-probe-browser.test.tsx
  */
 const LOOK = { width: 1440, height: 900, theme: "light" } as const;
 
