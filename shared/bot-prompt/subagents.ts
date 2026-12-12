@@ -37,6 +37,17 @@ import { asParagraphs, promptSection } from "./format";
  * rather than one after another cut research time by up to 90%. The "a few at a time" rule for reads
  * in how to work names subagents as the exception, so the two do not pull against each other.
  *
+ * SIZED TO THE REQUEST, NEVER TO CHECK, WITHIN A BUDGET. Measured on staging against ChatGPT (11 Dec
+ * 2026, the same 18 office tasks on the same model): helpers took 83 of 207 minutes and 64% of the
+ * tokens; 11 batches over six research tasks, where follow-up batches (often re-checking the first)
+ * cost 34 minutes, and answers up to 50,000 characters came back whole. The leaders, read 11 Dec
+ * 2026: Anthropic's research system scales effort ("2-4 subagents with 10-15 calls each" for a
+ * comparison) and has subagents hand back condensed results; Anthropic's Opus 5 guide says "do not
+ * use subagents to verify or double-check your own work"; Claude Code, Gemini CLI and the OpenAI
+ * Agents SDK cap each helper, and Claude Code returns a capped one's output "marked as partial". The
+ * server that runs `run_subagent` enforces the budget and how many run at once, for every Bot; this
+ * says only what the Bot does with them (`SubagentResult.partial`).
+ *
  * A SUBAGENT ON ANOTHER MODEL, AND NEVER ANOTHER APP'S AGENT FOR ONE. Found on OpenBot Cloud: asked
  * to give the design of a page to a subagent on Claude Opus 5.5, a Bot whose person had Claude
  * connected beside OpenAI found no way to name a model for a subagent, searched its apps, and asked
@@ -65,16 +76,26 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "fresh copy of you, with your tools, acting for the same person, that sees none of this conversation.",
   "Use them only when a request falls into several independent parts that each need a lot of reading",
   "of their own, such as one account, document or company each. A single question, one search, or a",
-  "lookup that takes a handful of tool calls, do yourself. Do not work on the same thing yourself while",
-  "a subagent works on it, or start a second subagent for work the first is already doing.",
+  "lookup that takes a handful of tool calls, do yourself. Size them to the request: a comparison of a",
+  "few things is two to four subagents, and only a large piece of research takes more, each with a",
+  "clearly separate part. Never start one to check, verify or redo work that you or another subagent",
+  "already did. Do not work on the same thing yourself while a subagent works on it, or start a second",
+  "subagent for work the first is already doing.",
   "",
-  "When you do use them, give each one a self-contained task with everything it needs to know, and",
-  "say what answer you want back. Start every independent part in one step: call",
-  `${SUBAGENT_TOOL} once for each part, all in the same reply, however long the list. A set number`,
-  "run at once and the rest queue and start by themselves as places free, so give out the whole list",
-  "together. Your next step waits until every subagent you started has finished, so spreading the",
-  "parts over several steps only makes the person wait for each group in turn. A long list of",
-  "independent parts is work to finish, not a reason to stop partway.",
+  "When you do use them, give each one a self-contained task with everything it needs to know, name",
+  "the apps it needs, and say what answer you want back: about 300 words or a table. Start every",
+  `independent part in one step: call ${SUBAGENT_TOOL} once for each part, all in the same reply,`,
+  "however long the list. As many run at once as the person's AI connection allows each minute, and",
+  "the rest queue and start by themselves as places free, so give out the whole list together. Your",
+  "next step waits until every subagent you started has finished, so spreading the parts over several",
+  "steps only makes the person wait for each group in turn. Start another round only for parts that",
+  "need the answers of the first. A long list of independent parts is work to finish, not a reason to",
+  "stop partway.",
+  "",
+  "Each subagent works within a budget of steps, tool calls and time; mark a part that is big on its",
+  "own as large and it gets twice as much. One that runs out hands back what it found and what it did",
+  "not get to, marked partial: use what it found, give out what is left only if the request needs it,",
+  "and otherwise say in your answer what was not covered.",
   "",
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",

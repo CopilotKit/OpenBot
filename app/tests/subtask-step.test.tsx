@@ -264,6 +264,37 @@ test("a subtask given a model of its own names that model on its line", async ()
 });
 
 /*
+ * A SUBTASK OPENBOT STOPPED AT ITS LIMIT SAYS SO. Subagents work within a budget now, and one that
+ * reaches it hands back what it found and what it didn't get to, marked partial, as Claude Code marks
+ * a subagent that reached its `maxTurns`. Its line says it was stopped, beside its steps, so the
+ * person never reads it as a part that was done in full. One that finished says nothing more.
+ */
+test("a subtask stopped at its limit says so on its line; one that finished does not", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  for (const [result, words] of [
+    [
+      { answer: "Found two of five.", threadId, steps: 15, partial: true },
+      "Stopped at its limit · 15 steps",
+    ],
+    [{ answer: "Found all five.", threadId, steps: 4 }, "4 steps"],
+  ] as const) {
+    const view = await draw(
+      { ...answered, result: JSON.stringify(JSON.stringify(result)) },
+      { settled: true, busy: false },
+    );
+    await openWork(view);
+    const line = within(
+      (await view.findByText("Subtask")).closest("summary") as HTMLElement,
+    );
+    expect(line.getByText(words)).toBeTruthy();
+    cleanup();
+  }
+});
+
+/*
  * A part given to another of the person's Bots names that Bot on its line, while it works (from the
  * call) and once it answered (from the result), so the person sees which Bot did it.
  */
