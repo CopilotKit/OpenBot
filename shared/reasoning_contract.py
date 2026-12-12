@@ -468,13 +468,23 @@ def sent_back(request: dict[str, Any]) -> list[str]:
     return []
 
 
+TEXT_PARTS = ("text", "input_text", "output_text")
+
+
 def unmarked(value: Any) -> Any:
-    """`value` without its cache marks (`cache_control`): they say where to cache, and are not
-    content the prefix check or the prompt cache compares."""
+    """`value` as the provider reads it: without cache marks (`cache_control`), which say where to
+    cache and are not content the prefix check or the prompt cache compares, and with a message's
+    string content as the one text part it is shorthand for (both APIs document the string as that
+    shorthand)."""
     if isinstance(value, list):
         return [unmarked(item) for item in value]
     if isinstance(value, dict):
-        return {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+        if value.get("type") in TEXT_PARTS and set(value) <= {"type", "text", "cache_control"}:
+            return {"text": value.get("text")}
+        read = {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+        if "role" in read and isinstance(read.get("content"), str):
+            read["content"] = [{"text": read["content"]}]
+        return read
     return value
 
 
