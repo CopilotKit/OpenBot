@@ -104,11 +104,15 @@ async function buildModel(runPass?: RunPass) {
   const compatible =
     Boolean(baseURL) &&
     baseURL?.replace(/\/+$/, "") !== "https://api.openai.com/v1";
-  // THE MODEL DECIDES, NOT THE ADDRESS, as in OpenBot's other engines: a model OpenAI serves only
-  // on the Responses API (GPT-5.4 on, GPT-6) is asked there at any address, OpenBot's model
-  // gateway included. Chat Completions hands no reasoning back, so on it every step after the first
-  // planned again from nothing. Other compatible endpoints commonly expose Chat Completions.
-  const responsesApi = !compatible || requiresResponsesApi(model);
+  // OpenAI's own address answers on the Responses API. So does OpenBot's model gateway for a model
+  // OpenAI serves only there (GPT-5.4 on, GPT-6): the gateway sends the call on to OpenAI's API,
+  // the provider table's row for it (reasoning-carry.ts). On Chat Completions such a model hands
+  // no reasoning back, and OpenAI refuses its tools at a reasoning effort (live, 11 Dec 2026:
+  // "Function tools with reasoning_effort are not supported for gpt-6.1-sol in
+  // /v1/chat/completions"). Any other compatible endpoint, and any other model on the gateway
+  // (Gemini, Grok), keeps Chat Completions, as the table's row for such an address says.
+  const responsesApi =
+    !compatible || (viaGateway && requiresResponsesApi(model));
   const openai = createOpenAI({
     baseURL: baseURL || "https://api.openai.com/v1",
     apiKey:

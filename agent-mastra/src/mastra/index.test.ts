@@ -913,7 +913,8 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
 describe("OpenBot Mastra hands a tool call back to Gemini", () => {
   for (const [model, placeholder] of [
     ["gemini-3.8-flash", "skip_thought_signature_validator"],
-    ["gpt-5.5", undefined],
+    // A model the gateway asks on Chat Completions too (GPT-5.4 on go to the Responses API).
+    ["gpt-4.1", undefined],
   ] as const) {
     test(`${model}: the call goes back ${placeholder ? "with Google's placeholder" : "as it was"}`, async () => {
       const sent: unknown[] = [];

@@ -1569,6 +1569,40 @@ export function describeLockChange(
   return lines.length ? lines.join("\n") : "No model changed.";
 }
 
+type BunLock = {
+  workspaces?: Record<string, Record<string, Record<string, string>>>;
+  packages?: Record<string, unknown[]>;
+};
+
+/**
+ * The packages a `bun.lock` installs without its dev dependencies (`bun install --production`, as
+ * a harness's image does): its root workspace's dependencies, and theirs, by name. Undefined for a
+ * lockfile this can't read, which then counts every package it names.
+ */
+function shippedByBunLock(lockfile: string): Set<string> | undefined {
+  if (!lockfile.trim()) return undefined;
+  let lock: BunLock;
+  try {
+    // A bun.lock is JSON with trailing commas.
+    lock = JSON.parse(lockfile.replace(/,(\s*[}\]])/g, "$1")) as BunLock;
+  } catch {
+    return undefined;
+  }
+  const kinds = ["dependencies", "optionalDependencies", "peerDependencies"];
+  const root = lock.workspaces?.[""] ?? {};
+  const queue = kinds.flatMap((kind) => Object.keys(root[kind] ?? {}));
+  const shipped = new Set<string>();
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    if (shipped.has(name)) continue;
+    shipped.add(name);
+    const meta = lock.packages?.[name]?.[2] as
+      | Record<string, Record<string, string> | undefined>
+      | undefined;
+    for (const kind of kinds) queue.push(...Object.keys(meta?.[kind] ?? {}));
+  }
+  return shipped;
+}
+
 /**
  * The model-client versions a harness pins in this repository, by the names the lock records
  * them under: exact `name==version` lines in its `requirements.in` (the packages it asks for, not
@@ -1593,12 +1627,15 @@ export function pinnedClients(
       pinned[match[1].toLowerCase().replace(/_/g, "-")] = match[2];
   }
   const lockfile = read("bun.lock");
+  // Only what the image installs: a client the harness's tests alone pull in (the AG-UI bridge the
+  // Mastra Bot's tests dial it through) never answers a model.
+  const shipped = shippedByBunLock(lockfile);
   for (const name of NODE_CLIENTS) {
     const escaped = name.replace(/[/.]/g, "\\$&");
     const found = new RegExp(`"${escaped}": \\["${escaped}@([^"]+)"`).exec(
       lockfile,
     )?.[1];
-    if (found) pinned[name] = found;
+    if (found && (!shipped || shipped.has(name))) pinned[name] = found;
   }
   // npm's lockfile, for a harness installed with `npm ci` (the LangGraph (TypeScript) engine).
   const npmLock = read("package-lock.json");
