@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { movedClockEnv } from "./date-bomb-time-of-day";
 import { GH_SH, RATE_LIMITED } from "./gh";
 
 // It starts real processes and one waits out a 2-second reset (scripts/test-timeouts.ts).
@@ -89,6 +90,8 @@ function ghSh(
       RUNNER_TEMP: mkdtempSync(join(dir, "runner-")),
       GH_TOKEN: name,
       GH_FIRST_DELAY: "0",
+      // The reset times below come from this test's clock: gh.sh reads the same one in a Date bomb leg.
+      ...movedClockEnv(),
       ...env,
     },
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
