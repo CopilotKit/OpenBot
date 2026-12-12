@@ -10,19 +10,19 @@
  * (legacy) and Troubleshooting reasoning, read 2026-12-11). Until 11 Dec 2026 this engine sent every
  * Grok call to Chat Completions: the provider table names xAI's wire, and the engine never read it.
  *
- * xAI is aimock, replaying a Grok tool loop strictly (shared/tests/support/aimock-replay.ts): no test calls a
- * real model provider.
+ * xAI is aimock, replaying a Grok tool loop strictly behind a recorder (shared/aimock-recorded.ts):
+ * no test calls a real model provider.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LLMock } from "@copilotkit/aimock";
 import { ChatOpenAI } from "@langchain/openai";
 import {
+  aimockFixture,
   givesBackEveryItem,
   inputOf,
   onlyAppends,
-  xaiReplay,
-} from "../../shared/tests/support/aimock-replay.ts";
+  withRequests,
+} from "../../shared/aimock-recorded.ts";
 import { chatModel, openAIRouteOf } from "../src/models.ts";
 import { promptCacheKey } from "../src/prompt-cache-key.ts";
 import {
@@ -33,14 +33,15 @@ import {
   withEngine,
 } from "./helpers.ts";
 
+const GROK_TOOL_LOOP = aimockFixture("xai-grok-tool-loop");
 const ASK = "Weather in Paris, then Berlin?";
 
 test("through the gateway, a run on xAI's row asks xAI's Responses API stateless, with the Bot's effort and its conversation's key", async () => {
-  const xai = await xaiReplay(LLMock);
+  const xai = await withRequests(GROK_TOOL_LOOP);
   try {
     const env = {
       // aimock stands where the gateway would, answering `/v1/responses` as xAI does behind it.
-      OPENBOT_MODEL_GATEWAY_URL: xai.base.replace(/\/v1$/, ""),
+      OPENBOT_MODEL_GATEWAY_URL: xai.url,
       BOT_PROVIDER: "openai",
       OPENAI_API_KEY: "",
     };
@@ -99,7 +100,7 @@ test("through the gateway, a run on xAI's row asks xAI's Responses API stateless
 });
 
 test("within a run, every step gives back every item xAI returned, reasoning unchanged, and only appends to what it sent", async () => {
-  const xai = await xaiReplay(LLMock);
+  const xai = await withRequests(GROK_TOOL_LOOP);
   try {
     const model = chatModel(
       {
@@ -108,7 +109,7 @@ test("within a run, every step gives back every item xAI returned, reasoning unc
         sendOnce: false,
         route: { via: "openai", token: "run-token", policy: "xai-api" },
       },
-      { OPENBOT_MODEL_GATEWAY_URL: xai.base.replace(/\/v1$/, "") },
+      { OPENBOT_MODEL_GATEWAY_URL: xai.url },
     );
     assert.ok(model instanceof ChatOpenAI);
     const bound = (model as ChatOpenAI).bindTools([

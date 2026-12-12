@@ -557,6 +557,12 @@ export const ALLOWED: Allowed[] = [
     why: "Intelligence's own API, to make a Learning container",
   },
   {
+    file: "shared/aimock-recorded.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "a test's recorder passing each model request on to aimock (or the provider it records), never OpenBot's server",
+  },
+  {
     file: "scripts/downloads-images.ts",
     what: "fetch()",
     rule: "third-party",
