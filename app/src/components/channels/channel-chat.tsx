@@ -85,6 +85,7 @@ import {
   type ChannelSummary,
   type ChannelWork,
   channelKeys,
+  conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
@@ -2431,6 +2432,56 @@ export function ChannelChat({
    * says nothing more, so the conversation's work, as the socket last said it, may not list it.
    */
   const [heldTurn, setHeldTurn] = useState<ChannelWork | null>(null);
+  /*
+   * WHETHER THIS PAGE IS STILL ASKING IF THE SERVER HOLDS A TURN JUST CUT OFF. A cut-off is heard the
+   * moment the run's stream says so ("Runner connection dropped"), and whether the server still holds
+   * the turn only once the conversation is read afresh. Found in the two-server kill journey, in
+   * WebKit: for the 50 ms between the two, the notice and its Carry on were on the screen over a
+   * turn the other server went on to answer. A dropped connection is a disconnect, not a failed
+   * turn: the leaders' chat clients resume a stream before they say anything failed (the AI SDK's
+   * `useChat` treats a dropped connection as a disconnect and resumes; TanStack AI retries from the
+   * last offset). So a cut-off's Carry on waits for that read: shown when the server does not hold
+   * the turn, and, when it does, left to the turn's own wait on it (`followHeldTurn`). `heldAsk`
+   * counts the asks, so an answer that lands after that wait has ended changes nothing.
+   */
+  const [askingHeld, setAskingHeld] = useState(false);
+  const heldAsk = useRef(0);
+  const runsInFlightRef = useRef(runsInFlight);
+  runsInFlightRef.current = runsInFlight;
+  /** The ask is over: what was cut off is said, unless the server carries the turn on. */
+  const doneAskingHeld = useCallback(() => {
+    heldAsk.current += 1;
+    setAskingHeld(false);
+  }, []);
+  // And once nothing of the turn is in flight here, nothing is left to wait for.
+  useEffect(() => {
+    if (runsInFlight === 0) doneAskingHeld();
+  }, [runsInFlight, doneAskingHeld]);
+  /**
+   * Ask whether the turn cut off in run `cut` goes on without the person: the server holds it, a
+   * run is going in the conversation, or a newer run than `cut` has already carried it and ended.
+   * See `askingHeld`.
+   */
+  const askHeld = useCallback(
+    (cut: string | null) => {
+      const ask = ++heldAsk.current;
+      setAskingHeld(true);
+      void Promise.all([
+        conversationWorkNow(channel.id),
+        askRunGoing(channel.id).catch(() => null),
+      ]).then(([now, going]) => {
+        if (heldAsk.current !== ask) return;
+        const goesOn =
+          (now?.some(isTurnWork) ?? false) ||
+          going?.liveness === "live" ||
+          (cut !== null && !!going?.lastRun && going.lastRun.id !== cut);
+        // With the turn still in flight here, its own wait on it says when it is over.
+        if (goesOn && runsInFlightRef.current > 0) return;
+        doneAskingHeld();
+      });
+    },
+    [channel.id, doneAskingHeld],
+  );
   const work = withHeldTurn(channel.work, heldTurn);
   const carriedByServer = serverCarriesTurn(
     work?.filter((entry) => entry.key !== stoppedCarried),
@@ -3051,6 +3102,8 @@ export function ChannelChat({
             return false;
           } finally {
             setHeldTurn(null);
+            // The wait on the turn the server held is over: a cut-off it did not carry on is said.
+            doneAskingHeld();
           }
         };
         const run = withVoiceContext(
@@ -3673,6 +3726,8 @@ export function ChannelChat({
      * nine steps into a form) ended the turn with its steps on screen and nothing said. Only a
      * RUN_ERROR counts there: the Bot said it failed, where a Stop ends a run as finished, cancelled.
      */
+    // The run this page last heard start, live: a run newer than it carried a turn cut off in it on.
+    let lastStarted: string | null = null;
     const fail = (
       message: string,
       laterRun = false,
@@ -3698,6 +3753,8 @@ export function ChannelChat({
        * failure is the last turn's state (`runError`), cleared by the next turn.
        */
       const refusedMessage = refused ? turnMessageId.current : null;
+      // A turn cut off may be one the server still holds: asked before its Carry on is shown.
+      if (refusedMessage === null) askHeld(lastStarted);
       const say = (sentence: Failure) => {
         if (refusedMessage === null)
           // The same failure said again without its code keeps the code (`RunFailure`).
@@ -3731,8 +3788,9 @@ export function ChannelChat({
         runErrorSaid.current = false;
       },
       // A run the replay brought after a failure supersedes it, whatever comes of it.
-      onRunStartedEvent: () => {
+      onRunStartedEvent: ({ event }) => {
         if (quietReplay.current) replayedFailure.current = null;
+        else lastStarted = startedRunId(event) ?? lastStarted;
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -3865,7 +3923,7 @@ export function ChannelChat({
     });
     return () => subscription?.unsubscribe();
     // A channel is one mount (keyed by its id), so its id never changes under this subscription.
-  }, [agent, runtimeAgentId, channel.id]);
+  }, [agent, runtimeAgentId, channel.id, askHeld]);
 
   /** Stable reference for effects and component callbacks. */
   /*
@@ -4133,10 +4191,13 @@ export function ChannelChat({
    * working conversation, and its Carry on, sent while the server had the turn, did nothing. So
    * while the server works the conversation reads as working, with no Carry on, and the notice comes
    * back only if the turn ends without finishing (`lastCarriedRun`). Any other notice stays: a Stop
-   * the server refused is about this moment.
+   * the server refused is about this moment. Nor while this page is still asking whether the server
+   * holds the turn just cut off (`askingHeld`).
    */
   const cutOffWhileCarried =
-    runError !== null && carriedByServer && carriesOn(runError.message);
+    runError !== null &&
+    (carriedByServer || askingHeld) &&
+    carriesOn(runError.message);
   const stoppedTurn =
     (cutOffWhileCarried ? null : runError) ??
     (!workingRef.current && stoppedOnLeft(shown.messages, leftCalls)
