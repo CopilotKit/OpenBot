@@ -22,7 +22,8 @@ import { test } from "./renderer-crash";
  * Desktop draw with. With OPENBOT_APP_SHOTS=<dir> each is saved as read-more-rows-<engine>-<theme>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
-const shots = process.env.OPENBOT_APP_SHOTS;
+// OPENBOT_APP_PR_SHOTS is the app real-browser CI job's, kept as an artifact a pull request links.
+const shots = process.env.OPENBOT_APP_SHOTS ?? process.env.OPENBOT_APP_PR_SHOTS;
 const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .split(",")
   .map((engine) => engine.trim())
