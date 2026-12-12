@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { type Mode, scheme } from "../../tokens/src/scheme";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * THE SCREEN BEFORE THE APP: NEVER A BLANK WHITE PAGE.
@@ -314,12 +315,12 @@ describe.skipIf(!asked)("The screen before the app", () => {
               .waitFor({ timeout: 5_000 })
               .catch(() => shot(tab, `boot-failed-${engine}-${theme}-${size}`));
             await shot(tab, `boot-failed-${engine}-${theme}-${size}`);
-            expect(await failure(tab).isVisible()).toBe(true);
-            expect(
-              await tab.getByText("Check your connection.").isVisible(),
+            await expectSettled(() => failure(tab).isVisible()).toBe(true);
+            await expectSettled(() =>
+              tab.getByText("Check your connection.").isVisible(),
             ).toBe(true);
-            expect(
-              await tab.getByRole("button", { name: "Try again" }).isVisible(),
+            await expectSettled(() =>
+              tab.getByRole("button", { name: "Try again" }).isVisible(),
             ).toBe(true);
             // The app's own ground, from its stylesheet, never the browser's white.
             expect(await background(tab, "#openbot-boot")).toBe(
@@ -360,14 +361,14 @@ describe.skipIf(!asked)("The screen before the app", () => {
           try {
             await tab.locator("#openbot-boot").waitFor({ state: "attached" });
             const loading = tab.getByText("Loading…");
-            expect(await loading.isVisible()).toBe(false);
+            await expectSettled(() => loading.isVisible()).toBe(false);
             await tab.clock.runFor(1_000);
             await loading.waitFor();
             await tab.clock.runFor(8_000);
-            expect(await failure(tab).isVisible()).toBe(false);
+            await expectSettled(() => failure(tab).isVisible()).toBe(false);
             await tab.clock.runFor(1_000);
             await failure(tab).waitFor();
-            expect(await loading.isVisible()).toBe(false);
+            await expectSettled(() => loading.isVisible()).toBe(false);
           } finally {
             for (const route of state.held) await route.abort().catch(() => {});
             await tab.close();
@@ -434,8 +435,10 @@ describe.skipIf(!asked)("The screen before the app", () => {
         await tab.getByText("OpenBot is up").waitFor();
         await tab.locator("#openbot-boot").waitFor({ state: "detached" });
         await tab.clock.runFor(11_000);
-        expect(await failure(tab).count()).toBe(0);
-        expect(await tab.getByText("OpenBot is up").isVisible()).toBe(true);
+        await expectSettled(() => failure(tab).count()).toBe(0);
+        await expectSettled(() =>
+          tab.getByText("OpenBot is up").isVisible(),
+        ).toBe(true);
       } finally {
         await tab.close();
       }

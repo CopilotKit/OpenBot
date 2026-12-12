@@ -11,6 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A run whose end never reached this browser is shown as it ended on the server, in a real browser.
@@ -671,12 +672,14 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-finished-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(0);
             expect(
               await page.evaluate(
@@ -718,23 +721,27 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-on-step-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(0);
             // The command the phone never ran reads as not run, never as blocked: as one row of a run
             // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
             // work" beside it (`commandStepWords`, terminal-block.tsx).
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator("summary", { hasText: /^Run a command(?!, not done)/ })
                 .filter({ hasText: "Didn't work" })
                 .count(),
             ).toBe(1);
-            expect(await page.getByText(/Blocked/).count()).toBe(0);
+            await expectSettled(() => page.getByText(/Blocked/).count()).toBe(
+              0,
+            );
             expect(
               await page.evaluate(
                 () => document.documentElement.scrollWidth > innerWidth,
@@ -775,12 +782,14 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-carried-${engine}-${theme}-${window.width}`,
             );
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(RUN_ENDED_UNHEARD).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(0);
             // Nothing ran here, and the Bot was not asked again.
             expect(scene.steps ?? 0).toBe(0);
@@ -805,11 +814,11 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page,
               `run-ended-unheard-failed-${engine}-${theme}-${window.width}`,
             );
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              RUN_ENDED_UNHEARD,
-            );
-            expect(
-              await stopped.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(RUN_ENDED_UNHEARD);
+            await expectSettled(() =>
+              stopped.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(1);
             const drawn = await stopped.evaluate((row) => {
               const rect = row.getBoundingClientRect();

@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The note above an answer another model gave after a refusal, in a real browser.
@@ -201,8 +202,8 @@ describe.skipIf(!asked)("The note above an answer another model gave", () => {
                   ),
                 });
               }
-              expect(await note.count()).toBe(1);
-              expect(await note.textContent()).toBe(CASES[kind]);
+              await expectSettled(() => note.count()).toBe(1);
+              await expectSettled(() => note.textContent()).toBe(CASES[kind]);
               const drawn = await note.evaluate((element) => {
                 const box = element.getBoundingClientRect();
                 const look = getComputedStyle(element);

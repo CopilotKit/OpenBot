@@ -19,6 +19,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Settings → General → AI model changes the AI connection in the app, with OpenBot running.
@@ -490,8 +491,8 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           // not lifted over the modal's backdrop, which then takes the press, as it never does in
           // the app.
           await style(page);
-          expect(
-            await dialog.getByText("API key", { exact: true }).count(),
+          await expectSettled(() =>
+            dialog.getByText("API key", { exact: true }).count(),
           ).toBe(1);
           await shoot(page, "current", engine, theme, window);
           await dialog
@@ -502,8 +503,8 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           const providers = dialog.getByRole("group", { name: "AI provider" });
           await dialog.getByRole("button", { name: /^Anthropic/ }).waitFor();
           await shoot(page, "providers", engine, theme, window);
-          expect(
-            await providers.locator("[data-slot=item-title]").allTextContents(),
+          await expectSettled(() =>
+            providers.locator("[data-slot=item-title]").allTextContents(),
           ).toEqual(FIRST_SIX);
           expect(await measured(page)).toEqual(FINE);
 
@@ -511,17 +512,17 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           const key = dialog.getByLabel("Anthropic API key");
           await key.waitFor();
           // A plain browser offers keys only: a plan signs in through OpenBot Desktop.
-          expect(await dialog.getByText("Sign in with my plan").count()).toBe(
-            0,
-          );
+          await expectSettled(() =>
+            dialog.getByText("Sign in with my plan").count(),
+          ).toBe(0);
           const connect = dialog.getByRole("button", { name: "Connect" });
-          expect(await connect.isDisabled()).toBe(true);
+          await expectSettled(() => connect.isDisabled()).toBe(true);
 
           await key.fill(BAD_KEY);
           await connect.click();
           const alert = dialog.getByRole("alert");
           await alert.waitFor();
-          expect(await alert.textContent()).toBe(
+          await expectSettled(() => alert.textContent()).toBe(
             "Anthropic didn't accept that key. Check it and paste it again.",
           );
           expect(server.connection.provider).toBe("openai");
@@ -530,10 +531,12 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
 
           await key.fill(GOOD_KEY);
           // Typing again takes the old sentence away.
-          expect(await dialog.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => dialog.getByRole("alert").count()).toBe(0);
           await connect.click();
           await connectedTo(dialog, "Anthropic").waitFor();
-          expect(await dialog.textContent()).not.toContain(GOOD_KEY);
+          await expectSettled(() => dialog.textContent()).not.toContain(
+            GOOD_KEY,
+          );
           expect(await measured(page)).toEqual(FINE);
           await shoot(page, "connected", engine, theme, window);
 
@@ -591,8 +594,12 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
           name: "Use the saved key",
         });
         await saved.waitFor();
-        expect(await saved.getAttribute("aria-checked")).toBe("true");
-        expect(await dialog.getByLabel("OpenAI API key").count()).toBe(0);
+        await expectSettled(() => saved.getAttribute("aria-checked")).toBe(
+          "true",
+        );
+        await expectSettled(() =>
+          dialog.getByLabel("OpenAI API key").count(),
+        ).toBe(0);
         await dialog.getByRole("button", { name: "Connect" }).click();
         await connectedTo(dialog, "OpenAI").waitFor();
         expect(server.replaces.map((replace) => replace.body)).toEqual([
@@ -671,7 +678,9 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
               providers.locator("[data-slot=item-title]").allTextContents();
             expect(await titles()).toEqual(FIRST_SIX);
             const more = dialog.getByRole("button", { name: "Show more" });
-            expect(await more.getAttribute("aria-expanded")).toBe("false");
+            await expectSettled(() => more.getAttribute("aria-expanded")).toBe(
+              "false",
+            );
             expect(await measured(page)).toEqual(FINE);
 
             await more.click();
@@ -679,7 +688,9 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             await style(page);
             expect(await titles()).toEqual([...FIRST_SIX, ...BEHIND_SHOW_MORE]);
             const less = dialog.getByRole("button", { name: "Show less" });
-            expect(await less.getAttribute("aria-expanded")).toBe("true");
+            await expectSettled(() => less.getAttribute("aria-expanded")).toBe(
+              "true",
+            );
             // Every row with its owner's mark draws it, all one size; the rest are named alone.
             const marks = await marksDrawn(page);
             expect(marks.map(({ mark }) => mark)).toEqual(MARKED);
@@ -692,15 +703,19 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             await dialog.getByRole("button", { name: /^OpenRouter/ }).click();
             const key = dialog.getByLabel("OpenRouter API key");
             await key.waitFor();
-            expect(await dialog.getByLabel("Address").count()).toBe(0);
-            expect(await dialog.getByLabel("Model name").count()).toBe(0);
-            expect(
-              await dialog
+            await expectSettled(() =>
+              dialog.getByLabel("Address").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              dialog.getByLabel("Model name").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              dialog
                 .getByRole("link", { name: "Get an OpenRouter API key" })
                 .getAttribute("href"),
             ).toBe("https://openrouter.ai/keys");
             const connect = dialog.getByRole("button", { name: "Connect" });
-            expect(await connect.isDisabled()).toBe(true);
+            await expectSettled(() => connect.isDisabled()).toBe(true);
             await key.fill(GOOD_KEY);
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "openrouter", engine, theme, window);
@@ -731,26 +746,28 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             const address = dialog.getByLabel("Address");
             await address.waitFor();
             await style(page);
-            expect(await address.inputValue()).toBe("http://localhost:4000/v1");
-            expect(await dialog.getByLabel("Model name").inputValue()).toBe("");
-            expect(
-              await dialog
+            await expectSettled(() => address.inputValue()).toBe(
+              "http://localhost:4000/v1",
+            );
+            await expectSettled(() =>
+              dialog.getByLabel("Model name").inputValue(),
+            ).toBe("");
+            await expectSettled(() =>
+              dialog
                 .getByRole("link", { name: "Make a LiteLLM virtual key" })
                 .getAttribute("href"),
             ).toBe("https://docs.litellm.ai/docs/proxy/virtual_keys");
             const connectLiteLlm = dialog.getByRole("button", {
               name: "Connect",
             });
-            expect(await connectLiteLlm.isDisabled()).toBe(true);
+            await expectSettled(() => connectLiteLlm.isDisabled()).toBe(true);
             await address.fill("https://litellm.northwind.example/v1");
             await dialog.getByLabel("Model name").fill("claude-sonnet");
             // A proxy with no master key takes none: the key is optional.
-            expect(
-              await dialog
-                .getByLabel("LiteLLM API key, if it needs one")
-                .count(),
+            await expectSettled(() =>
+              dialog.getByLabel("LiteLLM API key, if it needs one").count(),
             ).toBe(1);
-            expect(await connectLiteLlm.isDisabled()).toBe(false);
+            await expectSettled(() => connectLiteLlm.isDisabled()).toBe(false);
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "litellm", engine, theme, window);
             await connectLiteLlm.click();
@@ -784,14 +801,18 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             const bedrockKey = dialog.getByLabel("Amazon Bedrock API key");
             await bedrockKey.waitFor();
             await style(page);
-            expect(await dialog.getByLabel("Address").count()).toBe(0);
-            expect(await dialog.getByLabel("Model name").count()).toBe(0);
+            await expectSettled(() =>
+              dialog.getByLabel("Address").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              dialog.getByLabel("Model name").count(),
+            ).toBe(0);
             const region = dialog.getByRole("combobox", { name: "Region" });
-            expect(await region.textContent()).toContain(
+            await expectSettled(() => region.textContent()).toContain(
               "US East (N. Virginia)",
             );
-            expect(
-              await dialog
+            await expectSettled(() =>
+              dialog
                 .getByRole("link", { name: "Get an Amazon Bedrock API key" })
                 .getAttribute("href"),
             ).toBe(
@@ -800,14 +821,16 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             const connectBedrock = dialog.getByRole("button", {
               name: "Connect",
             });
-            expect(await connectBedrock.isDisabled()).toBe(true);
+            await expectSettled(() => connectBedrock.isDisabled()).toBe(true);
             await region.click();
             await page
               .getByRole("option", { name: "Europe (Frankfurt)" })
               .click();
-            expect(await region.textContent()).toContain("Europe (Frankfurt)");
+            await expectSettled(() => region.textContent()).toContain(
+              "Europe (Frankfurt)",
+            );
             await bedrockKey.fill(GOOD_KEY);
-            expect(await connectBedrock.isDisabled()).toBe(false);
+            await expectSettled(() => connectBedrock.isDisabled()).toBe(false);
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "bedrock", engine, theme, window);
             await connectBedrock.click();

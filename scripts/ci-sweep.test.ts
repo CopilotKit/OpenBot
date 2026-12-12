@@ -265,6 +265,10 @@ function serve(world: World) {
       }
       if (/check-suites\/\d+\/check-runs$/.test(path))
         return ok({ total_count: 0, check_runs: [] });
+      // Flaky tests' issues and the owners of a new test's file: none yet; a new issue's number.
+      if (path.endsWith("/issues"))
+        return request.method === "POST" ? ok({ number: 7001 }) : ok([]);
+      if (path.endsWith("/commits")) return ok([]);
       return new Response("Not Found", { status: 404 });
     },
   });
@@ -638,6 +642,128 @@ describe("each tick", () => {
     );
     // CI watch from the sweep never lists the commit's failed runs.
     expect(ghLogs.flat().some((r) => r.includes("status=failure"))).toBe(false);
+  });
+
+  // 12 Dec 2026: a tick of the backend's sweep read 138 runs at about 3.3 REST requests each, and
+  // Flaky tests 13 more for each run of main (its check runs, then each test job's notes), and the
+  // token's 5,000 an hour ran out twice. A tick now reads every run's jobs and notes up front in
+  // GraphQL (scripts/ci-tick.ts), and REST only for what GraphQL cannot carry: a green run's jobs,
+  // whose `created_at` takes the wait for a runner out of the whole run's time.
+  test("a tick reads its runs' jobs and notes in GraphQL, and REST only where a whole run's time is taken", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number; graphql: number }>;
+    const recorded = (file: string) =>
+      JSON.parse(
+        readFileSync(join(import.meta.dir, "ci-budget.fixtures", file), "utf8"),
+      ) as Recorded[];
+    // Main's runs (five green, a failure, two cancelled), and pull requests' (two green, one
+    // cancelled), each with its check suite's GraphQL id, as the Actions listing gives it.
+    const note = {
+      title: "Flaky tests",
+      message:
+        "Failed, then passed on its retry: a test > works (in scripts/a.test.ts)",
+    };
+    // Each run of a commit of its own, as main's runs are, each commit's .github main's.
+    const commit = () => {
+      git("commit", "-q", "--no-verify", "--allow-empty", "-m", "a commit");
+      return git("rev-parse", "HEAD").stdout.toString().trim();
+    };
+    const runs: Recorded[] = [
+      ...recorded("merge-queue-runs-with-queue.json").map(
+        ({ run, jobs }, i) => ({
+          run: {
+            ...run,
+            event: "push",
+            head_branch: "main",
+            head_sha: commit(),
+            head_repository: { full_name: REPOSITORY },
+          },
+          // The newest run's first test shard left a note.
+          jobs: jobs.map((job) =>
+            i === 0 && job.name.startsWith("tests (shard 1 ")
+              ? { ...job, annotations: [note] }
+              : job,
+          ),
+        }),
+      ),
+      ...recorded("pull-request-runs.json").map(({ run, jobs }) => ({
+        run: { ...run, head_sha: commit() },
+        jobs,
+      })),
+    ].map(({ run, jobs }) => ({
+      run: { ...run, check_suite_node_id: `CS_${run.id}` } as Recorded["run"],
+      jobs,
+    }));
+    const listed = runs.map(({ run }, i) =>
+      listedAt({ run, jobs: [] }, `2026-12-10T23:50:${String(10 + i)}Z`),
+    );
+    const ghLogs: string[][] = [];
+    const result = await tick(
+      t4,
+      world({ ci: listed, desktop: [], notices: { [t3.id]: started(t3) } }),
+      {
+        runs,
+        issues: [
+          {
+            number: 3001,
+            title: "CI budget record: CI",
+            state: "open",
+            body: "The record.",
+            labels: ["ci-budget"],
+          },
+        ],
+      },
+      ghLogs,
+    );
+    expect(result.exit).toBe(0);
+    // REST, but not `rate_limit`, which scripts/gh.sh reads for the reserve and which costs none.
+    const restOf = ghLogs.filter(
+      (r) => r[0] !== "graphql" && r[0] !== "rate_limit",
+    );
+    const graphql = ghLogs.filter((r) => r[0] === "graphql");
+    // Two queries: every run's jobs, and the notes of main's runs.
+    expect(graphql).toHaveLength(2);
+    // REST jobs only for the green runs, whose whole-run time is taken; none for the others.
+    const green = runs.filter(({ run }) => run.conclusion === "success");
+    const jobReads = restOf.filter((r) =>
+      r.some((a) => /\/runs\/\d+\/jobs/.test(a)),
+    );
+    expect(
+      jobReads.map((r) => /\/runs\/(\d+)\/jobs/.exec(r.join(" "))?.[1]).sort(),
+    ).toEqual(green.map(({ run }) => String(run.id)).sort());
+    // Flaky tests read no check run and no note by REST: the note came from the query.
+    // (The window's own read of the tick before's notice is a tick's job, never a run's.)
+    const tickJob = new Set(ticks.map((t) => String(t.id + 1)));
+    expect(
+      result.seen.filter(
+        (p) =>
+          p.includes("check-suites") ||
+          (/check-runs\/(\d+)\/annotations/.test(p) &&
+            !tickJob.has(/check-runs\/(\d+)\//.exec(p)?.[1] ?? "")),
+      ),
+    ).toEqual([]);
+    expect(result.out).toMatch(/left [1-9]\d* note\(s\)/);
+    // Each label's issues listed once, the CI record written once, at the tick's end.
+    const lists = restOf.filter((r) =>
+      r.some((a) => a.includes("issues?labels=")),
+    );
+    expect(new Set(lists.map((r) => r.join(" "))).size).toBe(lists.length);
+    const writes = restOf.filter(
+      (r) => r.includes("PATCH") || r.includes("POST"),
+    );
+    const record = writes.filter((r) =>
+      r.some((a) => a.startsWith("body=") && a.includes("ci-budget-ledger")),
+    );
+    expect(record).toHaveLength(1);
+    // What the tick spent of CI watch's REST beyond the green runs' jobs and the issues it opened.
+    const opened = writes.filter(
+      (r) => r.includes(`repos/${REPOSITORY}/issues`) && r.includes("POST"),
+    );
+    expect(restOf.length - jobReads.length - opened.length).toBeLessThanOrEqual(
+      budgets["ci-watch per tick, the issue lists and each workflow's record"]
+        ?.rest ?? -1,
+    );
   });
 
   test("refused for GitHub's rate limit, a tick stops green at once and the next starts where this one would have", async () => {
