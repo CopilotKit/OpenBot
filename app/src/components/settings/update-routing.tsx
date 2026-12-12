@@ -48,7 +48,16 @@ import { queryClient } from "@/query-client";
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
 
-const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
+/**
+ * The words this screen gives each kind of update. They stay written here, on the screen that shows
+ * them, because the screen guide a Bot reads directions from looks for each label it names in this
+ * file. The chat cards keep the same words in lib/bot-lifecycle/update-words.ts, so their bundle
+ * doesn't take in this screen; tests/update-words-match-screen.test.ts holds the two equal.
+ */
+export const KIND_LABEL: Record<
+  UpdateKind,
+  { title: string; description: string }
+> = {
   progress: {
     title: "Progress",
     description: "Replies and results from work you weren't watching.",

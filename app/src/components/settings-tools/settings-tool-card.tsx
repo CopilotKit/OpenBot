@@ -14,6 +14,10 @@ import {
   adminSettingsToolCards,
 } from "./settings-tool-cards-admin";
 import {
+  agentSettingsApprovalBodies,
+  agentSettingsToolCards,
+} from "./settings-tool-cards-agents";
+import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
@@ -29,8 +33,16 @@ import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
 } from "./settings-tool-cards-chief-of-staff";
+import {
+  conversationSettingsApprovalBodies,
+  conversationSettingsToolCards,
+} from "./settings-tool-cards-conversations";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
 import { docsSettingsToolCards } from "./settings-tool-cards-docs";
+import {
+  eventWakeUpsSettingsApprovalBodies,
+  eventWakeUpsSettingsToolCards,
+} from "./settings-tool-cards-event-wake-ups";
 import {
   githubSettingsApprovalBodies,
   githubSettingsToolCards,
@@ -65,6 +77,10 @@ import {
   skillsSettingsApprovalBodies,
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
+import {
+  tasksListSettingsApprovalBodies,
+  tasksListSettingsToolCards,
+} from "./settings-tool-cards-tasks-list";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -86,6 +102,10 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
+  ...conversationSettingsToolCards,
+  ...tasksListSettingsToolCards,
+  ...agentSettingsToolCards,
+  ...eventWakeUpsSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
@@ -102,6 +122,10 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
+  ...conversationSettingsApprovalBodies,
+  ...tasksListSettingsApprovalBodies,
+  ...agentSettingsApprovalBodies,
+  ...eventWakeUpsSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */

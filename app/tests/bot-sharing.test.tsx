@@ -122,12 +122,24 @@ function serving(
   teamBots: TeamBot[],
   role: "admin" | "user",
   teams: Team[] = [SALES, SUPPORT],
+  deployment: Record<string, unknown> = {},
 ) {
   writes.length = 0;
   teamReads.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const sent = sentRequest(input, init);
+    // What the deployment says of itself (getDeployment), as a server answers anybody.
+    if (
+      sent.method === "GET" &&
+      sent.path.split("?")[0].endsWith("/deployment")
+    )
+      return Response.json({
+        generativeUi: false,
+        selfHostBanner: false,
+        localEvaluation: false,
+        ...deployment,
+      });
     if (sent.method !== "GET") {
       writes.push(sent);
       return sent.method === "DELETE"
@@ -447,32 +459,76 @@ function openAt(url: string) {
   ).happyDOM.setURL(url);
 }
 
-test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link on my.open.bot, not on this computer", async () => {
-  // Desktop serves its window from this computer and relays to the OpenBot it is connected to.
-  openAt("http://127.0.0.1:62378/bots/expenses");
+/**
+ * Copy link in OpenBot Desktop: the window served from this computer (Desktop's relay at
+ * `http://127.0.0.1:<port>`), connected to `connectedTo` as Desktop keeps it, the server saying
+ * what it says of itself. Answers what was copied and the Link row's description.
+ */
+async function copiedInDesktop(
+  connection: { mode: "local" | "connected"; address: string | null },
+  deployment: Record<string, unknown>,
+) {
+  openAt("http://127.0.0.1:63905/bots/expenses");
   installDesktopShell({
-    connection: {
-      mode: "connected",
-      address: "https://my.open.bot",
-      organizationId: "org_1",
-      moveToCloud: false,
-    },
+    connection: { ...connection, organizationId: "org_1", moveToCloud: false },
   });
   try {
-    serving([PUBLISHED], "user");
+    serving([PUBLISHED], "user", [SALES, SUPPORT], deployment);
     const view = draw(BOT);
     // user-event puts a clipboard of its own in place, which keeps what is written to it.
     const user = userEvent.setup({ document });
-    await user.click(await view.findByRole("button", { name: "Copy link" }));
+    const copy = await view.findByRole("button", { name: "Copy link" });
+    // The server's answer is in before the person presses it, as it is long before on a real page.
+    await settleReactWork();
+    await user.click(copy);
     expect(await view.findByRole("button", { name: "Copied" })).toBeTruthy();
-    // Naming the organization the Bot is in, so it opens there for somebody working in another.
-    expect(await navigator.clipboard.readText()).toBe(
-      "https://my.open.bot/channel/new?agent=expenses&organization=default",
-    );
+    return {
+      copied: await navigator.clipboard.readText(),
+      row: view.getByText(/Opens a private conversation with it/).textContent,
+    };
   } finally {
     removeDesktopShell();
     openAt("about:blank");
   }
+}
+
+test("in OpenBot Desktop connected to OpenBot Cloud, Copy link copies the link people open (my.open.bot), never this computer's or the address Desktop talks to", async () => {
+  // Desktop connects to OpenBot Cloud's name for programs (desktop connected/cloud.rs), and the
+  // server says where people open it.
+  const { copied } = await copiedInDesktop(
+    { mode: "connected", address: "https://api.open.bot" },
+    { appUrl: "https://my.open.bot" },
+  );
+  // Naming the organization the Bot is in, so it opens there for somebody working in another.
+  expect(copied).toBe(
+    "https://my.open.bot/channel/new?agent=expenses&organization=default",
+  );
+});
+
+test("in OpenBot Desktop connected to a company's own OpenBot, Copy link is on the address its server names", async () => {
+  const { copied } = await copiedInDesktop(
+    { mode: "connected", address: "https://openbot-api.acme.test" },
+    { appUrl: "https://openbot.acme.test" },
+  );
+  expect(new URL(copied).origin).toBe("https://openbot.acme.test");
+});
+
+test("in OpenBot Desktop connected to a server older than appUrl, Copy link is on the address Desktop connected to, never this computer", async () => {
+  const { copied } = await copiedInDesktop(
+    { mode: "connected", address: "https://openbot.acme.test" },
+    {},
+  );
+  expect(new URL(copied).origin).toBe("https://openbot.acme.test");
+});
+
+test("in OpenBot Desktop running OpenBot on this computer, Copy link says only this computer can open it", async () => {
+  const { copied, row } = await copiedInDesktop(
+    { mode: "local", address: null },
+    { appUrl: "http://127.0.0.1:3000", edition: "personal" },
+  );
+  // A whole link that opens here, never a bare path that opens nothing.
+  expect(new URL(copied).hostname).toBe("127.0.0.1");
+  expect(row).toMatch(/nobody else can open/);
 });
 
 test("unpublishing a Bot of yours is a delete at its Team Bot address", async () => {

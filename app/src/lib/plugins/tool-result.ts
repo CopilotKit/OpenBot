@@ -156,8 +156,13 @@ function decode(text: string): string {
  * (https://en.wikipedia.org/wiki/Cache_replacement_policies, LRU's worst case is a looping scan
  * larger than the cache). So up to {@link KEPT_CHARS} characters are kept, what came and what it
  * reads as, room for the soak's 31 MB of results in both readings with half again to spare, and the least
- * recently read go first when a new one needs the room. Only results of {@link KEPT_FROM}
- * characters or more, where reading costs more than finding.
+ * recently read go first when a new one needs the room. An envelope is taken off only results of
+ * {@link KEPT_FROM} characters or more, where reading costs more than finding.
+ *
+ * A DECODED RESULT IS KEPT WHATEVER ITS LENGTH. Following a turn live, short results are most of
+ * them: with long ones kept, the 1,650 short ones decoded again at every draw were half of all the
+ * page allocated (the nightly soak's sampling profile, backend run 48485469590). Decoding one is
+ * always a parse and a new string; finding it again is neither.
  */
 const KEPT_FROM = 1_000;
 const KEPT_CHARS = 192 * 1024 ** 2;
@@ -166,13 +171,14 @@ const KEPT_CHARS = 192 * 1024 ** 2;
 const kept = new Map<string, Map<string, string>>();
 let keptChars = 0;
 
-/** `read(text)`, kept for a long `text` under `reading` ({@link KEPT_FROM}, {@link KEPT_CHARS}). */
+/** `read(text)`, kept under `reading` for a `text` of `from` characters or more ({@link KEPT_CHARS}). */
 function readOnce(
   reading: string,
   text: string,
   read: (text: string) => string,
+  from: number,
 ): string {
-  if (text.length < KEPT_FROM) return read(text);
+  if (text.length < from) return read(text);
   let readings = kept.get(reading);
   if (!readings) {
     readings = new Map();
@@ -210,7 +216,7 @@ function oldestKept():
 }
 
 function decodedOnce(text: string): string {
-  return readOnce("decoded", text, decode);
+  return readOnce("decoded", text, decode, 0);
 }
 
 /**
@@ -222,7 +228,20 @@ function decodedOnce(text: string): string {
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */
 export function withoutUntrustedEnvelope(text: unknown): string {
-  return readOnce("envelope", textOf(text), unwrapped);
+  return readOnce("envelope", textOf(text), unwrapped, KEPT_FROM);
+}
+
+/**
+ * What the app itself said inside the untrusted-content envelope, without OpenBot's words for the
+ * model around it, or undefined when there is no envelope. For a failure, this is the app's own
+ * sentence: the line in front of it is how the Bot should go on, not what went wrong.
+ */
+export function untrustedContentOf(text: unknown): string | undefined {
+  const match =
+    /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/.exec(
+      textOf(text),
+    );
+  return match?.[1]?.replace(/<\\\/untrusted_data/gi, "</untrusted_data");
 }
 
 function unwrapped(text: string): string {
