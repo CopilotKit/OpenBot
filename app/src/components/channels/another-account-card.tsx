@@ -64,7 +64,7 @@ export function AnotherAccountCard({
    * WATCHING THE SERVER WHILE THE SIGN-IN IS OPEN in the other tab, as `ConnectAction` does: the
    * accounts are read every two seconds until the new one is listed, and then the wait ends.
    */
-  const { waiting, stopWaiting } = tab;
+  const { waiting, stopWaiting, unfinished } = tab;
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => {
@@ -75,8 +75,8 @@ export function AnotherAccountCard({
     return () => clearInterval(timer);
   }, [waiting, queryClient, prompt.serverId]);
   useEffect(() => {
-    if (connectedSince && waiting) stopWaiting();
-  }, [connectedSince, waiting, stopWaiting]);
+    if (connectedSince && (waiting || unfinished)) stopWaiting();
+  }, [connectedSince, waiting, unfinished, stopWaiting]);
 
   return (
     <div
@@ -229,6 +229,10 @@ function ConnectAnother({
       ) : tab.waiting ? (
         <p className="text-muted-foreground text-xs" role="status">
           Finish in the tab that opened.
+        </p>
+      ) : tab.unfinished && !tab.pending ? (
+        <p className="text-xs" data-sign-in-unfinished role="status">
+          The sign-in didn't finish, so no {name} account was added.
         </p>
       ) : null}
       <Button
