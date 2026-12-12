@@ -436,6 +436,12 @@ try — while pressing that button is the only thing in the product that could e
 the record. A key that has just failed a check keeps its button, because that is the person most
 likely to have gone and fixed something.
 
+**A Bot can press it for the person.** Asked "is my Jira key still working?", a Bot calls
+`manage_my_connections` with `check_key`: the same operation the button calls, in the person's own
+account, one read-only call, with a card that says so. It destroys nothing, so it follows the
+person's own approval settings rather than asking every time, and a routine may run it with the
+card. A key the app turns down comes back in the same words the page shows after Re-check.
+
 ### Disconnecting a key does not end it at the vendor
 
 Disconnect promises that an account ends at Composio and not only here, and for a consent app that

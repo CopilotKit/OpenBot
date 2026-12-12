@@ -84,8 +84,32 @@ export type ApprovalRulesResult = {
     ok: boolean;
     problem: string | null;
   } | null;
+  /**
+   * What the person allowed for a conversation (list_conversation_allows), or the one turned off
+   * (remove_conversation_allow). Empty from an older server.
+   */
+  conversationAllows: ConversationAllowRow[];
+  /** Whether `conversationAllows` is every conversation's, not only the one this is in. */
+  everywhere: boolean;
   screens: GovernanceScreen[];
   change: GovernanceChange | null;
+};
+
+/** An "Allow for this conversation" answer still in force, as its conversation's line says it. */
+export type ConversationAllowRow = {
+  id: string;
+  /** "Send message on Slack". */
+  action: string;
+  conversation: {
+    id: string;
+    /** Its page (`/channel/{channelId}`), or null when it couldn't be read. */
+    channelId: string | null;
+    title: string | null;
+    /** The conversation the tool was called in. */
+    here: boolean;
+  };
+  botName: string | null;
+  allowedAt: string | null;
 };
 
 // ——— boundaries ———
@@ -486,8 +510,33 @@ function approvalRulesOf(parsed: Loose): ApprovalRulesResult {
           problem: text(reading.problem),
         }
       : null,
+    conversationAllows: rows(parsed.conversationAllows, conversationAllowOf),
+    everywhere: parsed.everywhere === true,
     screens: screensOf(parsed.screens),
     change: governanceChangeOf(parsed),
+  };
+}
+
+function conversationAllowOf(row: Loose): ConversationAllowRow | null {
+  const conversation = isObject(row.conversation) ? row.conversation : null;
+  const bot = isObject(row.bot) ? row.bot : null;
+  if (
+    typeof row.id !== "string" ||
+    typeof row.action !== "string" ||
+    !conversation
+  )
+    return null;
+  return {
+    id: row.id,
+    action: row.action,
+    conversation: {
+      id: text(conversation.id) ?? "",
+      channelId: text(conversation.channelId),
+      title: text(conversation.title),
+      here: conversation.here === true,
+    },
+    botName: bot ? text(bot.name) : null,
+    allowedAt: text(row.allowedAt),
   };
 }
 

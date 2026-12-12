@@ -507,6 +507,8 @@ function settingsAsk(
           settings: "change your organization's approval settings",
           guidance: "change the guidance for auto-review",
           reset_shared_bot_answers: "make shared Bots ask again",
+          remove_conversation_allow:
+            "turn off something you allowed in a conversation",
         }[String(asked)] ?? "change approval rules"
       );
     }
@@ -556,6 +558,7 @@ function settingsAsk(
           revoke_folder: "take a folder back from a Bot",
           stop_folders: "stop every Bot reading your folders",
           clear_my_browser: "clear your OpenBot browser",
+          check_key: "check that an app's key still works",
         }[String(asked)] ?? "change what you've connected"
       );
     }

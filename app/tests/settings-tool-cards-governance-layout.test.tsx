@@ -403,6 +403,12 @@ type Screen = {
 /** Each scene's waiting approvals, by title, and the protection each leads with. */
 const WAITING: Record<string, { title: string; protection: string }[]> = {
   approvals: [{ title: "Add an approval rule", protection: "loosens" }],
+  allows: [
+    {
+      title: "Turn off something you allowed in a conversation",
+      protection: "tightens",
+    },
+  ],
   boundaries: [
     { title: "Add a boundary", protection: "tightens" },
     { title: "Turn on trial mode for boundaries", protection: "loosens" },
@@ -425,6 +431,7 @@ const scene = (name: string, ready: string): Screen => ({
 
 const SCREENS: Screen[] = [
   scene("approvals", "Make shared Bots ask again before they use your apps."),
+  scene("allows", "Allowed in your conversations"),
   scene(
     "boundaries",
     "It would have stopped 3 of the last 240 recorded actions.",
