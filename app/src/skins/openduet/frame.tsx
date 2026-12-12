@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useState } from "react";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
@@ -75,6 +76,7 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
       <MovedAppsBanner />
       <MovedBotKeysBanner />
       <ImportReminderBanner />
+      <LicenceBanner />
       <UpdateBanner />
       <SelfHostBanner />
       <div
