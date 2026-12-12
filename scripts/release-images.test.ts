@@ -38,6 +38,8 @@ let registry: Registry;
 /** The CLI as a workflow step runs it, against the stand-in. */
 async function run(...args: string[]) {
   const child = Bun.spawn(["bun", script, ...args], {
+    // Timed on purpose: the pace of the look again and of a retry, not a race: a test that publishes
+    // while it waits gives a wait that outlasts it, and one that runs out is what it tests.
     env: {
       ...process.env,
       RELEASE_IMAGES_REGISTRY: registry.url,

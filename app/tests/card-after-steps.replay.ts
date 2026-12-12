@@ -84,3 +84,157 @@ export const TURN: Message[] = [
   { id: "result-guide-1", role: "tool", toolCallId: "guide-1", content: GUIDE },
   { id: "bot-3", role: "assistant", content: ANSWER },
 ];
+
+/*
+ * A finished turn whose Bot looked things up for itself before it answered, and drew one card for
+ * the person: its lookups fold with its other steps, and only the card it showed stays in view.
+ *
+ * Found in dogfooding (12 Dec 2026), from the reporter's own thread: asked "So it only works on
+ * GrokBot?", a Grok Bot searched for tools twice, then read the person's Bots and searched OpenBot's
+ * docs, then searched the docs again and asked how_do_i, and answered. The fold read "Worked through
+ * 2 steps" and, outside it as if they were the answer, stood the "Your Bots" card with every Bot and
+ * docs cards titled with the Bot's own question. The results are the server's own answers, cut short.
+ */
+
+export const LOOKUPS_ASK = "So it only works on GrokBot?";
+export const LOOKUPS_ANSWER_LEAD = "No. It would not work on a Grok Bot either";
+export const LOOKUPS_ANSWER = `${LOOKUPS_ANSWER_LEAD}, and you don't have one.\n\nThis Bot already runs on Grok. That does not include X access. Grok on X can read posts because that is xAI's own product, not because the model is named Grok.`;
+/** A Bot's name only the "Your Bots" card shows. */
+export const LOOKED_UP_BOT = "Conference Bot";
+/** The heading of the passage only the docs card shows. */
+export const LOOKED_UP_PASSAGE = "It becomes a routine";
+export const SHOWN_GUIDE = "Connect an app to a Bot";
+export const SHOWN_GUIDE_LINK = "Open Apps";
+
+function bot(name: string, visibility: "private" | "public") {
+  const id = `agent_${name.toLowerCase().replaceAll(" ", "-")}`;
+  return {
+    id,
+    name,
+    title: "Powered by OpenBot",
+    description: `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`,
+    avatarSeed: id,
+    visibility,
+    mine: true,
+    canChange: true,
+    pinned: false,
+    defaultModel: null,
+  };
+}
+
+const MY_BOTS = answered({
+  bots: [
+    bot("chief of staff", "private"),
+    bot("Personal life bot", "private"),
+    bot(LOOKED_UP_BOT, "public"),
+    bot("Twitter Bot", "private"),
+  ],
+});
+
+function docs(question: string) {
+  return answered({
+    release: "1.2.18",
+    question,
+    results: [
+      {
+        id: "docs/how-openbot-works.md#2-it-becomes-a-routine",
+        document: "How OpenBot works",
+        headings: ["One request, start to finish", `2. ${LOOKED_UP_PASSAGE}`],
+        passage:
+          'You said "every Monday", so the Bot makes a **routine**: work it starts by itself. Every routine has the same four parts.',
+        link: "https://github.com/CopilotKit/OpenBot/blob/v1.2.18/docs/how-openbot-works.md#2-it-becomes-a-routine",
+      },
+    ],
+    page: 1,
+    pages: 1,
+  });
+}
+
+const SHOWN = answered({
+  answers: [
+    {
+      task: SHOWN_GUIDE,
+      screen: { topic: "bot_apps", title: "Apps", path: "/bots" },
+      open: [],
+      steps: [
+        "Open **Bots** in the sidebar and choose the Bot.",
+        "On the **Settings** tab, open **Apps**.",
+        "Under **Add an app**, choose the app and press **Connect**.",
+      ],
+      tool: null,
+      doneBy: "byHand",
+    },
+  ],
+});
+
+function call(id: string, name: string, args: unknown) {
+  return {
+    id,
+    type: "function" as const,
+    function: { name, arguments: JSON.stringify(args) },
+  };
+}
+
+export const LOOKUPS_TURN: Message[] = [
+  { id: "ask", role: "user", content: LOOKUPS_ASK },
+  {
+    id: "bot-1",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      call("look-1", "search_tools", { query: "get my bots list", limit: 5 }),
+      call("look-2", "search_tools", {
+        query: "search openbot docs twitter grok",
+        limit: 5,
+      }),
+    ],
+  },
+  { id: "result-look-1", role: "tool", toolCallId: "look-1", content: "" },
+  { id: "result-look-2", role: "tool", toolCallId: "look-2", content: "" },
+  {
+    id: "bot-2",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      call("bots-1", "mcp__openbot-settings__get_my_bots", {}),
+      call("docs-1", "mcp__openbot-settings__search_openbot_docs", {
+        question:
+          "Does Twitter or X only work on Grok, and why can't a Bot pull Twitter bookmarks?",
+      }),
+    ],
+  },
+  {
+    id: "result-docs-1",
+    role: "tool",
+    toolCallId: "docs-1",
+    content: docs(
+      "Does Twitter or X only work on Grok, and why can't a Bot pull Twitter bookmarks?",
+    ),
+  },
+  { id: "result-bots-1", role: "tool", toolCallId: "bots-1", content: MY_BOTS },
+  {
+    id: "bot-3",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      call("docs-2", "mcp__openbot-settings__search_openbot_docs", {
+        question:
+          "Twitter app not available because Twitter only allows sign-ins through registered apps",
+        page: 1,
+      }),
+      call("guide-2", "mcp__openbot-settings__how_do_i", {
+        task: "connect an app to a Bot",
+      }),
+    ],
+  },
+  {
+    id: "result-docs-2",
+    role: "tool",
+    toolCallId: "docs-2",
+    content: docs(
+      "Twitter app not available because Twitter only allows sign-ins through registered apps",
+    ),
+  },
+  { id: "result-guide-2", role: "tool", toolCallId: "guide-2", content: SHOWN },
+  { id: "bot-4", role: "assistant", content: LOOKUPS_ANSWER },
+];
