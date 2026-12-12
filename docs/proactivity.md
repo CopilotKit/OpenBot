@@ -273,9 +273,10 @@ task carries on with it.
 
 ## Your morning brief
 
-On weekdays at 8:00 your time, your Chief of Staff takes its first look of the day. It rebuilds
-your Tasks list and posts one brief in its conversation, with a notification: its read of the
-day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
+On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes its first look of
+the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
+once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
+read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
 first step for you to review, such as a reply. Nothing is sent until you say so. Open the
 conversation later and the brief shows what has been done since.
 
@@ -292,7 +293,7 @@ itself after the next thing you do, with nothing to switch back on, and its next
 usual schedule.
 
 To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
-switch to turn it off or on, and the time it comes. Or ask any of your Bots:
+switch to turn it off or on, and the time it's set for. Or ask any of your Bots:
 
 - "Turn off my morning brief" or "brief me at 7:30 instead".
 - "What's on my Tasks list?" lists what needs you, what is being handled and what is done.
