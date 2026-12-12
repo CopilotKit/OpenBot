@@ -1,0 +1,467 @@
+/**
+ * The conversation each step of a run sends the model, and what a step keeps of its answer.
+ *
+ * The thread is read once per run from what the caller sent (`modelMessages`, history.ts). Each step
+ * then sends it rebuilt for the model it goes to:
+ *  - Room (context-room.ts): old tool results cleared from what the step sends, harder stages
+ *    (cut, then summarized) after a provider says too long, and the stage a thread's turn last needed
+ *    kept between its runs (`startingRoom`, `keepStage`). Only what is sent is cleared; the run's own
+ *    thread stays whole, for recall and for the snapshot it hands back.
+ *  - The progress reminder after a silent stretch (progress-reminder.ts).
+ *  - Each provider's own form: Gemini's thought signatures (thought-signatures.ts), Claude's prompt
+ *    cache marks on the instructions (prompt-cache.ts).
+ *  - A try after an answer that broke part way carries on from its words (`CONTINUE`, retry.ts).
+ *
+ * What a step keeps (`keptStep`): the provider's own content, for the rest of this run, so a tool
+ * step continues the way it began (Anthropic's signed thinking, the Responses API's reasoning items).
+ * The run hands its messages back as AG-UI carries them (`asAgui`).
+ *
+ * run.ts runs the steps; step-tools.ts says which tools each is bound with.
+ */
+import { randomUUID } from "node:crypto";
+import type { Message, RunAgentInput } from "@ag-ui/core";
+import {
+  AIMessage,
+  type AIMessageChunk,
+  type BaseMessage,
+  HumanMessage,
+  SystemMessage,
+  type ToolMessage,
+} from "@langchain/core/messages";
+import { ChatGoogle } from "@langchain/google";
+import {
+  type Overflow,
+  roomAfter,
+  UNDER_LIMIT_SHARE,
+} from "../../shared/context-overflow.ts";
+import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
+import { startingFor } from "../../shared/learned-window.ts";
+import {
+  CHARS_PER_TOKEN,
+  clearsOnServer,
+  conversationTokens,
+  earlierSaid,
+  estimateTokens,
+  harderTrigger,
+  LAST_STAGE,
+  needsEarlierMade,
+  nextStage,
+  roomFor,
+} from "./context-room.ts";
+import { MessageTooLongError, WindowTooSmallError } from "./errors.ts";
+import { forGemini } from "./history.ts";
+import { remindersFor, withReminders } from "./progress-reminder.ts";
+import { progressWords } from "./progress-updates.ts";
+import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
+import { CONTINUE } from "./retry.ts";
+import { type Carry, counted, type RunContext } from "./run-context.ts";
+import { signatureOf, signedSteps } from "./thought-signatures.ts";
+
+/**
+ * The stage each thread's turn last had to be cleared to, so a turn carried on in run after run
+ * (each step of a long task is a run of its own) starts there instead of being refused as too long
+ * first, every step. FOUND ON A 300-STEP TURN: every run began at stage 0, and the provider refused
+ * the first request of 293 of them. A new message from the person starts the thread at 0 again.
+ * Held for the most recent threads only; a thread forgotten starts at 0, as every run once did.
+ */
+const stages = new Map<string, RunContext["room"]>();
+const MOST_THREADS = 1_000;
+
+/**
+ * Where a run starts: the stage its thread's turn last needed, and the trigger that stage lowered
+ * (`harderTrigger`), never above the run's own.
+ */
+export function startingRoom(
+  input: RunAgentInput,
+  trigger: number,
+): RunContext["room"] {
+  const latest = input.messages?.at(-1);
+  if (!input.threadId || !latest || latest.role === "user")
+    return { stage: 0, trigger, accepted: 0 };
+  const kept = stages.get(input.threadId);
+  return kept
+    ? { ...kept, trigger: Math.min(kept.trigger, trigger) }
+    : { stage: 0, trigger, accepted: 0 };
+}
+
+export function keepStage(threadId: string, room: RunContext["room"]): void {
+  if (!threadId) return;
+  stages.delete(threadId);
+  if (room.stage > 0 || room.accepted > 0) stages.set(threadId, { ...room });
+  if (stages.size > MOST_THREADS) {
+    const oldest = stages.keys().next().value;
+    if (oldest !== undefined) stages.delete(oldest);
+  }
+}
+
+/** Whether a step said a line to the person: its words, Claude's progress updates included. */
+function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
+  const words = progressUpdates ? progressWords(message.content) : message.text;
+  return words.trim() !== "";
+}
+
+/**
+ * Read from the run's own thread, before anything is cleared for room: where a silent stretch ends,
+ * the model is reminded to say a line, and where its plan has gone stale, to tick it
+ * (progress-reminder.ts).
+ */
+export function reminderPlaces(
+  messages: readonly BaseMessage[],
+  run: RunContext,
+): Map<number, string> {
+  return run.reminder
+    ? remindersFor(messages as BaseMessage[], (message) =>
+        saidLine(message, run.progressUpdates),
+      )
+    : new Map<number, string>();
+}
+
+/*
+ * On a model whose window a refusal named, a request that its stage's clearing leaves past that
+ * window goes straight to a harder stage, summarized if need be, as Claude Code compacts at a
+ * window it knows, rather than refused first. FOUND IN THE END-TO-END RUN: each run of a long
+ * turn on a 62,000-token model was refused once before it was made to fit.
+ */
+export function fitKnownWindow(
+  messages: BaseMessage[],
+  run: RunContext,
+  toolChars: number,
+): void {
+  const knownWindow = startingFor(run.at, undefined).window;
+  if (
+    knownWindow !== undefined &&
+    run.room.stage < LAST_STAGE &&
+    !(run.room.stage === 0 && clearsOnServer(run.model)) &&
+    conversationTokens(
+      roomFor(messages, {
+        stage: run.room.stage,
+        clearsOnServer: false,
+        extraChars: toolChars,
+        trigger: run.room.trigger,
+      }),
+      toolChars,
+    ) > knownWindow
+  )
+    run.room.stage = nextStage(
+      messages,
+      run.room.stage,
+      run.room.trigger,
+      toolChars,
+      knownWindow,
+    );
+}
+
+/**
+ * What one try of a step sends: `room`, the conversation as cleared for room (what the provider's
+ * count of a refused request is read against), and `messages`, the whole request as the model is
+ * sent it.
+ */
+export async function stepMessages(
+  messages: BaseMessage[],
+  run: RunContext,
+  step: { places: Map<number, string>; toolChars: number; carry: Carry },
+): Promise<{ room: BaseMessage[]; messages: BaseMessage[] }> {
+  const { places, toolChars, carry } = step;
+  // A hard stage gives up what was said before the person's latest message for its summary, made
+  // by the run's own model once and then the same words on every later step (context-summary.ts).
+  const summary = needsEarlierMade(messages, {
+    stage: run.room.stage,
+    trigger: run.room.trigger,
+    extraChars: toolChars,
+  })
+    ? await summaryFor(messages, run)
+    : undefined;
+  // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
+  // the snapshot it hands back.
+  const room = roomFor(messages, {
+    stage: run.room.stage,
+    clearsOnServer: clearsOnServer(run.model),
+    extraChars: toolChars,
+    trigger: run.room.trigger,
+    ...(summary ? { summary } : {}),
+  });
+  const sent = run.reminder ? withReminders(room, places, run.reminder) : room;
+  // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
+  // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
+  const shaped =
+    run.model instanceof ChatGoogle
+      ? signedSteps(forGemini(sent), run.model.model)
+      : cachesPrompt(run.model)
+        ? withCachedInstructions(sent)
+        : sent;
+  // A try after an answer that broke part way carries on from its words (`CONTINUE`).
+  const asked = carry.said.trim()
+    ? [
+        ...shaped,
+        new AIMessage({ content: carry.said }),
+        new HumanMessage({ content: CONTINUE }),
+      ]
+    : shaped;
+  return { room, messages: asked };
+}
+
+/**
+ * The provider took this request: its window is at least this big. Not on Anthropic's own
+ * clearing, whose request goes whole and is cleared on Anthropic's side.
+ */
+export function tookRequest(
+  run: RunContext,
+  room: BaseMessage[],
+  toolChars: number,
+): void {
+  if (!(run.room.stage === 0 && clearsOnServer(run.model)))
+    run.room.accepted = Math.max(
+      run.room.accepted,
+      conversationTokens(room, toolChars),
+    );
+}
+
+/**
+ * After a provider said a request was too long and a smaller answer budget can't help: the run says
+ * so now where no room made can fit it (`WindowTooSmallError`) or where everything earlier is already
+ * cleared and summarized (`MessageTooLongError`); otherwise it clears harder from here on.
+ */
+export function clearHarder(
+  messages: BaseMessage[],
+  run: RunContext,
+  room: BaseMessage[],
+  toolChars: number,
+  found: { words: string; overflow: Overflow },
+): void {
+  const { words, overflow } = found;
+  // What every request carries, as the provider counted it against our count: past the limit,
+  // no room made can fit it, and the run says so now instead of clearing harder three times.
+  const sentCount = conversationTokens(room, toolChars);
+  // Our count of the whole request, to read the provider's against; not where Anthropic
+  // cleared the request on its side before it counted.
+  const clearedThere = run.room.stage === 0 && clearsOnServer(run.model);
+  const after = roomAfter(
+    overflow,
+    sentCount,
+    toolChars / CHARS_PER_TOKEN,
+    clearedThere ? undefined : estimateTokens(room, toolChars),
+  );
+  if (after && !after.fits) {
+    run.log.warn(
+      JSON.stringify({
+        type: "context-cannot-fit",
+        limit: after.window,
+        fixed: after.fixed,
+        perMinute: overflow.perMinute === true,
+      }),
+    );
+    throw new WindowTooSmallError(words);
+  }
+  // Everything earlier is already cleared and summarized: what is too long is the latest message.
+  if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
+  // Past the largest request taken (or a quarter of this one), held from here on
+  // (context-room.ts); with the provider's numbers, under the room they leave, but never below
+  // a request this turn has already had taken.
+  const harder = harderTrigger(run.room.trigger, sentCount, run.room.accepted);
+  run.room.trigger =
+    after?.conversation !== undefined
+      ? Math.min(
+          run.room.trigger,
+          Math.max(
+            Math.floor(after.conversation),
+            run.room.accepted > 0 ? harder : 0,
+          ),
+        )
+      : harder;
+  // Straight to summarizing where clearing old tool results can't make it fit.
+  run.room.stage = nextStage(
+    messages,
+    run.room.stage,
+    run.room.trigger,
+    toolChars,
+    after?.conversation !== undefined
+      ? after.conversation / UNDER_LIMIT_SHARE
+      : undefined,
+  );
+  run.log.warn(
+    JSON.stringify({
+      type: "context-cleared-harder",
+      stage: run.room.stage,
+      trigger: run.room.trigger,
+      ...(after ? { limit: after.window } : {}),
+    }),
+  );
+}
+
+/**
+ * The summary of what was said before the person's latest message, made by the run's own model, or
+ * undefined where it couldn't be made: the stage then cuts each earlier message to its start, as
+ * before. Its usage is the run's, like any of its calls.
+ */
+async function summaryFor(
+  messages: readonly BaseMessage[],
+  run: RunContext,
+): Promise<string | undefined> {
+  const transcript = transcriptOf(earlierSaid(messages));
+  if (!transcript.trim()) return undefined;
+  try {
+    return await cachedSummary(
+      transcript,
+      async (instructions, text) => {
+        // Streamed, as every step is: the way every provider and OpenBot's gateway answer this engine.
+        let reply: AIMessageChunk | undefined;
+        for await (const chunk of await run.model.stream(
+          [
+            new SystemMessage({ content: instructions }),
+            new HumanMessage({ content: text }),
+          ],
+          { signal: run.signal },
+        ))
+          reply = reply ? reply.concat(chunk) : chunk;
+        if (!reply) return "";
+        counted(run, reply);
+        const content = reply.content as unknown;
+        return typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content
+                .map((part) =>
+                  part && typeof part === "object" && "text" in part
+                    ? String((part as { text?: unknown }).text ?? "")
+                    : "",
+                )
+                .join("")
+            : "";
+      },
+      // The summarizer is sent its instructions and the earlier part alone: the model's window is
+      // its room, where a refusal or the server said it.
+      startingFor(run.at, undefined).window ??
+        Math.max(run.room.trigger, 25_000),
+    );
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    const link = error as { name?: unknown };
+    run.log.warn(
+      JSON.stringify({
+        type: "context-summary-failed",
+        error: typeof link?.name === "string" ? link.name : typeof error,
+      }),
+    );
+    return undefined;
+  }
+}
+
+/** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
+const LEADING = new Set(["thinking", "redacted_thinking", "reasoning"]);
+
+/**
+ * A step's content, carried on from a try that broke after saying `before` (`retry.ts`): the words
+ * said first, then what the try that answered said. Thinking stays first, where Anthropic asks for
+ * it, and nothing else of the answer moves.
+ */
+function carriedOn(
+  before: string,
+  content: AIMessageChunk["content"],
+): AIMessageChunk["content"] {
+  if (!before) return content;
+  if (typeof content === "string") return `${before}${content}`;
+  const at = content.findIndex(
+    (block) => !LEADING.has(String((block as { type?: unknown }).type)),
+  );
+  const split = at < 0 ? content.length : at;
+  return [
+    ...content.slice(0, split),
+    { type: "text", text: before },
+    ...content.slice(split),
+  ] as AIMessageChunk["content"];
+}
+
+/** A step's content without the `tool_use` blocks of calls left out for having no name. */
+function withoutNamelessBlocks(
+  content: AIMessageChunk["content"],
+  nameless: ReadonlySet<string>,
+): AIMessageChunk["content"] {
+  if (!Array.isArray(content)) return content;
+  const kept = content.filter((block) => {
+    const part = block as { type?: unknown; id?: unknown; name?: unknown };
+    if (part.type !== "tool_use") return true;
+    if (typeof part.id === "string" && nameless.has(part.id)) return false;
+    return typeof part.name === "string" && part.name.trim().length > 0;
+  });
+  return kept.length === content.length ? content : kept;
+}
+
+/**
+ * The step as the run's thread keeps it, once its answer is whole. The provider's own content is
+ * kept for the rest of this run (Anthropic's thinking and tool_use blocks, progress updates among
+ * them, signed and unchanged; the Responses API's reasoning items), so a tool step continues the way
+ * it began. All but a nameless call's own block, which the provider would refuse on the next step
+ * of this run.
+ */
+export function keptStep(
+  whole: AIMessageChunk,
+  step: {
+    messageId: string;
+    /** What earlier tries of the step said (`retry.ts`). */
+    before: string;
+    calls: NonNullable<AIMessage["tool_calls"]>;
+    nameless: ReadonlySet<string>;
+  },
+): AIMessage {
+  return new AIMessage({
+    id: step.messageId,
+    content: carriedOn(
+      step.before,
+      withoutNamelessBlocks(whole.content, step.nameless),
+    ) as never,
+    tool_calls: step.calls,
+    additional_kwargs: whole.additional_kwargs,
+    response_metadata: whole.response_metadata,
+    ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
+  });
+}
+
+/**
+ * A message the graph added, as AG-UI carries it, for the snapshot a run ends with after a try that
+ * broke mid-call (`brokeMidCall`): its words as they streamed, Claude's progress updates included
+ * where the run asked for them, so the snapshot keeps the lines the person saw.
+ */
+export function asAgui(
+  message: BaseMessage,
+  progressUpdates: boolean,
+): Message | undefined {
+  const type = message.getType();
+  if (type === "ai") {
+    const ai = message as AIMessage;
+    const calls = ai.tool_calls ?? [];
+    return {
+      id: ai.id ?? randomUUID(),
+      role: "assistant",
+      content: progressUpdates ? progressWords(ai.content) : ai.text,
+      ...(calls.length
+        ? {
+            toolCalls: calls.map((call) => {
+              const sealed = signatureOf(call);
+              return {
+                id: call.id ?? "",
+                type: "function" as const,
+                function: {
+                  name: call.name,
+                  arguments: JSON.stringify(call.args ?? {}),
+                },
+                ...(sealed ? { encryptedValue: sealed } : {}),
+              };
+            }),
+          }
+        : {}),
+    } as Message;
+  }
+  if (type === "tool") {
+    const tool = message as ToolMessage;
+    return {
+      id: tool.id ?? randomUUID(),
+      role: "tool",
+      toolCallId: tool.tool_call_id,
+      content:
+        typeof tool.content === "string"
+          ? tool.content
+          : JSON.stringify(tool.content),
+    } as Message;
+  }
+  return undefined;
+}
