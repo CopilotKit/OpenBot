@@ -31,6 +31,7 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
+import { prefetched } from "./ci-tick";
 import {
   belowReserve,
   fetchWithRetry,
@@ -447,6 +448,7 @@ export type FinishedRun = {
   html_url: string;
   check_suite_id: number;
   event: string;
+  run_attempt?: number;
   head_repository?: { full_name: string } | null;
 };
 
@@ -466,6 +468,17 @@ export async function notesOf(
     name: string;
     output: { annotations_count: number };
   };
+  // A sweep's tick read every test job's notes up front, in a GraphQL query of many runs
+  // (scripts/ci-tick.ts): no request here.
+  const held = prefetched(run.id, run.run_attempt)?.checks;
+  if (held) {
+    const observations: Observation[] = [];
+    for (const check of held.filter((c) => jobs.test(c.name)))
+      for (const annotation of check.annotations)
+        if (annotation.title === NOTE_TITLE)
+          observations.push(...parseNote(annotation.message));
+    return observations;
+  }
   const checks: Check[] = [];
   for (let page = 1; page <= 2; page++) {
     const listed = await github.call<{
