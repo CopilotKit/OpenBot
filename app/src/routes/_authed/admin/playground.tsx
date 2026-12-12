@@ -16,11 +16,9 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { statusFill } from "@/components/ui/status-tint";
 import { Textarea } from "@/components/ui/textarea";
-import { sameValue } from "@/lib/changed-fields";
 import {
   deletePlaygroundComponentMutationOptions,
   type PlaygroundDraftInput,
-  playgroundName,
   publishPlaygroundMutationOptions,
   savePlaygroundDraftMutationOptions,
 } from "@/lib/components/mutations";
@@ -125,48 +123,12 @@ export function validatePlaygroundDraft(draft: Draft): PlaygroundValidation {
   };
 }
 
-/** A saved component as the editor holds it: its JSON as text, as somebody types it. */
-function draftOf(component: PlaygroundRecord): Draft {
-  return {
-    slug: component.name.replace(/^custom_/, ""),
-    title: component.title,
-    description: component.draftDescription,
-    html: component.draftHtml,
-    css: component.draftCss,
-    jsFunctions: component.draftJsFunctions,
-    argumentSchema: JSON.stringify(component.draftArgumentSchema, null, 2),
-    sampleArguments: JSON.stringify(component.sampleArguments, null, 2),
-  };
-}
-
 function PlaygroundPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const saved = useQuery(playgroundListQueryOptions());
   const components = saved.data;
   const [draft, setDraft] = useState<Draft>(STARTER);
-  /*
-   * The saved component the editor holds, as it was opened or last saved: what a save is compared
-   * with, so it sends only what changed (`playgroundChange`), and never writes back a title or source
-   * another tab or admin saved since. Null for a component not saved yet.
-   */
-  const [opened, setOpened] = useState<Draft | null>(null);
-  // The component as the list reads it now. What the admin left alone follows a newer save (use-draft.ts).
-  const stored = opened
-    ? components?.find(
-        (component) => component.name === playgroundName(opened.slug),
-      )
-    : undefined;
-  if (opened && stored) {
-    const live = draftOf(stored);
-    if (!sameValue(live, opened)) {
-      const followed = { ...draft };
-      for (const field of Object.keys(live) as (keyof Draft)[])
-        if (draft[field] === opened[field]) followed[field] = live[field];
-      setOpened(live);
-      setDraft(followed);
-    }
-  }
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -212,27 +174,12 @@ function PlaygroundPage() {
     return current.input;
   };
 
-  /*
-   * What a save sends with the draft: the component as the editor opened it, parsed, while it is
-   * still saved. One deleted since is made again whole.
-   */
-  const toSave = (payload: PlaygroundDraftInput) => {
-    const base = opened && stored ? validatePlaygroundDraft(opened) : null;
-    return { input: payload, opened: base?.ok ? base.input : null };
-  };
-
   const save = () => {
     setError(null);
     setNotice(null);
     const payload = input();
     if (!payload) return;
-    const sent = draft;
-    saveDraft.mutate(toSave(payload), {
-      onSuccess: () => {
-        setNotice("Draft saved.");
-        setOpened(sent);
-      },
-    });
+    saveDraft.mutate(payload, { onSuccess: () => setNotice("Draft saved.") });
   };
 
   const publish = () => {
@@ -240,20 +187,20 @@ function PlaygroundPage() {
     setNotice(null);
     const payload = input();
     if (!payload) return;
-    const sent = draft;
-    publishDraft.mutate(toSave(payload), {
-      onSuccess: () => {
-        setNotice("Published.");
-        setOpened(sent);
-      },
-    });
+    publishDraft.mutate(payload, { onSuccess: () => setNotice("Published.") });
   };
 
-  const load = (component: PlaygroundRecord) => {
-    const loaded = draftOf(component);
-    setOpened(loaded);
-    setDraft(loaded);
-  };
+  const load = (component: PlaygroundRecord) =>
+    setDraft({
+      slug: component.name.replace(/^custom_/, ""),
+      title: component.title,
+      description: component.draftDescription,
+      html: component.draftHtml,
+      css: component.draftCss,
+      jsFunctions: component.draftJsFunctions,
+      argumentSchema: JSON.stringify(component.draftArgumentSchema, null, 2),
+      sampleArguments: JSON.stringify(component.sampleArguments, null, 2),
+    });
 
   return (
     /*
