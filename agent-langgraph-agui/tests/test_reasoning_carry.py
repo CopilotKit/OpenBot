@@ -28,6 +28,7 @@ from reasoning_contract import (  # noqa: I001
     WEATHER,
     _fresh_clients,
     _turn,
+    number_reasoning,
     sent_back,
     check_reasoning_carry,
     fake_reasoning_provider,
@@ -221,6 +222,8 @@ def test_openais_reasoning_goes_back_when_the_thread_moves_to_another_gpt_model(
         model="gpt-6.2-astra",
     )
     assert request["body"]["model"] == "gpt-6.2-astra"
+    # aimock issues the encrypted reasoning itself: numbered in the order this request sends it back.
+    number_reasoning([request])
     assert sent_back(request) == ["enc-1", "enc-2", "enc-3"], sent_back(request)
 
 
