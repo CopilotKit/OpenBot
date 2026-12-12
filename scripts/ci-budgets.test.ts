@@ -93,6 +93,71 @@ describe("a job's matrix legs", () => {
   });
 });
 
+/**
+ * The most legs each matrix known only once a run starts can have on a pull request, read from the
+ * list in the tree it is filled from. On 12 Dec 2026 the cap on component dockerfiles was 15 while
+ * .github/published-images.json had listed 16 images since #2326, so every pull request that built
+ * the images started one job more than its files allow (run 48940868883: 67 against 66), and the CI
+ * sweep failed main.
+ */
+const MOST_LEGS: Record<string, () => number> = {
+  // ci.yml's component list hands the matrix .github/published-images.json, whole.
+  "ci.yml/component-dockerfiles": () =>
+    (
+      JSON.parse(
+        readFileSync(join(ROOT, ".github/published-images.json"), "utf8"),
+      ) as unknown[]
+    ).length,
+  // The harnesses the lock names (shared/model-lock.json's engines), at most.
+  "model-lock.yml/check": () =>
+    Object.keys(
+      (
+        JSON.parse(
+          readFileSync(join(ROOT, "shared/model-lock.json"), "utf8"),
+        ) as {
+          engines: Record<string, unknown>;
+        }
+      ).engines,
+    ).length,
+  // The most platforms any caller hands desktop-build.yml.
+  "desktop-build.yml/app": () =>
+    Math.max(
+      ...files.flatMap((file) =>
+        [
+          ...readFileSync(join(WORKFLOWS, file), "utf8").matchAll(
+            /^\s*platforms: '(\[.*\])'$/gm,
+          ),
+        ].map((m) => (JSON.parse(m[1] as string) as unknown[]).length),
+      ),
+    ),
+  // A pull request's run upgrades from the previous release only (`'["previous"]'`).
+  "desktop-upgrade.yml/upgrade": () =>
+    /github\.event_name == 'pull_request' && '\["previous"\]'/.test(
+      readFileSync(join(WORKFLOWS, "desktop-upgrade.yml"), "utf8"),
+    )
+      ? 1
+      : Number.POSITIVE_INFINITY,
+};
+
+describe("a matrix known only once the run starts is capped at no fewer legs than its list has", () => {
+  const caps = readBudgets(ROOT).limits["matrix legs"] as Record<
+    string,
+    number
+  >;
+  test("every cap names the list it is read from here", () => {
+    expect(Object.keys(caps).filter((where) => !(where in MOST_LEGS))).toEqual(
+      [],
+    );
+  });
+  for (const [where, most] of Object.entries(MOST_LEGS))
+    test(where, () => {
+      expect({ where, cap: caps[where] ?? 0 }).toEqual({
+        where,
+        cap: Math.max(caps[where] ?? 0, most()),
+      });
+    });
+});
+
 describe("every job has a time limit", () => {
   for (const file of files) {
     test(file, () => {
