@@ -31,15 +31,24 @@ function isPackageBot(agent: AgentProfile, packageBotId: string): boolean {
   return agent.packageBotId === packageBotId;
 }
 
-/** The Bot on the roster the person talked to most recently (`lastConversationAt`), if any. */
+/**
+ * The Bot on the roster the person talked to most recently themselves, if any: the server's
+ * `lastTalkedToAt`, never what OpenBot did on their behalf. A server older than the field sends none
+ * of it, and then the roster's `lastConversationAt` is all there is, as before.
+ *
+ * FOUND BY THE NIGHTLY JOURNEY (12 Dec 2026): `lastConversationAt` counts any message and any
+ * conversation's start, so a Chief of Staff's conversation made by its pass, a brief, a check-in or a
+ * routine's run took the person's next conversation, and home's starter tasks, from the Bot they talk
+ * to. Claude, Gemini and Cursor start a new chat on the person's own last choice.
+ */
 function lastTalkedTo(
   agents: readonly AgentProfile[],
 ): AgentProfile | undefined {
+  const served = agents.some((agent) => agent.lastTalkedToAt !== undefined);
   let latest: { agent: AgentProfile; at: number } | undefined;
   for (const agent of agents) {
-    const at = agent.lastConversationAt
-      ? Date.parse(agent.lastConversationAt)
-      : Number.NaN;
+    const time = served ? agent.lastTalkedToAt : agent.lastConversationAt;
+    const at = time ? Date.parse(time) : Number.NaN;
     if (Number.isNaN(at)) continue;
     if (!latest || at > latest.at) latest = { agent, at };
   }

@@ -1,10 +1,19 @@
-import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
+import {
+  ALREADY_WAITING,
+  doneByPerson,
+  NOT_DONE,
+  notCarriedOutReason,
+  OUTCOME_UNKNOWN,
+  outcomeForPerson,
+} from "@openbot/shared/approval-outcomes";
 import type { ReactNode } from "react";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
   asText,
+  flaggedFailure,
   refusalOf,
   toolResultFailed,
+  untrustedContentOf,
   withoutOutcomeLine,
   withoutUntrustedEnvelope,
 } from "@/lib/plugins/tool-result";
@@ -26,8 +35,24 @@ import type { SettingsChange } from "./settings-change-card";
 /** How the model names a settings tool: the app's key, then the tool's own name. */
 export const SETTINGS_TOOL_PREFIX = "mcp__openbot-settings__";
 
-/** Where a call is: under way, answered, refused (by a rule or a person), or broken. */
-export type SettingsToolCallState = "running" | "done" | "refused" | "failed";
+/**
+ * Where a call is: under way, answered, refused (by a rule or a person), broken, or stopped before it
+ * ran without anybody refusing it (withdrawn while it waited, never run, or cut off with its outcome
+ * unknown). A call waiting on the person is drawn by its approval card, not by these
+ * (`ProposedChange`).
+ *
+ * STOPPED IS ITS OWN STATE, AS THE LEADERS KEEP IT. FOUND IN THE V4 END-TO-END RUN: a rename the
+ * person's settings withdrew while it waited read "Didn't work. Ask your Bot to try again.", which is
+ * neither what happened nor why. The AI SDK keeps a denied call (`output-denied`) apart from a failed
+ * one (`output-error`), and Claude Code says "Interrupted", not "rejected", for a call stopped
+ * before it finished.
+ */
+export type SettingsToolCallState =
+  | "running"
+  | "done"
+  | "refused"
+  | "failed"
+  | "stopped";
 
 /** What every settings card is handed. */
 export type SettingsToolCardProps<
@@ -105,11 +130,119 @@ export function settingsArgs(
   }
 }
 
+/** What a failure says when nothing said why. */
+export const FAILED_WITHOUT_REASON =
+  "This didn't work. Ask your Bot to try again.";
+
+/** The longest reason a card draws whole; a longer one is cut at a word and marked. */
+const REASON_CHARS = 300;
+
+/** A reason as a card draws it: one paragraph, never a wall. */
+function said(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  if (one.length <= REASON_CHARS) return one;
+  const cut = one.slice(0, REASON_CHARS);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : REASON_CHARS)}…`;
+}
+
+/** The first sentence of a text: a full stop followed by a space ends it. */
+function firstSentence(text: string): string {
+  const end = text.search(/[.!?](\s|$)/);
+  return end === -1 ? text : text.slice(0, end + 1);
+}
+
 /**
- * A call's result as a card reads it: the state, the output and the reason.
+ * What went wrong, out of a failure the server wrote for the model, or undefined when it says
+ * nothing a person can use.
  *
- * The result is what the server wrote for the model: a refusal behind its marker, a failure in its
- * own words, or the tool's JSON inside the untrusted-content envelope with a line in front of it.
+ * FOUND IN THE V4 END-TO-END RUN: Learning answered "No Learning container is assigned." and the
+ * card said only "Didn't work", twice; the Bot told the person the real reason in its reply. The
+ * server sends the reason (the app's own words inside the untrusted-content envelope, or after "That
+ * tool could not be called:"); the card dropped it. The AI SDK draws a failed call's `errorText` on
+ * the card, in an alert; so does every card here.
+ */
+function failureReason(answer: string): string | undefined {
+  const reason = rawFailureReason(answer);
+  return reason && readable(reason) ? reason : undefined;
+}
+
+/**
+ * Whether a failure's words are for a person, not for a developer. The AI SDK warns that a tool's
+ * error text "can contain details from your server" and redacts it to a fixed line where it does; so
+ * does a card here, where the words are a protocol's or a program's (`MCP error -32602: Output
+ * validation error: …`, `TypeError: …`, a stack, JSON, an identifier): the fixed line stands.
+ */
+function readable(reason: string): boolean {
+  // What the server tells the Bot about a failure is for the Bot, never the person's reason.
+  if (
+    /\bvendor reported an error\b|\buntrusted data\b|^CRITICAL:/i.test(reason)
+  )
+    return false;
+  return !(
+    /\bMCP error\b|-32\d{3}\b|\bvalidation error\b|\b[A-Z][a-z]+Error\b|\bat \S+ \(|[{}[\]<>]|\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z][A-Za-z]*\b/.test(
+      reason,
+    ) || !/^[A-Z"'“]/.test(reason)
+  );
+}
+
+function rawFailureReason(answer: string): string | undefined {
+  const app = untrustedContentOf(answer)?.trim();
+  if (app) {
+    // A vendor's JSON error: its message, where it has one.
+    if (app.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(app) as Record<string, unknown>;
+        const nested =
+          parsed.error && typeof parsed.error === "object"
+            ? (parsed.error as Record<string, unknown>).message
+            : undefined;
+        const message = [parsed.message, nested, parsed.error].find(
+          (one): one is string => typeof one === "string" && one.trim() !== "",
+        );
+        return message ? said(message) : undefined;
+      } catch {
+        // Not JSON after all: the app's words as they came.
+      }
+    }
+    return said(app);
+  }
+  // `That tool could not be called: <what went wrong>. <what the Bot should try>`: only the first.
+  const called = /^That tool could not be called: ([\s\S]+)$/.exec(answer);
+  if (called?.[1]) return said(firstSentence(called[1].trim()));
+  return undefined;
+}
+
+/**
+ * Whether the server's words say the call stopped before it ran, with nobody refusing it: withdrawn
+ * while it waited, not run, not done on the check just before it ran, already waiting, or cut off
+ * with its outcome unknown. Every such sentence is one of `shared/approval-outcomes.ts`'s.
+ */
+function stoppedBeforeRunning(answer: string): boolean {
+  const text = answer.trim();
+  return (
+    text === NOT_DONE ||
+    text === ALREADY_WAITING ||
+    text === OUTCOME_UNKNOWN ||
+    text.startsWith("Not run:") ||
+    text.startsWith("Not done:") ||
+    text.startsWith("Outcome unknown:")
+  );
+}
+
+/**
+ * A call's result as a card reads it: the state, the output and the reason, in the person's words.
+ *
+ * THE ONE PLACE EVERY SETTINGS CARD'S STATE IS DECIDED, from what the server wrote for the model:
+ *
+ * - refused: the refusal marker and its reason, or the person's own "no";
+ * - done: the tool's JSON inside the untrusted-content envelope, or the person did it themselves;
+ * - failed: a failure, with the app's own reason where it gave one (`failureReason`);
+ * - stopped: one of the approval service's sentences for a step that never ran;
+ * - running: no result yet.
+ *
+ * A sentence it doesn't recognise is the approval service answering an approved step with a refusal
+ * in the person's words (`ApprovalRefusedError`, which carries no marker): drawn as refused, with
+ * those words.
  */
 export function settingsResult(result: string | undefined): {
   state: SettingsToolCallState;
@@ -117,7 +250,10 @@ export function settingsResult(result: string | undefined): {
   reason?: string;
 } {
   if (result === undefined) return { state: "running", output: null };
-  const answer = asText(result);
+  const text = asText(result);
+  // The Claude Agent SDK harness wraps a failed result as `{"error": true, "content": "..."}`.
+  const flagged = flaggedFailure(text);
+  const answer = (flagged ?? text).replace(/^Error: /, "");
   const refused = refusalOf(answer);
   // In the person's words: the sentence a Bot is told when they said no is written for the model.
   if (refused !== undefined)
@@ -126,23 +262,66 @@ export function settingsResult(result: string | undefined): {
       output: null,
       reason: outcomeForPerson(refused),
     };
-  if (toolResultFailed(result))
+  if (doneByPerson(answer))
+    return {
+      state: "done",
+      output: null,
+      reason: outcomeForPerson(answer),
+    };
+  // An approved step that broke as it ran: a failure, with what broke it.
+  const broke = notCarriedOutReason(answer);
+  if (broke !== undefined)
     return {
       state: "failed",
       output: null,
-      reason: "This didn't work. Ask your Bot to try again.",
+      reason:
+        failureReason(broke) ??
+        (broke && readable(said(broke)) ? said(broke) : FAILED_WITHOUT_REASON),
     };
-  const inner = withoutUntrustedEnvelope(withoutOutcomeLine(answer)).trim();
+  if (stoppedBeforeRunning(answer))
+    return {
+      state: "stopped",
+      output: null,
+      reason: outcomeForPerson(answer.trim()),
+    };
+  if (flagged !== undefined || toolResultFailed(answer))
+    return {
+      state: "failed",
+      output: null,
+      reason: failureReason(answer) ?? FAILED_WITHOUT_REASON,
+    };
+  const inner = withoutUntrustedEnvelope(withoutOutcomeLine(text)).trim();
   try {
     const parsed: unknown = JSON.parse(inner);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
       return { state: "done", output: parsed as Record<string, unknown> };
   } catch {
-    // Not the tool's JSON: drawn as a failure below.
+    // Not the tool's JSON: read below.
   }
-  return {
-    state: "failed",
-    output: null,
-    reason: "This didn't work. Ask your Bot to try again.",
-  };
+  // A sentence, not JSON, and none of the server's own: a refusal the approval service relayed.
+  const plain = said(answer);
+  if (plain && readable(plain))
+    return { state: "refused", output: null, reason: plain };
+  return { state: "failed", output: null, reason: FAILED_WITHOUT_REASON };
+}
+
+/**
+ * A name a person reads, out of what a Bot called a tool with, or undefined when it is an id.
+ *
+ * A Bot may name a thing by its name ("Market Researcher") or by its id ("bag_27803cb7…"), and a card
+ * titled from the call before it has an answer drew whichever it was given. An id is never drawn: the
+ * card falls back to words for what the call does. An id is one word with an underscore in it after
+ * a lowercase prefix (`bag_…`, `bot_…`, `user_…`), or a UUID.
+ */
+export function spokenName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const name = value.trim();
+  if (!name) return undefined;
+  // A prefixed id ("bag_27803…", "user_ab12"), not an address that happens to hold an underscore.
+  if (/^[a-z][a-z0-9]*_[^\s@]+$/.test(name)) return undefined;
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name)
+  )
+    return undefined;
+  return name;
 }

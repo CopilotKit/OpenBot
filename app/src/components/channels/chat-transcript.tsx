@@ -71,8 +71,10 @@ import {
   IconDownload,
   IconHandStop,
   IconPhoto,
+  IconPlayerStop,
   IconPlug,
   IconRadar,
+  IconShieldExclamation,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -160,6 +162,7 @@ import {
   retryingAnnouncement,
   useRetryingLine,
 } from "@/lib/copilot/reconnecting";
+import type { TurnEnding } from "@/lib/copilot/stopped-turn";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -363,6 +366,11 @@ type ChatTranscriptProps = {
    */
   older?: OlderMessages;
   /**
+   * What's new couldn't be read, after every try at it: said over the bottom of the view, with Try
+   * again. Absent, nothing is said.
+   */
+  newer?: NewerMessages;
+  /**
    * Why the last turn ended without an answer, if it did.
    *
    * A sentence rather than a flag, because the reasons are not interchangeable: a Bot that refused,
@@ -468,6 +476,38 @@ function OlderMessagesRow({ older }: { older: OlderMessages }) {
           // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
           <span className="tool-line-running">Loading earlier messages…</span>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** A read of what's new in the conversation that failed every time it was tried. */
+export type NewerMessages = {
+  /** Read what's new again. */
+  retry: () => void;
+};
+
+/**
+ * What's new couldn't be read: a reply sent from another tab or by a routine, which only that read
+ * brings in. Said in its own words (nothing earlier is missing), and only once the reads tried again
+ * by themselves have failed too (`pull` in channel-chat.tsx), with Try again as the last resort.
+ *
+ * OVER THE BOTTOM OF THE VIEW, AS THE OLDER-PAGE LINE IS OVER ITS TOP, AND FOR THE SAME REASON: it
+ * takes no room, so no row moves. Drawn over the composer's column, it took 27 px off the view and
+ * moved what the person was reading. Above the button that goes to the newest message.
+ */
+function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex justify-center"
+      data-newer-messages="failed"
+      role="status"
+    >
+      <div className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-muted-foreground text-sm shadow-xs">
+        <span>Couldn’t load new messages.</span>
+        <Button onClick={newer.retry} size="xs" variant="ghost">
+          Try again
+        </Button>
       </div>
     </div>
   );
@@ -740,6 +780,15 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * WHAT KIND OF ENDING IT WAS, said the same way for every Bot: the run failed, the model declined
+   * to answer, or the run was stopped. A refusal reads as the model declining, never as a fault in
+   * OpenBot; a stop is no failure at all, so it is said quietly, as a status, with no warning.
+   */
+  const ending: "failed" | "declined" | "stopped" | "held" = held
+    ? "held"
+    : ((reason as TurnEnding).ending ?? "failed");
+  const quiet = ending === "held" || ending === "stopped";
+  /*
    * A card under the row that says the row's own sentence, with its way on, takes the row's place
    * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
    */
@@ -772,15 +821,22 @@ function Stopped({
    */
   const row = (
     <Item
+      aria-label="How the turn ended"
       className="w-full bg-card"
+      data-ending={ending}
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
+      role="group"
       size="sm"
       variant="outline"
     >
       <ItemMedia variant="icon">
-        {held ? (
+        {ending === "held" ? (
           <IconClock className="text-muted-foreground" />
+        ) : ending === "stopped" ? (
+          <IconPlayerStop className="text-muted-foreground" />
+        ) : ending === "declined" ? (
+          <IconShieldExclamation className="text-muted-foreground" />
         ) : (
           <IconAlertTriangle className="text-destructive" />
         )}
@@ -788,7 +844,7 @@ function Stopped({
       <ItemContent className="min-w-0">
         <ItemDescription
           className="line-clamp-none text-foreground text-sm"
-          role="alert"
+          role={quiet ? "status" : "alert"}
         >
           {failureSaid(reason)}
         </ItemDescription>
@@ -1157,15 +1213,37 @@ const UNDER_BUTTON_FADE = {
     "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
 } as CSSProperties;
 
+/*
+ * AT THE END, AND FOLLOWING IT, THE BROWSER'S OWN SCROLL ANCHORING IS OFF. Anchoring keeps the row at
+ * the top of the view where it is when what is above it moves, which is right for a reader holding a
+ * place and wrong for one at the newest message. WebKit has anchoring now (Safari 27, and the WebKit
+ * Playwright drives), and on the real product it moved a long conversation that had just opened at
+ * its end 2 to 6 px back up in half the openings, a frame at a time, with no row changing size (the
+ * newest rows were still rising 6 px into place, `history-arrive`) and so nothing to send the scroller
+ * back to the end. With anchoring off there, every opening stayed at the end. Following the end is the
+ * scroller's job, so the browser stays out of it there; anywhere else anchoring stays on and helps
+ * hold the reader's place.
+ */
+const AT_THE_END: CSSProperties = { overflowAnchor: "none" };
+
 function TranscriptViewport({
   style,
   ...props
-}: ComponentProps<typeof MessageScrollerViewport>) {
+}: ComponentProps<typeof MessageScrollerViewport> & {
+  "data-following"?: boolean;
+}) {
   const more = useMessageScrollerScrollable().end;
+  const atTheEnd = props["data-following"] === true && !more;
   return (
     <MessageScrollerViewport
       {...props}
-      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+      style={
+        more
+          ? { ...style, ...UNDER_BUTTON_FADE }
+          : atTheEnd
+            ? { ...style, ...AT_THE_END }
+            : style
+      }
     />
   );
 }
@@ -3515,6 +3593,7 @@ export function ChatTranscript({
   readOnly = false,
   kept = false,
   older,
+  newer,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -3562,9 +3641,18 @@ export function ChatTranscript({
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
+  /*
+   * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
+   * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
+   * as it stood when the person pressed Stop (ChatGPT and Claude keep a stopped reply as it was).
+   * Found in Chromium CI: the stopped command's own "interrupted" line went into the fold once the
+   * stop was said.
+   */
+  const unanswered =
+    Boolean(stopped) && (stopped as TurnEnding).ending !== "stopped";
   const folds = taskThread
     ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+    : foldTurnWork(items, busy || unanswered, waiting, "conversation");
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -4699,6 +4787,8 @@ export function ChatTranscript({
                 {older && (older.reading || older.failed) ? (
                   <OlderMessagesRow older={older} />
                 ) : null}
+                {/* What's new couldn't be read: over the bottom of the view, taking no room. */}
+                {newer ? <NewerMessagesRow newer={newer} /> : null}
                 <FollowScroll request={follow.request} />
                 {/* After the scroller's own landing at the end, in the same commit: before any paint. */}
                 <OpenOn

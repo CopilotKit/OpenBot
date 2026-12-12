@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useDesktopDownloads } from "@/lib/desktop/downloads";
+import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
 import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
@@ -131,6 +132,8 @@ function RootComponent() {
   useDesktopOpenRequests();
   // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
   useDesktopDownloads();
+  // And that a link it couldn't open didn't open. See `lib/desktop/link-not-opened.ts`.
+  useDesktopLinkNotOpened();
   // The phone app's native shell is told where the page is. See `lib/native-shell/route-reports.ts`.
   useNativeShellRouteReports();
   useTabNavigation();

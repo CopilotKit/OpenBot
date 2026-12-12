@@ -111,6 +111,12 @@ export const ListApprovalsResponse = zod.object({
               done: zod.boolean(),
               message: zod.string(),
               answer: zod.string(),
+              kind: zod
+                .string()
+                .optional()
+                .describe(
+                  "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+                ),
             })
             .optional()
             .describe(
@@ -315,6 +321,12 @@ export const DecideApprovalResponse = zod
         done: zod.boolean(),
         message: zod.string(),
         answer: zod.string(),
+        kind: zod
+          .string()
+          .optional()
+          .describe(
+            "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+          ),
       })
       .optional()
       .describe(
@@ -1749,6 +1761,12 @@ export const ListConversationApprovalsResponse = zod.object({
               done: zod.boolean(),
               message: zod.string(),
               answer: zod.string(),
+              kind: zod
+                .string()
+                .optional()
+                .describe(
+                  "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+                ),
             })
             .optional()
             .describe(

@@ -275,6 +275,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
+              // As the Notifications screen names them, never the server's keys.
+              "Requests for apps": "Email, Slack",
               "Extra vigilant": "On",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
@@ -511,7 +513,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ],
             });
             expect(byHand?.text).toContain(
-              "Your Bot can't do this, on purpose: it needs a key typed in, and keys never go through a conversation.",
+              "Your Bot can't do this, on purpose: it's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
             );
             expect(byHand?.text).not.toContain("Or ask your Bot");
             const lines = await page.evaluate(() => {

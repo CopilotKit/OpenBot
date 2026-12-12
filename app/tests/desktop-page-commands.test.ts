@@ -31,6 +31,7 @@ const APP_SRC = join(ROOT, "app", "src");
 const GENERATED = join(APP_SRC, "lib", "api", "generated");
 const PAGE_RS = join(ROOT, "desktop", "src-tauri", "src", "desktop_page.rs");
 const MAIN_RS = join(ROOT, "desktop", "src-tauri", "src", "main.rs");
+const SHIM_JS = join(ROOT, "desktop", "src-tauri", "src", "outside-links.js");
 const PAGE_PLUGIN = "plugin:openbot-desktop";
 
 /**
@@ -84,6 +85,12 @@ function appCalls(): Map<string, string> {
     for (const match of text.matchAll(/"(plugin:[a-z-]+\|[a-z_]+)"/g))
       add(match[1] as string, file);
   }
+  // The window's own shim runs in the page too, and asks as the page: a `mailto:` link, another
+  // address on this computer. Tauri's link scripts asked for `plugin:shell|open` and
+  // `plugin:opener|open_url` from this page with nothing granted, and the link did nothing.
+  const shim = readFileSync(SHIM_JS, "utf8");
+  for (const match of shim.matchAll(/"(plugin:[a-z-]+\|[a-z_]+)"/g))
+    add(match[1] as string, SHIM_JS);
   return calls;
 }
 
@@ -115,15 +122,17 @@ function granted(): Set<string> {
   const start = mainRs.indexOf("fn allow_app_page");
   expect(start).toBeGreaterThanOrEqual(0);
   const body = mainRs.slice(start, mainRs.indexOf("\n}\n", start));
-  // The chained lists, by name: the page's own commands and its notifications.
+  // The chained lists, by name: the page's own commands, its notifications and its links.
   expect(body).toContain("desktop_page::PERMISSIONS");
   expect(body).toContain("APP_PAGE_NOTIFICATIONS");
+  expect(body).toContain("APP_PAGE_LINKS");
   return new Set([
     ...[...body.matchAll(/\.permission\("([^"]+)"\)/g)].map(
       (match) => match[1] as string,
     ),
     ...list(pageRs, "PERMISSIONS"),
     ...list(mainRs, "APP_PAGE_NOTIFICATIONS"),
+    ...list(mainRs, "APP_PAGE_LINKS"),
   ]);
 }
 

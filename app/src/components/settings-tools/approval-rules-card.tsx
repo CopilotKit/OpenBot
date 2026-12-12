@@ -27,11 +27,13 @@ import {
   type KeyedRow,
   ProblemLine,
   RowGroup,
+  RowList,
   WarningLine,
 } from "./governance-card-parts";
 import type {
   ApprovalRuleRow,
   ApprovalRulesResult,
+  ConversationAllowRow,
   GovernanceChange,
   RuleBehaviour,
 } from "./governance-tool-results";
@@ -78,9 +80,79 @@ const ASKED_TITLES: Record<string, string> = {
   settings: "Change approval settings",
   guidance: "Change the guidance for auto-review",
   reset_shared_bot_answers: "Make shared Bots ask again",
+  remove_conversation_allow: "Turn off an allow in a conversation",
 };
 
-const READS = new Set(["list", "describe", "check_guidance"]);
+const READS = new Set([
+  "list",
+  "describe",
+  "check_guidance",
+  "list_conversation_allows",
+]);
+
+/**
+ * Where an allow is, under its action: the conversation's own line says "is allowed in this
+ * conversation", and one elsewhere is named by its title, with the Bot it lets act.
+ */
+function allowWhere(allow: ConversationAllowRow): string {
+  const where = allow.conversation.here
+    ? "Allowed in this conversation"
+    : allow.conversation.title
+      ? `Allowed in “${allow.conversation.title}”`
+      : "Allowed in another conversation";
+  return allow.botName ? `${where} · ${allow.botName}` : where;
+}
+
+/**
+ * One "Allow for this conversation" as a row, drawn as the line above that conversation's composer
+ * is: the check mark, then the action.
+ */
+function allowRow(allow: ConversationAllowRow): KeyedRow {
+  return {
+    key: allow.id,
+    row: (
+      <Item data-allow="on" size="sm">
+        <ItemMedia variant="icon">
+          <IconCircleCheck />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-2 w-auto wrap-anywhere">
+            {allow.action}
+          </ItemTitle>
+          <ItemDescription className="wrap-anywhere">
+            {allowWhere(allow)}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    ),
+  };
+}
+
+/** `list_conversation_allows`: what is allowed without asking, in this conversation or in every one. */
+function AllowsList({ result }: { result: ApprovalRulesResult }) {
+  const allows = result.conversationAllows;
+  if (allows.length === 0)
+    return (
+      <p className="text-muted-foreground text-sm">
+        {result.everywhere
+          ? "Nothing is allowed in any of your conversations. Bots ask as your rules say."
+          : "Nothing is allowed in this conversation. Bots ask as your rules say."}
+      </p>
+    );
+  const more =
+    result.total !== null && result.total > allows.length
+      ? `Showing ${allows.length} of ${result.total}.`
+      : undefined;
+  // The card's title already says which conversations; the list needs no heading of its own.
+  return (
+    <section data-section="allows">
+      <RowList rows={allows.map((allow) => allowRow(allow))} />
+      {more ? (
+        <p className="mt-1.5 text-muted-foreground text-xs">{more}</p>
+      ) : null}
+    </section>
+  );
+}
 
 /** One rule as a row: what it covers, and what a Bot does about it. Locked says the person can't change it. */
 function ruleRow(rule: ApprovalRuleRow, index: number): KeyedRow {
@@ -377,6 +449,23 @@ export function ApprovalRulesCard({
           {result?.reading ? <Reading reading={result.reading} /> : null}
         </GovernanceReadCard>
       );
+    if (action === "list_conversation_allows")
+      return (
+        <GovernanceReadCard
+          caption="Approvals · Conversations"
+          icon={IconCircleCheck}
+          reason={message}
+          screens={result?.screens}
+          state={state}
+          title={
+            result?.everywhere
+              ? "Allowed in your conversations"
+              : "Allowed in this conversation"
+          }
+        >
+          {result ? <AllowsList result={result} /> : null}
+        </GovernanceReadCard>
+      );
     return (
       <GovernanceReadCard
         caption={caption}
@@ -393,9 +482,14 @@ export function ApprovalRulesCard({
     );
   }
 
+  // Turned off: the before/after row says it once, with its conversation one press away.
   return (
     <GovernanceChangeCard
-      caption={caption}
+      caption={
+        action === "remove_conversation_allow"
+          ? "Approvals · Conversations"
+          : caption
+      }
       change={result?.change ?? null}
       icon={IconChecks}
       message={message}

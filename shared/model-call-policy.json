@@ -24,6 +24,64 @@
       "chars_per_token_fallback: 3.4 measured on the tool results of 20 office-task runs on 11 Dec 2026; used only where a provider gave no usage"
     ]
   },
+  "sampling": {
+    "_readme": "Which sampling settings (temperature, top_p, top_k) a model takes, by family, and on a route that takes none whatever the model. A setting a model refuses fails the whole call with a 400, so the gateway and every engine leave out what this says the model will not take (samplingToDrop / sampling_to_drop). A family not listed here takes all three. Read against the model id lowercased, the same way families are matched, so a router's namespace and a Bedrock profile name their model too; unless_effort is read from the request body itself, at each of effort_fields.",
+    "params": ["temperature", "top_p", "top_k"],
+    "families": {
+      "claude": {
+        "version_patterns": [
+          "claude-(?:opus|sonnet|haiku|fable|mythos)-(\\d+)(?:[-.](\\d{1,2})(?!\\d))?",
+          "claude-(\\d+)(?:[-.](\\d))?-(?:opus|sonnet|haiku)"
+        ],
+        "takes_none": {
+          "from_version": [4, 7],
+          "models": "claude-mythos-preview",
+          "from_api_version": "2026-10-21",
+          "when_version_unread": true
+        },
+        "not_together": {
+          "from_version": [4, 1],
+          "params": ["temperature", "top_p"],
+          "drop": "top_p"
+        },
+        "sources": [
+          "platform.claude.com/docs/en/build-with-claude/working-with-messages: 'The temperature, top_p, and top_k sampling parameters are not supported on Claude 4.7 and later models and Claude Mythos Preview, or on any model starting with API version 2026-10-21. Setting them to a non-default value returns a 400 error, and starting with 2026-10-21 any value does.' The page lists the Claude API, Amazon Bedrock (Mantle and bedrock-runtime), Claude Platform on AWS, Google Cloud and Microsoft Foundry (read 2026-12-12)",
+          "platform.claude.com/docs/en/models/sonnet-5-5/migration-guide: 'Sampling parameters return an error. Remove temperature, top_p, and top_k.' (read 2026-12-12)",
+          "platform.claude.com/docs/en/release-notes/overview, August 5, 2025: 'On Opus 4.1, you can specify temperature or top_p, but not both.' docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html: Claude Sonnet 4.5 and Haiku 4.5 take either but not both (read 2026-12-12)",
+          "An error, not ignored: Bedrock InvokeModel answered Claude Haiku 5.5 a 400 ValidationException '`temperature` is deprecated for this model.' (the same for top_p, at 0.9 and at 1, and top_k), Converse the same message after 'The model returned the following errors: ', captured by hand on 2026-12-12 (us-east-1) and replayed by aimock 1.57.3",
+          "from_api_version: the anthropic-version a request is sent with (the header on the Claude API, the body's anthropic_version on Bedrock and Vertex); version 2026-10-21 refuses all three at any value on every model (platform.claude.com/docs/en/api/migration-2026-10-21, read 2026-12-12)",
+          "when_version_unread: a Claude id no pattern reads is taken to refuse sampling, because leaving a setting out costs nothing and sending one a model refuses fails the call",
+          "drop: where a model refuses temperature with top_p, top_p goes and temperature stays: top_p at its default keeps every token, which is what the API does when none is sent"
+        ]
+      },
+      "gpt": {
+        "version_patterns": ["gpt-(\\d+)(?:\\.(\\d+))?"],
+        "takes_none": {
+          "from_version": [5, 0],
+          "models": "(^|[./:])(o[0-9]+(-|$)|codex-)",
+          "when_version_unread": true,
+          "unless_effort": "none",
+          "effort_fields": ["reasoning_effort", "reasoning.effort"]
+        },
+        "sources": [
+          "OpenAI's reasoning models (the o-series, and GPT-5 and later) take temperature and top_p only at reasoning effort 'none': 'temperature, top_p, top_logprobs and logprobs are only allowed when reasoning effort is none. On models that don't have none, they should be removed from requests.' (community.openai.com/t/migrating-to-gpt-6-1-sol-astra-three-api-changes-that-cause-errors-effort-none-sampling-params-tools-in-chat-completions/1412047, 2 Nov 2026, summarising OpenAI's 'Using GPT-6' guide; read 2026-12-12)",
+          "developers.openai.com/api/docs/changelog, 3 Sep 2026: 'GPT-6 Astra does not support custom temperature or top_p values or log probabilities (logprobs).' and 'GPT-6 Astra does not support the none reasoning effort level.' (read 2026-12-12)",
+          "learn.microsoft.com/azure/foundry/openai/how-to/reasoning (updated 2026-12-03): 'Reasoning models other than GPT-6 Astra don't support the following parameters: temperature, top_p, ...'; gpt-5.1 through gpt-5.6 take reasoning_effort 'none', gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra and gpt-6.2-sol refuse it; its GPT-6 table marks temperature and top_p as supported, which its own text and OpenAI's changelog contradict, so the stricter reading is kept (read 2026-12-12)",
+          "An error, not ignored: OpenAI answered a reasoning model sent a temperature 'Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported' (recorded in OpenBot's backend router, routing/model.ts)",
+          "unless_effort: only a request that sets reasoning effort 'none' itself keeps its sampling; with no effort sent, each model's own default decides, which differs by model, so the setting is left out",
+          "when_version_unread: a GPT id no pattern reads (gpt-oss, a codex-mini) is taken to refuse sampling, because leaving a setting out costs nothing and sending one a model refuses fails the call. An Azure deployment under a name of its own names no family, and is sent what it was sent"
+        ]
+      }
+    },
+    "routes": {
+      "chatgpt-plan": {
+        "takes_none": true,
+        "sources": [
+          "OpenAI, 'Sign in with ChatGPT' preview limitations: the plan's Codex Responses route does not accept temperature or top_p, whatever the model (the list OpenBot's backend kept by hand, CODEX_UNSUPPORTED, read 2026-12-12)"
+        ]
+      }
+    }
+  },
   "routes": {
     "openai-api": {
       "label": "OpenAI API",
@@ -53,7 +111,8 @@
         "on_demand": "native_tool_search",
         "defer_field": "defer_loading",
         "add_mid_thread": "additional_tools_item",
-        "narrow_without_change": "allowed_tools"
+        "narrow_without_change": "allowed_tools",
+        "off_step": "tool_choice_none"
       },
       "context": {
         "native_clearing": null,
@@ -122,7 +181,8 @@
         "developers.openai.com/api/docs/guides/tools-tool-search: found tools injected at the end, designed to preserve the cache (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/compaction: context_management.compact_threshold, compaction_trigger, keeps later reasoning (read 2026-12-11)",
         "developers.openai.com/api/docs/guides/websocket-mode: incremental input, up to ~40% faster for 20+ tool calls, 60-minute connections, 16 in flight, previous_response_not_found on a miss with store=false (read 2026-12-11)",
-        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)"
+        "developers.openai.com/api/docs/guides/priority-processing: service_tier \"fast\" (renamed from \"priority\", which still works) is up to 2.5x faster at twice the price; off by default here, a setting per connection (decision 1) (read 2026-12-11)",
+        "developers.openai.com/api/docs/guides/prompt-caching: \"Preserve tool definitions, ordering, and schemas\"; to turn tools off, set tool_choice \"none\" instead of removing the tool definitions (tools.off_step) (read 2026-12-12)"
       ]
     },
     "chatgpt-plan": {
@@ -201,7 +261,8 @@
         "defer_field": "defer_loading",
         "search_tool": "tool_search_tool_bm25_20251119",
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": {
         "native_clearing": {
@@ -259,6 +320,7 @@
       },
       "sources": [
         "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
         "platform.claude.com/docs/en/build-with-claude/context-editing and /compaction-threshold: clear_tool_uses_20250919 from 100,000 keeping 3; compact_20260112 from 150,000, at least 50,000 (read 2026-12-11)",
@@ -423,7 +485,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
@@ -575,7 +638,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,
@@ -616,7 +680,8 @@
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
         "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
         "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
-        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)"
+        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)",
+        "tools.off_step keep_and_refuse: the caching docs put tools at the start of the cached prefix and say nothing of whether tool_config's function-calling mode NONE keeps a cache hit, and mode NONE is reported advisory (UNEXPECTED_TOOL_CALL finishes, discuss.ai.google.dev); so a step with tools off keeps tools and tool_config as the step before and refuses any call (read 2026-12-12)"
       ]
     },
     "xai-api": {
@@ -648,7 +713,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": {
@@ -723,7 +789,8 @@
         "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
-        "narrow_without_change": null
+        "narrow_without_change": null,
+        "off_step": "keep_and_refuse"
       },
       "context": { "native_clearing": null, "native_compaction": null },
       "continuation": null,

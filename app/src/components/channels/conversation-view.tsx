@@ -11,6 +11,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type NewerMessages,
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
@@ -100,6 +101,7 @@ export function ConversationView({
   readOnly = false,
   kept = false,
   older,
+  newer,
   intro,
   starterSuggestions,
   onSubmit,
@@ -235,6 +237,8 @@ export function ConversationView({
   kept?: boolean;
   /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
   older?: OlderMessages;
+  /** What's new couldn't be read after every try: said over the view with Try again; see `ChatTranscript`. */
+  newer?: NewerMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -246,8 +250,11 @@ export function ConversationView({
    */
   starterSuggestions?: ReactNode;
   onSubmit: (draft: ComposerDraft) => void | Promise<void>;
-  /** Stop the Bot mid-answer; forwarded to turn the send button into a stop button. */
-  onStop?: () => void;
+  /**
+   * Stop the Bot mid-answer; forwarded to turn the send button into a stop button. `forNext` is
+   * Send now's stop: the turn makes way for a queued message, so it is not said to have stopped.
+   */
+  onStop?: (stop?: { forNext?: boolean }) => void;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
@@ -662,7 +669,7 @@ export function ConversationView({
       return;
     }
     if (!next.queue.some((message) => message.next)) return;
-    if (canStop) onStop?.();
+    if (canStop) onStop?.({ forNext: true });
     else stopWhenStoppable.current = true;
   };
   /** The latest, for a Send now that goes once its message is taken back. */
@@ -689,7 +696,7 @@ export function ConversationView({
     }
     if (canStop && stopWhenStoppable.current) {
       stopWhenStoppable.current = false;
-      onStop?.();
+      onStop?.({ forNext: true });
     }
   }, [canStop, inFlight, onStop]);
 
@@ -968,6 +975,7 @@ export function ConversationView({
           readOnly={readOnly}
           kept={kept}
           older={older}
+          {...(newer ? { newer } : {})}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
