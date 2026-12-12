@@ -41,6 +41,7 @@
  *   OPENBOT_AGENT_E2E_PULL=kind-registry:5000 the same registry as the cluster reaches it
  *   OPENBOT_AGENT_E2E_HOST=172.18.0.1         this machine as the cluster reaches it
  *   OPENBOT_AGENT_E2E_VALUES=/path/values.yaml  the bundle's own values (licence etc.), never committed
+ *   OPENBOT_AGENT_E2E_TEST_MS=900000    each test's deadline, below the limit of what runs this file
  *   OPENBOT_AGENT_E2E_OTLP_OUT=/path    optional: where the new collector's analytics exports go,
  *                                       unzipped, for the management service's own ingest check
  *
@@ -74,9 +75,23 @@ import {
   type TestPki,
 } from "./fake-management-service";
 
-setDefaultTimeout(3_600_000);
 const env = process.env;
 const kubeconfig = env.OPENBOT_AGENT_E2E_KUBECONFIG;
+/**
+ * Each test's own deadline, which whoever runs this file sets below the limit of whatever runs it, so
+ * a test that hangs fails under its own name rather than the whole run being stopped around it. On
+ * CI on 2026-12-12 the last test waited out its 30-minute `until` past the CI step's 40 minutes, and
+ * the log named no test. A file's setDefaultTimeout wins over `bun test --timeout`, so it is read
+ * here; required when the test is switched on.
+ *
+ *   OPENBOT_AGENT_E2E_TEST_MS=900000
+ */
+const TEST_DEADLINE_MS = Number(env.OPENBOT_AGENT_E2E_TEST_MS);
+if (kubeconfig && !(TEST_DEADLINE_MS > 0))
+  throw new Error(
+    "OPENBOT_AGENT_E2E_TEST_MS must be each test's deadline in milliseconds, below the limit of what runs this file",
+  );
+setDefaultTimeout(TEST_DEADLINE_MS > 0 ? TEST_DEADLINE_MS : 5_000);
 const installId = "0b7f4f2e-3a49-4f61-9d2c-6c1d5a7e8f90";
 const SYSTEM = "openbot-system";
 const PRODUCT = "openbot";
