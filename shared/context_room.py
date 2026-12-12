@@ -779,9 +779,12 @@ def plan_room(
         freed += gain
         freed_own += gain
 
-    # 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
+    # 2. Still over, and old steps' calls and notes alone fill the room, or clearing results alone
+    # frees less than a band: the oldest steps left out whole, in the same batch, down to the low
+    # mark (FOUND ON CANDIDATE 3, PX-51; see the TypeScript).
     left_out_added: list[str] = []
     newly_left_out: set[str] = set()
+    short_of_band = clear_results and freed / cpt < rule.clear_at_least
     if over():
         old: list[tuple[_Step, float, float]] = []
         failed_old: list[tuple[_Step, float, float]] = []
@@ -838,10 +841,13 @@ def plan_room(
         # A step whose call failed goes last (see the TypeScript).
         old.extend(failed_old)
         total = sum(gain for _, gain, _ in old) / cpt
-        # Only once they pass their room, and then down to a share of it: rarely, and in one go.
-        if total > rule.old_steps:
+        # Once they pass their room, down to a share of it; or, where clearing results alone is
+        # short of a band, down to the low mark: rarely, and in one go.
+        passed = total > rule.old_steps
+        if passed or short_of_band:
             for step, gain, own_gain in old:
-                if total <= rule.old_steps * rule.low_share:
+                for_room = passed and total > rule.old_steps * rule.low_share
+                if not for_room and not (short_of_band and over()):
                     break
                 # The note that says steps were left out comes with the first.
                 note = (

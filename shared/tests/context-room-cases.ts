@@ -155,6 +155,52 @@ const ASK: CaseEntry = {
   id: "ask-1",
 };
 
+/** PX-51's shape: what every request carries besides the conversation, about 46,000 tokens. */
+export const PX51_EXTRA_CHARS = 138_000;
+/** And its trigger: a model whose window nothing says. */
+export const PX51_TRIGGER = 100_000;
+
+/**
+ * PX-51'S SHAPE, STEP BY STEP (candidate 3, 12 Dec 2026): six Slack and Fireflies results a step of
+ * 5,000-14,000 characters, on a Bot carrying 46,000 tokens of instructions and tools. Each step is
+ * planned on the room the steps before it left, the provider counting what was sent at 3 characters
+ * a token. What the room never clears came to about its ceiling, so before the fix every first or
+ * second step past it cleared a sliver.
+ */
+export function px51Run(count = 30): {
+  entries: CaseEntry[];
+  held: HeldRoom | undefined;
+}[] {
+  const out: { entries: CaseEntry[]; held: HeldRoom | undefined }[] = [];
+  const entries: CaseEntry[] = [ASK];
+  let held: HeldRoom | undefined;
+  for (let step = 0; step < count; step += 1) {
+    const ids = Array.from({ length: 6 }, (_, n) => `s${step}-${n}`);
+    entries.push({ kind: "other", chars: 400, callIds: ids });
+    for (const [n, id] of ids.entries())
+      entries.push({
+        kind: "result",
+        callId: id,
+        tool: n === 0 ? "fireflies__GET_TRANSCRIPT" : "slack__SLACK_HISTORY",
+        text: {
+          parts: [
+            [`P${step}.${n}: `, 1],
+            [
+              "[09:14] dana: the renewal for acme moves to Q3, legal reviews the DPA. ",
+              60 + (((step * 6 + n) * 37) % 110),
+            ],
+          ],
+        },
+      });
+    const now = { entries: [...entries], held };
+    out.push(now);
+    const rule = ruleOf({ trigger: PX51_TRIGGER });
+    const made = planRoom(entriesOf(now.entries), held, rule, PX51_EXTRA_CHARS);
+    held = withCount(heldAfter(held, made), made.chars, made.chars / 3);
+  }
+  return out;
+}
+
 type Case = {
   name: string;
   entries: CaseEntry[];
@@ -462,6 +508,16 @@ export function buildCases() {
     ],
     rule: { trigger: 90_000 },
   });
+  // PX-51: every step of the run, each on the room the steps before it left. A clearing short of a
+  // band leaves out old steps in the same batch, down to the low mark, never a sliver.
+  for (const [step, each] of px51Run(24).entries())
+    cases.push({
+      name: `PX-51 step ${step}: one batch down to the low mark, never a sliver`,
+      entries: each.entries,
+      ...(each.held ? { held: each.held } : {}),
+      rule: { trigger: PX51_TRIGGER },
+      extraChars: PX51_EXTRA_CHARS,
+    });
   // Old steps left out whole: a step that failed goes last.
   cases.push({
     name: "tier 2: a step whose call failed is left out last",
