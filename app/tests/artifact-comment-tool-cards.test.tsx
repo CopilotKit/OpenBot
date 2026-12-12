@@ -7,7 +7,6 @@ import {
   ARTIFACT_COMMENT_TOOL_REF,
   type ArtifactCommentActionOutcome,
 } from "@openbot/shared/artifacts/comment-tools";
-import { cleanup, render, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -15,6 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   type AuthenticatedUser,
@@ -24,13 +24,13 @@ import { ArtifactCommentTools } from "@/lib/copilot/artifact-comment-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { ME, PLAN } from "./artifact-tool-cards.data";
 import {
   COMMENT_AUTHOR,
   COMMENT_CASES,
   type CommentCase,
   commentTurn,
 } from "./artifact-comment-tool-cards.data";
+import { ME, PLAN } from "./artifact-tool-cards.data";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -208,7 +208,6 @@ test("while OpenBot asks first, the approval card shows the comment exactly as i
           behaviour: "ask",
           source: "preference",
           reason: "You asked to approve changes.",
-          kind: null,
         },
       },
     },
@@ -229,10 +228,17 @@ test("while OpenBot asks first, the approval card shows the comment exactly as i
   expect(said(preview)).toContain("Can we move this to the first week?");
 });
 
-test("every case here is an answer the card reads", () => {
+test("every case here is an answer as the server writes it: an outcome, or a refusal behind the marker", () => {
   for (const call of Object.values(COMMENT_CASES) as CommentCase[]) {
     expect(call.tool).toBe(ARTIFACT_COMMENT_TOOL);
-    const answer = call.answer as ArtifactCommentActionOutcome | undefined;
-    if (answer) expect(typeof answer.ok).toBe("boolean");
+    const outcome = (
+      typeof call.answer === "string"
+        ? JSON.parse(call.answer.replace(/^Refused\.\s*/, ""))
+        : call.answer
+    ) as ArtifactCommentActionOutcome;
+    expect({ key: call.key, ok: typeof outcome.ok }).toEqual({
+      key: call.key,
+      ok: "boolean",
+    });
   }
 });
