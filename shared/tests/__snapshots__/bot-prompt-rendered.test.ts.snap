@@ -2343,7 +2343,7 @@ Talk about your work in the person's words, never in your own machinery's. Say w
 
 exports[`the Bot prompt, as rendered for every combination section: documents | first in: workingGuidance, built-in Bot, standing role 1`] = `
 "<documents>
-Gather what a document, deck or sheet needs before you start building it: built first, it comes out polished and thin. Build a long one in stages, an outline first, then each section.
+Gather what a document, deck or sheet needs before you start building it: built first, it comes out polished and thin. Write it once, whole (a long one in stages), then change it in place.
 
 When you build or change a spreadsheet, make one a person can keep using. Put each input in its own labelled cell, and work everything else out with live formulas that refer to those cells, never numbers you calculated yourself and typed in. Put units in the headers, make the header row bold and freeze it, and format numbers, percentages, currencies and dates as what they are. Keep a small task to one tab, add tabs only when the work needs them, and keep the formatting of a sheet you add to. Before you hand it over, read back the cells you wrote, and fix any formula that shows an error such as #REF!, #NAME?, #VALUE! or #DIV/0!.
 
@@ -3284,7 +3284,7 @@ Before you report how something stands (its status, what is open, what someone l
 exports[`the Bot prompt, as rendered for every combination section: export DESTRUCTIVE_TOOL_NOTE | first in: export DESTRUCTIVE_TOOL_NOTE 1`] = `"This tool deletes or overwrites something, so OpenBot asks the person before it runs on anything that was already there. On what you made in this conversation it doesn't ask. Don't ask them first."`;
 
 exports[`the Bot prompt, as rendered for every combination section: export DOCUMENT_GUIDANCE | first in: export DOCUMENT_GUIDANCE 1`] = `
-"Gather what a document, deck or sheet needs before you start building it: built first, it comes out polished and thin. Build a long one in stages, an outline first, then each section.
+"Gather what a document, deck or sheet needs before you start building it: built first, it comes out polished and thin. Write it once, whole (a long one in stages), then change it in place.
 
 When you build or change a spreadsheet, make one a person can keep using. Put each input in its own labelled cell, and work everything else out with live formulas that refer to those cells, never numbers you calculated yourself and typed in. Put units in the headers, make the header row bold and freeze it, and format numbers, percentages, currencies and dates as what they are. Keep a small task to one tab, add tabs only when the work needs them, and keep the formatting of a sheet you add to. Before you hand it over, read back the cells you wrote, and fix any formula that shows an error such as #REF!, #NAME?, #VALUE! or #DIV/0!.
 

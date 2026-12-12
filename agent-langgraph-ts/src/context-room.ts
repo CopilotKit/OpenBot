@@ -65,6 +65,9 @@ import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
 import { SEARCH_TOOLS } from "../../shared/tool-search.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
+/** The tool a Bot reads the server's drawing guide with, as the server names it. */
+const READ_UI_GUIDE_TOOL = "read_ui_guide";
+
 /**
  * Past this many input tokens, old tool results are cleared, on a model whose window nobody said.
  * Where the server says the window of the model it chose (`openbotContextWindow`), the run clears
@@ -85,8 +88,13 @@ export const LOW_WATERMARK_TOKENS = CLEAR_TRIGGER_TOKENS * LOW_WATERMARK_SHARE;
 export const KEEP_RESULTS = 10;
 /** Clearing breaks the provider's prompt cache, so it is done only when it frees this much. */
 export const CLEAR_AT_LEAST_TOKENS = 20_000;
-/** Results never cleared: what `search_tools` found is the list of tools the Bot may call. */
-export const NEVER_CLEARED = [SEARCH_TOOLS];
+/**
+ * Results never cleared: what `search_tools` found is the list of tools the Bot may call, and the
+ * drawing guide (`read_ui_guide`, answered by the server) is how it is to write its `render_ui`
+ * call. Cleared to make room, the guide was read back in pieces eight times in one run (PX-53,
+ * 12 Dec 2026); a later read of it gives only what the first did not.
+ */
+export const NEVER_CLEARED = [SEARCH_TOOLS, READ_UI_GUIDE_TOOL];
 
 /**
  * Characters per token for the estimate. Measured on a real request a provider refused as too long:

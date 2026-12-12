@@ -73,7 +73,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -198,7 +198,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -350,7 +350,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -543,7 +543,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -764,7 +764,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -1011,7 +1011,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -1285,7 +1285,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -1586,7 +1586,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },
@@ -1895,7 +1895,7 @@
               "type": "input_tokens",
               "value": 20000
             },
-            "exclude_tools": ["search_tools"]
+            "exclude_tools": ["search_tools", "read_ui_guide"]
           }
         ]
       },

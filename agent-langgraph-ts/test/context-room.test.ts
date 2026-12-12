@@ -36,7 +36,8 @@ const CONTEXT_EDITING = {
       trigger: { type: "input_tokens", value: 100_000 },
       keep: { type: "tool_uses", value: 10 },
       clear_at_least: { type: "input_tokens", value: 20_000 },
-      exclude_tools: ["search_tools"],
+      // The tools found, and the drawing guide: never cleared to make room.
+      exclude_tools: ["search_tools", "read_ui_guide"],
     },
   ],
 };

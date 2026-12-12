@@ -972,11 +972,13 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain(
         "if they said to ask first, or to decide yourself, do that, unless a step can't be undone",
       );
-      // Material before the file, long files in stages.
+      // Material before the file, written once (only a long file in stages), then changed in place.
       expect(said).toContain(
         "gather what a document, deck or sheet needs before you start building it",
       );
-      expect(said).toContain("an outline first, then each section");
+      expect(said).toContain(
+        "write it once, whole (a long one in stages), then change it in place",
+      );
     }
   });
 
