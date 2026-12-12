@@ -73,9 +73,10 @@ inputs:
 # ruleset requires). An advisory workflow (a check against another repository's main, an outside
 # system's live state, anything not required) can fail without blocking a merge, so its failure
 # cancels nothing, and the start check ignores it. On 10 Dec 2026 an advisory check failed on every
-# pull request and cancelled the required end-to-end tests with it. A list that cannot be read makes
-# every workflow's failure stop the head, as this action did before the list. The list is read once
-# a run, and only when the action needs it.
+# pull request and cancelled the required end-to-end tests with it. A list that cannot be read stops
+# nothing (12 Dec 2026: an unreadable list once counted every workflow as required, and an advisory
+# job cancelled the required test shards). The list is read once a run, only when the action needs
+# it, from the job's checkout of this repository when it has one, else with one request.
 #
 # THE TOKEN'S HOUR. Every workflow of a repository shares the Actions token's 1,000 REST requests an hour. On
 # 11 Dec 2026 `at: start` ran in the first job of every pull request workflow and read every other
@@ -192,24 +193,41 @@ runs:
         set -uo pipefail
         workflow=".github/workflows/${WORKFLOW_REF#*/.github/workflows/}"
         workflow="${workflow%%@*}"
-        # The workflows that stop, from the list as the pull request's head has it: one request, made
-        # the first time it is needed. A list that cannot be read, or holds no checks, makes every
-        # workflow one that stops.
+        # The workflows that stop, read the first time it is needed: from the job's own checkout of
+        # this repository when it has the list (no request), else from the pull request's head
+        # through the API (one request).
         stopping=""
+        stop_list() {
+          jq -ce '[.checks[] | select(.stops != false) | .workflow] | select(length > 0)' 2>/dev/null
+        }
         read_required() {
           [ -n "${required_read:-}" ] && return 0
           required_read=yes
-          stopping=$(bash "$GH_SH" api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
-            -H "Accept: application/vnd.github.raw+json" 2>/dev/null \
-            | jq -ce '[.checks[] | select(.stops != false) | .workflow] | select(length > 0)' 2>/dev/null) || stopping=""
+          local origin
+          origin=$(git -C "${GITHUB_WORKSPACE:-/nonexistent}" remote get-url origin 2>/dev/null) || origin=""
+          origin="${origin%.git}"
+          # actions/checkout names the remote https://github.com/<owner>/<repo>.
+          if [ -n "$origin" ] && [ "$(tr '[:upper:]' '[:lower:]' <<< "$origin")" = "$(tr '[:upper:]' '[:lower:]' <<< "https://github.com/$REPOSITORY")" ] \
+            && [ -f "$GITHUB_WORKSPACE/$REQUIRED" ]; then
+            stopping=$(stop_list < "$GITHUB_WORKSPACE/$REQUIRED") || stopping=""
+          fi
           if [ -z "$stopping" ]; then
-            echo "::warning::Could not read the required checks ($REQUIRED), so every workflow's failure stops the pull request's checks."
+            stopping=$(bash "$GH_SH" api "repos/$REPOSITORY/contents/$REQUIRED?ref=$HEAD_SHA" \
+              -H "Accept: application/vnd.github.raw+json" 2>/dev/null | stop_list) || stopping=""
+          fi
+          if [ -z "$stopping" ]; then
+            # 12 Dec 2026, backend #1893: the read failed (the API refused the token's requests), and
+            # an advisory job's failure, counted as required, cancelled the required test shards. Only
+            # a failure known to be in a required check stops anything, as a soft-failing step never
+            # cancels a Buildkite build and an allowed failure never fails a GitLab pipeline.
+            echo "::warning::Could not read the required checks ($REQUIRED), so this failure stops nothing: only a failure in a required check stops the pull request's checks."
           fi
         }
-        # Advisory: a workflow a readable list does not name as one that stops.
+        # Advisory: a workflow the list does not name as one that stops, or any workflow when the list
+        # cannot be read.
         advisory() {
           read_required
-          [ -n "$stopping" ] && ! jq -e --arg file "${1#.github/workflows/}" 'index($file) != null' <<< "$stopping" >/dev/null 2>&1
+          [ -z "$stopping" ] || ! jq -e --arg file "${1#.github/workflows/}" 'index($file) != null' <<< "$stopping" >/dev/null 2>&1
         }
         # One request each ("Cancel a workflow run"): 202, or 409 when the run is over already.
         # `gh run cancel` reads the run and its workflow first: three requests for one cancel.
@@ -223,7 +241,7 @@ runs:
           exit 0
         fi
         if [ "$AT" != start ] && advisory "$workflow"; then
-          echo "::notice::$workflow is advisory (not a required check, $REQUIRED), so its failure stops nothing."
+          echo "::notice::$workflow is advisory (not known as a required check, $REQUIRED), so its failure stops nothing."
           exit 0
         fi
         # This pull request's other runs, every workflow and every status (queued, waiting, pending,

@@ -13,9 +13,15 @@
  * - Nobody else's runs: another pull request on the same commit, a fork, an older commit.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   FAILING_RUNNER,
   type FakeRun,
@@ -81,6 +87,8 @@ function runStop(
     event?: string;
     /** What the Actions cache lookup found: "true" when a job of the run attempt stopped already. */
     stopped?: string;
+    /** The job's workspace (GITHUB_WORKSPACE): a checkout, made by `checkout` below. */
+    workspace?: string;
   } = {},
 ) {
   const given = Object.fromEntries(
@@ -120,12 +128,28 @@ function runStop(
       RELIST_AFTER: "0",
       GITHUB_OUTPUT: output,
       ...(runner ? { RUNNER_NAME: runner } : {}),
+      ...(context.workspace ? { GITHUB_WORKSPACE: context.workspace } : {}),
     },
     runs,
     files,
   );
   // The step's outputs: `stopped` tells the action's next steps to save the run's marker.
   return { ...after, outputs: readFileSync(output, "utf8") };
+}
+
+/** A job's checkout, as actions/checkout leaves it: a git repository whose origin is the one given. */
+function checkout(origin: string, files: Record<string, string>) {
+  const dir = mkdtempSync(join(OUTPUTS, "workspace-"));
+  for (const args of [
+    ["init", "-q"],
+    ["remote", "add", "origin", `https://github.com/${origin}`],
+  ])
+    expect(Bun.spawnSync(["git", "-C", dir, ...args]).exitCode).toBe(0);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  return dir;
 }
 
 // This pull request's head: one run of each workflow, in every state GitHub lists before a run is
@@ -292,17 +316,89 @@ describe("only a required workflow's failure stops anything", () => {
     );
   });
 
-  test("a list that cannot be read makes every workflow required, and says so", () => {
+  // 12 Dec 2026, backend #1893 (run 48937255058): the API refused the list's read, an unreadable list
+  // counted every workflow as required, and the OpenBot candidate's failing shard (no merge requires
+  // it) cancelled the required test shards, none of which had failed a test. Only a failure known
+  // to be in a required check stops anything, as a soft-failing Buildkite step never cancels its
+  // build.
+  test("a list that cannot be read stops nothing, whichever workflow failed, and says so", () => {
+    for (const file of ["model-lock.yml", "ci.yml"]) {
+      const after = runStop(
+        file,
+        [run(41, "desktop.yml"), ownRun(fake, file)],
+        {},
+        FAILING_RUNNER,
+        {},
+      );
+      expect({ file, cancelled: after.cancelled }).toEqual({
+        file,
+        cancelled: [],
+      });
+      expect(after.dispatched).toEqual([]);
+      expect(after.out).toContain(
+        "::warning::Could not read the required checks",
+      );
+    }
+  });
+
+  test("a start whose head has a failed run, with a list that cannot be read, is not cancelled", () => {
+    const failed = run(20, "desktop.yml", {
+      status: "completed",
+      jobs: [job("plain", "failure", ["failure"])],
+    });
     const after = runStop(
+      "ci.yml",
+      [failed],
+      { at: "start", "cancel-older-heads": "true" },
+      FAILING_RUNNER,
+      {},
+    );
+    expect(after.cancelled).toEqual([]);
+  });
+
+  test("the list comes from the job's checkout of this repository, with no request, when the API cannot give it", () => {
+    const workspace = checkout(REPOSITORY, { [LIST]: TEST_LIST });
+    const required = runStop(
+      "ci.yml",
+      [run(41, "desktop.yml"), ownRun(fake, "ci.yml")],
+      {},
+      FAILING_RUNNER,
+      {},
+      { workspace },
+    );
+    expect(required.cancelled).toEqual(["41"]);
+    expect(required.calls.some((call) => call.includes("/contents/"))).toBe(
+      false,
+    );
+    const advisory = runStop(
       "model-lock.yml",
       [run(41, "ci.yml"), ownRun(fake, "model-lock.yml")],
       {},
       FAILING_RUNNER,
       {},
+      { workspace },
     );
-    expect(after.cancelled).toEqual(["41"]);
-    expect(after.out).toContain(
-      "::warning::Could not read the required checks",
+    expect(advisory.cancelled).toEqual([]);
+    expect(advisory.out).toContain("is advisory");
+  });
+
+  test("another repository's checkout (one that makes this the default path) is never read as this one's list", () => {
+    // Lists model-lock.yml as required: read, it would make the advisory failure below stop.
+    const theirs = JSON.stringify({
+      checks: [{ context: "x", workflow: "model-lock.yml", job: "x" }],
+    });
+    const workspace = checkout("someone/elsewhere", { [LIST]: theirs });
+    const after = runStop(
+      "model-lock.yml",
+      [run(41, "ci.yml"), ownRun(fake, "model-lock.yml")],
+      {},
+      FAILING_RUNNER,
+      { [LIST]: TEST_LIST },
+      { workspace },
+    );
+    expect(after.cancelled).toEqual([]);
+    expect(after.calls).toContainEqual(
+      `api repos/${REPOSITORY}/contents/${LIST}?ref=${SHA} -H Accept: application/vnd.github.raw+json`,
     );
   });
 
