@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from reasoning_contract import check_reasoning_carry
+from reasoning_contract import check_foreign_reasoning_stays_out, check_reasoning_carry
 
 TOKEN = "contract-token"
 
@@ -37,3 +37,8 @@ def app_for(monkeypatch):
 @pytest.mark.parametrize("family", ["anthropic", "responses"])
 def test_each_steps_reasoning_goes_back(app_for, family, warm):
     check_reasoning_carry(app_for, family, path="/agui", token=TOKEN, warm=warm)
+
+
+def test_another_providers_reasoning_is_never_sent_on(app_for):
+    """Claude's thinking in the thread, a GPT model now: the run answers without it."""
+    check_foreign_reasoning_stays_out(app_for, token=TOKEN, path="/agui")
