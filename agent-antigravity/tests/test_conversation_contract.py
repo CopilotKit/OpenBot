@@ -10,7 +10,7 @@ and reads what the harness sent from aimock's journal. Nothing this Bot or the i
 Python can make the check pass unless the harness really sent the text on.
 
 The checks read each request's `requestBody`, the body exactly as the harness sent it, kept whole
-(`whole_bodies`: the long-thread tests send far more than the journal's 64 KB default). aimock's own
+(`shared/aimock.py` journals every body whole; the long-thread tests send far more than 64 KB). aimock's own
 reading of a Gemini request (`body`) is not enough here: it leaves out inline images and the
 `functionResponse` the harness sends in a `model` turn.
 
@@ -107,7 +107,7 @@ def fresh_bot(monkeypatch, tmp_path, fixtures=()):
     run and returns the last request the model received; `run.events` holds each run's AG-UI
     events and `run.bodies` every request in order.
     """
-    with aimock([*fixtures, ANSWER_OK], whole_bodies=True) as mock:
+    with aimock([*fixtures, ANSWER_OK]) as mock:
         bodies = _Received(mock)
         # The harness keeps its app data under $HOME; a test must not read or leave any there.
         monkeypatch.setenv("HOME", str(tmp_path))

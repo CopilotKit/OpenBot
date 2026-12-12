@@ -59,22 +59,21 @@ class Aimock:
 
 
 @contextmanager
-def aimock(fixtures: list[dict[str, Any]], *, whole_bodies: bool = False) -> Iterator[Aimock]:
-    """aimock serving `fixtures` (aimock's fixture format), strict, on a free local port.
-
-    The journal keeps each request body up to 64 KB, and a larger one as a truncation marker, so a
-    long session holds little. `whole_bodies` keeps every body whole, for a test that must read a
-    long request exactly as it was sent.
-    """
+def aimock(fixtures: list[dict[str, Any]]) -> Iterator[Aimock]:
+    """aimock serving `fixtures` (aimock's fixture format), strict, on a free local port."""
     node = shutil.which("node") or shutil.which("bun")
     if node is None:
         raise RuntimeError("aimock runs on Node.js (or Bun), and neither is on PATH")
     with tempfile.TemporaryDirectory(prefix="aimock-") as folder:
         path = Path(folder) / "fixtures.json"
         path.write_text(json.dumps({"fixtures": fixtures}))
-        options = ["--journal-body-cap", "0"] if whole_bodies else []
         process = subprocess.Popen(
-            [node, str(cli()), "--host", "127.0.0.1", "--port", "0", "--fixtures", str(path), "--strict", *options],
+            [
+                node, str(cli()), "--host", "127.0.0.1", "--port", "0", "--fixtures", str(path), "--strict",
+                # Every request journaled whole: a test reads what it sent, however large (a
+                # thread-bound test sends megabytes). aimock lives for one test, so memory is no issue.
+                "--journal-body-cap", "0",
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
