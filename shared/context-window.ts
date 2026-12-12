@@ -25,8 +25,10 @@
  * - On a window too small for 150,000, near its limit as Claude Code compacts there, and never past
  *   half of it.
  *
- * Where the window is not known (a model no listing or catalogue names, a connected Bot that does
- * not declare one), it is 100,000, Anthropic's context editing default, as before. A request a
+ * A model's window is its provider's listing's where it names one, else the shared table's for its
+ * family (`contextWindowFor`, `windows` in model-call-policy.json). Where it is still not known (a
+ * model no listing, catalogue or table names, a connected Bot that does not declare one), it is
+ * 100,000, Anthropic's context editing default, as before. A request a
  * provider still refuses as too long is cleared harder and asked again on every engine.
  *
  * One rule, read by every engine that clears: the built-in agent, the server's room for every Bot
@@ -34,7 +36,12 @@
  * Python (`agent-claude-sdk/src/replay.py`).
  */
 
-import { priceCliff, type RouteQuestion, routeFor } from "./model-call-policy";
+import {
+  priceCliff,
+  type RouteQuestion,
+  routeFor,
+  tableWindow,
+} from "./model-call-policy";
 
 /** Past this many input tokens old tool results are cleared, when the model's window is unknown. */
 export const UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000;
@@ -70,6 +77,44 @@ export function contextWindowOf(value: unknown): number | undefined {
     tokens <= LARGEST_WINDOW_TOKENS
     ? Math.floor(tokens)
     : undefined;
+}
+
+/** The models already said to have no known window, so each is said once per process. */
+const SAID_UNKNOWN = new Set<string>();
+
+/**
+ * How many input tokens this model takes: the window its provider's listing gave (`listed`), else
+ * the shared table's for the model's family (`windows` in model-call-policy.json), else undefined.
+ *
+ * FOUND ON STAGING, 12 DEC 2026: a ChatGPT-plan Bot on gpt-6.1-sol, whose window OpenAI's
+ * `/v1/models` doesn't name, cleared at the unknown window's 100,000 rather than 150,000. With about
+ * 55,000 of instructions and tools in every request the room had almost no band, and rewrote the
+ * history every few steps: each rewrite a cache miss, and on GPT-6.2+ the carried reasoning lost
+ * too. So every place that works out a trigger asks here, and the table answers for every family
+ * a listing leaves out, as Codex ships a models.json in its binary and Claude Code knows each Claude
+ * model's window by the Anthropic id inside any provider's id (code.claude.com, Model configuration,
+ * read 2026-12-12).
+ *
+ * Unknown is a model no listing and no table entry names. It is said once per model per process,
+ * as Claude Code warns once that it doesn't recognize a model and what it assumes, so a model the
+ * table should know is found in the logs, not in a usage bill.
+ */
+export function contextWindowFor(
+  model: string | undefined,
+  listed?: unknown,
+): number | undefined {
+  const fromListing = contextWindowOf(listed);
+  if (fromListing !== undefined) return fromListing;
+  const fromTable = tableWindow(model);
+  if (fromTable !== undefined) return fromTable;
+  const id = model?.trim();
+  if (id && !SAID_UNKNOWN.has(id.toLowerCase())) {
+    SAID_UNKNOWN.add(id.toLowerCase());
+    console.warn(
+      `No context window is known for the model ${id}: its listing names none and shared/model-call-policy.json has no verified window for it, so its long runs clear from ${UNKNOWN_WINDOW_TRIGGER_TOKENS} input tokens.`,
+    );
+  }
+  return undefined;
 }
 
 /**
