@@ -15,7 +15,6 @@ import {
   LEARNING,
   learningConfigurationBody,
   learningContract,
-  learningSettingsChanged,
   ORGANIZATION,
   overviewBody,
   problem,
@@ -128,10 +127,7 @@ function serve(server: Server) {
       if (path === LEARNING.settings) {
         if (request.method === "PATCH") {
           server.saved.push(request.body ?? {});
-          server.settings = learningSettingsChanged(
-            server.settings,
-            request.body ?? {},
-          );
+          server.settings = { ...server.settings, ...request.body };
           return served(
             learningContract.UpdateLearningSettingsResponse,
             configuration(),

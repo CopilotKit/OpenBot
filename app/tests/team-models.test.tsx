@@ -38,7 +38,6 @@ import {
   getListTeamMembersMockHandler,
   getListTeamsMockHandler,
   getReplaceTeamModelsMockHandler,
-  getUpdateTeamModelsMockHandler,
 } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { modelCatalogueQueryOptions, modelKeys } from "@/lib/models/queries";
@@ -189,51 +188,6 @@ const server = setupServer(
       updatedAt: "2026-11-23T10:04:11.000Z",
     };
   }),
-  /*
-   * A change an entry at a time, as the server applies it: to the list as stored now, models taken
-   * off first and the ones put on after the rest, each once. A list left empty is refused.
-   */
-  getUpdateTeamModelsMockHandler(async ({ params, request }) => {
-    if (!admin)
-      throw HttpResponse.json(
-        {
-          type: "https://open.bot/errors/permission-denied",
-          title: "Permission denied.",
-          status: 403,
-          detail:
-            "Only an admin of this organization can change a team's models.",
-          code: "PERMISSION_DENIED",
-        },
-        {
-          status: 403,
-          headers: { "content-type": "application/problem+json" },
-        },
-      );
-    const { addModels = [], removeModels = [] } = await request.json();
-    const drop = new Set(removeModels);
-    const kept = (lists[params.teamId] ?? []).filter(
-      (model) => !drop.has(model),
-    );
-    const models = [
-      ...kept,
-      ...addModels.filter((model) => !kept.includes(model)),
-    ];
-    if (models.length === 0)
-      throw HttpResponse.json(
-        {
-          title: "Request validation failed.",
-          status: 400,
-          detail: "Choose at least one model.",
-        },
-        { status: 400 },
-      );
-    lists[params.teamId] = models;
-    return {
-      models,
-      updatedBy: "dana",
-      updatedAt: "2026-11-23T10:04:11.000Z",
-    };
-  }),
   getDeleteTeamModelsMockHandler(({ params }) => {
     delete lists[params.teamId];
   }),
@@ -313,11 +267,8 @@ beforeEach(() => {
   startAfresh();
 });
 
-/**
- * Nothing read yet, on the team edition, as the app starts. The server takes a list an entry at a
- * time, as this release's does; `entryChanges: false` is a server from before it.
- */
-function startAfresh({ entryChanges = true } = {}) {
+/** Nothing read yet, on the team edition, as the app starts. */
+function startAfresh() {
   listReads = [];
   queryClient.clear();
   queryClient.setQueryData(deploymentKeys.capabilities(), {
@@ -325,7 +276,6 @@ function startAfresh({ entryChanges = true } = {}) {
     selfHostBanner: false,
     localEvaluation: false,
     edition: "team",
-    listEntryChanges: entryChanges,
   });
 }
 afterEach(() => {
@@ -459,13 +409,12 @@ test("an admin gives a team one model, sees it named, adds another, then lets th
   await waitFor(() =>
     expect(view.queryByRole("dialog", { name: "Models for Sales" })).toBeNull(),
   );
-  // Only the model ticked: the team's list is worked out from what the server holds.
   expect(writes).toEqual([
     {
-      method: "PATCH",
+      method: "PUT",
       path: MODELS_PATH,
       key: KEY,
-      body: { addModels: ["openai/gpt-6-sol"] },
+      body: { models: ["openai/gpt-6-sol"] },
     },
   ]);
   // One model is named by its label.
@@ -573,70 +522,7 @@ test("a model the organization no longer allows stays on the team's list greyed,
   ).toBeTruthy();
   await person.click(within(dialog).getByRole("button", { name: "Save" }));
   await modelsRow(view, "GPT-6 Sol");
-  expect(writes.at(-1)?.body).toEqual({ removeModels: ["openai/gpt-4o"] });
-});
-
-/*
- * THE LOST UPDATE. The dialog sent the whole list it opened with, so a model another admin added in
- * the meantime was taken off again by a save that never touched it. Now only what was ticked and
- * unticked here goes, and the server applies it to the list it holds.
- */
-test("a model another admin added while the dialog was open stays when this one saves", async () => {
-  allowlist = {
-    enabled: true,
-    models: ["openai/gpt-6-sol", "openai/gpt-5.6-terra", "openai/gpt-4o"],
-  };
-  lists = { team_sales: ["openai/gpt-5.6-terra"] };
-  const { view, person } = open("/admin/teams/team_sales");
-  await person.click(await modelsRow(view, "GPT-5.6 Terra"));
-  const dialog = await view.findByRole("dialog", { name: "Models for Sales" });
-  await within(dialog).findByRole("checkbox", { name: "Allow GPT-4o" });
-
-  // Another admin, in another tab, adds GPT-6 Sol: the server holds Terra and Sol.
-  lists.team_sales = ["openai/gpt-5.6-terra", "openai/gpt-6-sol"];
-  // This tab reads the list again behind the dialog.
-  await queryClient.invalidateQueries();
-  await modelsRow(view, "2 models");
-
-  // Here, only GPT-4o is ticked.
-  await person.click(
-    within(dialog).getByRole("checkbox", { name: "Allow GPT-4o" }),
-  );
-  await person.click(within(dialog).getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: "Models for Sales" })).toBeNull(),
-  );
-
-  // Sol, which this tab never touched, stays; the save carried GPT-4o alone.
-  expect(lists.team_sales).toEqual([
-    "openai/gpt-5.6-terra",
-    "openai/gpt-6-sol",
-    "openai/gpt-4o",
-  ]);
-  expect(writes.at(-1)?.body).toEqual({ addModels: ["openai/gpt-4o"] });
-});
-
-test("a server from before entry changes is sent the whole list, worked out from the list as last read", async () => {
-  startAfresh({ entryChanges: false });
-  allowlist = {
-    enabled: true,
-    models: ["openai/gpt-6-sol", "openai/gpt-5.6-terra", "openai/gpt-4o"],
-  };
-  lists = { team_sales: ["openai/gpt-5.6-terra"] };
-  const { view, person } = open("/admin/teams/team_sales");
-  await person.click(await modelsRow(view, "GPT-5.6 Terra"));
-  const dialog = await view.findByRole("dialog", { name: "Models for Sales" });
-  await person.click(
-    await within(dialog).findByRole("checkbox", { name: "Allow GPT-4o" }),
-  );
-  await person.click(within(dialog).getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: "Models for Sales" })).toBeNull(),
-  );
-  expect(writes.at(-1)).toMatchObject({
-    method: "PUT",
-    body: { models: ["openai/gpt-5.6-terra", "openai/gpt-4o"] },
-  });
+  expect(writes.at(-1)?.body).toEqual({ models: ["openai/gpt-6-sol"] });
 });
 
 test("somebody who isn't an admin reads a team's models and can't change them", async () => {
