@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -427,14 +428,6 @@ function removals(): Seen[] {
   );
 }
 
-async function until(check: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`never happened: ${what}`);
-    await Bun.sleep(50);
-  }
-}
-
 /** The key's bytes, as the browser compares them. */
 function keyBytes(key: string): number[] {
   return [...Buffer.from(key.replace(/-/g, "+").replace(/_/g, "/"), "base64")];
@@ -456,7 +449,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
       );
 
       await toggle.click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page.getByRole("switch", { name: TITLE, checked: true }).waitFor();
       const [save] = saves();
       const id = save?.path.slice(WEB_PUSH_SUBSCRIPTIONS_PATH.length + 1);
@@ -487,7 +480,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
       expect(pushServer.saved.size).toBe(1);
 
       await toggle.click();
-      await until(() => removals().length === 1, "the subscription is removed");
+      await waitUntil(
+        () => removals().length === 1,
+        "the subscription is removed",
+      );
       await page.getByRole("switch", { name: TITLE, checked: false }).waitFor();
       expect(removals()[0]?.path).toBe(save?.path);
       expect(pushServer.saved.size).toBe(0);
@@ -509,10 +505,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       await page.getByRole("switch", { name: TITLE }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
 
       await page.reload();
-      await until(() => saves().length === 2, "it is saved again on start");
+      await waitUntil(() => saves().length === 2, "it is saved again on start");
       await style(page);
       const [first, again] = saves();
       expect(again?.path).toBe(first?.path);
@@ -538,7 +534,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrations.set(one.scopeURL, one.registrationId);
       });
       await cdp.send("ServiceWorker.enable");
-      await until(
+      await waitUntil(
         () => registrations.has(`${origin}/`),
         "the service worker's registration is known",
       );
@@ -713,7 +709,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: OFFER,
       });
       await page.getByRole("button", { name: "Enable notifications" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(OFFER, { exact: true })
         .waitFor({ state: "detached" });
@@ -744,7 +740,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: BOT_ROW,
       });
       await page.getByRole("button", { name: "Turn on" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(BOT_ROW, { exact: true })
         .waitFor({ state: "detached" });

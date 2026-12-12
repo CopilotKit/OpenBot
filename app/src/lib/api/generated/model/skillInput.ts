@@ -18,7 +18,7 @@ export interface SkillInput {
    */
   instructions: string;
   /**
-   * Every action the skill needs, as appId/toolName, each one OpenBot has seen. Replaces what it named before; empty names none.
+   * Every action the skill needs, as appId/toolName. Replaces what it named before; empty names none. An action it adds must be one OpenBot has seen; one it already named is kept as it is.
    * @items.minLength 1
    * @items.pattern \S
    */

@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { BusinessReel } from "@/components/onboarding/demos/business-reel";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * Onboarding's reels as a page of their own, for onboarding-reels.test.tsx to bundle and load in a
@@ -52,7 +53,7 @@ function Pane() {
 const root = document.getElementById("root");
 if (!root) throw new Error("no #root");
 createRoot(root).render(
-  <QueryClientProvider client={new QueryClient()}>
+  <QueryClientProvider client={new WatchedQueryClient()}>
     <Pane />
   </QueryClientProvider>,
 );

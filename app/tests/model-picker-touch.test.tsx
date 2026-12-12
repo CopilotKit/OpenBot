@@ -9,6 +9,7 @@ import type {
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -182,6 +183,9 @@ async function open(engine: "chromium" | "webkit"): Promise<Page> {
     ...phones[engine],
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -211,16 +215,20 @@ const picked = async (page: Page) =>
   );
 
 /**
- * What `read` says once it has had a moment to settle: what it says when it equals `want`, or what
- * it still says after a second, for the test to compare.
+ * What `read` says once it has settled on `want`, for the test to compare. No deadline of its own: a
+ * read that never comes to `want` meets the test's own limit, which says what it last read.
  */
 async function settled<T>(read: () => Promise<T>, want: T): Promise<T> {
-  const until = Date.now() + 1_000;
-  for (;;) {
-    const now = await read();
-    if (Bun.deepEquals(now, want) || Date.now() > until) return now;
-    await Bun.sleep(25);
-  }
+  let now: T | undefined;
+  await waitUntil(
+    async () => {
+      now = await read();
+      return Bun.deepEquals(now, want);
+    },
+    () => `${JSON.stringify(want)}, last read ${JSON.stringify(now)}`,
+    { every: 25 },
+  );
+  return now as T;
 }
 
 /** Opens the popup with a tap, and waits for the slider in it. */
