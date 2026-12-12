@@ -1521,64 +1521,69 @@ async function markedThrough(messageId: string): Promise<unknown[]> {
  *
  * Asserted on the row's position by its message id and the scroll-to-end button's state, not words.
  */
-describe.skipIf(!asked)("a conversation with several replies not read yet", () => {
-  for (const engine of engines) {
-    for (const size of SIZES)
-      for (const pageTheme of ["light", "dark"] as const)
-        test(`opens on the oldest unread reply, in ${engine}, ${pageTheme}, at ${size.width}px`, async () => {
-          theme = pageTheme;
-          const page = await openReplies(engine, "marker", size);
-          try {
-            const place = await restingAnswer(page, REPLIES_UNREAD[0]);
-            await shoot(
-              page,
-              `oldest-unread-${engine}-${pageTheme}-${size.width}`,
-            );
-            expectOnTheAnswersStart(place);
-            // Not on what was read before it.
-            expect((await answerPlace(page, REPLIES_READ)).top).toBeLessThan(0);
-          } finally {
-            theme = "light";
-            await page.close();
-          }
-        }, 60_000);
+describe.skipIf(!asked)(
+  "a conversation with several replies not read yet",
+  () => {
+    for (const engine of engines) {
+      for (const size of SIZES)
+        for (const pageTheme of ["light", "dark"] as const)
+          test(`opens on the oldest unread reply, in ${engine}, ${pageTheme}, at ${size.width}px`, async () => {
+            theme = pageTheme;
+            const page = await openReplies(engine, "marker", size);
+            try {
+              const place = await restingAnswer(page, REPLIES_UNREAD[0]);
+              await shoot(
+                page,
+                `oldest-unread-${engine}-${pageTheme}-${size.width}`,
+              );
+              expectOnTheAnswersStart(place);
+              // Not on what was read before it.
+              expect((await answerPlace(page, REPLIES_READ)).top).toBeLessThan(
+                0,
+              );
+            } finally {
+              theme = "light";
+              await page.close();
+            }
+          }, 60_000);
 
-    test(`marks the conversation read through the newest reply on screen, in ${engine}`, async () => {
-      const page = await openReplies(engine, "marker");
-      try {
-        const bodies = await markedThrough(REPLIES_NEWEST);
-        expect(bodies).toContainEqual({ messageId: REPLIES_NEWEST });
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
+      test(`marks the conversation read through the newest reply on screen, in ${engine}`, async () => {
+        const page = await openReplies(engine, "marker");
+        try {
+          const bodies = await markedThrough(REPLIES_NEWEST);
+          expect(bodies).toContainEqual({ messageId: REPLIES_NEWEST });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
-    test(`with nothing new, opens at its newest message, in ${engine}`, async () => {
-      const page = await openReplies(engine, "read");
-      try {
-        const place = await restingAnswer(page, REPLIES_NEWEST);
-        await shoot(page, `oldest-unread-read-${engine}`);
-        expect(place.fromEnd).toBeLessThanOrEqual(8);
-        expect(place.button).toBe(false);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
+      test(`with nothing new, opens at its newest message, in ${engine}`, async () => {
+        const page = await openReplies(engine, "read");
+        try {
+          const place = await restingAnswer(page, REPLIES_NEWEST);
+          await shoot(page, `oldest-unread-read-${engine}`);
+          expect(place.fromEnd).toBeLessThanOrEqual(8);
+          expect(place.button).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
-    /*
-     * A server from before `lastReadMessageId` says nothing of where the person left off: the
-     * conversation opens as it did before, where the Bot's newest answer starts (everything since the
-     * person's last message), with the way to the end offered.
-     */
-    test(`from a server that doesn't say where the person left off, opens as before, in ${engine}`, async () => {
-      const page = await openReplies(engine, "older-server");
-      try {
-        const place = await restingAnswer(page, "replies-answer");
-        await shoot(page, `oldest-unread-older-server-${engine}`);
-        expectOnTheAnswersStart(place);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-  }
-});
+      /*
+       * A server from before `lastReadMessageId` says nothing of where the person left off: the
+       * conversation opens as it did before, where the Bot's newest answer starts (everything since the
+       * person's last message), with the way to the end offered.
+       */
+      test(`from a server that doesn't say where the person left off, opens as before, in ${engine}`, async () => {
+        const page = await openReplies(engine, "older-server");
+        try {
+          const place = await restingAnswer(page, "replies-answer");
+          await shoot(page, `oldest-unread-older-server-${engine}`);
+          expectOnTheAnswersStart(place);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+    }
+  },
+);
