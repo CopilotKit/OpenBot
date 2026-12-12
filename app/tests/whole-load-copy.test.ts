@@ -147,9 +147,9 @@ describe.skipIf(!asked)("A package loaded whole as well as by name", () => {
           const chart = page.locator(`#${id} svg.recharts-surface`);
           await chart.waitFor();
           // Each chart draws one bar for each of the three figures.
-          await expect(
-            chart.locator(".recharts-bar-rectangle").count(),
-          ).resolves.toBe(3);
+          expect(await chart.locator(".recharts-bar-rectangle").count()).toBe(
+            3,
+          );
         }
         expect(errors).toEqual([]);
       } finally {

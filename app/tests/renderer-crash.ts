@@ -180,21 +180,9 @@ function survivingEach(body: (...row: unknown[]) => unknown) {
  * Playwright's `describe.configure({ mode: 'parallel' })`); CI caps them at four at a time
  * (`--max-concurrency`). A test in such a group that must run alone says so with `test.serial`.
  */
-// TEMPORARY (removed before merge): the files that met Playwright's lost objects, each test many times.
-const REPEATED =
-  /(desktop-window-sign-in|plan-notices-layout|plan-notices-trial-layout|free-runs-heads-up-layout)\.test\.tsx/;
-const repeats = () => (REPEATED.test(new Error().stack ?? "") ? 6 : 1);
-
 export const test: typeof bunTest = new Proxy(bunTest, {
-  apply: (target, _this, [name, body, options]: [string, Body, Options]) => {
-    const times = repeats();
-    for (let round = 1; round <= times; round += 1)
-      target(
-        times > 1 ? `${name} (round ${round})` : name,
-        surviving(body),
-        options,
-      );
-  },
+  apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
+    target(name, surviving(body), options),
   get: (target, key) =>
     key === "serial" || key === "concurrent"
       ? (name: string, body: Body, options?: Options) =>

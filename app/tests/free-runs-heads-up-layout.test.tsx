@@ -220,7 +220,7 @@ const looks: Look[] = engines.flatMap((engine) =>
   THEMES.flatMap((theme) => WIDTHS.map((width) => ({ engine, theme, width }))),
 );
 
-// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
+// Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
 describe.concurrent.skipIf(!asked)(
   "the free-runs heads-ups, in a real browser",
   () => {
@@ -250,11 +250,9 @@ describe.concurrent.skipIf(!asked)(
             expect(said).toContain(`${used} of 500 Bot runs used`);
             expect(said).not.toMatch(/\$|per member/);
             const link = dialog.getByRole("link", { name: "See pricing" });
-            await expect(link.getAttribute("href")).resolves.toBe(PRICING);
-            await expect(link.getAttribute("target")).resolves.toBe("_blank");
-            await expect(link.getAttribute("rel")).resolves.toBe(
-              "noopener noreferrer",
-            );
+            expect(await link.getAttribute("href")).toBe(PRICING);
+            expect(await link.getAttribute("target")).toBe("_blank");
+            expect(await link.getAttribute("rel")).toBe("noopener noreferrer");
             // The title whole, on the screen, and the buttons side by side on one line.
             const laid = await page.evaluate(() => {
               const dialog = document.querySelector("[role=dialog]");
@@ -320,12 +318,12 @@ describe.concurrent.skipIf(!asked)(
         );
         try {
           await shot(page, "settings-412", look);
-          await expect(
-            page.getByRole("progressbar").textContent(),
-          ).resolves.toContain("412 of 500 Bot runs used");
+          expect(await page.getByRole("progressbar").textContent()).toContain(
+            "412 of 500 Bot runs used",
+          );
           const pricing = page.getByRole("link", { name: /Pricing/ });
-          await expect(pricing.getAttribute("href")).resolves.toBe(PRICING);
-          await expect(pricing.getAttribute("target")).resolves.toBe("_blank");
+          expect(await pricing.getAttribute("href")).toBe(PRICING);
+          expect(await pricing.getAttribute("target")).toBe("_blank");
           // The Pricing row is a row like the Plan row above it: same height band, same inset.
           const rows = await page.evaluate(() => {
             const items = [

@@ -14,5 +14,6 @@ preload = [
   "../tests/support/network-guard.ts",
   "../tests/support/one-react.ts",
   "../tests/support/webkit-guard-preload.ts",
+  "../tests/support/playwright-in-order-preload.ts",
   "../app/tests/preload.ts",
 ]

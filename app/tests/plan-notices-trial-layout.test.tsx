@@ -28,12 +28,12 @@ import { test } from "./renderer-crash";
  */
 // Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
 const asked = ownBrowsersAsked();
-const { open, restyle } = withPlanBrowser(
+const { open, restyle } = await withPlanBrowser(
   asked,
   "plan-notices-layout.fixture.tsx",
 );
 
-// One test at a time, not side by side (scripts/browser-timings.ts, ONE_TEST_AT_A_TIME says why).
+// Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
 describe.concurrent.skipIf(!asked)(
   "the free trial's screens, wide and on a phone, light and dark",
   () => {
@@ -70,13 +70,13 @@ describe.concurrent.skipIf(!asked)(
               const dialog = page.getByRole("dialog");
               // The dialog at the end says it in one sentence (#2692), as the suite's
               // plan-free-trial.test.tsx reads it.
-              await expect(dialog.textContent()).resolves.toContain(
+              expect(await dialog.textContent()).toContain(
                 "All 500 Bot runs in your free trial are used.",
               );
               const link = dialog.getByRole("link", { name: "Add a card" });
               if (state.admin)
-                await expect(link.getAttribute("href")).resolves.toBe(ADD_CARD);
-              else await expect(link.count()).resolves.toBe(0);
+                expect(await link.getAttribute("href")).toBe(ADD_CARD);
+              else expect(await link.count()).toBe(0);
               expect(await sideways(page)).toBe(false);
             } finally {
               await page.close();
@@ -115,10 +115,10 @@ describe.concurrent.skipIf(!asked)(
             expect(laid).toEqual({ drawn: true, fits: true, full: true });
             expect(said).not.toContain("Ask an admin");
             // Only a way to close, and nothing over the page.
-            await expect(dialog.getByRole("link").count()).resolves.toBe(0);
-            await expect(
-              page.getByRole("complementary", { name: "Plan" }).count(),
-            ).resolves.toBe(0);
+            expect(await dialog.getByRole("link").count()).toBe(0);
+            expect(
+              await page.getByRole("complementary", { name: "Plan" }).count(),
+            ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
             await page.close();
@@ -151,9 +151,9 @@ describe.concurrent.skipIf(!asked)(
             await page
               .locator("[data-slot=dialog-body]")
               .evaluate((body) => body.scrollTo({ top: body.scrollHeight }));
-            await expect(
-              page.getByText("Sentry loves you too.").isVisible(),
-            ).resolves.toBe(true);
+            expect(
+              await page.getByText("Sentry loves you too.").isVisible(),
+            ).toBe(true);
             await shot(page, `dialog-employee-short-${theme}-${width}`);
             expect(await sideways(page)).toBe(false);
           } finally {
@@ -169,19 +169,19 @@ describe.concurrent.skipIf(!asked)(
           );
           try {
             await shot(page, `settings-employee-pays-${theme}-${width}`);
-            await expect(
-              page
+            expect(
+              await page
                 .getByRole("link", { name: "Add a card" })
                 .getAttribute("href"),
-            ).resolves.toBe(ADD_CARD);
-            await expect(
-              page
+            ).toBe(ADD_CARD);
+            expect(
+              await page
                 .getByText(
                   "Everyone else in this organization needs a card added to keep their Bots running.",
                   { exact: false },
                 )
                 .count(),
-            ).resolves.toBe(1);
+            ).toBe(1);
             // Found on the first run: at 390px the line was cut off after two lines. It's whole.
             const cut = await page
               .getByText("Everyone else in this organization", { exact: false })
@@ -192,9 +192,9 @@ describe.concurrent.skipIf(!asked)(
               .locator("[data-slot=progress-track]")
               .boundingBox();
             expect(track?.width ?? 0).toBeGreaterThan(width < 600 ? 200 : 400);
-            await expect(
-              page.getByRole("complementary", { name: "Plan" }).count(),
-            ).resolves.toBe(0);
+            expect(
+              await page.getByRole("complementary", { name: "Plan" }).count(),
+            ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
             await page.close();
@@ -209,15 +209,13 @@ describe.concurrent.skipIf(!asked)(
           });
           try {
             await shot(page, `settings-employee-${theme}-${width}`);
-            await expect(
-              page.getByRole("progressbar").getAttribute("aria-valuenow"),
-            ).resolves.toBe("100");
-            await expect(page.getByText(EMPLOYEE_LINE).count()).resolves.toBe(
-              1,
-            );
-            await expect(
-              page.getByRole("link", { name: "Add a card" }).count(),
-            ).resolves.toBe(0);
+            expect(
+              await page.getByRole("progressbar").getAttribute("aria-valuenow"),
+            ).toBe("100");
+            expect(await page.getByText(EMPLOYEE_LINE).count()).toBe(1);
+            expect(
+              await page.getByRole("link", { name: "Add a card" }).count(),
+            ).toBe(0);
             expect(await sideways(page)).toBe(false);
           } finally {
             await page.close();
