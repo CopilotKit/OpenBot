@@ -304,6 +304,17 @@ web app or OpenBot Desktop, and your browser and system with every report, and O
 version. In OpenBot Mobile, **Report a problem** on Account shares the version, the build and your
 phone's model and system, ready to paste into a report.
 
+### When a new version is out
+
+When your OpenBot is updated while you have it open, in a browser or in OpenBot Desktop, a bar at
+the top says "A new version of OpenBot is available." Press **Reload** to load it. OpenBot never
+reloads by itself, so you can finish what you're doing first, and a message you haven't sent is
+kept. Close the bar with its **×** and it stays closed until the next new version. OpenBot checks
+when you come back to the window, and every few minutes while it's in view.
+
+In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
+restart** brings the new version of both.
+
 ## Save code changes to GitHub
 
 Any Bot can work on code in a GitHub repository and save what it changed, through your GitHub
