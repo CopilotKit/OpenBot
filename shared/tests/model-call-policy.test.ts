@@ -179,14 +179,15 @@ describe("what every route says, once its extends are merged", () => {
     expect(plan.wire).toBe("openai.responses");
     expect(plan.cache.key_field).toBe("prompt_cache_key");
     expect(plan.reasoning).toEqual(api.reasoning);
-    // Its own: the headers the plan routes its cache by, and no hosted tool search.
+    // Its own: the headers the plan routes its cache by. Its tools are the API's, hosted tool
+    // search included (checked by hand on a ChatGPT plan, 12 Dec 2026).
     expect(plan.cache.session_headers).toEqual([
       "session-id",
       "thread-id",
       "x-client-request-id",
     ]);
-    expect(plan.tools.on_demand).toBe("additional_tools_item");
-    expect(plan.tools.defer_field).toBeNull();
+    expect(plan.tools).toEqual(api.tools);
+    expect(plan.tools.search_tool).toBe("tool_search");
     // An explicit null replaces: no speed tier on a plan.
     expect(plan.speed_tier).toBeNull();
   });
