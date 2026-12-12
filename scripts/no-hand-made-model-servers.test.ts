@@ -17,9 +17,12 @@
  * The CI-wide guard against real provider keys and hosts is scripts/no-live-model-providers.test.ts.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It runs git to list the tracked files; that takes well under a second.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const SELF = "scripts/no-hand-made-model-servers.test.ts";
@@ -123,6 +126,19 @@ describe("no test serves a model provider's route itself", () => {
   test("the backlog only shrinks: a file moved onto aimock leaves it", () => {
     const serving = new Set(handMadeServers());
     expect([...BACKLOG].filter((file) => !serving.has(file))).toEqual([]);
+  });
+
+  test("the Python tests' aimock is the version the TypeScript tests pin", () => {
+    const pinned = (file: string, field: string) =>
+      (
+        JSON.parse(readFileSync(join(ROOT, file), "utf8")) as Record<
+          string,
+          Record<string, string>
+        >
+      )[field]?.["@copilotkit/aimock"];
+    expect(pinned("scripts/aimock-install/package.json", "dependencies")).toBe(
+      pinned("package.json", "devDependencies"),
+    );
   });
 
   test("the rules catch the stand-ins tests have written", () => {
