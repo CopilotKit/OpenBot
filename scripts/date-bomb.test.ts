@@ -51,6 +51,20 @@ const SCRIPT = "scripts/date-bomb.ts";
 const FIXTURE = "./scripts/date-bomb.fixtures/due-in-five-days.fixture.ts";
 const DAY = 86_400_000;
 
+/**
+ * This process's environment without what moves a clock: run in a Date bomb leg, this file's own
+ * children would otherwise inherit the leg's moved clock.
+ */
+function unmoved(): Record<string, string | undefined> {
+  const env = readableBunEnv();
+  for (const name of Object.keys(env))
+    if (
+      /^(LD_PRELOAD|FAKETIME|DATE_BOMB_|BUN_OPTIONS$|NO_FAKE_STAT$)/.test(name)
+    )
+      delete env[name];
+  return env;
+}
+
 let scratch = "";
 beforeAll(() => {
   scratch = mkdtempSync(join(tmpdir(), "date-bomb-test-"));
@@ -424,13 +438,13 @@ describe("what a leg reports", () => {
           "-e",
           `const { legRealNow } = await import(${JSON.stringify(join(ROOT, "scripts/date-bomb-time-of-day.ts"))}); console.log(JSON.stringify({ leg: legRealNow(), now: Date.now() }));`,
         ],
-        { env: { ...readableBunEnv(), ...leg }, stdout: "pipe" },
+        { env: { ...unmoved(), ...leg }, stdout: "pipe" },
       );
       const seen = JSON.parse(child.stdout.toString()) as {
         leg: number;
         now: number;
       };
-      // The clock is unmoved here, so the leg's real time is the child's own. /proc/uptime counts in
+      // The child's clock is unmoved, so the leg's real time is its own. /proc/uptime counts in
       // hundredths of a second.
       expect(Math.abs(seen.leg - seen.now)).toBeLessThan(250);
     },
