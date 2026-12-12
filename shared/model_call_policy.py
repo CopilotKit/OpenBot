@@ -374,3 +374,109 @@ def marks_apply(route: dict[str, Any], model: str | None) -> bool:
     if not only:
         return True
     return bool(re.search(only, (model or "").strip().lower()))
+
+
+# A MODEL THAT DECLINED, IN ANY PROVIDER'S WORDS: the twin of `refusalInAnswer` and
+# `refusalInError` in model-call-policy.ts, held to the same cases (fixtures/model-refusals.json).
+
+
+def _values_at(value: Any, path: str) -> list[Any]:
+    """The values at `path`: `a.b` walks objects, `a[]` takes every item of a list."""
+    found: list[Any] = [value]
+    for part in path.split("."):
+        is_list = part.endswith("[]")
+        name = part[:-2] if is_list else part
+        nxt: list[Any] = []
+        for item in found:
+            if not isinstance(item, dict) or name not in item:
+                continue
+            inner = item[name]
+            if is_list:
+                if isinstance(inner, list):
+                    nxt.extend(inner)
+            else:
+                nxt.append(inner)
+        found = nxt
+    return found
+
+
+def _text_at(value: Any, path: str | None) -> str | None:
+    if not path:
+        return None
+    found = _values_at(value, path)
+    first = found[0] if found else None
+    return first.strip() if isinstance(first, str) and first.strip() else None
+
+
+def _codes_in(value: Any, into: list[str] | None = None) -> list[str]:
+    into = [] if into is None else into
+    if isinstance(value, list):
+        for item in value:
+            _codes_in(item, into)
+    elif isinstance(value, dict):
+        for name, inner in value.items():
+            if name == "code" and isinstance(inner, (str, int)) and not isinstance(inner, bool):
+                into.append(str(inner))
+            else:
+                _codes_in(inner, into)
+    return into
+
+
+def _routes_for(route: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [route] if route else [MODEL_CALL_ROUTES[route_id] for route_id in ROUTE_IDS]
+
+
+def refusal_in_answer(answer: Any, route: dict[str, Any] | None = None) -> dict[str, str] | None:
+    """The refusal in a provider's answer, stream event or stop, by the table's `answers` shapes."""
+    if not isinstance(answer, dict):
+        return None
+    for policy in _routes_for(route):
+        for shape in (policy.get("refusals") or {}).get("answers", []):
+            if shape.get("verified") is False or not shape.get("path"):
+                continue
+            values = shape.get("values") or []
+            said = _values_at(answer, shape["path"])
+            if not any(isinstance(one, str) and one in values for one in said):
+                continue
+            category = _text_at(answer, shape.get("category_path")) or shape.get("category")
+            explanation = _text_at(answer, shape.get("explanation_path"))
+            found = {"route": policy["id"]}
+            if category:
+                found["category"] = category
+            if explanation:
+                found["explanation"] = explanation
+            return found
+    return None
+
+
+def refusal_in_error(
+    status: int | None, body: str, route: dict[str, Any] | None = None
+) -> dict[str, str] | None:
+    """The refusal in a provider's error (a status and its body, or an in-stream error event)."""
+    if not body:
+        return None
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    codes = _codes_in(parsed)
+    for policy in _routes_for(route):
+        for shape in (policy.get("refusals") or {}).get("errors", []):
+            if shape.get("verified") is False:
+                continue
+            statuses = shape.get("status")
+            if status is not None and statuses and status not in statuses:
+                continue
+            by_code = shape.get("code") is None or shape["code"] in codes
+            by_words = shape.get("message") is None or re.search(
+                shape["message"], body, re.IGNORECASE
+            )
+            if not by_code or not by_words:
+                continue
+            if shape.get("message") is None and not codes:
+                continue
+            found = {"route": policy["id"]}
+            if shape.get("category"):
+                found["category"] = shape["category"]
+            return found
+    return None

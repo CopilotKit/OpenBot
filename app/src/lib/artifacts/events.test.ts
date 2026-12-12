@@ -12,10 +12,16 @@ import { watchArtifactEvents } from "./events";
  */
 
 let server: ReturnType<typeof Bun.serve>;
-/** When each handshake reached the server, in milliseconds since the test began. */
+/** When each handshake of the latest watch reached the server, in milliseconds since it began. */
 let handshakes: number[] = [];
 let began = 0;
-/** Settled by the next handshake to reach the server. */
+/**
+ * Each watch asks for an artifact of its own, so a handshake an earlier watch (or an earlier test)
+ * still had on its way is never counted as this one's.
+ */
+let watches = 0;
+let watched = "";
+/** Settled by the next handshake of the latest watch to reach the server. */
 let reached: (() => void) | undefined;
 const nextHandshake = () =>
   new Promise<void>((resolve) => {
@@ -26,9 +32,11 @@ beforeAll(() => {
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch() {
-      handshakes.push(performance.now() - began);
-      reached?.();
+    fetch(request) {
+      if (new URL(request.url).pathname === watched) {
+        handshakes.push(performance.now() - began);
+        reached?.();
+      }
       return new Response("Not found", { status: 404 });
     },
   });
@@ -44,9 +52,11 @@ function watch(
 ) {
   handshakes = [];
   began = performance.now();
+  watches += 1;
+  watched = `/api/v2/organizations/o/artifacts/a${watches}/events`;
   let probes = 0;
   const stop = watchArtifactEvents({
-    url: `ws://127.0.0.1:${server.port}/api/v2/organizations/o/artifacts/a/events`,
+    url: `ws://127.0.0.1:${server.port}${watched}`,
     probe: async () => {
       probes += 1;
       return probeStatus;

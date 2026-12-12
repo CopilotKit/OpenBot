@@ -4,7 +4,7 @@
 import type { LearningTarget } from "./learningTarget";
 
 /**
- * Replaces every Bot's own space. To change some Bots and keep the others as they are, send botChanges and botsToDefault instead.
+ * Replaces every Bot's own space.
  */
 export type UpdateLearningSettingsRequestBots = {
   [key: string]: LearningTarget | null;

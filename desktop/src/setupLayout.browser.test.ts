@@ -23,6 +23,8 @@ import {
   withSetupWindow,
 } from "./setupLayout.browser.harness";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -92,6 +94,7 @@ const LONGEST_ROW_LINES: [string, boolean][] = [
 ];
 
 describe.concurrent.skipIf(!asked)("the window through a first run", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -169,6 +172,7 @@ describe.concurrent.skipIf(!asked)("the window through a first run", () => {
  * the background row is in view in the sidebar's foot.
  */
 describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1016, 839],
     [720, 560],
@@ -185,17 +189,17 @@ describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
       const background = async (page: Page) =>
         inView(
           page,
-          await page
-            .getByRole("listitem", {
+          await steadyBox(
+            page.getByRole("listitem", {
               name: "Preparing OpenBot",
-            })
-            .boundingBox(),
+            }),
+          ),
           "the background row",
         );
       /** The button is in view, and what is at its middle is the button: nothing covers it. */
       const pressable = async (page: Page, name: string) => {
         const button = page.getByRole("button", { name, exact: true });
-        await inView(page, await button.boundingBox(), name);
+        await inView(page, await steadyBox(button), name);
         const covered = await page.evaluate((label) => {
           const found = [...document.querySelectorAll("button")].find(
             (button) => button.textContent?.trim() === label,
@@ -278,14 +282,14 @@ describe.concurrent.skipIf(!asked)("a setup step's foot", () => {
 describe.concurrent.skipIf(!asked)(
   "the background row in the sidebar's foot as it changes",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [720, 560],
     ] as const) {
       test(`at ${width}x${height}, Accept and Continue never move, nor the row's name, through every state of the row`, async () => {
         const top = async (page: Page, name: string) =>
-          (await page.getByRole("button", { name, exact: true }).boundingBox())
-            ?.y;
+          (await steadyBox(page.getByRole("button", { name, exact: true })))?.y;
         /** Where the row's name and the foot's top are, and whether its line is whole and in view. */
         const row = (page: Page) =>
           page.evaluate(() => {
@@ -498,6 +502,7 @@ describe.concurrent.skipIf(!asked)(
  * step and nothing else, and the row is in view without a scroll.
  */
 describe.concurrent.skipIf(!asked)("the background row on every step", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],
@@ -568,6 +573,7 @@ describe.concurrent.skipIf(!asked)("the background row on every step", () => {
 describe.concurrent.skipIf(!asked)(
   "the first screen at the window's default size",
   () => {
+    endWaitsAfterAll();
     // The window opens at 1000x800 (tauri.conf.json); a title bar takes some of that. Seen on
     // Windows: once the first screen listed where OpenBot runs and what this computer needs, the card
     // showed a scrollbar for a few pixels at that size. Everything on it has to show without one.
@@ -1115,6 +1121,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "approved layout: Cloud hosting narrow",
   () => {
+    endWaitsAfterAll();
     for (const colorScheme of ["light", "dark"] as const)
       test(`720x560 ${colorScheme}: all three choices, local install, connect and calendar stay reachable`, async () => {
         const page = await browser.newPage({
@@ -1234,6 +1241,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the first screen while its downloads run",
   () => {
+    endWaitsAfterAll();
     const platforms = [
       {
         platform: "macos",
@@ -1371,13 +1379,13 @@ describe.concurrent.skipIf(!asked)(
               );
               button?.scrollIntoView({ block: "center" });
             });
-            const moveBox = await move.boundingBox();
+            const moveBox = await steadyBox(move);
             expect(moveBox).not.toBeNull();
             if (moveBox) {
               expect(moveBox.x).toBeGreaterThanOrEqual(0);
               expect(moveBox.y).toBeGreaterThanOrEqual(0);
               expect(moveBox.y + moveBox.height).toBeLessThanOrEqual(height);
-              const railBox = await page.locator("main > .rail").boundingBox();
+              const railBox = await steadyBox(page.locator("main > .rail"));
               expect(moveBox.x + moveBox.width).toBeLessThanOrEqual(
                 (railBox?.x ?? 0) + (railBox?.width ?? 0),
               );
@@ -1403,6 +1411,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the AI step while OpenBot installs behind it",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -1462,16 +1471,17 @@ describe.concurrent.skipIf(!asked)(
 
 /** Where the step's heading and its first row are: what a person is reading. */
 async function anchors(page: Page) {
-  const heading = await page
-    // Only the Start that updates OpenBot (`#start`) asks.
-    .getByRole("heading", { name: "Updating OpenBot" })
-    .boundingBox();
-  const first = await page
-    .getByRole("listitem", { name: "Setting up OpenBot" })
-    .boundingBox();
-  const journey = await page.locator(".journey").boundingBox();
-  const bar = await page.locator(".journey progress").boundingBox();
-  const time = await page.locator(".journey-time").boundingBox();
+  const heading = await steadyBox(
+    page
+      // Only the Start that updates OpenBot (`#start`) asks.
+      .getByRole("heading", { name: "Updating OpenBot" }),
+  );
+  const first = await steadyBox(
+    page.getByRole("listitem", { name: "Setting up OpenBot" }),
+  );
+  const journey = await steadyBox(page.locator(".journey"));
+  const bar = await steadyBox(page.locator(".journey progress"));
+  const time = await steadyBox(page.locator(".journey-time"));
   expect(first).not.toBeNull();
   expect(journey).not.toBeNull();
   expect(bar).not.toBeNull();
@@ -1495,6 +1505,7 @@ async function anchors(page: Page) {
 describe.concurrent.skipIf(!asked)(
   "the Start screen while OpenBot updates",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -1532,7 +1543,7 @@ describe.concurrent.skipIf(!asked)(
             .locator(".journey-said", { hasText: "Downloading the update" })
             .waitFor();
           expect(await anchors(page)).toEqual(before);
-          const lines = await time.boundingBox();
+          const lines = await steadyBox(time);
           // Its download, measured on the journey's time line, and one bar on the screen.
           await emit({
             step: "images",
@@ -1550,7 +1561,7 @@ describe.concurrent.skipIf(!asked)(
             .getByText("100.0 MB of 944.2 MB", { exact: false })
             .waitFor();
           expect(await anchors(page)).toEqual(before);
-          expect((await time.boundingBox())?.height).toBe(lines?.height);
+          expect((await steadyBox(time))?.height).toBe(lines?.height);
           await expectSettled(() => page.getByRole("progressbar").count()).toBe(
             1,
           );
@@ -1586,6 +1597,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the offer to pause the person's Podman",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [720, 560],
@@ -1606,13 +1618,13 @@ describe.concurrent.skipIf(!asked)(
           await card.waitFor();
           await page.waitForTimeout(400);
           const button = page.getByRole("button", { name: "Pause my Podman" });
-          const box = await button.boundingBox();
+          const box = await steadyBox(button);
           const behind = page.getByRole("listitem", {
             name: "Preparing OpenBot",
           });
-          const foot = await page
-            .locator(".account-layout .setup-body")
-            .boundingBox();
+          const foot = await steadyBox(
+            page.locator(".account-layout .setup-body"),
+          );
           expect(box).not.toBeNull();
           expect(foot).not.toBeNull();
           if (box && foot) {
@@ -1675,15 +1687,16 @@ describe.concurrent.skipIf(!asked)(
 );
 
 describe.concurrent.skipIf(!asked)("restored provider focus", () => {
+  endWaitsAfterAll();
   test("at 720x560, Change and Escape reveal the whole previous provider and reselection reveals the form start", async () => {
     const page = await browser.newPage({
       viewport: { width: 720, height: 560 },
     });
     try {
       await toTheAiStep(page);
-      const heading = await page
-        .getByRole("heading", { name: "Connect your AI" })
-        .boundingBox();
+      const heading = await steadyBox(
+        page.getByRole("heading", { name: "Connect your AI" }),
+      );
       await page.getByText("Any OpenAI-compatible endpoint").click();
       await page.getByLabel("Base URL", { exact: true }).waitFor();
       for (const key of ["Enter", "Escape", "Enter", "Escape"]) {
@@ -1730,9 +1743,9 @@ describe.concurrent.skipIf(!asked)("restored provider focus", () => {
           overflow: false,
         });
         expect(
-          await page
-            .getByRole("heading", { name: "Connect your AI" })
-            .boundingBox(),
+          await steadyBox(
+            page.getByRole("heading", { name: "Connect your AI" }),
+          ),
         ).toEqual(heading);
         // Space activates the restored radio without a pointer scrolling it for us.
         await page.keyboard.press("Space");
@@ -1754,9 +1767,9 @@ describe.concurrent.skipIf(!asked)("restored provider focus", () => {
           }),
         ).toEqual({ atStart: true, firstFieldWhole: true });
         expect(
-          await page
-            .getByRole("heading", { name: "Connect your AI" })
-            .boundingBox(),
+          await steadyBox(
+            page.getByRole("heading", { name: "Connect your AI" }),
+          ),
         ).toEqual(heading);
       }
     } finally {
@@ -1796,6 +1809,7 @@ const PROVIDERS = [...PROVIDERS_FIRST, ...PROVIDERS_AFTER_MORE];
 describe.concurrent.skipIf(!asked)(
   "Connect your AI with every provider",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [1000, 600],
@@ -1910,6 +1924,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Connect your AI: the six first, then Show more",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     for (const [width, height] of [
       [1000, 800],
@@ -2131,6 +2146,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
 describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const) {
     test(`an earlier version's ChatGPT sign-in is asked for again, with one press (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -2212,6 +2228,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
 describe.concurrent.skipIf(!asked)(
   "Connect your AI: the key field and the tab row",
   () => {
+    endWaitsAfterAll();
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const KEY = `sk-ant-api03-${"x".repeat(96)}`;
     const FAILED =
@@ -2273,7 +2290,7 @@ describe.concurrent.skipIf(!asked)(
           };
           const row = async () => {
             await settled(page);
-            return page.locator(".chosen-provider > .segmented").boundingBox();
+            return steadyBox(page.locator(".chosen-provider > .segmented"));
           };
           try {
             await toAnthropic(page);
@@ -2491,6 +2508,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the background row's name beside minutes of install",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1016, 839],
       [1000, 800],
@@ -2563,6 +2581,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "with scrollbars that take room, as Windows draws them",
   () => {
+    endWaitsAfterAll();
     test("at 1000x700, the background row and the providers hold still as the page's scrollbar comes and goes", async () => {
       // Its own browser for the scrollbars, launched once and never closed (see sharedChromium).
       const drawn = await sharedChromium(
@@ -2652,6 +2671,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Finishing setup's usage data choice",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -2679,7 +2699,7 @@ describe.concurrent.skipIf(!asked)(
           await page.waitForTimeout(600);
           /** Where the checkbox is in the window, and whether a click at its middle reaches it. */
           const where = async () => {
-            const at = await box.boundingBox();
+            const at = await steadyBox(box);
             const reached = await page.evaluate(() => {
               const found = document.querySelector(
                 '.usage-choice input[type="checkbox"]',
@@ -2753,6 +2773,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "Finishing setup once OpenBot is ready",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -2789,7 +2810,7 @@ describe.concurrent.skipIf(!asked)(
               "OpenBot is setting up on this computer. This can take a few minutes.",
             );
             await settled(page);
-            const before = await page.getByRole("checkbox").boundingBox();
+            const before = await steadyBox(page.getByRole("checkbox"));
             // OpenBot comes up: the screen stays, and says so.
             await page.evaluate(() =>
               (
@@ -2825,8 +2846,8 @@ describe.concurrent.skipIf(!asked)(
               page.locator(".step-spinner").count(),
             ).toBe(0);
             // The choice, then the button, both in the window as it is, nothing to scroll to.
-            const box = await page.getByRole("checkbox").boundingBox();
-            const button = await open.boundingBox();
+            const box = await steadyBox(page.getByRole("checkbox"));
+            const button = await steadyBox(open);
             expect(box).not.toBeNull();
             expect(button).not.toBeNull();
             // The button arriving never moves the choice a click may be aimed at.
@@ -2868,6 +2889,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the stopped card.
  */
 describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
+  endWaitsAfterAll();
   test("offers the logs its sentence names, in view", async () => {
     const page = await browser.newPage({
       viewport: { width: 1000, height: 800 },
@@ -2908,10 +2930,8 @@ describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
       ).toBe(1);
       // In the window as it opens, under the row that names it: nothing to scroll to.
       const [row, button] = await Promise.all([
-        page
-          .getByRole("listitem", { name: "Connecting OpenBot" })
-          .boundingBox(),
-        copy.boundingBox(),
+        steadyBox(page.getByRole("listitem", { name: "Connecting OpenBot" })),
+        steadyBox(copy),
       ]);
       expect(button).not.toBeNull();
       expect(button?.y ?? 0).toBeGreaterThan(row?.y ?? 0);
@@ -2933,6 +2953,7 @@ describe.concurrent.skipIf(!asked)("Finishing setup when a step stops", () => {
 describe.concurrent.skipIf(!asked)(
   "an update this computer has no room for",
   () => {
+    endWaitsAfterAll();
     const cases = [
       {
         hash: "#update-short",
@@ -3034,6 +3055,7 @@ describe.concurrent.skipIf(!asked)(
  * and says nothing about the Bot. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot, light and dark.
  */
 describe.concurrent.skipIf(!asked)("a Start whose image list is gone", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`installs again by itself, and offline says the download failed, not the Bot (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -3096,6 +3118,7 @@ async function toStart(page: Page) {
 }
 
 describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
+  endWaitsAfterAll();
   /*
    * Seen on Windows G: "Starting OpenBot" said "This usually takes a minute or two" over a card
    * that said "About 3 minutes left", and the start took four. The card's time comes from how long
@@ -3328,7 +3351,7 @@ describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
       await expectSettled(() => note.textContent()).toBe(
         "You can't cancel this last step. Stopping it partway could leave the update half done.",
       );
-      expect((await note.boundingBox())?.height).toBe(40);
+      expect((await steadyBox(note))?.height).toBe(40);
       // OpenBot updating itself, as on Windows G.
       await emitProgress(page, {
         step: "release",
@@ -3339,7 +3362,7 @@ describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
       await page
         .locator(".cannot-cancel", { hasText: "the update half done" })
         .waitFor();
-      expect((await note.boundingBox())?.height).toBe(40);
+      expect((await steadyBox(note))?.height).toBe(40);
     } finally {
       await page.close();
     }
@@ -3362,6 +3385,7 @@ describe.concurrent.skipIf(!asked)("the Start screen's words and card", () => {
 describe.concurrent.skipIf(!asked)(
   "approved layout: shutdown Progress rail",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -3652,6 +3676,7 @@ function updateScreen(page: Page) {
 describe.concurrent.skipIf(!asked)(
   "approved layout: update Progress rail",
   () => {
+    endWaitsAfterAll();
     for (const [width, height] of [
       [1000, 800],
       [720, 560],
@@ -3761,6 +3786,7 @@ describe.concurrent.skipIf(!asked)(
 describe.concurrent.skipIf(!asked)(
   "the account step for a person already signed in",
   () => {
+    endWaitsAfterAll();
     /*
      * Seen on Windows G: for two seconds before the license agreement, a signed-in person saw the
      * signed-out pitch ("It requires a free license key", "does NOT send traffic data") over
@@ -3833,6 +3859,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the window, stopped and running.
  */
 describe.concurrent.skipIf(!asked)("the Status window after Stop", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`the App row offers Start as the services row does (${colorScheme})`, async () => {
       const shots = process.env.OPENBOT_APP_SHOTS;
@@ -3900,6 +3927,7 @@ describe.concurrent.skipIf(!asked)("the Status window after Stop", () => {
 describe.concurrent.skipIf(!asked)(
   "the Status window through an update and a start",
   () => {
+    endWaitsAfterAll();
     const shots = process.env.OPENBOT_APP_SHOTS;
     const engine = process.env.OPENBOT_APP_ENGINE ?? "chromium";
     const shoot = (page: Page, name: string, colorScheme: string) =>
@@ -4020,6 +4048,7 @@ describe.concurrent.skipIf(!asked)(
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
 describe.concurrent.skipIf(!asked)("a screen that fails to draw", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     test(`shows OpenBot hit a problem, never the bare ground (${colorScheme})`, async () => {
       const page = await browser.newPage({
@@ -4112,6 +4141,7 @@ function bundledPolicy(): { text: string; directives: Map<string, string[]> } {
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each.
  */
 describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
+  endWaitsAfterAll();
   for (const colorScheme of ["light", "dark"] as const)
     for (const [width, height] of [
       [1000, 760],
@@ -4144,7 +4174,7 @@ describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
             name: "Add a Gemini API key",
             exact: true,
           });
-          const box = await add.boundingBox();
+          const box = await steadyBox(add);
           expect(box).not.toBeNull();
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -4168,6 +4198,7 @@ describe.concurrent.skipIf(!asked)("a saved Google sign-in for Gemini", () => {
 });
 
 describe.concurrent("the bundled window's Content Security Policy", () => {
+  endWaitsAfterAll();
   test("loads only the window's own files, its images, the IPC and the booking calendar", () => {
     const { directives } = bundledPolicy();
     expect(directives.get("default-src")).toEqual(["'self'"]);
@@ -4201,6 +4232,7 @@ describe.concurrent("the bundled window's Content Security Policy", () => {
 describe.concurrent.skipIf(!asked)(
   "the window under its Content Security Policy",
   () => {
+    endWaitsAfterAll();
     const RECORD_VIOLATIONS = `
     globalThis.__violations = [];
     document.addEventListener("securitypolicyviolation", (event) => {
@@ -4285,6 +4317,7 @@ describe.concurrent.skipIf(!asked)(
 
 /** Hold both startup phases so a one-frame legacy card cannot hide between them. */
 describe.concurrent.skipIf(!asked)("Cloud startup panel", () => {
+  endWaitsAfterAll();
   for (const [width, height] of [
     [1000, 800],
     [720, 560],

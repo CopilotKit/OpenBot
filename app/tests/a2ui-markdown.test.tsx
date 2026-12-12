@@ -240,8 +240,14 @@ test("code in a language Shiki does not know is drawn plain, and still copies", 
     '.a2ui-surface [data-streamdown="code-block-body"]',
   );
   expect(body?.textContent).toContain("GOTO 10");
-  // Drawn in the theme's text colour, with no token coloured as anything.
-  expect(body?.querySelector("code [style*='--sdm-c']")).toBeNull();
+  // Drawn in the theme's text colour, with no token coloured as anything: a token Streamdown draws
+  // before its highlighter is in says `--sdm-c: inherit`, which is that colour too.
+  const coloured = Array.from(
+    body?.querySelectorAll<HTMLElement>("code span") ?? [],
+  )
+    .map((span) => span.style.getPropertyValue("--sdm-c"))
+    .filter((colour) => colour !== "" && colour !== "inherit");
+  expect(coloured).toEqual([]);
 });
 
 test("a Code component draws the same code block as a reply", async () => {

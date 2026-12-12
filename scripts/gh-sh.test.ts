@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { movedClockEnv } from "./date-bomb-time-of-day";
 import { GH_SH, RATE_LIMITED } from "./gh";
 
 // It starts real processes and one waits out a 2-second reset (scripts/test-timeouts.ts).
@@ -89,6 +90,8 @@ function ghSh(
       RUNNER_TEMP: mkdtempSync(join(dir, "runner-")),
       GH_TOKEN: name,
       GH_FIRST_DELAY: "0",
+      // The reset times below come from this test's clock: gh.sh reads the same one in a Date bomb leg.
+      ...movedClockEnv(),
       ...env,
     },
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
@@ -130,11 +133,9 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
     expect(run.code).toBe(0);
     expect(run.out).toBe('{"ok":true}');
     expect(run.calls).toHaveLength(2);
-    // Until the reset and a second, as it says it will, not its whole 10 s wait or a minute; and it
-    // did wait that long, which no load can shorten.
-    expect(run.err).toMatch(
-      /resets in [1-3]s\. Waiting [1-3]s, then trying again/,
-    );
+    // Until the reset, not a fixed few seconds and not a minute: the wait it asked for is the
+    // reset's, two seconds off and a second over (load only makes it shorter), and it did wait.
+    expect(Number(/Waiting (\d+)s/.exec(run.err)?.[1])).toBeLessThanOrEqual(3);
     expect(run.seconds).toBeGreaterThanOrEqual(1.5);
     expect(run.err).toContain("requests this hour are spent");
   });
@@ -146,9 +147,10 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
       { remaining: 0, limit: 1000, reset: now() + 1800 },
       { GH_RATE_LIMIT_MAX_WAIT: "60" },
     );
+    // "At once" is the path, not a stopwatch: it never says it is waiting, and a wait for the reset
+    // would meet the test's own limit.
     expect(run.code).toBe(RATE_LIMITED);
-    // At once: it gave up without waiting at all.
-    expect(run.err).toContain("(waited 0s)");
+    expect(run.err).not.toContain("Waiting");
     expect(run.calls).toHaveLength(1);
     expect(run.err).toContain("::warning title=GitHub rate limit::");
     expect(run.limited).toContain("gh api");

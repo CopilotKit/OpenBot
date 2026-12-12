@@ -83,27 +83,18 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const compiled = spyOn(gallery, "galleryComponent").mockReturnValue(undefined);
-afterAll(() => compiled.mockRestore());
+// Each test's own spy, restored after it (tests/support/each-test-starts-clean.ts).
+beforeEach(() => {
+  spyOn(gallery, "galleryComponent").mockReturnValue(undefined);
+});
 
-/**
- * Drive one write through react-query, as a screen's press does, against a server that says what
- * `capabilities` says (an older one by default).
- */
+/** Drive one write through react-query, as a screen's press does. */
 async function press(
   build: (client: QueryClient) => unknown,
   variables: unknown,
-  capabilities: Record<string, unknown> = {},
 ) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
-  });
-  client.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: false,
-    edition: "team",
-    ...capabilities,
   });
   const observer = new MutationObserver(client, build(client) as never);
   await observer.mutate(variables as never);
@@ -163,42 +154,7 @@ test("the components gallery shows every page of the list", async () => {
   ]);
 });
 
-/*
- * A Playground component's page read before another tab saved a new title and HTML in Playground.
- * Saving a description here sent the page's copies of the title and source with it, which put the
- * old ones back. It sends the description alone, and the server keeps the rest as stored.
- */
-test("a description saved from a component's page sends the description alone", async () => {
-  answer = () => NativeResponse.json(componentBody({ name: "x" }));
-  const read = {
-    html: "<p>old</p>",
-    css: "",
-    jsFunctions: "",
-    argumentSchema: {},
-    sampleArguments: {},
-  };
-  await press(
-    saveComponentDraftMutationOptions,
-    {
-      component: {
-        name: "custom_weather",
-        title: "Weather",
-        draftSource: read,
-      },
-      description: "Shows the weather.",
-    },
-    { partialComponentDraftChanges: true },
-  );
-  expect(sent).toEqual([
-    {
-      method: "PATCH",
-      path: `${componentPath("custom_weather")}/draft`,
-      body: { description: "Shows the weather." },
-    },
-  ]);
-});
-
-test("on a server that takes only the whole draft, a description saved for a Playground component keeps its title and source", async () => {
+test("a description saved for a Playground component keeps its title and source", async () => {
   answer = () => NativeResponse.json(componentBody({ name: "x" }));
   const source = {
     html: "<p>card</p>",
@@ -240,16 +196,14 @@ test("on a server that takes only the whole draft, a description saved for a Pla
 test("publishing from Playground saves the draft on screen, then publishes it", async () => {
   answer = () => NativeResponse.json(componentBody({ name: "custom_weather" }));
   await press(publishPlaygroundMutationOptions, {
-    input: {
-      slug: "weather",
-      title: "Weather card",
-      description: "Shows the weather.",
-      html: "<p>card</p>",
-      css: "",
-      jsFunctions: "",
-      argumentSchema: {},
-      sampleArguments: {},
-    },
+    slug: "weather",
+    title: "Weather card",
+    description: "Shows the weather.",
+    html: "<p>card</p>",
+    css: "",
+    jsFunctions: "",
+    argumentSchema: {},
+    sampleArguments: {},
   });
   expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
     `PUT ${componentPath("custom_weather")}/draft`,

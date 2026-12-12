@@ -8,7 +8,6 @@ import type {
   ChangeDescription,
   NetworkPolicy,
   NetworkPolicyCandidate,
-  NetworkPolicyChange,
   NetworkPolicyInput,
   NetworkPolicyPage,
   NetworkReplayReport,
@@ -35,17 +34,6 @@ export const getListNetworkPoliciesResponseMock = (): NetworkPolicyPage => ({
 });
 
 export const getReplaceNetworkPolicyResponseMock = (): NetworkPolicy => ({
-  id: "organization",
-  scopeKind: "organization",
-  scopeId: "",
-  mode: "allowlist_only",
-  rules: [{ type: "domain", value: "salesforce.com" }],
-  locked: false,
-  updatedBy: "dana.whitfield@acme.com",
-  updatedAt: "2026-11-14T09:00:00.000Z",
-});
-
-export const getUpdateNetworkPolicyResponseMock = (): NetworkPolicy => ({
   id: "organization",
   scopeKind: "organization",
   scopeId: "",
@@ -151,45 +139,6 @@ export const getReplaceNetworkPolicyMockHandler = (
   );
 };
 
-export const getUpdateNetworkPolicyMockHandler = (
-  overrideResponse?:
-    | NetworkPolicy
-    | ((
-        info: Parameters<
-          HttpResponseResolver<
-            { organizationId: string; networkPolicyId: string },
-            NetworkPolicyChange
-          >
-        >[0],
-      ) => Promise<NetworkPolicy> | NetworkPolicy),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<
-    { organizationId: string; networkPolicyId: string },
-    NetworkPolicyChange
-  >(
-    "*/api/v2/organizations/:organizationId/network-policies/:networkPolicyId",
-    async (
-      info: Parameters<
-        HttpResponseResolver<
-          { organizationId: string; networkPolicyId: string },
-          NetworkPolicyChange
-        >
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getUpdateNetworkPolicyResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
 export const getDeleteNetworkPolicyMockHandler = (
   overrideResponse?:
     | void
@@ -288,7 +237,6 @@ export const getReplayNetworkPolicyMockHandler = (
 export const getNetworkPoliciesMock = () => [
   getListNetworkPoliciesMockHandler(),
   getReplaceNetworkPolicyMockHandler(),
-  getUpdateNetworkPolicyMockHandler(),
   getDeleteNetworkPolicyMockHandler(),
   getTranslateNetworkPolicyMockHandler(),
   getReplayNetworkPolicyMockHandler(),

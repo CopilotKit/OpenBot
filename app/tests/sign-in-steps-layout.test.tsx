@@ -11,6 +11,7 @@ import {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -162,6 +163,7 @@ const posted = (page: Page) =>
 describe.concurrent.skipIf(!asked)(
   "The step a site asks for after the password",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines) {
       for (const theme of ["light", "dark"] as const)
         for (const view of ["chat", "page"] as const)

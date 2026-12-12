@@ -77,6 +77,8 @@ export type State = {
 
 export type Issue = {
   number: number;
+  /** Its GraphQL id, which the issues API gives as `node_id`: what a batched write names. */
+  node_id?: string;
   title: string;
   state: "open" | "closed";
   body: string | null;
@@ -101,6 +103,8 @@ export type Action =
   | {
       kind: "update";
       number: number;
+      /** The issue's GraphQL id, when the list gave it: the update then goes in a batch. */
+      node?: string;
       title: string;
       body: string;
       state?: "open" | "closed";
@@ -366,6 +370,7 @@ export function plan(
     actions.push({
       kind: "update",
       number: w.issue.number,
+      ...(w.issue.node_id ? { node: w.issue.node_id } : {}),
       title: w.title,
       body,
       ...(w.close ? { state: "closed" as const } : {}),
@@ -440,6 +445,112 @@ export class GitHub {
     }
     return (await response.json()) as T;
   }
+
+  /** GraphQL's count, kept apart: its hour is its own, not the REST hour's. */
+  graphqlQuota: Quota | undefined;
+
+  /**
+   * One GraphQL request, counted like a REST one against MAX_REQUESTS, and held to the reserve of
+   * GraphQL's own hour. Sent once (it carries writes); an error in its answer is thrown.
+   */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+  ): Promise<T> {
+    if (this.requests >= MAX_REQUESTS) {
+      throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
+    }
+    if (belowReserve(this.graphqlQuota)) {
+      throw new Spent(reserveText(this.graphqlQuota as Quota));
+    }
+    this.requests += 1;
+    // not a download: it carries writes, sent once, so an issue is never edited or commented twice.
+    const response = await fetch(`${this.api}/graphql`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    this.graphqlQuota = quotaOf(response.headers) ?? this.graphqlQuota;
+    if (!response.ok) {
+      throw new Error(
+        `POST graphql: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
+      );
+    }
+    const answer = (await response.json()) as {
+      data?: T;
+      errors?: { message: string }[];
+    };
+    if (answer.errors?.length) {
+      throw new Error(
+        `POST graphql: ${answer.errors.map((e) => e.message).join("; ")}`,
+      );
+    }
+    return answer.data as T;
+  }
+}
+
+/**
+ * The most issue writes one GraphQL request carries. A run of CI with every test set aside passing
+ * updates each test's issue (its count of clean runs), one write each: 36 on 12 Dec 2026 (run
+ * 48942081467), past the 25 requests a watch may when each was a REST call. A request's
+ * mutations run one after another, in order (the GraphQL spec, "Normal and Serial Execution"), so
+ * an issue's comment follows its update as with REST. The writes still count one each toward
+ * GitHub's content limits; the request count, and the REST hour, are what this saves.
+ */
+export const WRITES_PER_REQUEST = 25;
+
+/**
+ * Updates without a change of assignee, in GraphQL requests of WRITES_PER_REQUEST: each issue's body
+ * and state (`updateIssue`), then its comment (`addComment`). Returns a line for each.
+ */
+async function applyBatched(
+  github: GitHub,
+  actions: Extract<Action, { kind: "update" }>[],
+): Promise<string[]> {
+  const said: string[] = [];
+  for (let at = 0; at < actions.length; at += WRITES_PER_REQUEST) {
+    const batch = actions.slice(at, at + WRITES_PER_REQUEST);
+    const declared: string[] = [];
+    const fields: string[] = [];
+    const variables: Record<string, unknown> = {};
+    batch.forEach((action, i) => {
+      declared.push(`$id${i}: ID!`, `$body${i}: String!`);
+      variables[`id${i}`] = action.node;
+      variables[`body${i}`] = action.body;
+      const state = action.state
+        ? `, state: ${action.state === "closed" ? "CLOSED" : "OPEN"}`
+        : "";
+      fields.push(
+        `u${i}: updateIssue(input: {id: $id${i}, body: $body${i}${state}}) { issue { number } }`,
+      );
+      if (action.comment) {
+        declared.push(`$comment${i}: String!`);
+        variables[`comment${i}`] = action.comment;
+        fields.push(
+          `c${i}: addComment(input: {subjectId: $id${i}, body: $comment${i}}) { clientMutationId }`,
+        );
+      }
+    });
+    await github.graphql(
+      `mutation(${declared.join(", ")}) {\n${fields.join("\n")}\n}`,
+      variables,
+    );
+    for (const action of batch)
+      said.push(`${did(action)} #${action.number}: ${action.title}`);
+  }
+  return said;
+}
+
+function did(action: Extract<Action, { kind: "update" }>): string {
+  return action.state === "closed"
+    ? "released (closed)"
+    : action.state === "open"
+      ? "reopened"
+      : "updated";
 }
 
 /** The run that finished, as the workflow_run event names it. */
@@ -546,13 +657,7 @@ async function apply(
       { body: action.comment },
     );
   }
-  const did =
-    action.state === "closed"
-      ? "released (closed)"
-      : action.state === "open"
-        ? "reopened"
-        : "updated";
-  return `${did} #${action.number}: ${action.title}`;
+  return `${did(action)} #${action.number}: ${action.title}`;
 }
 
 /**
@@ -608,12 +713,22 @@ export async function watchRun(
     owners,
     options.now,
   );
-  for (const action of actions) {
-    said.push(
-      options.dryRun
-        ? `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`
-        : await apply(github, repository, action),
+  if (options.dryRun) {
+    for (const action of actions)
+      said.push(
+        `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`,
+      );
+  } else {
+    // An update that names its issue's GraphQL id and changes no assignee goes in a batch; an
+    // opening or an assignment (rare: a new test, or an owner found) is a REST call of its own.
+    const batched = actions.filter(
+      (a): a is Extract<Action, { kind: "update" }> =>
+        a.kind === "update" && a.node !== undefined && !a.assignees?.length,
     );
+    for (const action of actions)
+      if (!batched.includes(action as (typeof batched)[number]))
+        said.push(await apply(github, repository, action));
+    said.push(...(await applyBatched(github, batched)));
   }
   if (!actions.length) said.push("No issue to change.");
   return said;

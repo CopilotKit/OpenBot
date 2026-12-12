@@ -9,6 +9,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -273,6 +274,8 @@ async function open(
     viewport: window,
     deviceScaleFactor: 2,
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -334,7 +337,7 @@ async function open(
   await page.evaluate(() => document.fonts.ready);
   // The computer says hello to a screen laid out as the app lays it out, as it is in the app.
   styled();
-  return { page, sent: screen.sent, close: () => context.close() };
+  return { page, sent: screen.sent };
 }
 
 /** How large the screen is drawn on the page, and how many pixels its canvas holds. */
@@ -405,19 +408,6 @@ function showsExactly(page: Page, png: string) {
   }, png);
 }
 
-/** Whether `check` comes true within `timeout`, asked every 50ms. */
-async function settles(
-  check: () => boolean | Promise<boolean>,
-  timeout = 10_000,
-): Promise<boolean> {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    if (await check()) return true;
-    await Bun.sleep(50);
-  }
-  return check();
-}
-
 const viewSizes = (sent: Sent[]) =>
   sent.filter((message) => message.type === "view-size") as {
     type: "view-size";
@@ -442,207 +432,206 @@ async function sharp(page: Page): Promise<boolean> {
 describe.skipIf(!asked)("A Bot's screen on a high-resolution display", () => {
   for (const engine of engines) {
     test(`is drawn with a pixel for each of the display's, and a click lands where it is seen, in ${engine}`, async () => {
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1440, height: 900 },
         "human",
         { confirmFrames: true, viewSize: true },
       );
-      try {
-        // (a) The computer is told how large the screen is drawn, in the display's own pixels.
-        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
-        const at = await measured(page);
-        expect(at.ratio).toBe(2);
-        const told = viewSizes(sent).at(-1);
-        expect(told?.width).toBe(Math.round(at.width * 2));
-        expect(
-          Math.abs(
-            (told?.height ?? 0) -
-              Math.round(((told?.width ?? 0) * PAGE.height) / PAGE.width),
-          ),
-        ).toBeLessThanOrEqual(1);
+      // (a) The computer is told how large the screen is drawn, in the display's own pixels.
+      await waitUntil(
+        () => toldItsSize(page, sent),
+        "the computer to be told the size the screen is drawn at",
+      );
+      const at = await measured(page);
+      expect(at.ratio).toBe(2);
+      const told = viewSizes(sent).at(-1);
+      expect(told?.width).toBe(Math.round(at.width * 2));
+      expect(
+        Math.abs(
+          (told?.height ?? 0) -
+            Math.round(((told?.width ?? 0) * PAGE.height) / PAGE.width),
+        ),
+      ).toBeLessThanOrEqual(1);
 
-        // (b) And the picture it answers with is drawn whole: the canvas holds that many pixels.
-        expect(await settles(() => sharp(page))).toBe(true);
-        if (shots) {
-          mkdirSync(shots, { recursive: true });
-          await page.screenshot({
-            path: join(shots, `bot-screen-sharp-${engine}.png`),
-          });
-        }
-
-        // (c) The target is drawn where the page has it, and a real click on it lands on it there.
-        const middle = {
-          x: TARGET.left + TARGET.width / 2,
-          y: TARGET.top + TARGET.height / 2,
-        };
-        const [red, green, blue] = (await colourAt(page, middle)) ?? [];
-        expect(red).toBeGreaterThan(200);
-        expect(green).toBeLessThan(60);
-        expect(blue).toBeLessThan(60);
-        const shown = await measured(page);
-        await page.mouse.click(
-          shown.left + (middle.x * shown.width) / PAGE.width,
-          shown.top + (middle.y * shown.height) / PAGE.height,
-        );
-        expect(
-          await settles(
-            () =>
-              sent.filter(
-                (message) =>
-                  message.type === "mouse" && message.event === "released",
-              ).length > 0,
-          ),
-        ).toBe(true);
-        const clicks = sent.filter(
-          (message) =>
-            message.type === "mouse" &&
-            (message.event === "pressed" || message.event === "released"),
-        );
-        expect(clicks.map((message) => message.event)).toEqual([
-          "pressed",
-          "released",
-        ]);
-        for (const click of clicks) {
-          expect(Number(click.x)).toBeGreaterThanOrEqual(TARGET.left);
-          expect(Number(click.x)).toBeLessThanOrEqual(
-            TARGET.left + TARGET.width,
-          );
-          expect(Number(click.y)).toBeGreaterThanOrEqual(TARGET.top);
-          expect(Number(click.y)).toBeLessThanOrEqual(
-            TARGET.top + TARGET.height,
-          );
-        }
-
-        // (e) A narrower window draws the screen smaller, and the computer is told the new size.
-        const before = viewSizes(sent).length;
-        await page.setViewportSize({ width: 1100, height: 800 });
-        /*
-         * The window comes to its new size over more than one layout, and the computer can be told a size on the way
-         * there, a pixel or more off the one it ends at. So the page is let come to rest first (`still`), and the size
-         * then waited for to the pixel, as it is checked below. Waited for with a pixel's leeway and no rest, the check
-         * below could run while the computer had been told a size on the way (WebKit on Linux, under CI's load).
-         */
-        await still(page);
-        expect(
-          await settles(async () => {
-            const last = viewSizes(sent).at(-1);
-            if (viewSizes(sent).length <= before || !last) return false;
-            return last.width === Math.round((await measured(page)).width * 2);
-          }),
-        ).toBe(true);
-        const narrower = await measured(page);
-        expect(narrower.width).toBeLessThan(at.width);
-        expect(viewSizes(sent).at(-1)?.width).toBe(
-          Math.round(narrower.width * 2),
-        );
-        expect(await settles(() => sharp(page))).toBe(true);
-      } finally {
-        await close();
+      // (b) And the picture it answers with is drawn whole: the canvas holds that many pixels.
+      await waitUntil(
+        () => sharp(page),
+        "the canvas to hold a pixel for each of the display's",
+      );
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({
+          path: join(shots, `bot-screen-sharp-${engine}.png`),
+        });
       }
+
+      // (c) The target is drawn where the page has it, and a real click on it lands on it there.
+      const middle = {
+        x: TARGET.left + TARGET.width / 2,
+        y: TARGET.top + TARGET.height / 2,
+      };
+      const [red, green, blue] = (await colourAt(page, middle)) ?? [];
+      expect(red).toBeGreaterThan(200);
+      expect(green).toBeLessThan(60);
+      expect(blue).toBeLessThan(60);
+      const shown = await measured(page);
+      await page.mouse.click(
+        shown.left + (middle.x * shown.width) / PAGE.width,
+        shown.top + (middle.y * shown.height) / PAGE.height,
+      );
+      await waitUntil(
+        () =>
+          sent.some(
+            (message) =>
+              message.type === "mouse" && message.event === "released",
+          ),
+        "the click's release to reach the computer",
+      );
+      const clicks = sent.filter(
+        (message) =>
+          message.type === "mouse" &&
+          (message.event === "pressed" || message.event === "released"),
+      );
+      expect(clicks.map((message) => message.event)).toEqual([
+        "pressed",
+        "released",
+      ]);
+      for (const click of clicks) {
+        expect(Number(click.x)).toBeGreaterThanOrEqual(TARGET.left);
+        expect(Number(click.x)).toBeLessThanOrEqual(TARGET.left + TARGET.width);
+        expect(Number(click.y)).toBeGreaterThanOrEqual(TARGET.top);
+        expect(Number(click.y)).toBeLessThanOrEqual(TARGET.top + TARGET.height);
+      }
+
+      // (e) A narrower window draws the screen smaller, and the computer is told the new size.
+      const before = viewSizes(sent).length;
+      await page.setViewportSize({ width: 1100, height: 800 });
+      /*
+       * The window comes to its new size over more than one layout, and the computer can be told a size on the way
+       * there, a pixel or more off the one it ends at. So the page is let come to rest first (`still`), and the size
+       * then waited for to the pixel, as it is checked below. Waited for with a pixel's leeway and no rest, the check
+       * below could run while the computer had been told a size on the way (WebKit on Linux, under CI's load).
+       */
+      await still(page);
+      await waitUntil(async () => {
+        const last = viewSizes(sent).at(-1);
+        if (viewSizes(sent).length <= before || !last) return false;
+        return last.width === Math.round((await measured(page)).width * 2);
+      }, "the computer to be told the narrower size, to the pixel");
+      const narrower = await measured(page);
+      expect(narrower.width).toBeLessThan(at.width);
+      expect(viewSizes(sent).at(-1)?.width).toBe(
+        Math.round(narrower.width * 2),
+      );
+      await waitUntil(
+        () => sharp(page),
+        "the canvas to hold a pixel for each of the display's",
+      );
     }, 60_000);
 
     test(`is never stretched in a window with room for more than its sharpest frame, in ${engine}`, async () => {
       // A full-size view wider than the computer's largest frame draws 1:1 (1280 CSS pixels at 2) took the room it
       // was given, and the browser stretched every frame to fill it: at 1296 wide, 2560 to 2588, which blurred every
       // letter (reported 4 Dec 2026). The window is now never wider than its screen draws 1:1.
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1920, height: 1200 },
         "human",
         { confirmFrames: true, viewSize: true },
       );
-      try {
-        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
-        expect(await settles(() => sharp(page))).toBe(true);
-        const at = await measured(page);
-        expect(at.ratio).toBe(2);
-        expect(at.width).toBe(LARGEST.width / 2);
-        // One pixel of the picture to one of the display, across the screen's whole width.
-        expect(at.pixels).toBe(LARGEST.width);
-        expect(at.pixels).toBe(Math.round(at.width * at.ratio));
-      } finally {
-        await close();
-      }
+      await waitUntil(
+        () => toldItsSize(page, sent),
+        "the computer to be told the size the screen is drawn at",
+      );
+      await waitUntil(
+        () => sharp(page),
+        "the canvas to hold a pixel for each of the display's",
+      );
+      const at = await measured(page);
+      expect(at.ratio).toBe(2);
+      expect(at.width).toBe(LARGEST.width / 2);
+      // One pixel of the picture to one of the display, across the screen's whole width.
+      expect(at.pixels).toBe(LARGEST.width);
+      expect(at.pixels).toBe(Math.round(at.width * at.ratio));
     }, 60_000);
 
     test(`draws a still page sent lossless pixel for pixel as the Bot's browser painted it, in ${engine}`, async () => {
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1920, height: 1200 },
         "bot",
         { confirmFrames: true, viewSize: true, lossless: true },
       );
-      try {
-        // The screen says it draws PNG, once the computer has offered, while only watching too.
-        expect(
-          await settles(() =>
-            sent.some((message) => message.type === "lossless"),
-          ),
-        ).toBe(true);
-        expect(await settles(() => sharp(page))).toBe(true);
-        // Every pixel of the canvas is the PNG's: no JPEG between, and no stretch.
-        const png = await picture(engine, LARGEST.width, "png");
-        expect(await settles(() => showsExactly(page, png))).toBe(true);
-      } finally {
-        await close();
-      }
+      // The screen says it draws PNG, once the computer has offered, while only watching too.
+      await waitUntil(
+        () => sent.some((message) => message.type === "lossless"),
+        "the screen to say it draws PNG",
+      );
+      await waitUntil(
+        () => sharp(page),
+        "the canvas to hold a pixel for each of the display's",
+      );
+      // Every pixel of the canvas is the PNG's: no JPEG between, and no stretch.
+      const png = await picture(engine, LARGEST.width, "png");
+      await waitUntil(
+        () => showsExactly(page, png),
+        "the screen to show the PNG pixel for pixel",
+      );
     }, 60_000);
 
     test(`never says it draws PNG to a computer that has not offered lossless, in ${engine}`, async () => {
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1440, height: 900 },
         "human",
         { confirmFrames: true, viewSize: true },
       );
-      try {
-        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
-        expect(sent.some((message) => message.type === "lossless")).toBe(false);
-      } finally {
-        await close();
-      }
+      await waitUntil(
+        () => toldItsSize(page, sent),
+        "the computer to be told the size the screen is drawn at",
+      );
+      expect(sent.some((message) => message.type === "lossless")).toBe(false);
     }, 60_000);
 
     test(`is sharp for a person only watching the Bot work, in ${engine}`, async () => {
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1440, height: 900 },
         "bot",
         { confirmFrames: true, viewSize: true },
       );
-      try {
-        expect(await settles(() => toldItsSize(page, sent))).toBe(true);
-        expect(await settles(() => sharp(page))).toBe(true);
-      } finally {
-        await close();
-      }
+      await waitUntil(
+        () => toldItsSize(page, sent),
+        "the computer to be told the size the screen is drawn at",
+      );
+      await waitUntil(
+        () => sharp(page),
+        "the canvas to hold a pixel for each of the display's",
+      );
     }, 60_000);
 
     test(`is never told to a computer that has not said it takes a size, in ${engine}`, async () => {
       // A computer from before this answers a message it does not know with an input error, which
       // the screen would show.
-      const { page, sent, close } = await open(
+      const { page, sent } = await open(
         engine,
         { width: 1440, height: 900 },
         "human",
         { confirmFrames: true },
       );
-      try {
-        expect(
-          await settles(async () => (await measured(page)).pixels === 1280),
-        ).toBe(true);
-        await page.setViewportSize({ width: 1100, height: 800 });
-        await Bun.sleep(600);
-        expect(viewSizes(sent)).toEqual([]);
-        // It goes on drawing the frames it is sent, confirming each as before.
-        expect(sent.some((message) => message.type === "frame-received")).toBe(
-          true,
-        );
-        expect((await measured(page)).pixels).toBe(1280);
-      } finally {
-        await close();
-      }
+      await waitUntil(
+        async () => (await measured(page)).pixels === 1280,
+        "the computer's frame drawn 1280 pixels wide",
+      );
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await Bun.sleep(600);
+      expect(viewSizes(sent)).toEqual([]);
+      // It goes on drawing the frames it is sent, confirming each as before.
+      expect(sent.some((message) => message.type === "frame-received")).toBe(
+        true,
+      );
+      expect((await measured(page)).pixels).toBe(1280);
     }, 60_000);
   }
 });
