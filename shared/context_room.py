@@ -98,7 +98,16 @@ class RoomRule:
     clear_results: bool = True
     # Whether the Bot is offered `recall_earlier_results`, so a note says how to read it back.
     recall: bool = True
+    # The room old steps (every result cleared) may take, in tokens, before the oldest are left out
+    # whole, down to `low_share` of it.
+    old_steps: float = 25_000
+    # The share of a room it is brought down to once passed: the table's `low_share`.
+    low_share: float = 0.6
 
+
+# How much of a request old steps may take as their calls and notes, in tokens, before the oldest
+# are left out whole: about two hundred steps (see the TypeScript).
+OLD_STEPS_TOKENS = 25_000
 
 # About how long the provider's own placeholder for a result it cleared is, in characters.
 PROVIDER_PLACEHOLDER_CHARS = 100
@@ -121,6 +130,9 @@ def room_rule(
         chars_per_token=table["chars_per_token_fallback"],
         hold_boundary=table["hold_boundary"],
         clear_results=native != "clearing",
+        recall=True,
+        old_steps=OLD_STEPS_TOKENS,
+        low_share=table["low_share"],
     )
 
 
@@ -357,13 +369,12 @@ def plan_room(
         freed += gain
         freed_own += gain
 
-    # 2. Still over: the oldest steps after the boundary, left out whole.
+    # 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
     left_out_added: list[str] = []
     newly_left_out: set[str] = set()
     if over():
+        old: list[tuple[_Step, float, float]] = []
         for step in steps:
-            if not over():
-                break
             # Not held to the boundary (see the TypeScript).
             if step is latest or step.id in left_out_before:
                 continue
@@ -405,14 +416,24 @@ def plan_room(
                     if rule.clear_results
                     else min(counted_chars, PROVIDER_PLACEHOLDER_CHARS)
                 )
-            # The note that says steps were left out comes with the first.
-            if left_out_steps + len(left_out_added) == 0:
-                gain -= _units(left_out_note(1, rule.recall))
-                own_gain -= _units(left_out_note(1, rule.recall))
-            left_out_added.append(step.id)
-            newly_left_out.update(step.calls)
-            freed += gain
-            freed_own += own_gain
+            old.append((step, gain, own_gain))
+        total = sum(gain for _, gain, _ in old) / cpt
+        # Only once they pass their room, and then down to a share of it: rarely, and in one go.
+        if total > rule.old_steps:
+            for step, gain, own_gain in old:
+                if total <= rule.old_steps * rule.low_share:
+                    break
+                # The note that says steps were left out comes with the first.
+                note = (
+                    _units(left_out_note(1, rule.recall))
+                    if left_out_steps + len(left_out_added) == 0
+                    else 0
+                )
+                left_out_added.append(step.id)
+                newly_left_out.update(step.calls)
+                freed += gain - note
+                freed_own += own_gain - note
+                total -= gain / cpt
     if (not added and not left_out_added) or freed / cpt < rule.clear_at_least:
         return unchanged
     notes.update(new_notes)

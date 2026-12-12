@@ -55,6 +55,8 @@ def rule_of(spec):
     )
     if spec.get("recall") is False:
         rule = RoomRule(**{**rule.__dict__, "recall": False})
+    if "clearAtLeast" in spec:
+        rule = RoomRule(**{**rule.__dict__, "clear_at_least": spec["clearAtLeast"]})
     return rule
 
 
@@ -70,6 +72,8 @@ def as_typescript(rule):
         "holdBoundary": rule.hold_boundary,
         "clearResults": rule.clear_results,
         "recall": rule.recall,
+        "oldSteps": rule.old_steps,
+        "lowShare": rule.low_share,
     }
 
 

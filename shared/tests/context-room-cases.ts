@@ -36,7 +36,13 @@ export type Text = string | { parts: [string, number][] };
 export type CaseEntry =
   | { kind: "result"; callId: string; tool: string; text: Text; images?: number }
   | Extract<RoomEntry, { kind: "other" }>;
-export type RuleSpec = { trigger: number; native?: NativeRoom; stage?: number; recall?: boolean };
+export type RuleSpec = {
+  trigger: number;
+  native?: NativeRoom;
+  stage?: number;
+  recall?: boolean;
+  clearAtLeast?: number;
+};
 
 export function expand(text: Text): string {
   return typeof text === "string"
@@ -54,7 +60,11 @@ export function ruleOf(spec: RuleSpec): RoomRule {
   const rule = spec.stage
     ? harderRule(spec.trigger, spec.stage)
     : roomRule(spec.trigger, undefined, spec.native);
-  return spec.recall === false ? { ...rule, recall: false } : rule;
+  return {
+    ...rule,
+    ...(spec.recall === false ? { recall: false } : {}),
+    ...(spec.clearAtLeast !== undefined ? { clearAtLeast: spec.clearAtLeast } : {}),
+  };
 }
 
 /** A plan as plain JSON: notes as an object, what is left out sorted, tokens to 3 decimals. */
@@ -147,6 +157,20 @@ export function buildCases() {
     held: keptAfter(tier2),
     rule: { trigger: 50_000 },
   });
+  // The newest results kept whole fill most of the room, so clearing can't reach the low mark; old
+  // steps are still far under their own room, so none is left out.
+  cases.push({
+    name: "leaving old steps out: not while results kept whole fill the room",
+    entries: [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+      ...Array.from({ length: 7 }, (_, step): CaseEntry[] => [
+        { kind: "other", chars: 30, callIds: [`c${step}`] },
+        { kind: "result", callId: `c${step}`, tool: "read_page", text: { parts: [["x", 5_000]] } },
+      ]).flat(),
+    ],
+    held: withCount(undefined, 30_000, 12_700),
+    rule: { trigger: 14_000, clearAtLeast: 2_000 },
+  });
   cases.push({
     name: "no recall offered: notes say nothing of reading back",
     entries: [ASK, ...steps(400, 180), ...steps(8, 40_000, { from: 400 })],
@@ -192,12 +216,12 @@ export function buildCases() {
     extraChars: 30_000,
   });
 
-  const native = [ASK, ...steps(600, 10_000)];
-  const ownChars = 45 + 600 * 60 + 600 * 10_005;
+  const native = [ASK, ...steps(1_500, 10_000)];
+  const ownChars = 45 + 1_500 * 60 + 1_500 * 10_005;
   cases.push({
     name: "native clearing: no result cleared here, only old steps left out",
     entries: native,
-    held: withCount(undefined, ownChars, 30_000 + (599 * 160 + 4 * 10_000) / 3.4),
+    held: withCount(undefined, ownChars, 30_000 + (1_499 * 160 + 4 * 10_000) / 3.4),
     rule: { trigger: 60_000, native: "clearing" },
   });
 
@@ -242,6 +266,7 @@ export function buildCases() {
     { trigger: 100_000, stage: 2 },
     { trigger: 100_000, stage: 3 },
     { trigger: 100_000, stage: 9 },
+    { trigger: 14_000, clearAtLeast: 2_000, recall: false },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
 
   return {
