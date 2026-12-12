@@ -305,6 +305,21 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * A mark of a conversation read: its id alone, or with the newest message on screen when that is
+ * known.
+ */
+export type MarkRead =
+  | string
+  | { channelId: string; messageId?: string | undefined };
+
+function markOf(read: MarkRead): { channelId: string; messageId?: string } {
+  if (typeof read === "string") return { channelId: read };
+  return read.messageId === undefined
+    ? { channelId: read.channelId }
+    : { channelId: read.channelId, messageId: read.messageId };
+}
+
+/**
  * Stamp a channel read for this member, patching the cache before the wire answers.
  *
  * Patched in onMutate rather than refetched on success: the dot must clear the instant the channel
@@ -317,16 +332,28 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (channelId: string) => {
-      await markConversationRead(organizationId(), channelId, once(), {
-        fallback: "Couldn't mark this conversation as read.",
-      });
+    /*
+     * `messageId`: the newest message the person has on screen, when the transcript has said
+     * (`readThrough`), so the list can say where they left off (`lastReadMessageId`). A server from
+     * before it reads the body as nothing, as it did every mark before.
+     */
+    mutationFn: async (read: MarkRead) => {
+      const { channelId, messageId } = markOf(read);
+      await markConversationRead(
+        organizationId(),
+        channelId,
+        once(),
+        // No body at all when no message is named, as every mark was before.
+        messageId === undefined ? undefined : { messageId },
+        { fallback: "Couldn't mark this conversation as read." },
+      );
     },
     onSuccess: () =>
       inBackground(
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
       ),
-    onMutate: (channelId) => {
+    onMutate: (read) => {
+      const { channelId, messageId } = markOf(read);
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -346,6 +373,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                       row.lastMessageAt && row.lastMessageAt > now
                         ? row.lastMessageAt
                         : now,
+                    // As the server writes it: the message this read names, or none.
+                    lastReadMessageId: messageId ?? null,
                   }
                 : row,
             ),

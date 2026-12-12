@@ -9,6 +9,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -264,6 +265,8 @@ async function computerPanel(
     viewport: window,
     deviceScaleFactor: 2,
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -312,7 +315,7 @@ async function computerPanel(
   await page
     .getByRole("button", { name: "Open the Bot's screen full size" })
     .waitFor();
-  return { page, sent: screen.sent, styled, close: () => context.close() };
+  return { page, sent: screen.sent, styled };
 }
 
 /** Open the Computer's screen full size, as a click on it does, and style the page as the app is styled. */
@@ -364,19 +367,6 @@ function measured(page: Page) {
   });
 }
 
-/** Whether `check` comes true within `timeout`, asked every 50ms. */
-async function settles(
-  check: () => boolean | Promise<boolean>,
-  timeout = 10_000,
-): Promise<boolean> {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    if (await check()) return true;
-    await Bun.sleep(50);
-  }
-  return check();
-}
-
 /** Whether a frame has been drawn: the canvas holds more than its placeholder's pixels. */
 async function drawn(page: Page): Promise<boolean> {
   return (await measured(page)).pixels > 300;
@@ -386,162 +376,147 @@ describe.skipIf(!asked)("A Bot's screen opened full size", () => {
   for (const engine of engines) {
     for (const holder of ["bot", "human"] as const) {
       test(`shows a page taller than it is wide whole, in a window shaped to it, ${holder === "bot" ? "while the Bot has control" : "while the person has control"}, in ${engine}`, async () => {
-        const { page, styled, close } = await computerPanel(
+        const { page, styled } = await computerPanel(
           engine,
           SAMS_WINDOW,
           holder,
           TALL,
         );
-        try {
-          await openFullSize(page, styled);
-          expect(await settles(() => drawn(page))).toBe(true);
-          await still(page);
-          const at = await measured(page);
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(
-                shots,
-                `bot-screen-full-size-tall-${holder}-${engine}.png`,
-              ),
-            });
-          }
-          const screen = at.screen;
-          const window = at.window;
-          if (!screen || !window) throw new Error("no screen drawn");
-          // Never a line: the window holds a page a person can work in.
-          expect(window.width).toBeGreaterThanOrEqual(320);
-          expect(screen.width).toBeGreaterThanOrEqual(300);
-          // The whole page, at its own shape, inside the app's window.
-          expect(screen.bottom).toBeLessThanOrEqual(at.viewport.height + 1);
-          expect(
-            Math.abs(screen.width / screen.height - TALL.width / TALL.height),
-          ).toBeLessThan(0.02);
-          // And the window is shaped to it: no blank band beside the page.
-          expect(window.width - screen.width).toBeLessThanOrEqual(4);
-        } finally {
-          await close();
+        await openFullSize(page, styled);
+        await waitUntil(() => drawn(page), "a frame drawn on the screen");
+        await still(page);
+        const at = await measured(page);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(
+              shots,
+              `bot-screen-full-size-tall-${holder}-${engine}.png`,
+            ),
+          });
         }
+        const screen = at.screen;
+        const window = at.window;
+        if (!screen || !window) throw new Error("no screen drawn");
+        // Never a line: the window holds a page a person can work in.
+        expect(window.width).toBeGreaterThanOrEqual(320);
+        expect(screen.width).toBeGreaterThanOrEqual(300);
+        // The whole page, at its own shape, inside the app's window.
+        expect(screen.bottom).toBeLessThanOrEqual(at.viewport.height + 1);
+        expect(
+          Math.abs(screen.width / screen.height - TALL.width / TALL.height),
+        ).toBeLessThan(0.02);
+        // And the window is shaped to it: no blank band beside the page.
+        expect(window.width - screen.width).toBeLessThanOrEqual(4);
       }, 60_000);
     }
 
     test(`still shows the usual wide page as large as the window allows, in ${engine}`, async () => {
-      const { page, styled, close } = await computerPanel(
+      const { page, styled } = await computerPanel(
         engine,
         SAMS_WINDOW,
         "bot",
         WIDE,
       );
-      try {
-        await openFullSize(page, styled);
-        expect(await settles(() => drawn(page))).toBe(true);
-        await still(page);
-        const at = await measured(page);
-        const screen = at.screen;
-        if (!screen) throw new Error("no screen drawn");
-        expect(screen.width).toBeGreaterThanOrEqual(900);
-        expect(screen.bottom).toBeLessThanOrEqual(at.viewport.height + 1);
-        expect(
-          Math.abs(screen.width / screen.height - WIDE.width / WIDE.height),
-        ).toBeLessThan(0.02);
-      } finally {
-        await close();
-      }
+      await openFullSize(page, styled);
+      await waitUntil(() => drawn(page), "a frame drawn on the screen");
+      await still(page);
+      const at = await measured(page);
+      const screen = at.screen;
+      if (!screen) throw new Error("no screen drawn");
+      expect(screen.width).toBeGreaterThanOrEqual(900);
+      expect(screen.bottom).toBeLessThanOrEqual(at.viewport.height + 1);
+      expect(
+        Math.abs(screen.width / screen.height - WIDE.width / WIDE.height),
+      ).toBeLessThan(0.02);
     }, 60_000);
 
     test(`pastes the clipboard's text into the Bot's page with the keyboard while the person has control, in ${engine}`, async () => {
-      const { page, sent, styled, close } = await computerPanel(
+      const { page, sent, styled } = await computerPanel(
         engine,
         { width: 1440, height: 900 },
         "human",
         WIDE,
       );
-      try {
-        // Not a real password: what a person copies from their password manager.
-        const copied = "correct horse battery staple";
-        if (engine === "chromium")
-          await page
-            .context()
-            .grantPermissions(["clipboard-read", "clipboard-write"], {
-              origin: ORIGIN,
-            });
-        // Put it on the clipboard with a press, which WebKit asks of a write, and check that this engine's keyboard
-        // paste brings it into an ordinary text field: what the screen is held to below.
-        await page.evaluate((text) => {
-          const copy = document.createElement("button");
-          copy.textContent = "Copy";
-          copy.id = "copy";
-          copy.style.cssText = "position:fixed;left:0;top:0;z-index:100";
-          copy.addEventListener("click", () => {
-            void navigator.clipboard.writeText(text).then(() => {
-              copy.dataset.copied = "true";
-            });
+      // Not a real password: what a person copies from their password manager.
+      const copied = "correct horse battery staple";
+      if (engine === "chromium")
+        await page
+          .context()
+          .grantPermissions(["clipboard-read", "clipboard-write"], {
+            origin: ORIGIN,
           });
-          const field = document.createElement("textarea");
-          field.id = "field";
-          field.style.cssText = "position:fixed;left:80px;top:0;z-index:100";
-          document.body.append(copy, field);
-        }, copied);
-        await page.click("#copy");
-        await page.locator("#copy[data-copied='true']").waitFor();
-        await page.focus("#field");
-        await page.keyboard.press("ControlOrMeta+V");
-        expect(
-          await settles(
-            async () => (await page.inputValue("#field")) === copied,
-          ),
-        ).toBe(true);
-        await page.evaluate(() => {
-          document.getElementById("copy")?.remove();
-          document.getElementById("field")?.remove();
+      // Put it on the clipboard with a press, which WebKit asks of a write, and check that this engine's keyboard
+      // paste brings it into an ordinary text field: what the screen is held to below.
+      await page.evaluate((text) => {
+        const copy = document.createElement("button");
+        copy.textContent = "Copy";
+        copy.id = "copy";
+        copy.style.cssText = "position:fixed;left:0;top:0;z-index:100";
+        copy.addEventListener("click", () => {
+          void navigator.clipboard.writeText(text).then(() => {
+            copy.dataset.copied = "true";
+          });
         });
+        const field = document.createElement("textarea");
+        field.id = "field";
+        field.style.cssText = "position:fixed;left:80px;top:0;z-index:100";
+        document.body.append(copy, field);
+      }, copied);
+      await page.click("#copy");
+      await page.locator("#copy[data-copied='true']").waitFor();
+      await page.focus("#field");
+      await page.keyboard.press("ControlOrMeta+V");
+      await waitUntil(
+        async () => (await page.inputValue("#field")) === copied,
+        "the keyboard's paste to reach an ordinary text field",
+      );
+      await page.evaluate(() => {
+        document.getElementById("copy")?.remove();
+        document.getElementById("field")?.remove();
+      });
 
-        await openFullSize(page, styled);
-        expect(await settles(() => drawn(page))).toBe(true);
-        expect(
-          await settles(async () => (await measured(page)).connected),
-        ).toBe(true);
-        // Click into the password field on the Bot's page, which puts the keyboard on the screen, and paste.
-        const at = await measured(page);
-        if (!at.screen) throw new Error("no screen drawn");
-        await page.mouse.click(
-          at.screen.left + at.screen.width / 2,
-          at.screen.top + (at.screen.height * 150) / WIDE.height,
-        );
-        await page.keyboard.press("ControlOrMeta+V");
-        expect(
-          await settles(() =>
-            sent.some(
-              (message) => message.type === "text" && message.text === copied,
-            ),
-          ),
-        ).toBe(true);
-        // Once, and as text: never as the V key, which would type a "v" into the password.
-        expect(sent.filter((message) => message.type === "text")).toHaveLength(
-          1,
-        );
-        expect(
+      await openFullSize(page, styled);
+      await waitUntil(() => drawn(page), "a frame drawn on the screen");
+      await waitUntil(
+        async () => (await measured(page)).connected,
+        "the screen to connect",
+      );
+      // Click into the password field on the Bot's page, which puts the keyboard on the screen, and paste.
+      const at = await measured(page);
+      if (!at.screen) throw new Error("no screen drawn");
+      await page.mouse.click(
+        at.screen.left + at.screen.width / 2,
+        at.screen.top + (at.screen.height * 150) / WIDE.height,
+      );
+      await page.keyboard.press("ControlOrMeta+V");
+      await waitUntil(
+        () =>
           sent.some(
-            (message) =>
-              message.type === "key" &&
-              String(message.key).toLowerCase() === "v",
+            (message) => message.type === "text" && message.text === copied,
           ),
-        ).toBe(false);
-        // And the keyboard is back on the screen: the next key typed goes to the Bot's page.
-        expect(
-          await page.evaluate(() => document.activeElement?.localName ?? null),
-        ).toBe("canvas");
-        await page.keyboard.press("Enter");
-        expect(
-          await settles(() =>
-            sent.some(
-              (message) => message.type === "key" && message.key === "Enter",
-            ),
+        "the pasted text to reach the Bot's page",
+      );
+      // Once, and as text: never as the V key, which would type a "v" into the password.
+      expect(sent.filter((message) => message.type === "text")).toHaveLength(1);
+      expect(
+        sent.some(
+          (message) =>
+            message.type === "key" && String(message.key).toLowerCase() === "v",
+        ),
+      ).toBe(false);
+      // And the keyboard is back on the screen: the next key typed goes to the Bot's page.
+      expect(
+        await page.evaluate(() => document.activeElement?.localName ?? null),
+      ).toBe("canvas");
+      await page.keyboard.press("Enter");
+      await waitUntil(
+        () =>
+          sent.some(
+            (message) => message.type === "key" && message.key === "Enter",
           ),
-        ).toBe(true);
-      } finally {
-        await close();
-      }
+        "Enter to reach the Bot's page",
+      );
     }, 60_000);
   }
 });

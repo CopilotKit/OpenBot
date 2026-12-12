@@ -8,6 +8,7 @@ import {
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recorded } from "../../../shared/aimock-recorded";
 import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
 import { normalizeChatCompletionChunk } from "./tool-call-index";
 
@@ -1311,7 +1312,7 @@ describe("OpenBot Mastra progress reminder", () => {
     lines = [],
     refuseSystem = false,
     refuseCache = false,
-    live,
+    recordedAt,
     preamble = "",
     plan,
   }: {
@@ -1322,12 +1323,16 @@ describe("OpenBot Mastra progress reminder", () => {
     plan?: unknown;
     refuseSystem?: boolean;
     refuseCache?: boolean;
-    /** Anthropic's own API with this key, each answer's usage recorded, instead of the script. */
-    live?: { key: string; usage: Record<string, number>[] };
+    /**
+     * Anthropic's own answers, recorded from it and replayed by aimock at `url`, instead of the
+     * script; each answer's usage kept in `usage`.
+     */
+    recordedAt?: { url: string; usage: Record<string, number>[] };
     preamble?: string;
   }) {
     const sent: Sent[] = [];
     let step = 0;
+<<<<<<< HEAD
     /** Each request's answer, worked out once: aimock may ask for it more than once. */
     const answers = new WeakMap<object, Promise<FixtureResponse>>();
     const answer = async (request: SentRequest): Promise<FixtureResponse> => {
@@ -1340,11 +1345,11 @@ describe("OpenBot Mastra progress reminder", () => {
         beta: request.headers["anthropic-beta"] ?? null,
         body,
       });
-      if (live) {
-        // Opt-in only (OPENBOT_LIVE_ANTHROPIC_KEY, never in CI): the request goes on to Anthropic
-        // as sent, and Anthropic's stream comes back through aimock verbatim.
+      if (recordedAt) {
+        // Anthropic's own answers, recorded once and replayed by the aimock at `recordedAt.url`:
+        // the request goes on as sent, and the recorded stream comes back verbatim.
         const upstream = await fetch(
-          `https://api.anthropic.com${request.path.split("?")[0]}`,
+          `${recordedAt.url}${request.path.split("?")[0]}`,
           {
             method: "POST",
             headers: {
@@ -1354,7 +1359,7 @@ describe("OpenBot Mastra progress reminder", () => {
               ...(request.headers["anthropic-beta"]
                 ? { "anthropic-beta": request.headers["anthropic-beta"] }
                 : {}),
-              "x-api-key": live.key,
+              "x-api-key": "sk-aimock-replay",
             },
             body: request.raw,
           },
@@ -1374,7 +1379,7 @@ describe("OpenBot Mastra progress reminder", () => {
           .map((line) => JSON.parse(line.slice(5)));
         for (const event of events)
           if (event.type === "message_start")
-            live.usage.push(event.message.usage);
+            recordedAt.usage.push(event.message.usage);
         return { raw: { wire: "anthropic", events } };
       }
       // A proxy in front of Claude that does not take a prompt cache mark.
@@ -1441,7 +1446,7 @@ describe("OpenBot Mastra progress reminder", () => {
           JOB_PREAMBLE: preamble,
           JOB_PLAN: plan === undefined ? "" : "1",
         },
-        live ? 120_000 : 60_000,
+        recordedAt ? 120_000 : 60_000,
       );
       if (exitCode !== 0)
         throw new Error(`job probe exited ${exitCode}\n${stdout}\n${stderr}`);
@@ -1652,34 +1657,57 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(said.at(-1)).toBe("All read.");
   }, 60_000);
 
-  // On Anthropic's own API, with OPENBOT_LIVE_ANTHROPIC_KEY set (a few cents): the second step reads back
-  // the prefix the first wrote. A by-hand check only: CI never reaches a real provider, whatever its
-  // environment holds.
-  const LIVE_KEY = process.env.CI
-    ? undefined
-    : process.env.OPENBOT_LIVE_ANTHROPIC_KEY?.trim();
-  test.skipIf(!LIVE_KEY)(
-    "live: the second step of a job reads the first step's prefix back from Anthropic's cache",
-    async () => {
-      const usage: Record<string, number>[] = [];
-      const rules = Array.from(
-        { length: 300 },
-        (_, n) =>
-          `Rule ${n + 1}: when asked about ledger section ${n + 1}, read it with read_record, cite the record, and never invent a figure.`,
-      ).join("\n");
-      await runJob({
+  /*
+   * Anthropic's own answers to this very job, recorded from its API once
+   * (fixtures/prompt-cache-anthropic.json beside this file) and replayed by aimock: no test calls
+   * Anthropic. Anthropic reads a prompt back from its cache only up to where the request before it
+   * was the same, byte for byte, so the second step must send the first step's prefix unchanged;
+   * the recording's usage is Anthropic's word that this layout was read back. To record it again,
+   * outside CI (a few cents):
+   *
+   *   bun --env-file=.env scripts/record-model-fixtures.ts --provider anthropic \
+   *     --fixture agent-mastra/src/mastra/fixtures/prompt-cache-anthropic.json -- \
+   *     bun test agent-mastra/src/mastra/index.test.ts -t "read it back from its cache"
+   */
+  test("the second step of a job sends the first step's prefix unchanged, and Anthropic read it back from its cache", async () => {
+    const anthropic = await recorded(
+      join(import.meta.dir, "fixtures", "prompt-cache-anthropic.json"),
+    );
+    const usage: Record<string, number>[] = [];
+    const rules = Array.from(
+      { length: 300 },
+      (_, n) =>
+        `Rule ${n + 1}: when asked about ledger section ${n + 1}, read it with read_record, cite the record, and never invent a figure.`,
+    ).join("\n");
+    // A fresh job while recording, so no earlier run warms the cache; a fixed one on replay.
+    const nonce = process.env.OPENBOT_AIMOCK_RECORDING
+      ? crypto.randomUUID()
+      : "replay";
+    try {
+      const { sent } = await runJob({
         model: "claude-sonnet-5-5",
         steps: 1,
-        live: { key: LIVE_KEY!, usage },
-        preamble: `${rules}\nRun ${crypto.randomUUID()}.\nUse read_record for each record, one at a time.\n`,
+        recordedAt: { url: anthropic.url, usage },
+        preamble: `${rules}\nRun ${nonce}.\nUse read_record for each record, one at a time.\n`,
       });
-      console.log("usage", JSON.stringify(usage));
+      expect(sent.length).toBeGreaterThanOrEqual(2);
+      const [first, second] = sent.map((request) => request.body) as [
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ];
+      expect(second.tools).toEqual(first.tools);
+      expect(second.system).toEqual(first.system);
+      const earlier = first.messages as unknown[];
+      expect((second.messages as unknown[]).slice(0, earlier.length)).toEqual(
+        earlier,
+      );
       expect(usage.length).toBeGreaterThanOrEqual(2);
       expect(usage[0]!.cache_creation_input_tokens).toBeGreaterThan(5_000);
       expect(usage[1]!.cache_read_input_tokens).toBeGreaterThan(5_000);
-    },
-    180_000,
-  );
+    } finally {
+      await anthropic.close();
+    }
+  }, 180_000);
 });
 
 /**

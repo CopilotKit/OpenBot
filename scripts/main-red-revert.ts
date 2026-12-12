@@ -28,7 +28,7 @@
  * Env: GH_TOKEN, GITHUB_REPOSITORY, RUN_ID, AUTO_MERGE ("true" merges the revert once its checks pass),
  * BOT_PR_TOKEN (the CI App's token, which opens the revert so its checks start).
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { GH } from "./gh";
 
 /** A finished run's conclusions that mean it failed. Cancelled and skipped say nothing. */
@@ -287,7 +287,7 @@ function run(
   };
 }
 
-/** gh through scripts/gh.sh, which tries a 5xx, a rate limit or a dropped connection again. */
+/** Through scripts/gh.sh, which tries a blip again and waits out a rate limit as GitHub says. */
 function gh(
   args: string[],
   input?: string,
@@ -299,6 +299,19 @@ function gh(
 }
 
 const api = <T>(path: string): T => JSON.parse(gh(["api", path])) as T;
+
+/** The red run, from the workflow_run event that started this (no request), else the API. */
+function redRun(repo: string, runId: string): Run {
+  const path = process.env.GITHUB_EVENT_PATH;
+  if (path && existsSync(path)) {
+    const event = JSON.parse(readFileSync(path, "utf8")) as {
+      workflow_run?: Run;
+    };
+    if (String(event.workflow_run?.id) === runId)
+      return event.workflow_run as Run;
+  }
+  return api<Run>(`${repo}/actions/runs/${runId}`);
+}
 
 function git(args: string[]) {
   const result = run(["git", ...args]);
@@ -325,7 +338,7 @@ async function main() {
     throw new Error("--phase rerun|act is required.");
   const repo = `repos/${repository}`;
 
-  const red = api<Run>(`${repo}/actions/runs/${runId}`);
+  const red = redRun(repo, runId);
   const mainRuns = api<{ workflow_runs: Run[] }>(
     `${repo}/actions/workflows/${red.workflow_id}/runs?branch=main&event=push&per_page=100`,
   ).workflow_runs;

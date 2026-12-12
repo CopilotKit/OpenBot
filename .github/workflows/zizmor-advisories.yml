@@ -1,0 +1,77 @@
+name: security / advisories (zizmor)
+
+# zizmor's online audits over every workflow and action here, once a day: an advisory published for
+# an action since it was pinned (known-vulnerable-actions), and the audits that ask GitHub about each
+# pinned commit and tag. security_zizmor.yml runs every audit that needs no API on every pull request
+# and push to main that touches a workflow, and the online ones on the `uses:` lines it added; this
+# catches what changed in the world rather than in this repository.
+#
+# A new advisory is no commit's doing, so this is a scheduled run, not a push run: a red one goes on
+# the `main-red` issue for the agents (scripts/main-red.ts reads every scheduled workflow's newest run
+# on main), and never opens a revert of whichever commit was on main. One run a day asks GitHub about
+# every pinned action once, from the token's shared hour, where before every run of
+# security_zizmor.yml did.
+#
+# What passes goes on the day's list of audited `uses:` lines (scripts/zizmor-online.sh), which every
+# push to main and pull request reads for the rest of the UTC day: a line on it is not asked about
+# again. So it runs just after midnight UTC, when the list's key moves to the new day.
+on:
+  schedule:
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: zizmor-advisories
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    name: Online audits (zizmor)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # zizmor itself, as security_zizmor.yml installs it: the pinned wheel, checked against its hashes.
+      - name: Install zizmor
+        run: |
+          set -euo pipefail
+          read -r requirement _ < <(grep -m1 '^zizmor==' .github/zizmor-requirements.txt)
+          version="${requirement#zizmor==}"
+          dir="$RUNNER_TEMP/zizmor"
+          python3 -m pip download --quiet --no-input --disable-pip-version-check --only-binary=:all: \
+            --no-deps --require-hashes --dest "$dir" --requirement .github/zizmor-requirements.txt
+          python3 -m zipfile --extract "$dir/zizmor-$version-"*.whl "$dir/unpacked"
+          zizmor="$dir/unpacked/zizmor-$version.data/scripts/zizmor"
+          chmod +x "$zizmor"
+          echo "ZIZMOR=$zizmor" >> "$GITHUB_ENV"
+      # The day's list's key, as security_zizmor.yml reads it. This run reads no list: it asks about
+      # every line.
+      - name: Today's audited uses
+        id: audited
+        env:
+          TOOLS: ${{ hashFiles('.github/zizmor.yml', '.github/zizmor-requirements.txt', 'scripts/zizmor.sh', 'scripts/zizmor-online.sh') }}
+        run: echo "prefix=zizmor-online-$TOOLS-$(date -u +%Y-%m-%d)-" >> "$GITHUB_OUTPUT"
+      - name: Run zizmor, online audits included
+        id: zizmor
+        # Through scripts/zizmor-online.sh and scripts/zizmor.sh, which fail on every finding and
+        # never on a refusal of GitHub's API. The job's own token authenticates the online audits
+        # (https://docs.zizmor.sh/integrations/).
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ZIZMOR_AUDITED: ${{ runner.temp }}/zizmor-audited/uses
+        run: bash scripts/zizmor-online.sh "$EVENT" --min-severity low --config .github/zizmor.yml --no-progress
+      - if: steps.zizmor.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zizmor-audited
+          key: ${{ steps.audited.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}

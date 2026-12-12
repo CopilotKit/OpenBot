@@ -19,6 +19,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -636,9 +637,9 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             await home(page);
             await page.locator("[data-app-ask]").waitFor();
             await shoot(page, `sign-in-lands-${way}-long-ask-${engine}`);
-            expect(await page.locator("[data-app-ask]").textContent()).toBe(
-              ask,
-            );
+            await expectSettled(() =>
+              page.locator("[data-app-ask]").textContent(),
+            ).toBe(ask);
             expect(new URL(page.url()).searchParams.get("ask")).toBe(ask);
             expect(new URL(page.url()).searchParams.has("openbot-return")).toBe(
               false,

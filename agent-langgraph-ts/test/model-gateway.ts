@@ -11,9 +11,9 @@
  *  - A wire the connection can't serve: 409 with a plain sentence, in that wire's error shape, and
  *    `x-should-retry: false` so neither SDK asks again.
  *
- * The upstream is the fake provider by default. With `OPENBOT_LIVE_PROVIDERS=1` and the provider
- * keys in this test process's environment, it is the real provider: the engine still holds only
- * the run token, exactly as it does behind the real gateway.
+ * The upstream is whatever the test puts behind it (the fake provider, or aimock replaying answers
+ * recorded from a real provider), never a real provider: the engine holds only the run token,
+ * exactly as it does behind the real gateway.
  */
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -329,26 +329,5 @@ export async function modelGateway(
         server.closeAllConnections();
         server.close(() => resolve());
       }),
-  };
-}
-
-/** Real providers behind the gateway, when this run asked for them and holds their keys. */
-export function liveUpstreams(): Record<Provider, Upstream> | undefined {
-  // A by-hand check only: CI never reaches a real provider, whatever its environment holds.
-  if (process.env.CI || process.env.OPENBOT_LIVE_PROVIDERS !== "1")
-    return undefined;
-  const openai = process.env.OPENAI_API_KEY?.trim();
-  const anthropic = process.env.ANTHROPIC_API_KEY?.trim();
-  if (!openai || !anthropic)
-    throw new Error(
-      "OPENBOT_LIVE_PROVIDERS=1 needs OPENAI_API_KEY and ANTHROPIC_API_KEY in the test's environment.",
-    );
-  // Only the gateway holds them from here: an engine that reached for a key in the process's
-  // environment (as the SDKs do when given none) finds nothing.
-  delete process.env.OPENAI_API_KEY;
-  delete process.env.ANTHROPIC_API_KEY;
-  return {
-    openai: { base: "https://api.openai.com", key: openai },
-    anthropic: { base: "https://api.anthropic.com", key: anthropic },
   };
 }
