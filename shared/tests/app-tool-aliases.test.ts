@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import {
   APP_TOOL_ALIASES,
+  APP_TOOLS,
+  BROKER_ID_PREFIXES,
+  type Broker,
   isDeclaredTool,
   toolNamesOf,
 } from "../app-tool-aliases";
@@ -60,29 +63,69 @@ test("the scan reads the shipped skills, find-a-document's Drive tools among the
   ).toBe(true);
 });
 
-test("every app tool a shipped skill names resolves on every connector we know for its app", () => {
+test("every app tool a shipped skill names resolves on every broker OpenBot connects through", () => {
   const missing = shippedAppTools()
-    .filter((one) => !Object.hasOwn(APP_TOOL_ALIASES, one.ref))
+    .filter((one) => {
+      const names = APP_TOOLS[one.ref];
+      if (!names) return true;
+      return (Object.keys(BROKER_ID_PREFIXES) as Broker[]).some(
+        (broker) => names[broker].length === 0,
+      );
+    })
     .map((one) => `${one.file} ${one.slug}: ${one.ref}`);
   expect(missing).toEqual([]);
 });
 
-test("a declared tool matches its own ref and Composio's name for it, on any server id", () => {
+test("a declared tool matches its own ref and each broker's name for it", () => {
   const cases: [string, string, boolean][] = [
     ["google-drive/search_files", "google-drive/search_files", true],
-    ["google-drive/search_files", "googledrive/GOOGLEDRIVE_FIND_FILE", true],
-    ["google-drive/search_files", "srv_8f2c1a/GOOGLEDRIVE_FIND_FILE", true],
-    ["google-drive/read_file_content", "drive/GOOGLEDRIVE_DOWNLOAD_FILE", true],
-    ["notion/notion-search", "notion-composio/NOTION_SEARCH_NOTION_PAGE", true],
-    // Either side may be written in either connector's words.
-    ["googledrive/GOOGLEDRIVE_FIND_FILE", "google-drive/search_files", true],
-    // Another tool of the same app is not this one.
-    ["google-drive/search_files", "googledrive/GOOGLEDRIVE_DELETE_FILE", false],
+    // Composio's name carries its toolkit, so any server id it was added under.
     [
       "google-drive/search_files",
-      "googledrive/GOOGLEDRIVE_DOWNLOAD_FILE",
+      "composio-googledrive/GOOGLEDRIVE_FIND_FILE",
+      true,
+    ],
+    ["google-drive/search_files", "srv_8f2c1a/GOOGLEDRIVE_FIND_FILE", true],
+    [
+      "google-drive/read_file_content",
+      "composio-googledrive/GOOGLEDRIVE_DOWNLOAD_FILE",
+      true,
+    ],
+    ["notion/notion-search", "composio-notion/NOTION_SEARCH_NOTION_PAGE", true],
+    // Arcade's server id is its toolkit, and its tool name is the rest of the qualified name.
+    ["google-drive/search_files", "arcade-GoogleDrive/SearchFiles", true],
+    ["google-drive/list_recent_files", "arcade-GoogleDrive/SearchFiles", true],
+    ["google-drive/read_file_content", "arcade-GoogleDrive/GetFile", true],
+    ["google-drive/get_file_metadata", "arcade-GoogleDrive/GetFile", true],
+    ["notion/notion-search", "arcade-Notion/SearchObjects", true],
+    ["notion/notion-fetch", "arcade-Notion/GetPageContent", true],
+    // Either side may be written in any connector's words.
+    [
+      "composio-googledrive/GOOGLEDRIVE_FIND_FILE",
+      "google-drive/search_files",
+      true,
+    ],
+    [
+      "arcade-GoogleDrive/SearchFiles",
+      "composio-googledrive/GOOGLEDRIVE_FIND_FILE",
+      true,
+    ],
+    // Another tool of the same app is not this one.
+    [
+      "google-drive/search_files",
+      "composio-googledrive/GOOGLEDRIVE_DELETE_FILE",
       false,
     ],
+    [
+      "google-drive/search_files",
+      "composio-googledrive/GOOGLEDRIVE_DOWNLOAD_FILE",
+      false,
+    ],
+    ["google-drive/search_files", "arcade-GoogleDrive/ShareFile", false],
+    ["google-drive/search_files", "arcade-GoogleDrive/GetFile", false],
+    // An Arcade name on another toolkit, or off Arcade, is not Drive's.
+    ["google-drive/search_files", "arcade-Dropbox/SearchFiles", false],
+    ["google-drive/search_files", "other/SearchFiles", false],
     // The same short name on some other server is not Google Drive's.
     ["google-drive/search_files", "acme-wiki/search_files", false],
     // A ref nobody aliased matches only itself.
@@ -97,27 +140,36 @@ test("a declared tool matches its own ref and Composio's name for it, on any ser
     ]);
 });
 
-test("every connector's name for a declared tool, from either connector's ref", () => {
-  expect(toolNamesOf("google-drive/search_files")).toEqual([
-    "search_files",
-    "GOOGLEDRIVE_FIND_FILE",
-  ]);
-  expect(toolNamesOf("srv_1/GOOGLEDRIVE_FIND_FILE")).toEqual([
-    "search_files",
-    "GOOGLEDRIVE_FIND_FILE",
-  ]);
+test("every connector's tool name for a declared tool, from any connector's ref", () => {
+  const drive = ["search_files", "GOOGLEDRIVE_FIND_FILE", "SearchFiles"];
+  expect(toolNamesOf("google-drive/search_files")).toEqual(drive);
+  expect(toolNamesOf("srv_1/GOOGLEDRIVE_FIND_FILE")).toEqual(drive);
   expect(toolNamesOf("acme-wiki/search_pages")).toEqual(["search_pages"]);
 });
 
-test("each alias carries its app's toolkit, so its name alone says which app it is", () => {
-  const toolkit: Record<string, string> = {
-    "google-drive": "GOOGLEDRIVE_",
-    notion: "NOTION_",
+test("each broker name carries its app: Composio's toolkit prefix, Arcade's toolkit", () => {
+  const apps: Record<string, { composio: string; arcade: string }> = {
+    "google-drive": { composio: "GOOGLEDRIVE_", arcade: "GoogleDrive." },
+    notion: { composio: "NOTION_", arcade: "Notion." },
   };
-  for (const [ref, aliases] of Object.entries(APP_TOOL_ALIASES)) {
-    const prefix = toolkit[ref.slice(0, ref.indexOf("/"))];
-    expect(prefix).toBeDefined();
-    for (const alias of aliases)
-      expect([ref, alias.startsWith(prefix ?? "\u0000")]).toEqual([ref, true]);
+  for (const [ref, names] of Object.entries(APP_TOOLS)) {
+    const app = apps[ref.slice(0, ref.indexOf("/"))];
+    expect([ref, app !== undefined]).toEqual([ref, true]);
+    for (const name of names.composio)
+      expect([ref, name.startsWith(app?.composio ?? "\u0000")]).toEqual([
+        ref,
+        true,
+      ]);
+    for (const name of names.arcade)
+      expect([ref, name.startsWith(app?.arcade ?? "\u0000")]).toEqual([
+        ref,
+        true,
+      ]);
   }
+});
+
+test("the list Composio's names first lived in still reads the same", () => {
+  expect(APP_TOOL_ALIASES["google-drive/search_files"]).toEqual([
+    "GOOGLEDRIVE_FIND_FILE",
+  ]);
 });

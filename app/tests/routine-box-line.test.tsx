@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BoxLineView } from "@/components/routines/box-line";
 import type { RoutineDraft } from "@/lib/api/generated/model";
@@ -128,6 +128,30 @@ test("the Bot's name is drawn once, and the text is whole", async () => {
   expect(text.querySelector("span")?.textContent).toBe("Atlas");
 });
 
+test("a line whose words don't name the Bot still says which Bot it is about", async () => {
+  // The server's own refusal names no Bot; the orb beside it does, to a screen reader too.
+  const view = draw({
+    kind: "refused",
+    botId: "bot-1",
+    text: "Gmail isn't connected.",
+    fix: "connectApp",
+  });
+  const status = await view.findByRole("status");
+  expect(within(status).getByRole("img", { name: "Atlas" })).toBeTruthy();
+});
+
+test("a line led by the Bot's name says it once, in the words", async () => {
+  const view = draw({
+    kind: "finish",
+    botId: "bot-1",
+    text: "Atlas needs to know when for “Leads”",
+    draft: DRAFT,
+  });
+  const status = await view.findByRole("status");
+  expect(within(status).getByText("Atlas")).toBeTruthy();
+  expect(within(status).queryByRole("img", { name: "Atlas" })).toBeNull();
+});
+
 test("Finish opens the form with the draft", async () => {
   const view = draw({
     kind: "finish",
@@ -150,7 +174,7 @@ test("a line that couldn't be read has no action", async () => {
   const view = draw({
     kind: "unread",
     botId: "bot-1",
-    text: "Couldn't read that as a routine.",
+    text: "Atlas couldn't read that as a routine.",
   });
   expect(await view.findByRole("status")).toBeTruthy();
   expect(view.queryAllByRole("button")).toHaveLength(0);
@@ -257,7 +281,7 @@ test("no line has a Dismiss or a close button", async () => {
     {
       kind: "unread",
       botId: "bot-1",
-      text: "Couldn't read that as a routine.",
+      text: "Atlas couldn't read that as a routine.",
     },
     { kind: "removed", botId: "bot-1", text: "Removed." },
   ];
