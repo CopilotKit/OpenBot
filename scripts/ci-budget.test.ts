@@ -200,6 +200,8 @@ describe("what a push to a pull request costs, priced from its files", () => {
       "app / app (macos)",
       "app / app (windows)",
       "app / app (linux)",
+      "app / tests (windows, rust)",
+      "app / tests (windows, window)",
       "live (images)",
       "app failed, stop",
     ];

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import type { Browser } from "playwright-core";
 import { ensureServer, HOOK_START_MS, HOOK_STOP_MS } from "./server";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -50,17 +52,15 @@ test.skipIf(!asked)(
       expect(config?.route).toBe("/connections");
       await page.getByRole("textbox", { name: "App route" }).fill("/settings");
       await page.getByRole("textbox", { name: "App route" }).press("c");
-      expect(
-        await page
+      await expectSettled(() =>
+        page
           .getByRole("button", { name: "Comment", exact: true })
           .getAttribute("aria-pressed"),
       ).toBe("false");
       await page.getByRole("button", { name: "Comment", exact: true }).click();
-      const target = await app
-        .locator("h1, h2, button")
-        .filter({ visible: true })
-        .first()
-        .boundingBox();
+      const target = await steadyBox(
+        app.locator("h1, h2, button").filter({ visible: true }).first(),
+      );
       if (!target) throw new Error("No visible app element.");
       await page.mouse.click(
         target.x + target.width / 2,

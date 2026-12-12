@@ -26,10 +26,9 @@ import type { TranscriptItem } from "./tool-activity";
  * person's message or files, a routine firing, a Chief of Staff's first look, an answer to a
  * question). Null when nothing from a Bot comes after it, or nothing is there at all.
  *
- * A conversation with one Bot carries no time on its rows, only the conversation's last-read time, so
- * this is the best place the app can tell for "the first unread message": everything the Bot said in
- * its newest answer. Several answers unread at once (a Bot that spoke twice while the person was
- * away) open on the newest of them, with the one before it just above.
+ * Only for a conversation whose list doesn't say where the person left off (`firstUnreadAfter`): a
+ * server from before `lastReadMessageId`, or a last read that named no message. Several answers
+ * unread at once then open on the newest of them, with the one before it just above.
  */
 export function newestAnswerStart(
   items: readonly TranscriptItem[],
@@ -41,6 +40,76 @@ export function newestAnswerStart(
         (item.kind === "text" && item.role === "user"),
     ) + 1;
   return items[after]?.id ?? null;
+}
+
+/**
+ * The messages a row draws, by the ids the transcript gives them. A row of a Bot's steps can draw
+ * several (side-by-side calls share one, later calls are folded in), and a row of files or a call
+ * names its message in its own way.
+ */
+export function messagesOf(item: TranscriptItem): string[] {
+  switch (item.kind) {
+    case "text":
+    case "activity":
+      return [item.id];
+    case "files":
+    case "attachments":
+      // `<message id>:files` and `<message id>:attachments` (`toVisibleChatItems`).
+      return [item.id.slice(0, item.id.lastIndexOf(":"))];
+    case "tool":
+      return item.messageId ? [item.messageId] : [];
+    case "tools":
+      return item.steps.flatMap((step) =>
+        step.messageId ? [step.messageId] : [],
+      );
+  }
+}
+
+/** A row that is the person's own: their words or their files. */
+function personsOwn(item: TranscriptItem): boolean {
+  return (
+    item.kind === "attachments" ||
+    (item.kind === "text" && item.role === "user")
+  );
+}
+
+/**
+ * The newest message the person has on screen, to say where they read to (`readThrough` in
+ * `mark-read.ts`): the newest row that is a message of its own (words, files, something a Bot drew),
+ * not a step, whose message ids the transcript a reload reads may give otherwise. Null when nothing
+ * is drawn.
+ */
+export function readThroughOf(items: readonly TranscriptItem[]): string | null {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item === undefined || item.kind === "tool" || item.kind === "tools")
+      continue;
+    return messagesOf(item)[0] ?? null;
+  }
+  return null;
+}
+
+/**
+ * WHERE THE PERSON LEFT OFF: the first row a Bot drew after the message they last had on screen
+ * (the list's `lastReadMessageId`), as Slack opens on its read cursor and Teams on the last message
+ * read. Several answers unread at once open on the OLDEST of them, not the newest.
+ *
+ * - `undefined` when that message isn't among the rows (a page not read yet, a transcript that
+ *   names it otherwise): the caller opens as it would with no marker (`newestAnswerStart`).
+ * - `null` when it is, and nothing from a Bot comes after it yet: the newest turn's history can
+ *   arrive a moment after the conversation is drawn, and the place is looked for again then.
+ */
+export function firstUnreadAfter(
+  items: readonly TranscriptItem[],
+  readThrough: string,
+): string | null | undefined {
+  const read = items.findLastIndex((item) =>
+    messagesOf(item).includes(readThrough),
+  );
+  if (read === -1) return undefined;
+  for (const item of items.slice(read + 1))
+    if (!personsOwn(item)) return item.id;
+  return null;
 }
 
 /** One line of a conversation that keeps a time on each line: a group conversation. */

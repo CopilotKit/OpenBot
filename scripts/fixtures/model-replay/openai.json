@@ -1,0 +1,247 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "model": "gpt-6.2-astra-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6-astra-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.1-sol-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.2-sol-healthcare",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.6-terra",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.1-terra",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.2-astra",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-4.1-mini",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.4-mini",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.4-nano",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.6-luna",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-4o-mini",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.2-pro",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.4-pro",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.5-pro",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.6-sol",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6-astra",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.1-sol",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6.2-sol",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6-luna",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-6-sol",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-4.1",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.1",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.2",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.4",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-5.5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gpt-4o",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    }
+  ]
+}

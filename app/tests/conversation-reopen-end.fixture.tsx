@@ -64,12 +64,35 @@ const BRIEF: AgentChannel = {
   lastMessageAt: "2026-11-30T19:00:00.000Z",
 };
 
-const CONVERSATIONS = [LONG, SHORT, BRIEF];
+/** A one-Bot conversation where the Bot has said several things since the person last read it. */
+const REPLIES: AgentChannel = {
+  id: "replies-conversation",
+  name: "Inbox Bot",
+  agentIds: ["inbox-bot"],
+  threadId: "replies-thread",
+  active: true,
+  lastMessageAt: "2026-11-30T21:00:00.000Z",
+};
+
+const CONVERSATIONS = [LONG, SHORT, BRIEF, REPLIES];
 
 /** The long conversation's newest words, which the test also knows: see the test's `NEWEST`. */
 const NEWEST = (window as { newest?: string }).newest ?? "";
 /** Whether the person has not read the brief's answer yet: the test's `brief.unread`. */
 const BRIEF_UNREAD = (window as { briefUnread?: boolean }).briefUnread ?? false;
+/**
+ * What the list says of the replies conversation: the test's `replies.list`. `marker`: unread, and
+ * where the person left off; `older-server`: unread, from a server that doesn't say where; `read`:
+ * read through its newest reply.
+ */
+const REPLIES_LIST =
+  (window as { repliesList?: "marker" | "older-server" | "read" })
+    .repliesList ?? "read";
+/** The message the person last had on screen, which the test also knows: `REPLIES_READ`. */
+const REPLIES_READ = (window as { repliesRead?: string }).repliesRead ?? "";
+/** The newest reply, which the test also knows: `REPLIES_NEWEST`. */
+const REPLIES_NEWEST =
+  (window as { repliesNewest?: string }).repliesNewest ?? "";
 
 queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
 queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
@@ -106,6 +129,26 @@ queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
           lastReadAt: BRIEF_UNREAD
             ? "2026-11-30T18:30:00.000Z"
             : "2026-11-30T19:00:00.000Z",
+        },
+        {
+          ...REPLIES,
+          summary: "Inbox catch-up",
+          lastMessage: "I found 3 more things that need you.",
+          lastMessageAgentId: "inbox-bot",
+          createdAt: "2026-11-30T14:59:00.000Z",
+          pinned: false,
+          ...(REPLIES_LIST === "read"
+            ? {
+                lastReadAt: "2026-11-30T21:00:00.000Z",
+                lastReadMessageId: REPLIES_NEWEST,
+              }
+            : REPLIES_LIST === "marker"
+              ? {
+                  lastReadAt: "2026-11-30T20:00:00.000Z",
+                  lastReadMessageId: REPLIES_READ,
+                }
+              : // A server from before `lastReadMessageId` leaves it out.
+                { lastReadAt: "2026-11-30T20:00:00.000Z" }),
         },
       ],
       nextCursor: null,
