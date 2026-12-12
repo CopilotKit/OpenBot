@@ -62,6 +62,10 @@ import { progressWords } from "./progress-updates.ts";
 import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
 import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
+import {
+  REASONING_NOT_CARRIED_EVENT,
+  withWholePairs,
+} from "./server-tool-pairs.ts";
 import { type Carry, counted, type RunContext } from "./run-context.ts";
 import { bindThinking, needsThinkingBinding } from "./thinking-binding.ts";
 import { signatureOf, signedSteps } from "./thought-signatures.ts";
@@ -199,13 +203,28 @@ export async function stepMessages(
         ? withCachedInstructions(sent)
         : sent;
   // A try after an answer that broke part way carries on from its words (`CONTINUE`).
-  const asked = carry.said.trim()
+  const carried = carry.said.trim()
     ? [
         ...shaped,
         new AIMessage({ content: carry.said }),
         new HumanMessage({ content: CONTINUE }),
       ]
     : shaped;
+  // Last: a provider-run tool's call and its result go together or not at all (server-tool-pairs.ts).
+  const { messages: asked, dropped } = withWholePairs(carried, run.model);
+  if (dropped.length > 0) {
+    run.log.warn(
+      JSON.stringify({
+        type: "server-tool-pair-dropped",
+        count: dropped.length,
+      }),
+    );
+    run.emit({
+      type: "CUSTOM",
+      name: REASONING_NOT_CARRIED_EVENT,
+      value: { reason: "server_tool_pair" },
+    } as BaseEvent);
+  }
   // Claude's thinking binding control only where this engine edits what it sends: a harder stage
   // cut or summarized earlier messages, or old results are cleared here where Anthropic's own
   // clearing isn't taken. Otherwise the request is append-only and goes with none (thinking-binding.ts).
