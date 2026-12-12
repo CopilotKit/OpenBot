@@ -9,6 +9,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { TASKS_CALLS as ORG_CALLS } from "./settings-tool-cards-tasks-list.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * `manage_tasks_list`'s card holds its layout in a conversation, and reads as the task rows it
@@ -366,8 +367,8 @@ describe.skipIf(!asked)(
                   const name = screen.path.split("/").pop();
                   const calls = ORG_CALLS.filter((call) => call.scene === name);
                   // Each call that isn't waiting is drawn as its own card, in the transcript.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .locator(
                         "[data-slot=admin-change-card], [data-settings-card]",
                       )
@@ -382,10 +383,10 @@ describe.skipIf(!asked)(
                   const waits = calls.filter(
                     (call) => call.state === "waiting",
                   );
-                  expect(await waiting.count()).toBe(waits.length);
+                  await expectSettled(() => waiting.count()).toBe(waits.length);
                   if (waits.length > 0)
-                    expect(
-                      await waiting.getByTestId("before-after").count(),
+                    await expectSettled(() =>
+                      waiting.getByTestId("before-after").count(),
                     ).toBeGreaterThan(0);
                   // Each card opens its screens with the link every settings card uses.
                   const links = [
@@ -416,9 +417,9 @@ describe.skipIf(!asked)(
                     (call) =>
                       call.state === "done" && call.args.action !== "read",
                   ).length;
-                  expect(await page.locator("[data-task-now]").count()).toBe(
-                    made,
-                  );
+                  await expectSettled(() =>
+                    page.locator("[data-task-now]").count(),
+                  ).toBe(made);
                   // A refusal says why, in the server's words.
                   for (const call of calls.filter(
                     (one) => one.state === "refused",
