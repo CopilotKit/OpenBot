@@ -103,6 +103,7 @@ import {
   ModelDeclinedError,
   runFailure,
 } from "./errors.ts";
+import { deferredToolNames } from "./deferred-tools.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
   chatModel,
@@ -113,6 +114,7 @@ import {
   type RunModel,
   runModel,
   runRoute,
+  throughGateway,
 } from "./models.ts";
 import {
   refusesSystemReminder,
@@ -761,6 +763,8 @@ export async function runAgent(
       ? input.forwardedProps
       : {}
   ) as Record<string, unknown>;
+  // The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts).
+  const waiting = deferredToolNames(input.context ?? []);
   // The route and its token stay in this run's model: neither is logged or sent anywhere else.
   const choice: RunModel = {
     ...runModel(props),
@@ -777,6 +781,10 @@ export async function runAgent(
       : {}),
     signal: options.signal,
   };
+  // Through the gateway the waiting tools go marked, to be loaded the provider's way; anywhere else
+  // they are left out, and a search's finds are called through `call_found_tool`.
+  const marked = throughGateway(choice, env);
+  if (marked && waiting.size > 0) choice.deferredTools = waiting;
   const emit = options.emit;
   emit({
     type: "RUN_STARTED",
@@ -812,7 +820,7 @@ export async function runAgent(
     const run: RunContext = {
       at,
       // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
-      ...runTools(offered),
+      ...runTools(offered, marked ? new Set() : waiting),
       model,
       emit,
       signal: options.signal,
