@@ -108,6 +108,7 @@ def as_typescript(rule):
                 "compactAt": rule.compact_at,
                 "window": rule.window,
                 "keepRecent": rule.keep_recent,
+                "hardCap": rule.hard_cap,
             }
             if rule.kind == "compact"
             else {}

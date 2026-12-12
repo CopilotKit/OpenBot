@@ -55,8 +55,10 @@ describe("Claude Code's rule on every Claude route", () => {
         expect(rule.kind).toBe("compact");
         expect(rule.window).toBe(400_000);
         expect(rule.compactAt).toBe(367_000);
-        // Where nothing compacted, the room clears only past the window less half the buffer.
-        expect(rule.trigger).toBe(383_500);
+        // The room's batch runs from the compaction point, only where nothing compacted, or past
+        // the hard cap near the model's own 1M window.
+        expect(rule.trigger).toBe(367_000);
+        expect(rule.hardCap).toBe(983_500);
         expect(rule.keepRecent).toBe(60_000);
         expect(rule.recall).toBe(true);
         // And never Anthropic's own clearing.
@@ -90,7 +92,49 @@ describe("Claude Code's rule on every Claude route", () => {
     expect(roomRuleFor({ route, model: "claude-new-9" }).window).toBe(200_000);
   });
 
-  test("below the hard cap the room rewrites nothing, however long the run", () => {
+  test("the room makes room only where nothing compacted: the provider counted past the point, or past the hard cap", () => {
+    const rule = roomRuleFor({
+      route: MODEL_CALL_ROUTES["anthropic-api"],
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    });
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+    ];
+    for (let step = 0; step < 140; step += 1)
+      entries.push(
+        { kind: "other", chars: 80, callIds: [`call-${step}`] },
+        {
+          kind: "result",
+          callId: `call-${step}`,
+          tool: "read_page",
+          text: `page ${step} ${"x".repeat(9_000)}`,
+        },
+      );
+    // About 420,000 tokens by count: past the compaction point, but the gateway compacts it.
+    const sent = planRoom(entries, undefined, rule, 0);
+    expect(sent.tokens).toBeGreaterThan(400_000);
+    expect(sent.added).toEqual([]);
+    // The provider counted the request before at 380,000: nothing compacted it, so the room does.
+    const held = {
+      v: 1 as const,
+      cleared: [],
+      last: { chars: sent.chars - 27_000, tokens: 380_000 },
+    };
+    const fallback = planRoom(entries, held, rule, 0);
+    expect(fallback.added.length + fallback.leftOutAdded.length).toBeGreaterThan(0);
+    expect(fallback.tokens).toBeLessThanOrEqual(rule.low + 30_000);
+    // Counted under the point after a compaction, the room waits again.
+    const compacted = planRoom(
+      entries,
+      { ...held, last: { chars: sent.chars - 27_000, tokens: 90_000 } },
+      rule,
+      0,
+    );
+    expect(compacted.added).toEqual([]);
+  });
+
+  test("below the compaction point the room rewrites nothing, however long the run", () => {
     const rule = roomRuleFor({
       route: MODEL_CALL_ROUTES["anthropic-api"],
       model: "claude-opus-5-5",

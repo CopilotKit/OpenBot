@@ -173,6 +173,8 @@ class RoomRule:
     window: float | None = None
     # Where the rule is "compact" (Claude Code's): the newest tokens a compaction keeps word for word.
     keep_recent: int | None = None
+    # Where the rule is "compact": the count no request may pass, near the model's own window.
+    hard_cap: float | None = None
 
 
 def room_rule_for(
@@ -189,14 +191,18 @@ def room_rule_for(
     cleared below the hard cap, the gateway compacting at `compact_at`."""
     policy = room_rule_of(route)
     if policy["kind"] == "compact":
-        tokens = compact_window(policy, model, context_window_of(window))
+        listed = context_window_of(window)
+        tokens = compact_window(policy, model, listed)
+        compact_at = tokens - policy["buffer_tokens"]
         return replace(
-            room_rule(tokens - policy["hard_cap_buffer_tokens"], table),
+            room_rule(compact_at, table),
             recall=policy["read_back"],
             kind="compact",
-            compact_at=tokens - policy["buffer_tokens"],
+            compact_at=compact_at,
             window=tokens,
             keep_recent=policy["keep_recent_tokens"],
+            hard_cap=(listed if listed is not None else policy["fallback_window_tokens"])
+            - policy["hard_cap_buffer_tokens"],
         )
     if policy["kind"] != "cut_once":
         return room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
@@ -799,7 +805,13 @@ def _plan_cleared(
         counted=counted,
         chars=chars,
     )
-    if tokens <= rule.trigger:
+    # On a Claude Code route ("compact") the gateway compacts past the trigger, so the room makes
+    # room only where the provider still counted a request past it, or past the hard cap (see the
+    # TypeScript, EA56).
+    if rule.kind == "compact" and rule.hard_cap is not None:
+        if not ((last["tokens"] if usage else 0) >= rule.trigger or tokens > rule.hard_cap):
+            return unchanged
+    elif tokens <= rule.trigger:
         return unchanged
     latest_calls = set(latest.calls if latest else [])
     # The latest two steps' results stay whole, by count (PX-57, candidate 3), the step before the

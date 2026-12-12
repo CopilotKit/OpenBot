@@ -699,10 +699,11 @@ export function buildCases() {
   });
 
   /*
-   * THE CLAUDE ROUTES (`compact`, Claude Code's rule): nothing cleared or left out below the hard
-   * cap (383,500 on a native-1M model, whose auto window is 400,000), the history only growing until
-   * the gateway compacts at 367,000; past the cap, where nothing compacted, the room clears as a last
-   * resort, with read-back offered.
+   * THE CLAUDE ROUTES (`compact`, Claude Code's rule): the history only grows, and past the
+   * compaction point (367,000 on a native-1M model, whose auto window is 400,000) the gateway
+   * compacts. The room makes room only as a last resort: where the provider still counted the last
+   * request past that point (nothing compacted it), or past the hard cap near the model's own
+   * window; then with read-back offered.
    */
   const claudeCode = {
     trigger: 0,
@@ -711,19 +712,26 @@ export function buildCases() {
     window: 1_000_000,
   };
   cases.push({
-    name: "compact: nothing cleared below the hard cap, however long",
+    name: "compact: nothing cleared below the compaction point, however long",
     entries: [ASK, ...steps(60, 12_000)],
     rule: claudeCode,
     extraChars: 330_000,
   });
   cases.push({
-    name: "compact: past the hard cap the room clears as a last resort, with read-back",
+    name: "compact: past the compaction point nothing cleared while the gateway compacts",
     entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
     rule: claudeCode,
     extraChars: 520_000,
   });
   cases.push({
-    name: "compact: a 200K Claude clears only past its own hard cap",
+    name: "compact: the provider counted the last request past the compaction point, so the room makes room, with read-back",
+    entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
+    held: { v: 1, cleared: [], last: { chars: 1_240_000, tokens: 380_000 } },
+    rule: claudeCode,
+    extraChars: 520_000,
+  });
+  cases.push({
+    name: "compact: a 200K Claude makes room past its own hard cap, whatever was counted",
     entries: [ASK, ...steps(30, 12_000)],
     rule: { ...claudeCode, model: "claude-sonnet-4-5", window: 200_000 },
     extraChars: 200_000,

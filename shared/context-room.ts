@@ -329,10 +329,16 @@ export type RoomRule = {
   readonly window?: number;
   /**
    * Where the rule is `compact` (Claude Code's): how many tokens of the newest messages a compaction
-   * keeps word for word. Its `compactAt` is where the model gateway compacts; the room clears only
-   * past `trigger`, the hard cap, as a last resort where nothing compacted.
+   * keeps word for word. Its `compactAt` (and `trigger`) is where the model gateway compacts; the
+   * room makes room only as a last resort where nothing compacted ({@link planRoom}).
    */
   readonly keepRecent?: number;
+  /**
+   * Where the rule is `compact`: the count no request may pass, near the model's own window (its
+   * window less `hard_cap_buffer_tokens`). The room makes room past `trigger` only where the
+   * provider counted the last request past it (no gateway compacted), or past this.
+   */
+  readonly hardCap?: number;
 };
 
 /** What a route's rule is asked with: the route, the run's model and what is known of its window. */
@@ -360,28 +366,30 @@ export type RoomQuestion = {
  * - `compact` (the Claude routes, Claude Code's own rule): nothing cleared mid-run, so every request
  *   starts with the one before; at the auto-compact window less its buffer (`compactAt`: about
  *   367,000 on a native-1M model) the model gateway compacts with a summary asked on the same
- *   prefix, keeping the newest `keepRecent` tokens word for word; the room clears only past the hard
- *   cap (`trigger`), as a last resort where no gateway compacted. Never the provider's own clearing
+ *   prefix, keeping the newest `keepRecent` tokens word for word; the room makes room (from
+ *   `trigger`, the compaction point) only as a last resort, where the provider still counted a
+ *   request past it (no gateway compacted) or one would pass `hardCap`. Never the provider's own clearing
  *   ({@link anthropicClearing}), whatever the row offers. Read-back stays (`recall_earlier_results`).
  */
 export function roomRuleFor(question: RoomQuestion): RoomRule {
   const table = question.table ?? CONTEXT_ROOM;
   const policy = roomRuleOf(question.route);
   if (policy.kind === "compact") {
-    const window = compactWindow(
-      policy,
-      question.model,
-      contextWindowOf(question.window),
-    );
-    const cap = window - policy.hard_cap_buffer_tokens;
+    const listed = contextWindowOf(question.window);
+    const window = compactWindow(policy, question.model, listed);
+    const compactAt = window - policy.buffer_tokens;
     return {
-      // Never the provider's own clearing on a compact route: the room makes no room below the cap.
-      ...roomRule(cap, table),
+      // Never the provider's own clearing on a compact route; the room's batch runs from the
+      // compaction point, and only where nothing compacted (planRoom).
+      ...roomRule(compactAt, table),
       recall: policy.read_back,
       kind: "compact",
-      compactAt: window - policy.buffer_tokens,
+      compactAt,
       window,
       keepRecent: policy.keep_recent_tokens,
+      hardCap:
+        (listed ?? policy.fallback_window_tokens) -
+        policy.hard_cap_buffer_tokens,
     };
   }
   if (policy.kind !== "cut_once")
@@ -444,6 +452,10 @@ export function ruleAtLevel(
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
     ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
+    // A harder try after a refusal must fit: no waiting on the gateway there.
+    ...(base.hardCap !== undefined && level.stage <= 0
+      ? { hardCap: base.hardCap }
+      : {}),
   };
 }
 
@@ -1119,7 +1131,20 @@ function planCleared(
     counted,
     chars,
   };
-  if (tokens <= rule.trigger) return unchanged;
+  /*
+   * On a Claude Code route (`compact`) the model gateway compacts past `trigger`, the compaction
+   * point, so the room never moves first: it makes room only where the provider still counted a
+   * request past that point (no gateway compacted it), or where this one would pass the hard cap
+   * near the model's own window. FOUND REPLAYING EA56 ON THE CLAUDE ROUTE: clearing on its own
+   * estimate, the room cleared a step of 20,000 tokens from 363,000 before the gateway could
+   * compact it at 367,000, a rewrite and a re-read Claude Code never makes.
+   */
+  if (
+    rule.kind === "compact" && rule.hardCap !== undefined
+      ? !((last?.tokens ?? 0) >= rule.trigger || tokens > rule.hardCap)
+      : tokens <= rule.trigger
+  )
+    return unchanged;
   const latestCalls = new Set(latest?.calls ?? []);
   /*
    * THE LATEST TWO STEPS' RESULTS STAY WHOLE, BY COUNT, BESIDE THE NEWEST KEPT BY SIZE. FOUND
