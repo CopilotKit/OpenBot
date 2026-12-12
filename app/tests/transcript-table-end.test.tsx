@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A CONVERSATION ENDS AT ITS NEWEST TURN, HOWEVER LONG THE TABLES ABOVE IT.
@@ -254,11 +255,11 @@ describe.skipIf(!asked)("a conversation's end, under a long table", () => {
             });
             expect(box.scrolls).toBe(true);
             expect(box.height).toBeLessThanOrEqual(301);
-            expect(
-              await table.getByRole("link", { name: /, Slides$/ }).count(),
+            await expectSettled(() =>
+              table.getByRole("link", { name: /, Slides$/ }).count(),
             ).toBe(MEETINGS);
-            expect(
-              await table.getByRole("link", { name: /, Doc$/ }).count(),
+            await expectSettled(() =>
+              table.getByRole("link", { name: /, Doc$/ }).count(),
             ).toBe(MEETINGS);
           } finally {
             await page.close();

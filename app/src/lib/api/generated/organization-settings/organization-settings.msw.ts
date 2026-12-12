@@ -10,6 +10,10 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlist,
+  McpAllowlistChange,
+  ModelAllowlist,
+  ModelAllowlistChange,
   ModelUsage,
   OrganizationSettings,
   SetupChecklist,
@@ -30,6 +34,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
+  learning: true,
   ssoConfigured: true,
   ssoRequired: false,
   builtInBots: true,
@@ -138,6 +143,16 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+});
+
+export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
+  enabled: true,
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+});
+
+export const getUpdateMcpAllowlistResponseMock = (): McpAllowlist => ({
+  enabled: true,
+  servers: ["linear", "https://mcp.example.com/mcp"],
 });
 
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
@@ -429,6 +444,66 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getUpdateModelAllowlistMockHandler = (
+  overrideResponse?:
+    | ModelAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+        >[0],
+      ) => Promise<ModelAllowlist> | ModelAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, ModelAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/model-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateModelAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMcpAllowlistMockHandler = (
+  overrideResponse?:
+    | McpAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+        >[0],
+      ) => Promise<McpAllowlist> | McpAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, McpAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/mcp-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMcpAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetWindowsAllowlistMockHandler = (
   overrideResponse?:
     | WindowsAllowlist
@@ -670,6 +745,8 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getUpdateModelAllowlistMockHandler(),
+  getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
   getGetModelUsageMockHandler(),

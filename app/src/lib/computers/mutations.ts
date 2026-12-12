@@ -4,14 +4,23 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { replaceBoundaries } from "@/lib/api/generated/boundaries/boundaries";
+import {
+  addBoundaryRule,
+  deleteBoundaryRule,
+  updateBoundaries,
+  updateBoundaryRule,
+} from "@/lib/api/generated/boundaries/boundaries";
 import {
   resetComputer,
   restoreComputer,
   stopComputer,
   updateComputer,
 } from "@/lib/api/generated/computers/computers";
-import type { BoundariesInput } from "@/lib/api/generated/model";
+import type {
+  BoundaryMode,
+  BoundaryRuleChange,
+  BoundaryRuleNew,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { botBrowserKeys } from "@/lib/bot-browser/queries";
@@ -255,37 +264,63 @@ export function restoreSettled(queryClient: QueryClient, botId: string) {
 }
 
 /**
- * Replace the whole policy.
- *
- * A PUT rather than a patch because the rules are ordered and evaluated as a set: sending a
- * difference would leave the server deciding where a new rule belongs, and where a deny sits
- * relative to an allow is most of what a policy means.
- */
-/**
  * A rule written from a sentence in plain English, recorded with the save that adds it: the trail
  * keeps what the admin asked for beside the rule that was enforced.
  */
 export type PolicyAuthoring = { source: "english"; text: string };
 
 /**
- * What a save sends: the mode and every rule, in order, as records (`rules`). The CEL lists the API
- * still takes from older apps are left out, so a rule that has no CEL form is never dropped.
+ * One change to the boundaries, and only that: the mode alone, or one rule added, changed or
+ * removed. Never the whole boundary.
+ *
+ * A screen that sent the mode and every rule as it had read them (the PUT, which released apps
+ * still use) wrote that copy back over whatever another admin, another tab or a Bot saved since:
+ * switching Trial mode dropped a rule added a minute ago. Each change names only what the admin
+ * did, and the server applies it to the boundary in force when it lands, as Cloudflare's ruleset
+ * rules, Okta's policy rules and Google's sub-resources are changed one at a time.
  */
-export type ActionPolicyInput = BoundariesInput;
+export type BoundaryChange =
+  | { kind: "mode"; mode: BoundaryMode }
+  | { kind: "add"; rule: BoundaryRuleNew }
+  | { kind: "change"; ruleId: string; change: BoundaryRuleChange }
+  | { kind: "remove"; ruleId: string };
+
+function sendChange(change: BoundaryChange): Promise<ActionPolicy> {
+  const once = { "Idempotency-Key": idempotencyKey() };
+  const failed = { fallback: "The boundary could not be saved." };
+  switch (change.kind) {
+    case "mode":
+      return updateBoundaries(
+        organizationId(),
+        { mode: change.mode },
+        once,
+        failed,
+      );
+    case "add":
+      return addBoundaryRule(organizationId(), change.rule, once, failed);
+    case "change":
+      return updateBoundaryRule(
+        organizationId(),
+        change.ruleId,
+        change.change,
+        once,
+        failed,
+      );
+    case "remove":
+      return deleteBoundaryRule(organizationId(), change.ruleId, once, failed);
+  }
+}
 
 export function saveActionPolicyMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (next: ActionPolicyInput): Promise<ActionPolicy> =>
-      replaceBoundaries(
-        organizationId(),
-        next,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "The boundary could not be saved." },
-      ),
+    mutationFn: sendChange,
     // The answer is the boundary as saved: drawn at once, everything else read again behind it.
     onSuccess: (policy) => {
       queryClient.setQueryData(computerKeys.policy(), policy);
       refreshComputers(queryClient);
     },
+    // A rule another admin removed meanwhile: the screens read the boundary again and say so.
+    onError: () =>
+      void queryClient.invalidateQueries({ queryKey: computerKeys.policy() }),
   });
 }

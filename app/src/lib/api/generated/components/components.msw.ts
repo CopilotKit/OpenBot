@@ -13,6 +13,7 @@ import type {
   ComponentCallRequest,
   ComponentCheck,
   ComponentCheckRequest,
+  ComponentDraftChange,
   ComponentDraftInput,
   ComponentPage,
   DataFunction,
@@ -109,6 +110,27 @@ export const getGetComponentResponseMock = (): Component => ({
 });
 
 export const getReplaceComponentDraftResponseMock = (): Component => ({
+  name: "showActivityReport",
+  title: "Activity report",
+  kind: "card",
+  published: true,
+  publishedAt: "2026-11-02T10:15:00.000Z",
+  description: "Show how many actions each Bot took recently.",
+  source: null,
+  draft: {
+    title: "Activity report",
+    description:
+      "Show how many actions each Bot took recently, counted from the audit trail.",
+    source: null,
+  },
+  hasUnpublishedChanges: true,
+  withheldFrom: [],
+  functions: ["botActivity"],
+  updatedBy: "admin@example.com",
+  updatedAt: "2026-11-14T08:05:31.000Z",
+});
+
+export const getUpdateComponentDraftResponseMock = (): Component => ({
   name: "showActivityReport",
   title: "Activity report",
   kind: "card",
@@ -377,6 +399,45 @@ export const getReplaceComponentDraftMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getReplaceComponentDraftResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateComponentDraftMockHandler = (
+  overrideResponse?:
+    | Component
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; componentId: string },
+            ComponentDraftChange
+          >
+        >[0],
+      ) => Promise<Component> | Component),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; componentId: string },
+    ComponentDraftChange
+  >(
+    "*/api/v2/organizations/:organizationId/components/:componentId/draft",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; componentId: string },
+          ComponentDraftChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateComponentDraftResponseMock(),
         { status: 200 },
       );
     },
@@ -746,6 +807,7 @@ export const getComponentsMock = () => [
   getGetComponentMockHandler(),
   getDeleteComponentMockHandler(),
   getReplaceComponentDraftMockHandler(),
+  getUpdateComponentDraftMockHandler(),
   getPublishComponentMockHandler(),
   getUnpublishComponentMockHandler(),
   getListComponentFunctionsMockHandler(),

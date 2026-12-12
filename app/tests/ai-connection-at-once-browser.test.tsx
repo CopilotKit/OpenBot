@@ -47,6 +47,7 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on the AI connection's screens answers in the frame the server's answer lands in, and the
@@ -461,9 +462,9 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         await page.getByRole("button", { name: "Connect" }).click();
         await page.getByRole("dialog").getByRole("alert").waitFor();
         expect(await alerts(page)).toContain(KEY_REFUSED.detail);
-        expect(await page.getByLabel("Anthropic API key").inputValue()).toBe(
-          GOOD_KEY,
-        );
+        await expectSettled(() =>
+          page.getByLabel("Anthropic API key").inputValue(),
+        ).toBe(GOOD_KEY);
         expect(server.connection.provider).toBe("openai");
       } finally {
         server.releaseAll();
@@ -600,8 +601,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         const gemini = page
           .locator("[data-ai-chooser]")
           .getByRole("button", { name: /^Google Gemini/ });
-        expect(
-          await gemini.getByRole("img", { name: "Connected" }).count(),
+        await expectSettled(() =>
+          gemini.getByRole("img", { name: "Connected" }).count(),
         ).toBe(1);
       } finally {
         server.releaseAll();
@@ -618,8 +619,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         await page.getByRole("button", { name: "Connect" }).click();
         await page.locator("[data-ai-chooser]").getByRole("alert").waitFor();
         expect(await alerts(page)).toContain(KEY_REFUSED.detail);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .locator("[data-ai-chooser]")
             .getByRole("img", { name: "Connected" })
             .count(),
