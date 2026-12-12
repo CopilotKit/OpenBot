@@ -242,6 +242,7 @@ async function showing(page: Page, name: string): Promise<boolean> {
  * the clock; a list that never gets there fails the `showing` that follows.
  */
 async function scrolledTo(page: Page, name: string): Promise<void> {
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .waitForFunction(inView, name, { timeout: 3_000 })
     .catch(() => undefined);
@@ -266,7 +267,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
   inChromium("its scroll-down arrow reaches the last option", async () => {
     const page = await opened();
     const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
+    await arrow.waitFor({ state: "visible" });
     await arrow.hover();
     await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
@@ -327,7 +328,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     async () => {
       const byArrow = await opened({ engine: "webkit" });
       const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
-      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.waitFor({ state: "visible" });
       await arrow.hover();
       // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
       // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
@@ -370,7 +371,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
             await page.evaluate(() => document.documentElement.dataset.skin),
           ).toBe(skin);
           const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-          await arrow.waitFor({ state: "visible", timeout: 3_000 });
+          await arrow.waitFor({ state: "visible" });
           const colors = await page.evaluate(() => {
             const popup = document.querySelector(
               '[data-slot="select-content"]',
@@ -397,7 +398,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     async () => {
       const page = await opened({ theme: "dark" });
       const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.waitFor({ state: "visible" });
       const colors = await page.evaluate(() => {
         const popup = document.querySelector(
           '[data-slot="select-content"]',

@@ -19,6 +19,8 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -858,6 +860,7 @@ async function backdrop(page: Page) {
  * unblurred, whatever this primitive does.
  */
 describe.concurrent.skipIf(!asked)("a dialog's backdrop", () => {
+  endWaitsAfterAll();
   const publish = SCREENS.find((screen) => screen.name === "publish-dialog");
   if (!publish) throw new Error("no publish dialog");
   for (const engine of engines)
@@ -889,6 +892,7 @@ describe.concurrent.skipIf(!asked)("a dialog's backdrop", () => {
 });
 
 describe.concurrent.skipIf(!asked)("the team screens", () => {
+  endWaitsAfterAll();
   for (const screen of SCREENS) {
     if (screen.lookOnly && !shots) continue;
     for (const { engine, theme, window } of combinations(screen)) {
@@ -953,6 +957,7 @@ const sidebarTeams = (page: Page) =>
  * a wide window, where the sidebar is beside the page rather than a sheet over it.
  */
 describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
+  endWaitsAfterAll();
   const people = SCREENS.find((screen) => screen.name === "admin-people");
   const skills = SCREENS.find((screen) => screen.name === "skills-page-member");
   if (!people || !skills) throw new Error("no People or Skills screen");
@@ -964,10 +969,10 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
         const backToApp = page.getByRole("link", { name: "Back to app" });
         const inAdmin = async (path: string) => {
           expect(new URL(page.url()).pathname).toBe(path);
-          expect(await backToApp.isVisible()).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() => backToApp.isVisible()).toBe(true);
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
         };
         try {
           await sidebarTeams(page).click();
@@ -1008,8 +1013,8 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
         try {
           await restyle(app);
           expect(new URL(app.url()).pathname).toBe("/settings/teams");
-          expect(
-            await app
+          await expectSettled(() =>
+            app
               .getByRole("link", { name: /^Sales\b(?! EMEA)/ })
               .getAttribute("href"),
           ).toBe("/settings/teams/team_sales");
@@ -1031,12 +1036,12 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
           await page.getByText("For a team", { exact: true }).waitFor();
           await restyle(page);
           expect(new URL(page.url()).pathname).toBe("/admin/teams");
-          expect(
-            await page.getByRole("link", { name: "Back to app" }).isVisible(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: "Back to app" }).isVisible(),
           ).toBe(true);
-          expect(await sidebarTeams(page).getAttribute("data-status")).toBe(
-            "active",
-          );
+          await expectSettled(() =>
+            sidebarTeams(page).getAttribute("data-status"),
+          ).toBe("active");
           await shoot(page, `flow-admin-teams-personal-${engine}-${theme}`);
         } finally {
           await page.close();

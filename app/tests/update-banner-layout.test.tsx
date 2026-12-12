@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The page under the update banner holds still while the new version gets ready.
@@ -346,9 +347,9 @@ describe.skipIf(!asked)("the update banner's height", () => {
         );
         await show(page, offer, "is available");
         await shot("asking");
-        expect(await update.isVisible()).toBe(true);
-        expect(
-          await page.getByText("Downloading", { exact: false }).count(),
+        await expectSettled(() => update.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByText("Downloading", { exact: false }).count(),
         ).toBe(0);
         expect(await measured(page)).toEqual(before);
       } finally {

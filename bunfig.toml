@@ -11,11 +11,22 @@
 # tests/support/webkit-guard-preload.ts: on a Mac outside CI, the WebKit tests get will not film a
 # window, and the display stays awake while it runs, so a test run cannot crash WindowServer and log
 # the person out (tests/support/macos-webkit.ts). tests/macos-webkit.test.ts fails if a list loses it.
+#
+# tests/support/playwright-in-order-preload.ts: Playwright's client and server, in the test's own
+# process, get each other's messages in the order they were sent, which bun's matchers could upset
+# (tests/support/playwright-in-order.ts). tests/support/playwright-in-order.test.ts fails if a list
+# loses it.
+#
+# tests/support/each-test-starts-clean.ts: after every test, the environment, spies and the clock go
+# back to what they were before it, so no test passes only in the order the tests are written
+# (.github/workflows/shuffled-tests.yml runs them in a random one).
 preload = [
   "./tests/support/network-guard.ts",
   "./tests/support/one-react.ts",
   "./tests/support/webkit-guard-preload.ts",
+  "./tests/support/playwright-in-order-preload.ts",
   "./app/tests/preload.ts",
+  "./tests/support/each-test-starts-clean.ts",
 ]
 # The TypeScript LangGraph engine's tests are Node's (`node --test`), against its own lockfile, and
 # run in CI's `typescript langgraph engine` job. Found from here they would run under Bun without
