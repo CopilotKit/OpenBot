@@ -39,9 +39,12 @@ import { spawn } from "node:child_process";
  *     with --image, inside that image, for a container of it (a database) to load.
  *
  *   bun scripts/date-bomb.ts run --days <n> [--at <HH:MM:SS>] [--label <leg>] [--out <result.json>]
- *       [--root <dir>] [--limit <minutes>] [--probe] -- <command...>
+ *       [--root <dir>] [--limit <minutes>] [--probe] [--expect-exit <code>] -- <command...>
  *     runs a command with the clock moved <n> days forward (0 runs it through the same path,
- *     unmoved). For a `bun test` command it writes what failed to <result.json>. With --probe the
+ *     unmoved). For a `bun test` command it writes what failed to <result.json>. With
+ *     --expect-exit the run is a proof that is meant to fail: it passes only when the command exits
+ *     <code> on its own (not stopped at its limit), and its expected failure raises no error
+ *     annotation, neither this script's nor its test runner's. With --probe the
  *     command is `bun scripts/date-bomb.ts probe` (directly, or inside `docker run`), and the run
  *     fails unless every clock the probe read was moved by <n> days. With --at, every test starts
  *     at that time of day (UTC) on the moved day (scripts/date-bomb-time-of-day.ts): a run moved by
@@ -516,6 +519,23 @@ export function legResult(
   return { label, days, exitCode, failures, ...(reason ? { reason } : {}) };
 }
 
+/**
+ * Why a proof that is meant to fail (`run --expect-exit <code>`) did not fail the way it should, or
+ * undefined when it did. Its caller reads the answer from this script's exit, so a step never has
+ * to hold on to a command's failure itself: under the runner's `bash -e` a bare command that fails
+ * ends the step before the line after it can read `$?`.
+ */
+export function proofVerdict(
+  expected: number,
+  leg: Pick<LegResult, "exitCode" | "hung">,
+): string | undefined {
+  if (leg.hung)
+    return `was stopped at its ${leg.hung.minutes} minute limit: a toolchain hung`;
+  if (leg.exitCode === expected) return undefined;
+  if (leg.exitCode === 0) return "passed: the clock did not move";
+  return `exited ${leg.exitCode}, not ${expected}`;
+}
+
 async function runLeg(own: string[], command: string[]): Promise<number> {
   const option = (name: string) => {
     const at = own.indexOf(name);
@@ -524,6 +544,17 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   const days = Number(option("--days"));
   if (!Number.isInteger(days) || days < 0) {
     console.error("--days takes a whole number of days, 0 or more");
+    return 2;
+  }
+  const expectExit =
+    option("--expect-exit") === undefined
+      ? undefined
+      : Number(option("--expect-exit"));
+  if (
+    expectExit !== undefined &&
+    !(Number.isInteger(expectExit) && expectExit > 0 && expectExit < 256)
+  ) {
+    console.error("--expect-exit takes an exit code from 1 to 255");
     return 2;
   }
   const label = option("--label") ?? command.join(" ").slice(0, 80);
@@ -577,6 +608,9 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     "DATE_BOMB_AT",
   ])
     if (env[name] === "") delete env[name];
+  // A proof's failure is the one it is meant to have: bun test annotates every failure in GitHub
+  // Actions (GITHUB_ACTIONS), which would show a deliberate one on the run as a real error.
+  if (expectExit !== undefined) delete env.GITHUB_ACTIONS;
   const probing = own.includes("--probe");
   // In a process group of its own, so a leg past its limit is stopped whole: the runner and every
   // process under it.
@@ -653,6 +687,19 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
   if (out) {
     mkdirSync(join(out, ".."), { recursive: true });
     writeFileSync(out, `${JSON.stringify(result)}\n`);
+  }
+  if (expectExit !== undefined) {
+    const wrong = proofVerdict(expectExit, result);
+    if (wrong) {
+      console.log(
+        `::error title=Date bomb::${label} at +${days} days ${wrong}.`,
+      );
+      return 1;
+    }
+    console.log(
+      `${label} failed at +${days} days with exit ${expectExit}, as it should.`,
+    );
+    return 0;
   }
   for (const failure of result.failures) {
     console.log(
@@ -960,7 +1007,7 @@ if (import.meta.main) {
     case "run":
       if (!rest.length) {
         console.error(
-          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] -- <command...>",
+          "Usage: bun scripts/date-bomb.ts run --days <n> [--label <leg>] [--out <file>] [--root <dir>] [--probe] [--expect-exit <code>] -- <command...>",
         );
         process.exit(2);
       }

@@ -24,6 +24,7 @@ import {
   legResult,
   type Night,
   planIssue,
+  proofVerdict,
   readState,
   realClock,
   TITLE,
@@ -127,6 +128,36 @@ describe.skipIf(!clockReady)("the moved clock", () => {
       },
     ]);
     expect(inAWeek.result.reason).toBeUndefined();
+  }, 60_000);
+
+  test("the proof's own failure passes its step, and shows on the run as no error", () => {
+    // As .github/actions/date-bomb runs it, in GitHub Actions: bun test and this script would each
+    // annotate a failure there, and a deliberate one must not read as a date bomb.
+    const due = new Date(realClock() + 5 * DAY).toISOString();
+    const proof = (days: number) =>
+      runScript(
+        [
+          "run",
+          "--days",
+          String(days),
+          "--label",
+          "proof",
+          "--expect-exit",
+          "1",
+          "--",
+          "bun",
+          "test",
+          FIXTURE,
+        ],
+        { DATE_BOMB_DUE: due, GITHUB_ACTIONS: "true" },
+      );
+    const moved = proof(7);
+    expect(moved.exitCode).toBe(0);
+    expect(`${moved.stdout}${moved.stderr}`).not.toMatch(/^::(error|group)/m);
+    // Unmoved it passes, so the proof fails, and says so where the run shows it.
+    const unmoved = proof(0);
+    expect(unmoved.exitCode).toBe(1);
+    expect(unmoved.stdout).toMatch(/^::error title=Date bomb::/m);
   }, 60_000);
 
   test("a process the tests spawn, and its own child, read the moved clock", () => {
@@ -374,6 +405,21 @@ describe("what a leg reports", () => {
       exitCode: 1,
       failures: [{ name: "holds the date", file: "scripts/a.test.ts" }],
     });
+  });
+
+  test("a proof meant to fail passes only on the exit it expects, never on a pass or a hang", () => {
+    // cargo test's failure is 101, bun test's 1.
+    expect(proofVerdict(101, { exitCode: 101 })).toBeUndefined();
+    expect(proofVerdict(1, { exitCode: 1 })).toBeUndefined();
+    expect(proofVerdict(101, { exitCode: 0 })).toContain("did not move");
+    expect(proofVerdict(101, { exitCode: 139 })).toContain("139");
+    // Stopped at its limit: hung, whatever its exit (a SIGTERM'd cargo can still say 101).
+    expect(
+      proofVerdict(101, {
+        exitCode: 101,
+        hung: { minutes: 5, running: ["rustc"] },
+      }),
+    ).toContain("hung");
   });
 
   test("a leg that stopped before bun's counts is unfinished, not green", () => {
