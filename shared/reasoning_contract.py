@@ -72,7 +72,16 @@ def reasoning_environment(family: str, base: str) -> dict[str, str]:
 
 def opaque(label: str) -> str:
     """An opaque value as a provider gives one: base64, as Claude's signatures and OpenAI's
-    encrypted content are."""
+    encrypted content are.
+
+    `sig-N` is the signature step N's fixture carries, exactly as aimock serves it. OpenAI's
+    encrypted content is aimock's own (it names the reasoning item it was issued for), so `enc-N`
+    stands for any of it: the base64 every value aimock issues starts with (the mark is 27 bytes,
+    so its base64 is a prefix of each value's). `opaque("enc-1") not in sent` then holds only if no
+    encrypted reasoning reached the request at all.
+    """
+    if label.startswith("enc-"):
+        return base64.b64encode(ENCRYPTED_MARK.encode()).decode("ascii")
     return base64.b64encode(label.encode()).decode("ascii")
 
 
@@ -115,7 +124,10 @@ def number_reasoning(requests: list[dict[str, Any]]) -> None:
             if item.get("type") == "reasoning" and isinstance(item.get("encrypted_content"), str):
                 value = item["encrypted_content"]
                 decoded = base64.b64decode(value).decode("utf-8", "replace")
-                assert decoded == f"{ENCRYPTED_MARK}{item.get('id')}", (decoded, item.get("id"))
+                # Issued by aimock, for the item it comes back on when the client sends the item's
+                # id (stateless, the encrypted content alone is enough: LiteLLM sends no id).
+                assert decoded.startswith(ENCRYPTED_MARK), decoded
+                assert item.get("id") in (None, decoded[len(ENCRYPTED_MARK) :]), (decoded, item.get("id"))
                 number(value, "enc", "enc-{}")
             if item.get("type") == "function_call":
                 # By the `call_id` aimock gave it, or by its item id, which LiteLLM's bridge sends

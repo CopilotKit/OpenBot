@@ -26,7 +26,7 @@ const SELF = "scripts/no-hand-made-model-servers.test.ts";
 
 /** A provider's route, as a stand-in server would answer it. */
 const ROUTE =
-  String.raw`(?:/v1/messages|/v1/responses|/chat/completions|:generateContent|:streamGenerateContent|/converse(?:-stream)?|/invoke(?:-with-response-stream)?)`;
+  "(?:/v1/messages|/v1/responses|/chat/completions|:generateContent|:streamGenerateContent|/converse(?:-stream)?|/invoke(?:-with-response-stream)?)";
 
 /**
  * A server answering a provider's route: a route decorator or registration naming one
@@ -46,7 +46,18 @@ export const HAND_MADE_SERVER = new RegExp(
 /** Test code: test files, their helpers, and the shared test contracts. */
 function testCode(): string[] {
   const listed = Bun.spawnSync(
-    ["git", "ls-files", "-z", "--", "*.py", "*.ts", "*.tsx", "*.mts", "*.js", "*.mjs"],
+    [
+      "git",
+      "ls-files",
+      "-z",
+      "--",
+      "*.py",
+      "*.ts",
+      "*.tsx",
+      "*.mts",
+      "*.js",
+      "*.mjs",
+    ],
     { cwd: ROOT },
   );
   return listed.stdout
@@ -62,7 +73,9 @@ function testCode(): string[] {
 }
 
 export function handMadeServers(): string[] {
-  return testCode().filter((file) => HAND_MADE_SERVER.test(readFileSync(join(ROOT, file), "utf8")));
+  return testCode().filter((file) =>
+    HAND_MADE_SERVER.test(readFileSync(join(ROOT, file), "utf8")),
+  );
 }
 
 /**
@@ -131,7 +144,7 @@ describe("no test serves a model provider's route itself", () => {
       '      const chat = await post("/v1/chat/completions", bearer, {',
       '    response = client.post("/v1/responses", json=body)',
       '        assert path == "/v1/chat/completions"',
-      "  base_url = f\"{mock.url}/v1\"",
+      '  base_url = f"{mock.url}/v1"',
     ]) {
       expect(HAND_MADE_SERVER.test(line)).toBe(false);
     }
