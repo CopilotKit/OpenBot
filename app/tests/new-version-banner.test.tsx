@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * A page left open across a release says a new version of OpenBot is out, with Reload, and a page
@@ -216,7 +217,6 @@ async function answered(page: Page, after: number) {
         window as unknown as { __servedPageAsked: () => number }
       ).__servedPageAsked() > count,
     after,
-    { timeout: 10_000 },
   );
 }
 
