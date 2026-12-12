@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -316,11 +317,7 @@ async function onSettings(page: Page, role: Role): Promise<void> {
 
 /** Until the page has asked for an update at least once: it may have asked before the page drew. */
 async function answered(asks: () => number): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (asks() === 0) {
-    if (Date.now() > deadline) throw new Error("never asked for an update");
-    await Bun.sleep(50);
-  }
+  await waitUntil(() => asks() > 0, "the page to ask for an update");
 }
 
 /** The notice's links, as a person opening them reaches them: anchors with these addresses. */

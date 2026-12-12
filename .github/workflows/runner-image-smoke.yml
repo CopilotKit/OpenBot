@@ -81,7 +81,7 @@ jobs:
       # folder of its own. The Mac bundler downloads nothing.
       - name: Fetch Tauri's bundling tools
         id: prefetch
-        if: always() && runner.os != 'macOS'
+        if: always() && runner.os != 'macOS' && hashFiles('desktop/scripts/prefetch-tauri-tools.sh') != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

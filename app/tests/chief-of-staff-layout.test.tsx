@@ -13,6 +13,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -592,6 +593,7 @@ for (const engine of engines)
   describe.concurrent.skipIf(!asked)(
     `the Chief of Staff, laid out in ${engine}`,
     () => {
+      endWaitsAfterAll();
       for (const width of COLUMN_WIDTHS)
         test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
           for (const theme of shots ? THEMES : (["light"] as const)) {
