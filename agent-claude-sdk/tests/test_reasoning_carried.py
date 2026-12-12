@@ -19,8 +19,6 @@ that thread, as the server sends it.
 import importlib
 import json
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -74,7 +72,7 @@ def app_for(monkeypatch, tmp_path):
     return build
 
 
-def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model", seen=None):
+def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model", seen=None, tools=None):
     """One turn, carried as the server carries it: run, apply the events, answer the calls left,
     run again. The thread after it. On the model endpoint unless `path` says the full Bot's. Every
     event the runs sent is added to `seen`, where given."""
@@ -88,7 +86,7 @@ def turn(client, thread_id, messages, model="claude-opus-5-5", path="/model", se
                 "runId": f"{thread_id}-{len(messages)}-{step}",
                 "state": {},
                 "messages": thread,
-                "tools": [WEATHER],
+                "tools": tools or [WEATHER],
                 "context": [],
                 "forwardedProps": {"openbotModel": {"model": model}},
             },
@@ -316,96 +314,30 @@ def test_a_turn_after_an_edit_is_replayed_from_the_thread(app_for):
     assert "Cusco" in json.dumps(last) and "Continue this conversation" in json.dumps(last)
 
 
+FORECAST = {
+    "name": "get_forecast",
+    "description": "Get tomorrow's forecast for a city.",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+}
+
+
 @pytest.fixture
 def refusing_model():
     """A Messages API on a model that refuses a thinking block whose prefix changed, as Claude Fable
     5.2 and Mythos 5.1 and 5.2 do (400, "bound to a different conversation";
-    https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks). Its
-    first answer calls the weather tool with a signed thinking block, its second answers in words;
-    in the second turn it refuses any request that sends a thinking block back."""
-    asked = []
+    https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks), served
+    by aimock, which runs that check: the second turn offers one more tool, so the first turn's
+    thinking is bound to a different conversation, and every request that sends it back is refused.
+    Its first answer calls the weather tool with a signed thinking block, its second answers in
+    words, and the second turn's answer comes once a request leaves the thinking out. Yields
+    aimock's address and each request's body as sent."""
+    steps = [{"call": True}, {"text": "Rain in Lima."}, {"text": "Dry tomorrow."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        yield base, requests
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
 
-        def _send(self, status, payload, kind):
-            self.send_response(status)
-            self.send_header("content-type", kind)
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if not self.path.startswith("/v1/messages") or "count_tokens" in self.path:
-                self._send(404, b"{}", "application/json")
-                return
-            weather = next((t["name"] for t in body.get("tools") or [] if str(t.get("name")).endswith("get_weather")), None)
-            if weather is None:
-                blocks = [{"type": "text", "text": "Weather in Lima"}]
-            else:
-                asked.append(body)
-                sent = json.dumps(body["messages"])
-                carried = [
-                    (at, place)
-                    for at, message in enumerate(body["messages"])
-                    if message.get("role") == "assistant" and isinstance(message.get("content"), list)
-                    for place, block in enumerate(message["content"])
-                    if block.get("type") == "thinking"
-                ]
-                if carried and "And tomorrow?" in sent:
-                    at, place = carried[0]
-                    error = {
-                        "type": "error",
-                        "error": {
-                            "type": "invalid_request_error",
-                            "message": f"messages.{at}.content.{place}: The block is bound to a different conversation.",
-                        },
-                    }
-                    self._send(400, json.dumps(error).encode(), "application/json")
-                    return
-                if len(asked) == 1:
-                    blocks = [
-                        {"type": "thinking", "thinking": "", "signature": "c2lnLTE="},
-                        {"type": "tool_use", "id": "toolu_1", "name": weather, "input": {"city": "Lima"}},
-                    ]
-                else:
-                    blocks = [{"type": "text", "text": "Rain in Lima." if "And tomorrow?" not in sent else "Dry tomorrow."}]
-            stop = "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn"
-            head = {"id": f"msg_{len(asked)}", "type": "message", "role": "assistant", "model": body.get("model"), "stop_sequence": None}
-            events = [{"type": "message_start", "message": {**head, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}]
-            for index, block in enumerate(blocks):
-                if block["type"] == "thinking":
-                    start, delta = {"type": "thinking", "thinking": "", "signature": ""}, {"type": "signature_delta", "signature": block["signature"]}
-                elif block["type"] == "tool_use":
-                    start, delta = {**block, "input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-                else:
-                    start, delta = {"type": "text", "text": ""}, {"type": "text_delta", "text": block["text"]}
-                events += [
-                    {"type": "content_block_start", "index": index, "content_block": start},
-                    {"type": "content_block_delta", "index": index, "delta": delta},
-                    {"type": "content_block_stop", "index": index},
-                ]
-            events += [
-                {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 1}},
-                {"type": "message_stop"},
-            ]
-            if body.get("stream"):
-                payload = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
-                self._send(200, payload.encode(), "text/event-stream")
-            else:
-                message = {**head, "content": blocks, "stop_reason": stop, "usage": {"input_tokens": 1, "output_tokens": 1}}
-                self._send(200, json.dumps(message).encode(), "application/json")
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}", asked
-    finally:
-        server.shutdown()
-        server.server_close()
+def thinking_blocks(body):
+    return [b for m in assistant_steps(body) for b in m["content"] if b.get("type") == "thinking"]
 
 
 def test_a_model_that_refuses_the_carried_thinking_still_answers(app_for, refusing_model):
@@ -414,9 +346,9 @@ def test_a_model_that_refuses_the_carried_thinking_still_answers(app_for, refusi
     base, asked = refusing_model
     with TestClient(app_for({"ANTHROPIC_API_KEY": "contract-key", "ANTHROPIC_BASE_URL": base})) as client:
         first = turn(client, "refused", [ASKED], model="claude-fable-5-2")
-        second = turn(client, "refused", [*first, FOLLOW_UP], model="claude-fable-5-2")
+        second = turn(client, "refused", [*first, FOLLOW_UP], model="claude-fable-5-2", tools=[WEATHER, FORECAST])
     assert second[-1]["role"] == "assistant" and "Dry tomorrow." in second[-1]["content"]
-    turn_two = [body for body in asked if "And tomorrow?" in json.dumps(body["messages"])]
-    # The thinking went back first, and the request that answered was sent without it.
-    assert "thinking" in json.dumps(turn_two[0]["messages"])
-    assert "thinking" not in json.dumps(turn_two[-1]["messages"])
+    turn_two = [r for r in asked if "And tomorrow?" in json.dumps(r["body"]["messages"])]
+    # The thinking went back first and was refused; the request that answered was sent without it.
+    assert thinking_blocks(turn_two[0]["body"]) and turn_two[0].get("refused") == {"status": 400}
+    assert thinking_blocks(turn_two[-1]["body"]) == [] and not turn_two[-1].get("refused")
