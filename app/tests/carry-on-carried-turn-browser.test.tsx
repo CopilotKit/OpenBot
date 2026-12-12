@@ -652,6 +652,7 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Stop the Bot" })
                 .waitFor({ timeout: 15_000 });
               // Put away while the server works; on main it stays, and the count below says so.
+              // clock: a look for something that may not come, so it stops looking after this long.
               await page
                 .getByTestId("transcript-stopped")
                 .waitFor({ state: "detached", timeout: 5_000 })
@@ -697,6 +698,7 @@ describe.concurrent.skipIf(!asked)(
                 .getByRole("button", { name: "Stop the Bot" })
                 .waitFor({ state: "detached", timeout: 15_000 });
               await ended;
+              // clock: a look for something that may not come, so it stops looking after this long.
               await page
                 .getByTestId("transcript-stopped")
                 .waitFor({ state: "detached", timeout: 5_000 })
@@ -1014,6 +1016,7 @@ describe.concurrent.skipIf(!asked)(
               const waiting = page.getByRole("button", {
                 name: `Remove queued message: ${CARRY_ON}`,
               });
+              // clock: a look for something that may not come, so it stops looking after this long.
               await waiting.waitFor({ timeout: 5_000 }).catch(() => undefined);
               await shoot(page, name("2-queued"));
               expect(await waiting.count()).toBe(1);

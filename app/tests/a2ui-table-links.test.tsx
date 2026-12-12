@@ -172,7 +172,7 @@ async function open(
   await page
     .locator(".a2ui-surface td")
     .filter({ hasText: "Source:" })
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [

@@ -242,6 +242,7 @@ async function tooltip(page: Page): Promise<string | null> {
   // The open one: the avatar's own tooltip, from its keyboard focus, can still be fading out.
   const popup = page.locator('[data-slot="tooltip-content"][data-open]');
   try {
+    // clock: a look for something that may not come, so it stops looking after this long.
     await popup.waitFor({ state: "visible", timeout: 3_000 });
   } catch {
     return null;

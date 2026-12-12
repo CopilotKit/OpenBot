@@ -884,7 +884,7 @@ for (const engine of engines)
                   ))
                     await page
                       .getByRole("option", { name: choice, exact: true })
-                      .waitFor({ state: "visible", timeout: 5_000 });
+                      .waitFor({ state: "visible" });
                   await still(page);
                   expect((await pastTheWindow(page)).out).toEqual([]);
                   const picker = shot(engine, theme, width, "schedule-picker");

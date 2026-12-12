@@ -235,11 +235,12 @@ describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
         );
         expect(await page.locator("[data-page-left]").count()).toBe(1);
         await create.click();
-        await page.waitForURL(`${ORIGIN}/channel/new`, { timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/channel/new`);
         /*
          * The page that was left is gone within the router's pending wait, though the new
          * conversation's code is still on its way: the page panel says the page is opening.
          */
+        // clock: the check itself: it shows within LEFT_WITHIN_MS.
         await page
           .locator("[data-page-left]")
           .waitFor({ state: "detached", timeout: LEFT_WITHIN_MS });

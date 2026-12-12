@@ -118,7 +118,7 @@ async function open(
   await (menu
     ? page.getByRole("combobox", { name: "Theme" })
     : page.locator("[data-setting-shows]")
-  ).waitFor({ timeout: 8000 });
+  ).waitFor();
   return page;
 }
 
@@ -155,7 +155,6 @@ test.skipIf(!asked).each([
           () =>
             (document.querySelector('[role="listbox"]')?.scrollTop ?? 0) > 0,
           null,
-          { timeout: 3000 },
         );
       }
       await list.getByRole("option", { name: "Dark" }).click();
@@ -329,7 +328,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
       () => !document.documentElement.classList.contains("dark"),
     );
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -354,7 +353,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -372,7 +371,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "dark",
       now: "dark",

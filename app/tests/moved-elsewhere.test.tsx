@@ -663,7 +663,7 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
           await page.getByRole("heading", { name: "Home" }).waitFor();
           await page.waitForTimeout(800);
           await shoot(page, "bar", engine, theme);
-          await bar.getByText(BAR, { exact: true }).waitFor({ timeout: 5_000 });
+          await bar.getByText(BAR, { exact: true }).waitFor();
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
           await bar
             .getByRole("button", { name: "Switch to Sam's organization" })
@@ -887,7 +887,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
           await bar.getByText(BAR, { exact: true }).waitFor();
           // Shot before anything is asserted, so a run against the earlier page keeps its picture.
           await shoot(page, "running-reloaded", engine, theme);
-          await moving.waitFor({ timeout: 5_000 });
+          await moving.waitFor();
           expect(await moving.isDisabled()).toBe(true);
           expect(
             await bar
@@ -935,7 +935,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             name: "Moving them to Acme…",
             exact: true,
           });
-          await moving.waitFor({ timeout: 5_000 });
+          await moving.waitFor();
           expect(await moving.isDisabled()).toBe(true);
           expect(
             await bar
@@ -975,7 +975,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
               "You can't move them to Acme. Ask an admin to let you use Bots there.",
               { exact: true },
             )
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           expect(
             await bar.getByRole("button", { name: /^Move them/ }).count(),
           ).toBe(0);
@@ -1004,7 +1004,7 @@ describe.skipIf(!asked)("moving the Bots to where the person works", () => {
             .getByText("Your Bots from Sam's organization are in Acme.", {
               exact: true,
             })
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           await bar
             .getByRole("button", { name: "Move them to Sam's organization" })
             .waitFor();

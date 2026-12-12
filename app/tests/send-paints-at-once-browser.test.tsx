@@ -890,6 +890,7 @@ describe.skipIf(!asked)("Send paints at once", () => {
           }
           // No click: the caret came with the message, so typing simply carries on.
           await page.keyboard.type(FOLLOW_UP);
+          // clock: a look for something that may not come, so it stops looking after this long.
           await page
             .locator('input[type="file"]')
             .first()

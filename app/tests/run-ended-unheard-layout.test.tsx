@@ -713,7 +713,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               })
               .last();
             await step.locator(":scope > summary").click();
-            await page.getByText(PRINTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(PRINTED).first().waitFor();
             await shoot(
               page,
               `run-ended-unheard-on-step-${engine}-${theme}-${window.width}`,
@@ -770,7 +770,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               })
               .last();
             await step.locator(":scope > summary").click();
-            await page.getByText(PRINTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(PRINTED).first().waitFor();
             await shoot(
               page,
               `run-ended-unheard-carried-${engine}-${theme}-${window.width}`,

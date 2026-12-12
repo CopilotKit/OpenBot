@@ -225,6 +225,7 @@ async function calendarOrError(page: Page) {
     .locator("[data-booking-calendar][data-ready], [data-error-screen]")
     .first()
     .waitFor({ timeout: 20_000 });
+  // clock: a look for something that may not come, so it stops looking after this long.
   return {
     errorScreen: await page.locator("[data-error-screen]").count(),
     src: await page

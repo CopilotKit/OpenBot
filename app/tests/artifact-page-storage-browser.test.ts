@@ -183,6 +183,7 @@ describe.skipIf(!asked)(
         const { page, frame } = await openPlanner(engine);
         try {
           // The page ran past its first line: storage and the cookie answered.
+          // clock: a look for something that may not come, so it stops looking after this long.
           await frame
             .waitForFunction(
               () => document.getElementById("status")?.textContent === "ready",
