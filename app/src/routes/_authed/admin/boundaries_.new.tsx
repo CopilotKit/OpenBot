@@ -45,7 +45,6 @@ import {
   ruleIs,
   ruleOnItsOwn,
   textInput,
-  withRuleAdded,
 } from "@/lib/boundaries/rules";
 import { isComposing } from "@/lib/composing";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
@@ -190,16 +189,20 @@ function NewRulePage() {
     const english =
       written && written.rule.trim() === trimmed ? written.text : null;
     const describedAs = description.trim();
+    // The one rule, added after the rules in force: never the list as this page read it.
     savePolicy.mutate(
       {
-        ...withRuleAdded(policy, {
+        kind: "add",
+        rule: {
           effect: "forbid",
           ...textInput(trimmed),
           name: name.trim(),
           ...(describedAs ? { description: describedAs } : {}),
           ...(english ? { english } : {}),
-        }),
-        ...(english ? { authoring: { source: "english", text: english } } : {}),
+          ...(english
+            ? { authoring: { source: "english", text: english } }
+            : {}),
+        },
       },
       {
         onError: (thrown: Error) => setProblem(thrown),
