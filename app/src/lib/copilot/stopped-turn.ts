@@ -689,6 +689,12 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
    * `ending` is about. Null when it ended with no message of the person's before it.
    */
   endedAfter: () => string | null;
+  /**
+   * The last message the agent held when the last run ended: what it left on screen. Anything after
+   * it came of the turn later (the server carried the turn on, read back from the stored thread), and
+   * `ending` is no longer how the turn ended.
+   */
+  endedOn: () => string | null;
   /** Whether the last run the join has heard of started and has not ended yet. */
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
@@ -704,6 +710,11 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let running = false;
   let runId: string | null = null;
   let after: string | null = null;
+  let on: string | null = null;
+  const lastOf = (messages: unknown): string | null =>
+    Array.isArray(messages)
+      ? ((messages.at(-1) as { id?: string } | undefined)?.id ?? null)
+      : null;
   const asked = (messages: unknown): string | null =>
     Array.isArray(messages)
       ? ((
@@ -727,6 +738,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       kind = null;
       said = null;
       after = null;
+      on = null;
     },
     onRunStartedEvent: ({ event }) => {
       failure = null;
@@ -743,6 +755,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       // Stopped on the server, by the person or by anybody else: the runtime ends it so.
       kind = cancelled(event) ? "stopped" : null;
       after = asked(messages);
+      on = lastOf(messages);
       running = false;
     },
     onRunErrorEvent: ({ event, messages }) => {
@@ -752,6 +765,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       kind = refused ? null : runErrorEnding(event);
       said = typeof event?.message === "string" ? event.message : "";
       after = asked(messages);
+      on = lastOf(messages);
       running = false;
     },
     onRunFailed: ({ error }) => {
@@ -779,6 +793,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     failureCode: () => (broken || failure === null ? undefined : code),
     ending,
     endedAfter: () => after,
+    endedOn: () => on,
     running: () => !broken && running,
     runId: () => runId,
     stop: () => subscription.unsubscribe(),

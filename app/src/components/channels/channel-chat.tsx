@@ -4258,9 +4258,17 @@ export function ChannelChat({
     !copyShown &&
     !historyLoading;
   const ask = lastAsk(shown.messages);
-  // Only about the turn on screen: the run that ended answered the person's last message.
+  /*
+   * Only about the turn on screen: the run that ended answered the person's last message, and nothing
+   * came of the turn after it. FOUND IN WEBKIT CI: a turn whose server died and that another server
+   * had carried to its answer, read back from the stored thread, still said the dead run's ending
+   * under the answer, with Carry on. A turn the server carried on past a run is not ended by it.
+   */
   const heard =
-    atRest && story !== undefined && story.endedAfter() === ask
+    atRest &&
+    story !== undefined &&
+    story.endedAfter() === ask &&
+    story.endedOn() === (shown.messages.at(-1)?.id ?? null)
       ? story.ending()
       : null;
   /*
