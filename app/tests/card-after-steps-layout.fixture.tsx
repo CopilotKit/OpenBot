@@ -14,7 +14,13 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { TURN } from "./card-after-steps.replay";
+import { LOOKUPS_TURN, TURN } from "./card-after-steps.replay";
+
+/** Which turn the page draws: `?turn=lookups` for the Bot that looked things up before answering. */
+const DRAWN =
+  new URLSearchParams(location.search).get("turn") === "lookups"
+    ? LOOKUPS_TURN
+    : TURN;
 
 // The organization the fake server answers for, as every test starts in (tests/preload.ts).
 setCurrentOrganization("default");
@@ -63,7 +69,7 @@ function Page() {
         <main className="flex h-svh flex-col bg-background text-foreground">
           <ChatTranscript
             busy={false}
-            messages={TURN}
+            messages={DRAWN}
             restoring={false}
             threadId="thread-1"
           />
