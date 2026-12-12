@@ -587,7 +587,9 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
       const { page, bot, close } = await phone(engine, true);
       try {
         const keyboardButton = page.getByRole("button", { name: "Keyboard" });
-        expect(await keyboardButton.getAttribute("aria-pressed")).toBe("false");
+        await expectSettled(() =>
+          keyboardButton.getAttribute("aria-pressed"),
+        ).toBe("false");
 
         // The page's own button: pressed on the Bot's page, and no keyboard on the phone.
         const later = await onPhone(page, bot.remote, "#later");
