@@ -140,18 +140,14 @@ def harder_rule(
     trigger: float, stage: int, table: dict[str, Any] | None = None
 ) -> RoomRule:
     """Each try after the provider still refused a request as too long, cleared harder: fewer
-    results kept, down to none, in batches of half the room between trigger and low mark, the boundary let go of.
+    results kept, down to none, any size of clearing, the boundary let go of.
     `stage` 1 to 3."""
     base = room_rule(trigger, table)
     if stage <= 0:
         return base
     keep = (3, 1, 0)[min(stage, 3) - 1]
-    # Still in batches, at a lower trigger a smaller one: half the room between trigger and low mark.
-    table = table or CONTEXT_ROOM
-    clear_at_least = min(
-        table["clear_at_least_tokens"],
-        math.floor(trigger * (1 - table["low_share"]) / 2),
-    )
+    # Any amount: after a refusal the request must fit, and the turn's later steps too.
+    clear_at_least = 0
     return replace(base, keep=keep, clear_at_least=clear_at_least, hold_boundary=False)
 
 

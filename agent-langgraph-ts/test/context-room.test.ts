@@ -933,9 +933,13 @@ test("A 200-step task refused once: the prefix still changes only when the lower
       // A step that changes the prefix clears a stretch, never one result: measured on what the
       // step before sent, so the step's own new result doesn't hide what was cleared.
       const kept = now.slice(0, before.length);
+      const cleared = before.filter(
+        (message, index) =>
+          JSON.stringify(message) !== JSON.stringify(kept[index]),
+      ).length;
       assert.ok(
-        chars(kept) < chars(before) - 20_000,
-        `step ${step} cleared a stretch, not one result (${chars(before)} -> ${chars(kept)})`,
+        cleared >= 2 && chars(kept) < chars(before),
+        `step ${step} cleared a stretch, not one result (${cleared} messages, ${chars(before)} -> ${chars(kept)})`,
       );
     }
     /*

@@ -233,14 +233,11 @@ export function harderRule(
   if (stage <= 0) return base;
   const keep = [3, 1, 0][Math.min(stage, 3) - 1] ?? 0;
   /*
-   * Still in batches, at a lower trigger a smaller one: half the room between the trigger and the low
-   * mark. FOUND IN THE ENGINE'S LONG-RUN TEST: at any size a turn refused once cleared one result on
-   * every later step, as each aged out of the newest kept, and rewrote the provider's cache every step.
+   * Any amount: after a refusal the request must fit, and the turn's later steps too. FOUND IN THE
+   * LONG-RUN TEST: with a batch minimum here, an agent whose tool schemas filled most of its window
+   * was sent the refused request again unchanged, and its turn ended on the refusal.
    */
-  const clearAtLeast = Math.min(
-    table.clear_at_least_tokens,
-    Math.floor((trigger * (1 - table.low_share)) / 2),
-  );
+  const clearAtLeast = 0;
   return { ...base, keep, clearAtLeast, holdBoundary: false };
 }
 

@@ -489,14 +489,13 @@ describe("the provider's own room", () => {
     expect(plan.tokens).toBeLessThanOrEqual(rule.low + 1);
   });
 
-  test("a harder try keeps fewer results, clears in batches of a fifth of its trigger and lets go of the boundary", () => {
+  test("a harder try keeps fewer results, clears any amount and lets go of the boundary", () => {
     expect(harderRule(100_000, 0)).toEqual(roomRule(100_000));
     expect(harderRule(100_000, 1)).toMatchObject({
       keep: 3,
-      clearAtLeast: 20_000,
+      clearAtLeast: 0,
       holdBoundary: false,
     });
-    expect(harderRule(40_000, 2)).toMatchObject({ clearAtLeast: 8_000 });
     expect(harderRule(100_000, 3)).toMatchObject({ keep: 0 });
   });
 

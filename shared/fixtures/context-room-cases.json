@@ -69,10 +69,10 @@
 {"spec":{"trigger":150000},"rule":{"trigger":150000,"low":90000,"keep":4,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":true,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
 {"spec":{"trigger":100000,"native":"clearing"},"rule":{"trigger":100000,"low":60000,"keep":4,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":true,"clearResults":false,"recall":true,"oldSteps":25000,"lowShare":0.6}},
 {"spec":{"trigger":100000,"native":"compaction"},"rule":{"trigger":100000,"low":60000,"keep":4,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":true,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
-{"spec":{"trigger":100000,"stage":1},"rule":{"trigger":100000,"low":60000,"keep":3,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
-{"spec":{"trigger":100000,"stage":2},"rule":{"trigger":100000,"low":60000,"keep":1,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
-{"spec":{"trigger":100000,"stage":3},"rule":{"trigger":100000,"low":60000,"keep":0,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
-{"spec":{"trigger":100000,"stage":9},"rule":{"trigger":100000,"low":60000,"keep":0,"clearAtLeast":20000,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
+{"spec":{"trigger":100000,"stage":1},"rule":{"trigger":100000,"low":60000,"keep":3,"clearAtLeast":0,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
+{"spec":{"trigger":100000,"stage":2},"rule":{"trigger":100000,"low":60000,"keep":1,"clearAtLeast":0,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
+{"spec":{"trigger":100000,"stage":3},"rule":{"trigger":100000,"low":60000,"keep":0,"clearAtLeast":0,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
+{"spec":{"trigger":100000,"stage":9},"rule":{"trigger":100000,"low":60000,"keep":0,"clearAtLeast":0,"previewChars":200,"charsPerToken":3,"holdBoundary":false,"clearResults":true,"recall":true,"oldSteps":25000,"lowShare":0.6}},
 {"spec":{"trigger":14000,"clearAtLeast":2000,"recall":false},"rule":{"trigger":14000,"low":8400,"keep":4,"clearAtLeast":2000,"previewChars":200,"charsPerToken":3,"holdBoundary":true,"clearResults":true,"recall":false,"oldSteps":25000,"lowShare":0.6}}
 ]
 }
