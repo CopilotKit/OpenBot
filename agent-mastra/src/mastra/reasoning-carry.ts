@@ -34,6 +34,7 @@
  *    proxy that refuses the control is remembered for the life of the process and asked as before.
  */
 import {
+  familyOf,
   type RoutePolicy,
   routeFor,
   routePolicy,
@@ -123,16 +124,6 @@ export const WRITTEN_BY = "openbotModel";
 
 type Part = { type?: string; providerMetadata?: ProviderOptions };
 
-/** Two names for one model: a gateway's `provider:` or `org/` prefix and its dotted spelling aside. */
-export function sameModel(a: string, b: string): boolean {
-  const bare = (name: string) =>
-    (name.trim().toLowerCase().split(/[:/]/).at(-1) ?? "").replace(
-      /(\d)\.(\d)/g,
-      "$1-$2",
-    );
-  return bare(a) === bare(b);
-}
-
 /** A reasoning part of the answer, its OpenAI metadata stamped with the model that wrote it. */
 function stamped<P>(part: P, modelId: string): P {
   const { type, providerMetadata } = part as Part;
@@ -148,10 +139,21 @@ function stamped<P>(part: P, modelId: string): P {
 }
 
 /**
- * The prompt without any reasoning part another OpenAI model wrote: encrypted reasoning is read only
- * by the model that wrote it, so a thread carried on after the deployment's model changed is sent
- * its steps without the old model's items rather than items the new one can't read. A part with no
- * stamp (written before this Bot stamped them) is left as it is.
+ * Who made a model (`gpt`, `grok`, `claude`, `gemini`), by the provider table's families; the
+ * model's own name where the table names none.
+ */
+function makerOf(model: string): string {
+  const bare = model.trim().toLowerCase();
+  return familyOf(bare) ?? bare.split(/[:/]/).at(-1) ?? bare;
+}
+
+/**
+ * The prompt without any reasoning part another maker's model wrote. Within one maker the items go
+ * back and the provider leaves out what the model can't read: "When you switch model families, the
+ * API omits incompatible reasoning from the model's context"
+ * (https://developers.openai.com/api/docs/guides/reasoning). Across makers they never go (AG-UI: a
+ * value goes only to the producer that issued it), so a Grok item on an OpenAI-shaped wire never
+ * reaches GPT. A part with no stamp (written before this Bot stamped them) is left as it is.
  */
 function ownReasoningOnly(prompt: unknown, modelId: string): unknown {
   if (!Array.isArray(prompt)) return prompt;
@@ -163,7 +165,7 @@ function ownReasoningOnly(prompt: unknown, modelId: string): unknown {
     ).filter((part) => {
       if (part?.type !== "reasoning") return true;
       const writer = part.providerOptions?.openai?.[WRITTEN_BY];
-      return typeof writer !== "string" || sameModel(writer, modelId);
+      return typeof writer !== "string" || makerOf(writer) === makerOf(modelId);
     });
     return content.length === message.content.length
       ? message
@@ -174,7 +176,7 @@ function ownReasoningOnly(prompt: unknown, modelId: string): unknown {
 /**
  * An OpenAI Responses model asked statelessly with its reasoning handed back, where the route
  * carries it as an encrypted item: each answer's reasoning stamped with the model that wrote it,
- * and only this model's sent back. Otherwise the model as it is.
+ * and only its maker's sent back. Otherwise the model as it is.
  */
 export function withStatelessReasoning<M>(model: M, route: RoutePolicy): M {
   if (route.reasoning.carry !== "encrypted_item") return model;

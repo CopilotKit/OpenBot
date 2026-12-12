@@ -314,16 +314,18 @@ export type FakeProvider = {
 
 /**
  * A provider that answers request N with `steps[N]`, refusing what the real API refuses.
- * `signedBefore`: thinking signatures this provider gave out on earlier runs (Anthropic signs for
- * every Claude model, so a thread moved from one Claude model to another carries valid blocks).
+ * `givenBefore`: thinking signatures and encrypted reasoning this provider gave out on earlier runs,
+ * to any of its models. Each provider takes back what it issued for any of its own models and
+ * leaves out, without an error, what the model asked can't read (Anthropic: "Switch models and
+ * back"; OpenAI: "the API omits incompatible reasoning"); only what it never issued is refused.
  */
 export function fakeReasoningProvider(
   steps: Step[],
-  signedBefore: string[] = [],
+  givenBefore: string[] = [],
 ): FakeProvider {
   const requests: Recorded[] = [];
-  const signed = new Set<string>(signedBefore);
-  const issued = new Set<string>();
+  const signed = new Set<string>(givenBefore);
+  const issued = new Set<string>(givenBefore);
   let answered = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",

@@ -38,9 +38,9 @@ type Message = {
 async function twoTurns(
   env: Record<string, string>,
   steps: Step[],
-  signedBefore: string[] = [],
+  givenBefore: string[] = [],
 ) {
-  const provider = fakeReasoningProvider(steps, signedBefore);
+  const provider = fakeReasoningProvider(steps, givenBefore);
   const directory = mkdtempSync(join(tmpdir(), "mastra-reasoning-"));
   const out = join(directory, "stdout");
   const err = join(directory, "stderr");
@@ -233,7 +233,7 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
     ).toEqual(["enc-1", "c1", "enc-2", "c2"]);
   });
 
-  test("encrypted reasoning goes back only to the model that wrote it: a GPT-6.1 Sol thread carried on by GPT-6 Luna sends none of Sol's", async () => {
+  test("from one GPT model to another, the reasoning goes back and OpenAI leaves out what the new model can't read", async () => {
     const gateway = {
       BOT_PROVIDER: "openai",
       OPENAI_API_KEY: "deployment-token",
@@ -245,8 +245,10 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
       { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "All read." },
       { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
     ]);
-    // The deployment's model changed: a provider that never issued Sol's items refuses them, as
-    // OpenAI refuses encrypted content it can't verify.
+    // The deployment's model changed. OpenAI: "When you switch model families, the API omits
+    // incompatible reasoning from the model's context"
+    // (https://developers.openai.com/api/docs/guides/reasoning, read 12 Dec 2026), so Sol's items
+    // go back, and come back into use on a switch back.
     const { requests } = await twoTurns(
       {
         ...gateway,
@@ -254,14 +256,69 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         TURN_FROM: JSON.stringify(sol.second),
       },
       [{ reasoning: [{ id: "rs_9", encrypted: "enc-9" }], text: "Twelve." }],
+      ["enc-1", "enc-2", "enc-3"],
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.refused).toBeUndefined();
     expect(
-      ((requests[0]?.body.input ?? []) as { type?: string }[]).filter(
-        (item) => item.type === "reasoning",
-      ),
-    ).toEqual([]);
+      ((requests[0]?.body.input ?? []) as Record<string, unknown>[])
+        .filter((item) => item.type === "reasoning")
+        .map((item) => item.encrypted_content),
+    ).toEqual(["enc-1", "enc-2", "enc-3"]);
+  });
+
+  test("an OpenAI-shaped reasoning item goes back only to a model of the maker that wrote it", async () => {
+    // A pure rule, on the model the Bot builds: an item Grok wrote (on a wire shaped like OpenAI's)
+    // never reaches GPT, and one GPT-6.1 Sol wrote does reach GPT-6 Luna.
+    const { withStatelessReasoning } = await import(
+      "../src/mastra/reasoning-carry.ts"
+    );
+    const { routePolicy } = await import("../../shared/model-call-policy.ts");
+    const asked: Record<string, unknown>[] = [];
+    const model = withStatelessReasoning(
+      {
+        specificationVersion: "v3",
+        provider: "openai.responses",
+        modelId: "gpt-6-luna",
+        supportedUrls: {},
+        doGenerate: async (options: Record<string, unknown>) => {
+          asked.push(options);
+          return { content: [] };
+        },
+        doStream: async () => ({}),
+      },
+      routePolicy("openai-api"),
+    ) as { doGenerate: (options: Record<string, unknown>) => Promise<unknown> };
+    const part = (writer: string, encrypted: string) => ({
+      type: "reasoning",
+      text: "",
+      providerOptions: {
+        openai: {
+          itemId: `rs_${encrypted}`,
+          reasoningEncryptedContent: encrypted,
+          openbotModel: writer,
+        },
+      },
+    });
+    await model.doGenerate({
+      prompt: [
+        {
+          role: "assistant",
+          content: [
+            part("grok-4.7", "from-grok"),
+            part("gpt-6.1-sol", "from-sol"),
+            part("openai/o4-mini", "from-o4"),
+          ],
+        },
+      ],
+    });
+    const sent = (
+      (asked[0]?.prompt as { content: { providerOptions: unknown }[] }[])[0]
+        ?.content ?? []
+    ).map((p) => JSON.stringify(p.providerOptions));
+    expect(sent.join()).not.toContain("from-grok");
+    expect(sent.join()).toContain("from-sol");
+    expect(sent.join()).toContain("from-o4");
   });
 
   test("a reasoning value from another provider is never sent on: GPT's encrypted reasoning stays off a Claude request", async () => {
@@ -274,7 +331,10 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
       },
       [
-        { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], calls: [call("c1")] },
+        {
+          reasoning: [{ id: "rs_1", encrypted: "enc-1" }],
+          calls: [call("c1")],
+        },
         { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "All read." },
         { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
       ],
@@ -310,7 +370,10 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
         ANTHROPIC_BASE_URL: "{provider}",
       },
       [
-        { thinking: [{ thinking: "", signature: "sig-1" }], calls: [call("c1")] },
+        {
+          thinking: [{ thinking: "", signature: "sig-1" }],
+          calls: [call("c1")],
+        },
         { thinking: [{ thinking: "", signature: "sig-2" }], text: "All read." },
         { thinking: [{ thinking: "", signature: "sig-3" }], text: "Twelve." },
       ],
