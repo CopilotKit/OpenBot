@@ -45,6 +45,8 @@ export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
 
 export const getDeploymentResponseArtifactsUrlMax = 2048;
 
+export const getDeploymentResponseAppUrlMax = 2048;
+
 export const GetDeploymentResponse = zod
   .object({
     edition: zod
@@ -401,6 +403,13 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.",
+      ),
+    appUrl: zod
+      .url()
+      .max(getDeploymentResponseAppUrlMax)
+      .optional()
+      .describe(
+        "Where people open this OpenBot's web app (https://my.open.bot on OpenBot Cloud): an origin, with no path. An app writes every link it hands to somebody else (a Bot's Copy link, an invitation, a link a Bot sends) on this address, never on the address its own window is served from. A loopback address (127.0.0.1, localhost) means only this computer can open its links. Absent where this OpenBot does not know it, and from a server older than it.",
       ),
     dataChanged: zod
       .array(zod.string())

@@ -17,7 +17,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
+import { ONLY_ON_THIS_COMPUTER, useOutsideLink } from "@/lib/public-address";
 import {
   AffectedRows,
   CardLabel,
@@ -96,7 +96,7 @@ function publishedTo(result: ShareBotResult): string {
 function LinkRow({ path }: { path: string }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   // On this OpenBot's own web address: OpenBot Desktop's page may be served from this computer.
-  const address = addressForOutside(path, usePublicAppAddress());
+  const { href: address, onlyHere } = useOutsideLink(path);
   return (
     <>
       <Item size="sm">
@@ -106,7 +106,9 @@ function LinkRow({ path }: { path: string }) {
         <ItemContent className="min-w-0">
           <ItemTitle>Link</ItemTitle>
           <ItemDescription>
-            Opens a private conversation with it.
+            {onlyHere
+              ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
+              : "Opens a private conversation with it."}
           </ItemDescription>
         </ItemContent>
         <ItemActions>

@@ -55,7 +55,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
-import { usePublicAppAddress } from "@/lib/public-address";
+import { ONLY_ON_THIS_COMPUTER, useOutsideLink } from "@/lib/public-address";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -89,7 +89,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const audience = useOrganizationAudience();
-  const publicAddress = usePublicAppAddress();
+  const link = useOutsideLink(teamBotLink(agent.id, null));
   const [copied, setCopied] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const published = data.data?.find((bot) => bot.botId === agent.id);
@@ -170,14 +170,16 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
               <ItemContent>
                 <ItemTitle>Link</ItemTitle>
                 <ItemDescription>
-                  Opens a private conversation with it.
+                  {link.onlyHere
+                    ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
+                    : "Opens a private conversation with it."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   onClick={() =>
                     void navigator.clipboard
-                      .writeText(teamBotLink(agent.id, publicAddress))
+                      .writeText(link.href)
                       .then(() => setCopied(true))
                   }
                   size="sm"
