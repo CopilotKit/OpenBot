@@ -7,10 +7,13 @@
  * The screens need a phone, so every source file of the app is read: a new sign-in that opens the browser any other
  * way fails here.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BROWSER_OPTIONS } from "../src/link-company";
+
+// It reads the app's source tree (scripts/test-timeouts.ts): well over 5x its slowest test (2 ms on a laptop).
+setDefaultTimeout(15_000);
 
 const MOBILE = join(import.meta.dir, "..");
 
