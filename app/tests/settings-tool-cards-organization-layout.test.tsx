@@ -10,6 +10,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -369,6 +370,7 @@ async function codeBoxes(page: Page) {
 describe.concurrent.skipIf(!asked)(
   "the organization tools' cards and the screens they change",
   () => {
+    endWaitsAfterAll();
     for (const screen of SCREENS)
       for (const engine of engines)
         for (const theme of THEMES)

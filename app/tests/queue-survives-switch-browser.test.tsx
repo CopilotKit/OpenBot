@@ -6,6 +6,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -106,12 +107,6 @@ const sse = (events: unknown[]) =>
   );
 const encoder = new TextEncoder();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Until `done` says so, or `ms` have gone by: the server's side of a run is not on the page. */
-async function until(done: () => boolean, ms: number) {
-  const by = Date.now() + ms;
-  while (!done() && Date.now() < by) await sleep(100);
-}
 
 function run(
   input: { threadId: string; runId: string; messages: Message[] },
@@ -513,6 +508,9 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
           colorScheme: window.theme,
           reducedMotion: "reduce",
         });
+        // Closed once the test ends, however it ends: a wait that never comes true never reaches
+        // the test's own `finally`. A page already closed closes again quietly.
+        atTestEnd(() => page.close());
         page.on("pageerror", (error) => console.error(error));
         await page.goto(
           `${origin}/channel/${LAUNCH}?quietMs=5000&theme=${window.theme}`,
@@ -567,7 +565,12 @@ describe.skipIf(!asked)("A message queued while the Bot works", () => {
 
           // The Bot's turn ends while the person is with the other Bot: the queued message goes.
           scene.finish?.();
-          await until(() => followUps().length > 0, 15_000);
+          // The server's side of a run is not on the page: waited for at the server.
+          await waitUntil(
+            () => followUps().length > 0,
+            "the queued message sent as the next turn",
+            { every: 100 },
+          );
           expect(followUps()).toHaveLength(1);
           expect(page.url()).toEndWith(`/channel/${RESEARCH}`);
 
