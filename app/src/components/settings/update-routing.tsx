@@ -50,10 +50,9 @@ export const CHANNEL_SETUP_DOCS =
 
 /**
  * The words this screen gives each kind of update. They stay written here, on the screen that shows
- * them, because the server's screen guide reads each label it tells a person to look for in this
- * file (server/tests/screen-guide.test.ts in openbot-backend). The chat cards keep the same words in
- * lib/bot-lifecycle/update-words.ts, so their bundle doesn't take in this screen;
- * tests/update-words-match-screen.test.ts holds the two equal.
+ * them, because the screen guide a Bot reads directions from looks for each label it names in this
+ * file. The chat cards keep the same words in lib/bot-lifecycle/update-words.ts, so their bundle
+ * doesn't take in this screen; tests/update-words-match-screen.test.ts holds the two equal.
  */
 export const KIND_LABEL: Record<
   UpdateKind,

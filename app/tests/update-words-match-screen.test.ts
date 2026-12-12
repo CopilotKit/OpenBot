@@ -11,11 +11,10 @@ import {
 /**
  * The chat cards that read or change where updates go say what the Notifications screen says.
  *
- * The screen keeps its words written in its own file, because the server's screen guide reads every
- * label it tells a person to look for there (server/tests/screen-guide.test.ts in openbot-backend):
- * moving them into lib/bot-lifecycle/update-words.ts failed that guide in the v4 build's server
- * check. The cards keep their own copy so their bundle doesn't take in the screen. This holds the two
- * the same, both ways, so neither drifts.
+ * The screen keeps its words written in its own file, because the screen guide a Bot reads directions
+ * from looks for every label it names there: moving them into lib/bot-lifecycle/update-words.ts
+ * broke that guide in the v4 build. The cards keep their own copy so their bundle doesn't take in the
+ * screen. This holds the two the same, both ways, so neither drifts.
  */
 
 const SCREEN = readFileSync(
