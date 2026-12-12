@@ -14,6 +14,7 @@ import {
   stop,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot shared with somebody opens from its link, whichever of their organizations they were
@@ -110,16 +111,18 @@ describe.skipIf(!asked)("a shared Bot's link", () => {
               engine,
               look,
             );
-            expect(await page.getByText(UNAVAILABLE).count()).toBe(0);
-            expect(await chip.count()).toBe(1);
+            await expectSettled(() => page.getByText(UNAVAILABLE).count()).toBe(
+              0,
+            );
+            await expectSettled(() => chip.count()).toBe(1);
             // The app works in Northwind now, on the server and in the address.
             expect(server.switched).toEqual([NORTHWIND.id]);
             const at = new URL(page.url());
             expect(at.pathname).toBe("/channel/new");
             expect(at.searchParams.get("agent")).toBe(SHARED.id);
             expect(at.searchParams.get("organization")).toBeNull();
-            expect(
-              await page.getByRole("textbox", { name: "Message" }).isEnabled(),
+            await expectSettled(() =>
+              page.getByRole("textbox", { name: "Message" }).isEnabled(),
             ).toBe(true);
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
           } finally {
@@ -148,7 +151,7 @@ describe.skipIf(!asked)("a shared Bot's link", () => {
             engine,
             look,
           );
-          expect(await said.count()).toBe(1);
+          await expectSettled(() => said.count()).toBe(1);
           expect(server.switched).toEqual([]);
           expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
         } finally {

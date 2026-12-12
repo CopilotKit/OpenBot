@@ -10,6 +10,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin's Usage and a person's own Usage in Settings, in a real browser.
@@ -660,22 +661,28 @@ describe.skipIf(!asked)("token usage", () => {
               "Other",
             ])
               await legend.getByText(name, { exact: true }).waitFor();
-            expect(
-              await page.locator(".recharts-bar-rectangle").count(),
+            await expectSettled(() =>
+              page.locator(".recharts-bar-rectangle").count(),
             ).toBeGreaterThan(20);
 
             // Largest first, a page at a time, each with its share of the whole.
-            expect(await usageRows(page).count()).toBe(PAGE);
+            await expectSettled(() => usageRows(page).count()).toBe(PAGE);
             const top = usageRows(page).first();
-            expect(await top.textContent()).toContain(PEOPLE[0].name);
-            expect(await top.textContent()).toContain(PEOPLE[0].email);
-            expect(await top.textContent()).toMatch(/\d+(\.\d)?%/);
+            await expectSettled(() => top.textContent()).toContain(
+              PEOPLE[0].name,
+            );
+            await expectSettled(() => top.textContent()).toContain(
+              PEOPLE[0].email,
+            );
+            await expectSettled(() => top.textContent()).toMatch(/\d+(\.\d)?%/);
             await look(page, `usage-admin-${tag}`);
 
             await page.getByRole("button", { name: "Show more" }).click();
             await usageRows(page).nth(PAGE).waitFor();
             // Every person, and OpenBot's own work, which was for nobody.
-            expect(await usageRows(page).count()).toBe(PEOPLE.length + 1);
+            await expectSettled(() => usageRows(page).count()).toBe(
+              PEOPLE.length + 1,
+            );
             await usageRows(page).filter({ hasText: "OpenBot" }).waitFor();
             expect(world.reports.at(-1)?.get("cursor")).toBe(`p${PAGE}`);
           } finally {
@@ -710,7 +717,7 @@ describe.skipIf(!asked)("token usage", () => {
             expect(asked?.get("groupBy")).toBe("team");
             // Sales, Engineering, and the people in no team.
             await usageRows(page).filter({ hasText: "No team" }).waitFor();
-            expect(await usageRows(page).count()).toBe(3);
+            await expectSettled(() => usageRows(page).count()).toBe(3);
             await restyle(page);
             await look(page, `usage-admin-teams-${tag}`);
 
@@ -750,18 +757,20 @@ describe.skipIf(!asked)("token usage", () => {
             await unnamed.waitFor();
             expect(world.reports.at(-1)?.get("interval")).toBe("month");
             // The run that reported nothing says so, rather than "0 input · 0 output".
-            expect(await unnamed.textContent()).toContain(
+            await expectSettled(() => unnamed.textContent()).toContain(
               "1 request didn't say how many tokens it used",
             );
-            expect(await unnamed.textContent()).not.toContain("0 input");
+            await expectSettled(() => unnamed.textContent()).not.toContain(
+              "0 input",
+            );
             // It drew no bar, so the legend doesn't name it.
             const legend = page.locator("[data-slot=chart-legend]");
             await legend
               .getByText("Claude Sonnet 4.5", { exact: true })
               .waitFor();
-            expect(await legend.getByText("Model not reported").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              legend.getByText("Model not reported").count(),
+            ).toBe(0);
             // "Dec 26" under a month's bar read as the 26th of December: a month names its year.
             // The axis' ticks that are not figures: the bottom axis, the side one being counts.
             const ticks = (
@@ -803,10 +812,9 @@ describe.skipIf(!asked)("token usage", () => {
 
             await page.getByRole("combobox", { name: "Group by" }).click();
             await page.getByRole("option").first().waitFor();
-            expect(await page.getByRole("option").allTextContents()).toEqual([
-              "By Bot",
-              "By model",
-            ]);
+            await expectSettled(() =>
+              page.getByRole("option").allTextContents(),
+            ).toEqual(["By Bot", "By model"]);
             await page.getByRole("option", { name: "By model" }).click();
             // A model by the name its provider lists it under.
             await usageRows(page)

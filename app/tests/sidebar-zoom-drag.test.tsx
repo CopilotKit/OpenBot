@@ -7,6 +7,7 @@ import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The sidebar's edge narrows the sidebar well past where it used to stop, and the sidebar never
@@ -333,7 +334,7 @@ async function measured(page: Page) {
 /** The sidebar's edge pressed, dragged `by` pixels in steps as a hand does, and let go. */
 async function drag(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  expect(await rail.isVisible()).toBe(true);
+  await expectSettled(() => rail.isVisible()).toBe(true);
   const box = await rail.boundingBox();
   if (!box) throw new Error("the sidebar's edge has no box");
   // Its half over the sidebar: the app's sidebar clips what lies past its own edge.
