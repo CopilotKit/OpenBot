@@ -399,7 +399,11 @@ function github(state: Partial<State>) {
           GITHUB_REPOSITORY: REPO,
           FAKE_STATE: statePath,
           FAKE_LOG: log,
-          RELEASE_REFS_WAIT_SECONDS: "2",
+          // Longer than any test here: a tag that appears does so after a count of lookups, and
+          // the wait never runs out first however slow the runner (the one test of a wait that
+          // runs out sets its own).
+          RELEASE_REFS_WAIT_SECONDS: "600",
+          // Timed on purpose: the pace of the lookups, not a race; what appears does so after a count of them.
           RELEASE_REFS_POLL_SECONDS: "0.2",
           ...more.env,
         },
@@ -560,7 +564,13 @@ describe("release-refs.ts freeze", () => {
 
   test("behind a release that is never tagged, a workflow change fails once the wait is up", () => {
     const gh = behindRelease();
-    const result = gh.run("freeze", RELEASE, CHANGE);
+    const result = gh.runWith(
+      // Timed on purpose: the wait running out is what this tests, and the tag never appears.
+      { env: { RELEASE_REFS_WAIT_SECONDS: "2" } },
+      "freeze",
+      RELEASE,
+      CHANGE,
+    );
     expect(result.status).toBe(1);
     expect(result.out).toContain("release refs");
     expect(result.out).not.toContain("queue");
