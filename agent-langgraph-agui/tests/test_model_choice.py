@@ -363,23 +363,11 @@ SCHEMA_REFUSAL = (
 
 
 def schema_refused_in_stream(model):
-    """The backend's stream for that refusal: the response begins, then an `error` event. aimock
-    sends these events as written, each framed as the Responses API frames its events."""
-    created = {
-        "id": "resp-proof",
-        "object": "response",
-        "created_at": 0,
-        "model": model,
-        "status": "in_progress",
-        "output": [],
-        "parallel_tool_calls": False,
-        "tool_choice": "auto",
-        "tools": [],
-    }
-    return [
-        {"type": "response.created", "response": created, "sequence_number": 0},
-        {"type": "error", "error": {"message": SCHEMA_REFUSAL}, "sequence_number": 1},
-    ]
+    """The backend's refusal inside its stream: an `error` server-sent event in a 200 answer, the
+    event the SDK raises `APIError` for, served by aimock exactly as written (a refusal, as
+    `verbatim` serves one with a status; no answer is built here). The `response.created` the
+    backend sends before it carries nothing the client reads, so it is left out."""
+    return [{"type": "error", "error": {"message": SCHEMA_REFUSAL}, "sequence_number": 0}]
 
 
 @pytest.mark.asyncio
