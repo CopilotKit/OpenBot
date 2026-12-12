@@ -57,6 +57,46 @@ const workspace: Skill = {
 };
 
 /** A skill uploaded as a zip of its folder: its files came with it, in the order the zip held them. */
+/** The shipped skill, naming OpenBot's own Drive connector's tools. */
+const findADocument: Skill = {
+  ...standup,
+  id: "find-a-document",
+  slug: "find-a-document",
+  ownerUserId: null,
+  title: "Find a document",
+  summary: "Search the connected document sources.",
+  tools: ["google-drive/search_files", "google-drive/read_file_content"],
+};
+
+/**
+ * Google Drive as Composio adds it: its own tool names, on a server id this deployment chose. The
+ * shape the apps list gives it, from Composio's real action names.
+ */
+const composioDrive = {
+  id: "srv_composio_googledrive",
+  title: "Google Drive",
+  tools: [
+    {
+      ref: "srv_composio_googledrive/GOOGLEDRIVE_FIND_FILE",
+      name: "GOOGLEDRIVE_FIND_FILE",
+      description: "Find files in Google Drive.",
+      effect: "read",
+    },
+    {
+      ref: "srv_composio_googledrive/GOOGLEDRIVE_DOWNLOAD_FILE",
+      name: "GOOGLEDRIVE_DOWNLOAD_FILE",
+      description: "Download a file from Google Drive.",
+      effect: "read",
+    },
+    {
+      ref: "srv_composio_googledrive/GOOGLEDRIVE_DELETE_FILE",
+      name: "GOOGLEDRIVE_DELETE_FILE",
+      description: "Delete a file.",
+      effect: "write",
+    },
+  ],
+};
+
 const uploaded: Skill = {
   ...standup,
   id: "pdf-forms",
@@ -72,13 +112,43 @@ const uploaded: Skill = {
   ],
 };
 
-function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
+/** The tools the last save sent, as the server would store them. */
+let savedTools: string[] | undefined;
+
+/** The server's refusal of a save, as it answers one: problem details with its own sentence. */
+const REFUSED =
+  "Couldn't find tools called google-drive/read_file_content, google-drive/search_files. Check their names, or refresh their apps and try again.";
+
+function draw(
+  path: string,
+  {
+    edition = "team" as "team" | "personal",
+    refuseSave = false,
+  }: { edition?: "team" | "personal"; refuseSave?: boolean } = {},
+) {
   /** What the server answers: a save of the skill, and its list again after. */
   const sent: string[] = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const method = init?.method ?? "GET";
     sent.push(`${method} ${url}`);
+    if (method === "PUT" && typeof init?.body === "string")
+      savedTools = (JSON.parse(init.body) as { tools?: string[] }).tools;
+    if (method === "PUT" && refuseSave) {
+      return new Response(
+        JSON.stringify({
+          type: "https://docs.open.bot/problems/validation-error",
+          title: "Validation error",
+          status: 400,
+          code: "VALIDATION_ERROR",
+          detail: REFUSED,
+        }),
+        {
+          status: 400,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    }
     if (method === "PUT") {
       return Response.json({
         slug: "standup",
@@ -108,7 +178,12 @@ function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
     email: "maya@example.test",
     role: "user",
   });
-  client.setQueryData(skillKeys.list(), [standup, workspace, uploaded]);
+  client.setQueryData(skillKeys.list(), [
+    standup,
+    workspace,
+    uploaded,
+    findADocument,
+  ]);
   client.setQueryData(appKeys.list(), [
     {
       id: "wiki",
@@ -122,6 +197,7 @@ function draw(path: string, { edition = "team" as "team" | "personal" } = {}) {
         },
       ],
     },
+    composioDrive,
   ]);
   const root = createRootRoute();
   const list = createRoute({
@@ -217,6 +293,41 @@ test("tools are named by app, and an app not connected is named from the ref, ne
   expect(view.queryByText(/acme-crm\/find_contact/)).toBeNull();
 });
 
+/*
+ * A shipped skill names OpenBot's own Drive connector's tools. With Google Drive through Composio,
+ * those are the tools it loads, so they show under that app, never as an app not connected.
+ */
+test("a shipped skill's Drive tools show under a Composio Google Drive, not as an app not connected", async () => {
+  const { view } = draw("/skills/find-a-document");
+  await view.findByRole("heading", { level: 1, name: "Find a document" });
+  expect(view.queryByText("Apps not connected")).toBeNull();
+  expect(view.getByText("Google Drive")).toBeTruthy();
+});
+
+test("the picker ticks the Composio tools a shipped skill covers, and unticking one removes its declaration", async () => {
+  const { view, sent } = draw("/skills/find-a-document?edit=true", {
+    edition: "personal",
+  });
+  await view.findByRole("heading", { level: 1, name: "Edit skill" });
+  // Nothing is shown as unavailable: both declared tools are offered here under Composio's names.
+  expect(view.queryByText("Not available here")).toBeNull();
+  await userEvent.click(view.getByRole("button", { name: /Google Drive/ }));
+  const dialog = await view.findByRole("dialog");
+  const boxes = within(dialog).getAllByRole("checkbox");
+  expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
+    "true",
+    "true",
+    "false",
+  ]);
+  await userEvent.click(boxes[1] as HTMLElement);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  await userEvent.click(view.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(sent.some((line) => line.startsWith("PUT "))).toBe(true),
+  );
+  expect(savedTools).toEqual(["google-drive/search_files"]);
+});
+
 test("a workspace skill is read-only in the team edition: an admin wrote it, so there is no Edit", async () => {
   const { view } = draw("/skills/onboarding");
   await view.findByRole("heading", { level: 1, name: "Onboarding" });
@@ -249,4 +360,34 @@ test("saving goes back to the skill and replaces the form, so Back doesn't open 
   );
   expect(sent.some((line) => line.startsWith("PUT "))).toBe(true);
   expect(history.length).toBe(before);
+});
+
+/*
+ * A save the server refuses is said on the form, and is not also thrown into the page. It used to
+ * escape as an unhandled rejection, which the app reports as a crash: production's "ClientError:
+ * Couldn't find tools called google-drive/…" from the skill editor, on the web and on Desktop.
+ */
+test("a refused save is said on the form, the form stays, and nothing is thrown into the page", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const { view, router } = draw("/skills/standup?edit=true", {
+      refuseSave: true,
+    });
+    await view.findByRole("heading", { level: 1, name: "Edit skill" });
+    await userEvent.click(view.getByRole("button", { name: "Save changes" }));
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toBe(REFUSED);
+    expect(router.state.location.href).toBe("/skills/standup?edit=true");
+    expect(
+      view
+        .getByRole("button", { name: "Save changes" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    await settleReactWork();
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+  expect(unhandled).toEqual([]);
 });

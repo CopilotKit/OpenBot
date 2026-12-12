@@ -13,6 +13,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
 import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
 
 /**
@@ -299,7 +300,14 @@ const SCREENS: Record<string, Screen> = {
   },
   activity: {
     ready: "Held back",
-    check: async () => {},
+    // A look paused at its limit reads as waiting on the person, in the app's waiting badge, never as looking.
+    check: async (page) => {
+      const paused = page.locator('[data-row="look-row"][data-waiting="true"]');
+      await expectSettled(() => paused.count()).toBe(1);
+      await expectSettled(() =>
+        paused.locator('[data-slot="badge"]').getAttribute("data-variant"),
+      ).toBe("warning");
+    },
   },
   instructions: {
     ready: "History",
@@ -592,6 +600,7 @@ for (const engine of engines)
   describe.concurrent.skipIf(!asked)(
     `the Chief of Staff, laid out in ${engine}`,
     () => {
+      endWaitsAfterAll();
       for (const width of COLUMN_WIDTHS)
         test(`at ${width}px, the card and the row it matches stay in the column`, async () => {
           for (const theme of shots ? THEMES : (["light"] as const)) {

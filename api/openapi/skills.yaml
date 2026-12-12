@@ -110,10 +110,12 @@ paths:
         whose it is. Anybody signed in may write their own skill. Only an
         admin may write or change the organization's, or anybody else's. A
         skill adds no access: it can only ask a Bot to use apps the Bot can
-        already use. tools names the actions it needs, each one OpenBot has
-        seen. Recorded on the audit trail. Every field is written as sent, so
-        an app changing a skill a person already has sends updateSkill
-        instead, with only what they changed.
+        already use. tools names the actions it needs. An action the save
+        adds must be one OpenBot has seen; one the skill already names is
+        kept even when no app here offers it now. Recorded on the audit
+        trail. Every field is written as sent, so an app changing a skill a
+        person already has sends updateSkill instead, with only what they
+        changed.
       security:
         - webSession: []
         - appOAuth: [skills:write]
@@ -684,8 +686,9 @@ components:
         tools:
           type: array
           description: >-
-            Every action the skill needs, as appId/toolName, each one OpenBot
-            has seen. Replaces what it named before; empty names none.
+            Every action the skill needs, as appId/toolName. Replaces what it
+            named before; empty names none. An action it adds must be one
+            OpenBot has seen; one it already named is kept as it is.
           items:
             type: string
             minLength: 1
@@ -864,7 +867,7 @@ components:
     InvalidSkill:
       description: >-
         A field is missing, blank once trimmed or holds text that can't be
-        kept, or a tool is one OpenBot hasn't seen.
+        kept, or a tool the save adds is one OpenBot hasn't seen.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'

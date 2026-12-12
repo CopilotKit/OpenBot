@@ -23,7 +23,8 @@
  *   (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for the model, so a step that
  *   worked never reads as one that didn't; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
  *   the one rule for whether a Bot looks, so a Bot's row on the phone never says it looks where its tab says it
- *   doesn't.
+ *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
+ *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking.
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -41,7 +42,7 @@ const out = join(root, "mobile", "src", "shared-copy");
 const entry = join(out, ".entry.ts");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts and shared/bot-looking.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts and shared/paused-look.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -104,6 +105,7 @@ async function writeToolName() {
       'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
       'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
       'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
+      'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',
       "",
     ].join("\n"),
   );
