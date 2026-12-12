@@ -93,6 +93,15 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     expect(goes("crashes once, through each (one)")).toBe(2);
     expect(result("fails without a crash, through each (one)")).toBe("fail");
     expect(goes("fails without a crash, through each (one)")).toBe(1);
+    // A test that took the whole browser down leaves the next test a browser that works, launched
+    // again, rather than failing it for nothing it checks (12 Dec 2026: a set-aside Present test
+    // took Chromium down and the test after it failed).
+    expect(result("takes the browser down")).toBe("pass");
+    expect(result("runs after the browser went down")).toBe("pass");
+    expect(goes("runs after the browser went down")).toBe(1);
+    expect(said).toContain(
+      "The browser was closed by an earlier test, so it was launched again for this one.",
+    );
     // `test.skip` and the rest are bun's own: the file loads, and a skipped test never runs.
     expect(goes("skipped, through skip")).toBe(0);
     expect(said).not.toContain("ERR_INVALID_THIS");

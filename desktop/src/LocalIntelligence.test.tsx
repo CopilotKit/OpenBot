@@ -2279,20 +2279,140 @@ test("an ended licence is renewed with the person's acceptance, then OpenBot sta
   ]);
 });
 
-test("an ended licence whose CopilotKit sign-in ended offers the sign-in, which renews", async () => {
+/**
+ * The CopilotKit sign-in Desktop makes at setup lasts 30 days, as the licence does, and does not
+ * slide: on the day the licence ends the sign-in has usually ended too. The real CLI then answers
+ * `authentication_required` first (local_eval_ipc_tests.rs), and only once signed in asks for the
+ * agreement. The window takes the person through both, one card at a time, and OpenBot starts.
+ */
+test("an ended licence with an ended sign-in: Sign in, then Accept and renew, then OpenBot starts", async () => {
+  const ended = report({ readiness: "stopped", licence: "expired" });
+  const signedOut = report({
+    outcome: "blocked",
+    stack: null,
+    reason: "authentication-required",
+  });
   invokeHandler = answers({
-    run_local_eval: [report({ readiness: "stopped", licence: "expired" })],
+    run_local_eval: [ended],
+    renew_local_eval: [signedOut],
+    sign_in_to_copilotkit: [{ signedIn: true }],
+    local_eval_terms: [requiredTerms],
+    cancel_local_eval: [null],
+  });
+  const started: Startable[] = [];
+  const screen = view({
+    stack: "local-abc123",
+    connected: true,
+    onStart: async (startable) => {
+      started.push(startable);
+      return "started";
+    },
+  });
+  const signIn = await screen.findByRole("button", {
+    name: "Sign in to OpenBot",
+  });
+  expect(renewals()).toEqual([null]);
+  // One way on, with no Retry beside it.
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+  // Signed in: renewing again now asks for the agreement.
+  invokeHandler = answers({
+    run_local_eval: [ended],
+    renew_local_eval: [blockedOnTerms],
+    sign_in_to_copilotkit: [{ signedIn: true }],
+    local_eval_terms: [requiredTerms],
+    cancel_local_eval: [null],
+  });
+  await userEvent.click(signIn);
+  const accept = await screen.findByRole("button", {
+    name: "Accept and renew",
+  });
+  expect(renewals()).toEqual([null, null]);
+
+  invokeHandler = answers({
+    run_local_eval: [
+      ended,
+      report({ readiness: "stopped", licence: "valid" }),
+      report({ outcome: "completed" }),
+      ready,
+    ],
+    renew_local_eval: [report({ stack: report().stack })],
+    cancel_local_eval: [null],
+  });
+  await userEvent.click(accept);
+  await waitFor(() => expect(started).toEqual([startableUrls]));
+  expect(renewals()).toEqual([null, null, requiredTerms.version]);
+  expect(commands().filter((c) => c === "sign_in_to_copilotkit")).toHaveLength(
+    1,
+  );
+});
+
+/**
+ * One press: Accept and renew when the CopilotKit sign-in has ended in the meantime. The real CLI
+ * answers `authentication_required` before it reads an acceptance (local_eval_ipc_tests.rs), so the
+ * window signs in straight away, as a signed-in app re-authenticates and carries on, and then
+ * renews with the acceptance already given: no Sign in to press, and no second Accept.
+ */
+test("Accept and renew with the sign-in ended signs in by itself, then renews with that acceptance", async () => {
+  const ended = report({ readiness: "stopped", licence: "expired" });
+  invokeHandler = answers({
+    run_local_eval: [ended],
+    renew_local_eval: [blockedOnTerms],
+    local_eval_terms: [requiredTerms],
+    cancel_local_eval: [null],
+  });
+  const started: Startable[] = [];
+  const screen = view({
+    stack: "local-abc123",
+    connected: true,
+    onStart: async (startable) => {
+      started.push(startable);
+      return "started";
+    },
+  });
+  const accept = await screen.findByRole("button", {
+    name: "Accept and renew",
+  });
+
+  // The acceptance is refused for the sign-in, which then finishes, and the renewal goes through.
+  const signedIn = deferred<{ signedIn: boolean }>();
+  invokeHandler = answers({
+    run_local_eval: [
+      ended,
+      ended,
+      report({ readiness: "stopped", licence: "valid" }),
+      report({ outcome: "completed" }),
+      ready,
+    ],
     renew_local_eval: [
       report({
         outcome: "blocked",
         stack: null,
         reason: "authentication-required",
       }),
+      report({ stack: report().stack }),
     ],
+    sign_in_to_copilotkit: [signedIn.promise],
+    copilotkit_sign_in_page: [null],
+    cancel_local_eval: [null],
   });
-  const screen = view({ stack: "local-abc123", connected: true });
-  await screen.findByRole("button", { name: "Sign in to OpenBot" });
-  expect(renewals()).toEqual([null]);
+  await userEvent.click(accept);
+  // Signing in began with no press of its own.
+  await waitFor(() =>
+    expect(
+      invokeCalls.some((call) => call.command === "sign_in_to_copilotkit"),
+    ).toBe(true),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Sign in to OpenBot" }),
+  ).toBeNull();
+  signedIn.resolve({ signedIn: true });
+  await waitFor(() => expect(started).toEqual([startableUrls]));
+  expect(renewals()).toEqual([
+    null,
+    requiredTerms.version,
+    requiredTerms.version,
+  ]);
 });
 
 test("an ended licence that could not be renewed says so, and Retry renews again", async () => {
