@@ -24,8 +24,11 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import run_events
-from reasoning_contract import (
+from reasoning_contract import (  # noqa: I001
     WEATHER,
+    _fresh_clients,
+    _turn,
+    sent_back,
     check_reasoning_carry,
     fake_reasoning_provider,
     opaque,
@@ -150,9 +153,66 @@ def test_a_value_from_another_provider_is_never_sent_on(app_for, earlier, now):
         assert len([i for i in items if i.get("type") == "function_call_output"]) == 2
 
 
-def test_encrypted_reasoning_goes_back_only_to_the_model_that_wrote_it(app_for):
-    """OpenAI's encrypted reasoning is read only by the model that wrote it: a GPT-6.1 Sol thread
-    asked on another GPT model sends none of Sol's items back."""
+def _on(app_for, family, base, model=None):
+    """A process on `family`'s provider, at the one fake every model of the thread is answered by."""
+    environment = reasoning_environment(family, base)
+    if model:
+        environment["BOT_MODEL"] = model
+    _fresh_clients()
+    return TestClient(app_for(environment))
+
+
+def test_claudes_thinking_goes_back_after_a_gpt_turn_in_between_and_never_to_gpt(app_for):
+    """Claude, then GPT, then Claude again, in one thread. GPT is sent none of Claude's thinking
+    (another provider's), and Claude, back, is sent all of its own again: a turn from another
+    provider's model leaves Claude's earlier thinking valid, and the API reads it again on a switch
+    back (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking, read 12 Dec
+    2026). One fake answers every request, so a signature it issued is one Claude gave."""
+    headers = {"x-openbot-agent-token": TOKEN}
+    steps = [{"call": True}, {"call": True}, {"text": "Rain in Lima."}, {"call": True}, {"text": "Dry."}, {"text": "Both."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        with _on(app_for, "anthropic", base) as client:
+            thread, _ = _turn(client, "/", headers, "switch-back", "claude", [{"id": "u1", "role": "user", "content": "Weather in Lima?"}])
+        with _on(app_for, "responses", base) as client:
+            thread, _ = _turn(client, "/", headers, "switch-back", "gpt", [*thread, {"id": "u2", "role": "user", "content": "And tomorrow?"}])
+        with _on(app_for, "anthropic", base) as client:
+            thread, _ = _turn(client, "/", headers, "switch-back", "claude-again", [*thread, {"id": "u3", "role": "user", "content": "Sum it up."}])
+    assert [r for r in requests if r.get("refused")] == []
+    paths = [r["path"].rsplit("/", 1)[-1] for r in requests]
+    assert paths == ["messages", "messages", "messages", "responses", "responses", "messages"], paths
+    for request in requests[3:5]:
+        sent = json.dumps(request["body"])
+        assert "openbot.reasoning" not in sent
+        for mark in ("sig-1", "sig-2", "sig-3"):
+            assert opaque(mark) not in sent, f"Claude's {mark} reached GPT"
+    # Back on Claude: its own three steps' thinking, in order, and nothing of GPT's.
+    assert sent_back(requests[5]) == ["sig-1", "sig-2", "sig-3"], sent_back(requests[5])
+    assert opaque("enc-4") not in json.dumps(requests[5]["body"])
+
+
+def test_claudes_thinking_keeps_going_back_when_the_thread_moves_to_another_claude_model(app_for):
+    """Opus 5.5, then Sonnet 5.5, in one thread: Claude's thinking keeps going back and the run
+    answers. Anthropic's way: keep sending the whole conversation; a block the new model can't read
+    "never causes an error. The API drops it for that request and doesn't bill it", and don't keep
+    a separate history for each model
+    (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking, read 12 Dec 2026)."""
+    headers = {"x-openbot-agent-token": TOKEN}
+    steps = [{"call": True}, {"call": True}, {"text": "Rain in Lima."}, {"text": "Dry."}]
+    with fake_reasoning_provider(steps) as (base, requests):
+        with _on(app_for, "anthropic", base, "claude-opus-5-5") as client:
+            thread, _ = _turn(client, "/", headers, "claude-switch", "opus", [{"id": "u1", "role": "user", "content": "Weather in Lima?"}])
+        with _on(app_for, "anthropic", base, "claude-sonnet-5-5") as client:
+            _turn(client, "/", headers, "claude-switch", "sonnet", [*thread, {"id": "u2", "role": "user", "content": "And tomorrow?"}])
+    assert [r for r in requests if r.get("refused")] == []
+    assert requests[3]["body"]["model"] == "claude-sonnet-5-5"
+    assert sent_back(requests[3]) == ["sig-1", "sig-2", "sig-3"], sent_back(requests[3])
+
+
+def test_openais_reasoning_goes_back_when_the_thread_moves_to_another_gpt_model(app_for):
+    """GPT-6.1 Sol, then GPT-6.2 Astra: Sol's encrypted items go back, and OpenAI keeps what the new
+    model can read and omits the rest, with no error ("Moving to a more capable model within the same
+    family preserves compatible reasoning"; on a family switch "the API omits incompatible
+    reasoning", https://developers.openai.com/api/docs/guides/reasoning, read 12 Dec 2026)."""
     thread = run_two_turns(app_for, "responses", token=TOKEN)["first"]
     request = _run_on(
         app_for,
@@ -161,4 +221,29 @@ def test_encrypted_reasoning_goes_back_only_to_the_model_that_wrote_it(app_for):
         model="gpt-6.2-astra",
     )
     assert request["body"]["model"] == "gpt-6.2-astra"
-    assert not [i for i in request["body"]["input"] if i.get("type") == "reasoning"]
+    assert sent_back(request) == ["enc-1", "enc-2", "enc-3"], sent_back(request)
+
+
+def test_another_makers_items_never_go_back_though_the_wire_is_the_same(app_for):
+    """Grok's and GPT's reasoning are both Responses items, but xAI and OpenAI are two providers: a
+    step Grok wrote is never sent to GPT (AG-UI: only to the producer that issued it)."""
+    grok = json.dumps(
+        {
+            "format": "openbot.reasoning/1",
+            "family": "responses",
+            "model": "grok-4.7",
+            "parts": [{"type": "reasoning", "id": "rs_grok", "summary": [], "encrypted_content": opaque("enc-grok")}],
+        }
+    )
+    request = _run_on(
+        app_for,
+        "responses",
+        [
+            {"id": "u1", "role": "user", "content": "Weather in Lima?"},
+            {"id": "g1", "role": "assistant", "content": "Light rain.", "encryptedValue": grok},
+            {"id": "u2", "role": "user", "content": "And tomorrow?"},
+        ],
+    )
+    sent = json.dumps(request["body"])
+    assert opaque("enc-grok") not in sent and "rs_grok" not in sent
+    assert "Light rain." in sent

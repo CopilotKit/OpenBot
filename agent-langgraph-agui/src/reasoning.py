@@ -14,9 +14,20 @@ REASONING_ENCRYPTED_VALUE on the step's assistant message (`subtype: "message"`)
 consumer stores with the message and returns unmodified (https://docs.ag-ui.com/spec/draft/events/reasoning);
 the snapshot the run ends with restates it, and every value the thread came with, or the caller would
 lose them. On read, a value goes back in the provider's native form only to the family the run's
-route carries (`shared/model-call-policy.json`, `reasoning.carry`), and for OpenAI only to the model
-that wrote it. Anything else, another provider's or another engine's, is never sent on (AG-UI: a
-consumer "MUST NOT feed an encryptedValue to anything but the producer that issued it").
+route carries (`shared/model-call-policy.json`, `reasoning.carry`), and only to a model of the same
+maker as the model that wrote it (Anthropic, OpenAI, xAI, Google: the maker, not the wire, so
+Grok's and GPT's items never meet though both are Responses items). Another provider's or another
+engine's value is never sent on (AG-UI: a consumer "MUST NOT feed an encryptedValue to anything but
+the producer that issued it").
+
+A MODEL CHANGE INSIDE ONE PROVIDER SENDS IT BACK, as the providers ask: the provider drops what the
+new model can't read, with no error. Anthropic: keep sending the whole conversation; a block the new
+model or account can't use "never causes an error. The API drops it for that request and doesn't
+bill it", and is read again on a switch back; don't keep a separate history per model
+(https://platform.claude.com/docs/en/build-with-claude/preserved-thinking, read 12 Dec 2026).
+OpenAI: "Persisted reasoning can be reused only within the same model family"; on a switch "the API
+omits incompatible reasoning", and a more capable model in the same family keeps it
+(https://developers.openai.com/api/docs/guides/reasoning, read 12 Dec 2026).
 
 - Anthropic: the step's content as Claude answered it, thinking blocks and signatures unchanged
   (https://platform.claude.com/docs/en/build-with-claude/thinking-tool-workflows), with each call's
@@ -49,14 +60,39 @@ from reasoning_carry import (  # noqa: E402
     artefact,
     binds_thinking,
     bot_route,
-    carried,
     family_for,
     install_thinking_binding,
+    read_artefact,
     responses_include,
     responses_stateless,
     route_at,
+    same_model,
 )
-from model_call_policy import route_policy  # noqa: E402
+from model_call_policy import family_of, route_policy  # noqa: E402
+
+
+def same_maker(wrote: str | None, asked: str | None) -> bool:
+    """Whether two models are made by one provider (Claude, GPT, Grok, Gemini), by the provider
+    table's families; a model no family names counts only as itself."""
+    first, second = family_of(wrote), family_of(asked)
+    if first and second:
+        return first == second
+    return same_model(wrote, asked)
+
+
+def carried(value: Any, family: str | None, model: str) -> list[dict[str, Any]] | None:
+    """The parts of a step's value to send back to the run's model, or None to send the step as it
+    is: only a value in this engine's format, of the run's family, written by a model of the run's
+    model's maker. The provider drops what this model can't read."""
+    parsed = read_artefact(value)
+    if parsed is None or family is None or parsed["family"] != family:
+        return None
+    if not same_maker(parsed.get("model"), model):
+        return None
+    parts = [part for part in parsed["parts"] if isinstance(part, dict)]
+    if family == "responses":
+        parts = [part for part in parts if part.get("type") == "reasoning"]
+    return parts or None
 
 
 @dataclass

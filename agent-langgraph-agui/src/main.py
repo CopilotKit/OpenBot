@@ -421,7 +421,7 @@ async def answer(state: MessagesState):
         form = progress_reminder.reminder_form(model)
         messages = model_messages(state["messages"])
         # Each earlier step the thread brought, with the reasoning its model wrote, when that is
-        # this model's provider's (and for OpenAI, this model's): never another's.
+        # this model's provider's: never another provider's (reasoning.py).
         messages = reasoning.with_reasoning(messages, current_tools().reasoning)
         if is_gemini(model):
             # Only Gemini can read one: no other provider is sent a call's sealed value.
