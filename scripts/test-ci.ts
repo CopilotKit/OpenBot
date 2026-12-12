@@ -9,7 +9,7 @@ import {
   report,
   type Verdict,
 } from "./flaky-tests";
-import { planLanes, suiteIgnores } from "./test-ci-lanes";
+import { laneSchedule, planLanes, suiteIgnores } from "./test-ci-lanes";
 import {
   belowFloor,
   MINIMUM_TESTS,
@@ -120,7 +120,9 @@ const quarantine = readQuarantine();
 // beside fifteen others. The serial lane runs, one at a time in a plain `bun test`, the files whose
 // tests share a child process.
 // test-child: shared-child files never run in the parallel lane, which kills a top-level child too.
+// In a Date bomb time-of-day leg, one test process at a time instead (laneSchedule).
 const lanes = planLanes(process.cwd(), suiteIgnores(process.cwd()));
+const schedule = laneSchedule(process.env);
 
 type LaneRun = { lane: Lane; stderr: string; status: number };
 
@@ -134,7 +136,7 @@ async function runLane(lane: Lane): Promise<LaneRun | undefined> {
       "bun",
       "run",
       "test",
-      ...(lane === "parallel" ? ["--parallel"] : []),
+      ...(lane === "parallel" ? [schedule.parallel] : []),
       "--retry=1",
       ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
       ...(seed ? [`--seed=${seed}`] : []),
@@ -159,7 +161,9 @@ async function runLane(lane: Lane): Promise<LaneRun | undefined> {
 }
 
 const ran = (
-  await Promise.all([runLane("parallel"), runLane("serial")])
+  schedule.together
+    ? await Promise.all([runLane("parallel"), runLane("serial")])
+    : [await runLane("parallel"), await runLane("serial")]
 ).filter((one): one is LaneRun => one !== undefined);
 
 const verdicts = ran.map((one) =>
