@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { appAccess } from "./app-access-fixture";
@@ -375,11 +376,11 @@ describe.skipIf(!asked)(
                 if (screen.name !== "cards-wake-ups") return;
                 // Each call that ran, was refused or broke is its own card; the waiting one is the
                 // approval card, with the tool's own body.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  CALLS.filter((call) => call.state !== "waiting").length,
-                );
-                expect(
-                  await page.locator("[data-event-wake-ups-approval]").count(),
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(CALLS.filter((call) => call.state !== "waiting").length);
+                await expectSettled(() =>
+                  page.locator("[data-event-wake-ups-approval]").count(),
                 ).toBe(CALLS.filter((call) => call.state === "waiting").length);
                 const links = await screenLinkLooks(page);
                 expect(links.length).toBeGreaterThan(0);
