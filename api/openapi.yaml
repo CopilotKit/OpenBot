@@ -36757,6 +36757,12 @@ components:
             - 'null'
           format: date-time
           description: When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.
+        lastTalkedToAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the Bot with the latest. Set on listBots; absent from a server older than it.
         builtIn:
           type: boolean
           description: Whether it runs at the deployment's own managed address, so it needs no callback credential of its own.

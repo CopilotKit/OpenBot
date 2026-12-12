@@ -10,8 +10,9 @@ import { spawn } from "node:child_process";
  * wall clock every dynamically linked process reads through the C library: the test runner, every
  * process it spawns (LD_PRELOAD is inherited), and a container started with the library mounted and
  * the same variables passed in (a browser, a database). Built from a pinned commit of its newest
- * release, with one change (patchLibfaketime): a signal handler that runs while its thread waits
- * reads the moved clock, as PostgreSQL's timeouts need. Bun's own `setSystemTime` moves only the
+ * release, with two changes (patchLibfaketime): a signal handler that runs while its thread waits
+ * reads the moved clock, as PostgreSQL's timeouts need; and a thread that reads the time file while
+ * another does never finds its name gone and takes the real clock. Bun's own `setSystemTime` moves only the
  * runner's clock, and a test that calls it with no date puts the real one back; Linux time
  * namespaces move CLOCK_MONOTONIC and CLOCK_BOOTTIME, never the wall clock (time_namespaces(7)).
  * The monotonic clock is left alone
@@ -97,7 +98,7 @@ export const LIBFAKETIME = {
     "https://codeload.github.com/wolfcw/libfaketime/tar.gz/c88b79b4e9cc1c94294037b4677b69185861c2a1",
   sha256: "3c5db61c08753e98bff2c4c7e924f4d0af017e837143ba4de776d2877ea15bd3",
   /** Names the change patchLibfaketime makes, so a library built without it is never reused. */
-  patch: "waits-keep-faking-1",
+  patch: "waits-keep-faking-1+file-names-per-call-1",
 };
 
 /**
@@ -166,16 +167,51 @@ export function patchLibfaketime(source: string): string {
     "  } while (0)",
     "",
   ].join("\n");
+  if (source.split(SHARED_FILE_NAMES).length !== 2) {
+    throw new Error(
+      "libfaketime's source does not hold the time file's name in the one shared buffer this patch was written for",
+    );
+  }
   return source
     .replace(calls, "DONT_FAKE_TIME_WAIT($1")
-    .replace(marker, `${waitMacro}${marker}`);
+    .replace(marker, `${waitMacro}${marker}`)
+    .replace(SHARED_FILE_NAMES, FILE_NAMES_PER_CALL);
 }
+
+/**
+ * libfaketime reads the time file (FAKETIME_TIMESTAMP_FILE) into its configuration, on every clock
+ * call where FAKETIME_NO_CACHE is set, as on a time-of-day leg: read_config_file. It held the file's
+ * name in a buffer shared by every thread (`static`), and emptied it before filling it again on each
+ * read. A thread reading at that moment found no name, read no file, fell back to an offset of
+ * nothing, and returned the REAL time; every thread did, until the next read put the offset back. So
+ * a process with threads (Bun's event loop, its HTTP client and its garbage collector all read the
+ * clock) read the real clock for an instant now and then: a token minted on one clock and checked
+ * on the other (401), a sign-in state that expired the moment it was made, a signed request a store
+ * refused as skewed (12 Dec 2026). Upstream's source still holds it so (libfaketime master, 12 Dec
+ * 2026). Each call keeps its names on its own stack instead.
+ */
+const SHARED_FILE_NAMES =
+  "  static char custom_filename[BUFSIZ];\n  static char filename[BUFSIZ];\n  const char *custom_env;";
+const FILE_NAMES_PER_CALL = [
+  "  /* Per call, not static: shared, another thread emptied them mid-read (scripts/date-bomb.ts). */",
+  "  char custom_filename[BUFSIZ];",
+  "  char filename[BUFSIZ];",
+  "  const char *custom_env;",
+].join("\n");
 
 export const LABEL = "date-bomb";
 export const TITLE = "Date bomb: tests that fail with the clock moved forward";
 export const STATE_MARK = "date-bomb-state";
 /** Green nights in a row that close the issue, as the flaky-test watch closes one after a streak. */
 export const GREEN_TO_CLOSE = 7;
+/**
+ * On a time-of-day leg, the most days past the run's real date a test file may have started on for
+ * its failure to turn the leg red: the longest whole-day leg's offset. Each file there starts a day
+ * or so after the last, since the clock never goes back (scripts/date-bomb-time-of-day.ts), so a
+ * long suite's last files run years ahead. A failure further out than this is a date that arrives
+ * only later: named on the issue with its date, never red (failsOnlyLater).
+ */
+export const LATER_DAYS = 30;
 const DAY = 86_400_000;
 /** How far a clock may sit from where it should, for the time a probe and its children take. */
 const TOLERANCE = 15 * 60_000;
@@ -556,6 +592,23 @@ export function withStarts(
     };
   });
 }
+
+/**
+ * Whether a failure is one that fails only later: on a time-of-day leg, its file started more than
+ * LATER_DAYS past the run's real date. Named on the issue under a heading of its own, with that
+ * date, but it turns neither its leg nor the night red. One whose day is not known counts as now.
+ */
+export function failsOnlyLater(
+  result: Pick<LegResult, "at">,
+  failure: Pick<Failure, "ranDays">,
+): boolean {
+  return (
+    Boolean(result.at) &&
+    failure.ranDays !== undefined &&
+    failure.ranDays > LATER_DAYS
+  );
+}
+
 export type LegResult = {
   label: string;
   days: number;
@@ -850,11 +903,17 @@ async function runLeg(own: string[], command: string[]): Promise<number> {
     );
     return 0;
   }
+  const now = result.failures.filter(
+    (failure) => !failsOnlyLater(result, failure),
+  );
   for (const failure of result.failures) {
+    const later = !now.includes(failure);
     console.log(
-      `::error title=Date bomb (${failureWhen(result, failure)})::${failure.name} (${failure.file || "file not named"})`,
+      `::${later ? "warning" : "error"} title=Date bomb (${failureWhen(result, failure)}${later ? `, more than ${LATER_DAYS} days on: fails only later` : ""})::${failure.name} (${failure.file || "file not named"})`,
     );
   }
+  // Only failures that fail later: the leg stays green (LATER_DAYS), and the issue names them.
+  if (result.failures.length > 0 && now.length === 0 && !result.hung) return 0;
   return result.exitCode;
 }
 
@@ -953,8 +1012,15 @@ const whenOrder = (
 
 function renderBody(night: Night, state: State, red: boolean): string {
   const byTest = new Map<string, { file: string; when: Map<string, number> }>();
+  const later: string[] = [];
   for (const result of night.results) {
     for (const failure of result.failures) {
+      if (failsOnlyLater(result, failure)) {
+        later.push(
+          `- ${failure.name} (\`${cell(failure.file || "not named")}\`): ${failureWhen(result, failure)}`,
+        );
+        continue;
+      }
       const entry = byTest.get(failure.name) ?? {
         file: failure.file,
         when: new Map<string, number>(),
@@ -987,6 +1053,13 @@ function renderBody(night: Night, state: State, red: boolean): string {
               .map(([when]) => when)
               .join(", ")} |`,
         ),
+    );
+  }
+  if (later.length) {
+    lines.push(
+      "",
+      `**Fails only later.** On a time-of-day leg each test file starts a day or so after the last, so a long suite's last files run far ahead. These failed on a file that ran more than ${LATER_DAYS} days past the run's real date, on the date shown: a date that arrives only later. They do not make the night red; fix one before its date comes:`,
+      ...[...new Set(later)].sort(),
     );
   }
   const hung = night.results.filter((result) => result.hung);
@@ -1036,7 +1109,9 @@ export function planIssue(issue: Issue | undefined, night: Night): Action {
   const failing = [
     ...new Set(
       night.results.flatMap((result) =>
-        result.failures.map((failure) => `${legWhen(result)}|${failure.name}`),
+        result.failures
+          .filter((failure) => !failsOnlyLater(result, failure))
+          .map((failure) => `${legWhen(result)}|${failure.name}`),
       ),
     ),
   ].sort();
@@ -1074,14 +1149,17 @@ export function planIssue(issue: Issue | undefined, night: Night): Action {
   const green = (previous?.green ?? 0) + 1;
   const state: State = { v: 1, green, failing: [], runs };
   const close = green >= GREEN_TO_CLOSE;
+  const passed = night.results.some((result) => result.failures.length)
+    ? `every test passed with the clock moved forward, but for those that fail only later (named above)`
+    : "every test passed with the clock moved forward";
   return {
     kind: "update",
     number: issue.number,
     body: renderBody(night, state, false),
     ...(close ? { state: "closed" as const } : {}),
     comment: close
-      ? `Green ${green} nights in a row, the last in [run ${night.id}](${night.url}): every test passed with the clock moved forward. Closed; it reopens on the next red night.`
-      : `Green in [run ${night.id}](${night.url}): every test passed with the clock moved forward (${green} of ${GREEN_TO_CLOSE} green nights in a row close this).`,
+      ? `Green ${green} nights in a row, the last in [run ${night.id}](${night.url}): ${passed}. Closed; it reopens on the next red night.`
+      : `Green in [run ${night.id}](${night.url}): ${passed} (${green} of ${GREEN_TO_CLOSE} green nights in a row close this).`,
   };
 }
 
