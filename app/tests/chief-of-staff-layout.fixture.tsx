@@ -663,6 +663,173 @@ const ENTRIES = [
   }),
 ];
 
+/** A run nobody was watching, paused at its limit (`pausedRun`): its card's heading is the entry's title. */
+const paused = (
+  id: string,
+  rank: number,
+  run: {
+    verdict: "progressing" | "found" | "looping";
+    reason?: "step_limit" | "cost_limit";
+    host: { kind: string; title: string | null };
+    summary: string;
+    found?: string;
+    repeated?: string;
+  },
+  over: Record<string, unknown> = {},
+) =>
+  entry({
+    id: `card:thread_${id}:call_${id}`,
+    kind: "card",
+    title:
+      run.verdict === "found"
+        ? "Here's what I found"
+        : run.verdict === "looping"
+          ? "Something's wrong"
+          : "Keep going?",
+    detail: run.found ?? run.repeated ?? run.summary,
+    ask: "decision",
+    speed: "now",
+    rank,
+    pausedRun: {
+      id: id.padEnd(32, "0"),
+      reason: run.reason ?? "step_limit",
+      verdict: run.verdict,
+      steps: 100,
+      host: run.host,
+      summary: run.summary,
+      found: run.found ?? null,
+      repeated: run.repeated ?? null,
+    },
+    ...over,
+  });
+
+/**
+ * Runs paused at their limit, one for each state its row's card is shown in on the `tasks-paused`
+ * view: the answer the fixture's server gives each is by its id (`PAUSED_ANSWERS`).
+ */
+const PAUSED = [
+  paused("a1", 1, {
+    verdict: "progressing",
+    host: { kind: "check-in", title: "Renewals due this month" },
+    summary: "Read 40 of the 120 renewal emails and drafted replies to 12.",
+  }),
+  paused(
+    "b2",
+    2,
+    {
+      verdict: "found",
+      reason: "cost_limit",
+      host: { kind: "routine", title: "Weekly competitor pricing scan" },
+      summary: "Has this week's prices for 9 of 11 competitors.",
+      found:
+        "- **Northwind:** $49 a seat, up from $45\n- **Contoso:** a new free tier for 3 seats\n- Two competitors' pages didn't load",
+    },
+    { conversationId: "c-scan", bots: [listBot("support", "holder")] },
+  ),
+  paused("c3", 3, {
+    verdict: "looping",
+    host: { kind: "check-in", title: null },
+    summary: "It kept opening the same inbox page without getting further.",
+    repeated:
+      "Opened page 2 of the Support inbox 30 times and got page 1 each time.",
+  }),
+  paused("d4", 4, {
+    verdict: "progressing",
+    host: { kind: "check-in", title: "Morning look across your Bots" },
+    summary: "Looked across 4 of your 6 Bots.",
+  }),
+  paused("e5", 5, {
+    verdict: "progressing",
+    host: { kind: "goal", title: "Keep the Q4 forecast current" },
+    summary: "Updated 3 of the 5 regions.",
+  }),
+  paused("f6", 6, {
+    verdict: "progressing",
+    host: { kind: "check-in", title: "Invoices over 30 days" },
+    summary: "Read 12 of the 30 open invoices.",
+  }),
+  paused("a7", 7, {
+    verdict: "progressing",
+    host: { kind: "check-in", title: "Slack mentions" },
+    summary: "Read the mentions in 5 of 8 channels.",
+  }),
+  paused("b8", 8, {
+    verdict: "progressing",
+    host: { kind: "check-in", title: "Calendar conflicts this week" },
+    summary: "Checked Monday to Wednesday.",
+  }),
+  // The app's own approval row, beside the paused ones, as the Tasks tab draws it.
+  ENTRIES[1],
+];
+
+/**
+ * How the server answers each paused run's answer, by its id's first two letters: kept going or
+ * stopped (202), answered already (409), gone (410), or never (in flight while the shot is taken).
+ */
+const PAUSED_ANSWERS: Record<string, () => Promise<Response>> = {
+  a1: async () => new Promise(() => {}),
+  b2: async () => new Promise(() => {}),
+  c3: async () =>
+    Response.json(
+      {
+        id: "c3".padEnd(32, "0"),
+        choice: "stop",
+        answeredAt: new Date().toISOString(),
+        conversationId: null,
+      },
+      { status: 202 },
+    ),
+  d4: async () =>
+    Response.json(
+      {
+        id: "d4".padEnd(32, "0"),
+        choice: "keep_going",
+        answeredAt: new Date().toISOString(),
+        conversationId: null,
+      },
+      { status: 202 },
+    ),
+  e5: async () =>
+    Response.json(
+      {
+        type: "https://open.bot/errors/paused-run-answered",
+        title: "Already answered.",
+        status: 409,
+        detail: "This was already answered.",
+        code: "PAUSED_RUN_ANSWERED",
+        category: "conflict",
+        retryable: false,
+        requestId: "req_fixture",
+        traceId: "trace_fixture",
+        choice: "keep_going",
+      },
+      {
+        status: 409,
+        headers: { "content-type": "application/problem+json" },
+      },
+    ),
+  f6: async () =>
+    Response.json(
+      {
+        type: "https://open.bot/errors/paused-run-gone",
+        title: "It can't carry on.",
+        status: 410,
+        detail: "What this run was for was deleted, so it can't carry on.",
+        code: "PAUSED_RUN_GONE",
+        category: "not_found",
+        retryable: false,
+        requestId: "req_fixture",
+        traceId: "trace_fixture",
+      },
+      {
+        status: 410,
+        headers: { "content-type": "application/problem+json" },
+      },
+    ),
+  a7: async () => new Promise(() => {}),
+  b8: async () => new Promise(() => {}),
+};
+
 const countsOf = (entries: typeof ENTRIES) => ({
   needsYou: entries.filter((one) => one.state === "needs_you").length,
   beingHandled: entries.filter((one) => one.state === "being_handled").length,
@@ -696,7 +863,20 @@ const MADE = [
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = pathOf(input);
   const state = {
-    chiefOfStaff: SET_UP,
+    // Its newest look paused at its limit, waiting on the person: it reads running with the run's id.
+    chiefOfStaff:
+      view === "tasks-paused"
+        ? {
+            ...SET_UP,
+            lastRun: {
+              ...SET_UP.lastRun,
+              outcome: "running",
+              itemsRaised: 0,
+              finishedAt: null,
+              pausedRunId: "d4".padEnd(32, "0"),
+            },
+          }
+        : SET_UP,
     off: view === "settings-off" ? "admin" : null,
   };
   const bots = answerBotsList(input, init, { visible: BOTS });
@@ -704,12 +884,19 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const attention = answerBotAttention(input, init, { bots: [] });
   if (attention) return attention;
   if (path.endsWith("/people/me/task-list")) {
-    const listed = filled && view.startsWith("tasks") ? ENTRIES : [];
+    const all = view === "tasks-paused" ? PAUSED : ENTRIES;
+    const listed = filled && view.startsWith("tasks") ? all : [];
     return Response.json({
       entries: listed,
-      counts: countsOf(filled ? ENTRIES : []),
+      counts: countsOf(filled ? all : []),
       nextCursor: null,
     });
+  }
+  // A paused run's answer, as the server gives it for that run (`PAUSED_ANSWERS`).
+  const answered = path.match(/\/paused-runs\/([0-9a-f]{2})0*\/answer$/);
+  if (answered && init?.method === "POST") {
+    const answer = PAUSED_ANSWERS[answered[1] ?? ""];
+    if (answer) return answer();
   }
   if (path.endsWith("/people/me/proactivity/activity"))
     return Response.json({ looks: LOOKS, nextCursor: null });
@@ -966,6 +1153,7 @@ const START: Record<string, string> = {
   column: "/channel/ch_1",
   tasks: "/chief-of-staff/tasks",
   "tasks-empty": "/chief-of-staff/tasks",
+  "tasks-paused": "/chief-of-staff/tasks",
   "look-recent": "/chief-of-staff/tasks",
   "look-running": "/chief-of-staff/tasks",
   made: "/chief-of-staff/made",
