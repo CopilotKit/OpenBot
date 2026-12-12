@@ -462,6 +462,7 @@
     "app/tests/personal-says-openbot.test.tsx": 57,
     "app/tests/personal-settings.test.tsx": 263,
     "app/tests/plan-notices-layout.test.tsx": 1,
+    "app/tests/plan-notices-trial-layout.test.tsx": 1,
     "app/tests/plan-notices.test.tsx": 46,
     "app/tests/playground-json.test.ts": 0,
     "app/tests/plugin-grants.test.ts": 3,
