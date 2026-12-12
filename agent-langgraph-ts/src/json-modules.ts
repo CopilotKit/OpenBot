@@ -16,7 +16,10 @@
  * engine dynamically; the tests load it with `node --import` (package.json). Synchronous hooks
  * (`module.registerHooks`, Node 22.15+) apply to every import resolved after they are registered.
  */
-import { registerHooks } from "node:module";
+import { type ResolveHookSync, registerHooks } from "node:module";
+
+/** This engine's own package, whose node_modules a shared module's packages are found in. */
+const ENGINE = new URL("../package.json", import.meta.url).href;
 
 /** A relative import that names no extension: `./model-call-policy`, not `./x.ts` or `./x.json`. */
 function extensionless(specifier: string): boolean {
@@ -25,19 +28,35 @@ function extensionless(specifier: string): boolean {
   return !last.includes(".");
 }
 
+/** A package by name: `@copilotkit/aimock`, not `./x`, `/x` or `node:x`. */
+function isPackage(specifier: string): boolean {
+  return !/^(\.{1,2}\/|\/|node:|file:)/.test(specifier);
+}
+
+/**
+ * And a shared module's import of a package: shared/ sits beside this engine, not inside it, so
+ * Node, looking up from shared/, misses the engine's node_modules. A package Node can't find from
+ * where it was asked is asked again from this engine. The shared modules the image ships import no
+ * package; the tests' shared helper does (`@copilotkit/aimock` in shared/aimock-recorded.ts), and
+ * finds it in this engine's own install.
+ */
+const resolveShared: ResolveHookSync = (specifier, context, nextResolve) => {
+  try {
+    return nextResolve(specifier, context);
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND")
+      throw error;
+    if (extensionless(specifier))
+      return nextResolve(`${specifier}.ts`, context);
+    if (isPackage(specifier) && context.parentURL !== ENGINE)
+      return nextResolve(specifier, { ...context, parentURL: ENGINE });
+    throw error;
+  }
+};
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    let resolved: ReturnType<typeof nextResolve>;
-    try {
-      resolved = nextResolve(specifier, context);
-    } catch (error) {
-      if (
-        !extensionless(specifier) ||
-        (error as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND"
-      )
-        throw error;
-      resolved = nextResolve(`${specifier}.ts`, context);
-    }
+    const resolved = resolveShared(specifier, context, nextResolve);
     if (!resolved.url.endsWith(".json")) return resolved;
     return {
       ...resolved,

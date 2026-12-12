@@ -674,6 +674,29 @@ async def test_a_responses_model_behind_a_base_url_is_called_on_the_responses_ap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_a_grok_model_on_an_xai_key_is_called_on_xais_responses_api_stateless(monkeypatch, effort):
+    # xAI lists Chat Completions as deprecated, and it has no field for a Grok model's encrypted
+    # reasoning (docs.grok.com, Troubleshooting reasoning, read 2026-12-11). xAI's row in the
+    # provider table says Responses, stateless: `store: false`, the reasoning asked back.
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-xai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.x.ai/v1")
+    monkeypatch.setenv("BOT_PROVIDER", "openai")
+    choice = {"model": "grok-4.7", **({"reasoningEffort": effort} if effort else {})}
+    with openai_capture(monkeypatch) as captured:
+        finished(await run(run_body(model=choice, tools=["lookup"])))
+
+    [request] = captured
+    assert request["url"] == "https://api.x.ai/v1/responses"
+    assert request["body"]["model"] == "grok-4.7"
+    assert request["body"]["store"] is False
+    assert request["body"]["include"] == ["reasoning.encrypted_content"]
+    # The Bot's own effort, never lowered.
+    assert request["body"].get("reasoning") == ({"effort": effort} if effort else None)
+    assert "reasoning_effort" not in request["body"]
+
+
+@pytest.mark.asyncio
 async def test_an_operator_who_chose_chat_completions_keeps_it_behind_a_base_url(monkeypatch):
     with fake_provider() as (base, bodies):
         monkeypatch.setenv("OPENAI_API_KEY", "synthetic-proxied-key")
