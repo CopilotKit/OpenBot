@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
+import makers from "../fixtures/model-makers.json";
 import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
@@ -15,6 +16,7 @@ import {
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
+  makerOf,
   marksApply,
   minCacheableTokens,
   modelFamily,
@@ -22,6 +24,7 @@ import {
   refusalInAnswer,
   refusalInError,
   routeFor,
+  sameMaker,
   withoutCarriedReasoning,
 } from "../model-call-policy";
 
@@ -287,6 +290,25 @@ describe("the model family behind an address", () => {
     expect(familyOf("deepseek-v4")).toBeUndefined();
     expect(familyOf("")).toBeUndefined();
     expect(familyOf(undefined)).toBeUndefined();
+  });
+});
+
+/*
+ * REASONING ACROSS A MODEL SWITCH (fixtures/model-makers.json, which the Python twin is held to as
+ * well): never to another maker, always within one, by the maker and never the wire.
+ */
+describe("whose reasoning a run on another model is sent", () => {
+  test("each model id, however it is served, names its maker", () => {
+    for (const [model, maker] of Object.entries(makers.makers))
+      expect([model, makerOf(model)]).toEqual([model, maker]);
+    expect(makerOf("")).toBeUndefined();
+    expect(makerOf(undefined)).toBeUndefined();
+  });
+
+  test.each(
+    makers.switches.map((one) => [one.why, one] as const),
+  )("%s", (_why, one) => {
+    expect(sameMaker(one.from, one.to)).toBe(one.sent);
   });
 });
 
