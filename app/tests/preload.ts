@@ -97,22 +97,37 @@ const { freeEveryPlace } = await import("../src/lib/client");
 beforeEach(() => freeEveryPlace());
 
 /*
- * EVERY TEST FILE STARTS WITH NOTHING READ. The app has one query client (src/query-client.ts), and
- * bun runs the test files one after another in one process, so whatever one file left in it is
- * what the next file's first test starts with. A deployment answer left by another file was read as
+ * EVERY TEST STARTS WITH NOTHING READ. The app has one query client (src/query-client.ts), and bun
+ * runs the test files one after another in one process, so whatever one file left in it is what
+ * the next file's first test started with. A deployment answer left by another file was read as
  * this server's: app/tests/bot-change-only-what-changed.test.tsx passed on its own and failed after
- * host-token-admin.test.tsx, whose deployment answer said nothing of partialBotChanges. A file is
- * one page, so the first test of each file starts as a page just loaded. Within a file, each file
- * keeps its own rule (most clear after each test). A preload's `beforeAll` runs once for the whole
- * run, not once a file (bun 1.4, tried), so the file is told apart by `Bun.main`, the test file
- * running. A file that seeds the client for all its tests does it in `beforeEach`.
+ * host-token-admin.test.tsx, whose deployment answer said nothing of partialBotChanges. The same
+ * holds between the tests of one file, which the nightly shuffled run (shuffled-tests.yml) runs in
+ * any order: each test starts as a page just loaded, as TanStack Query's testing guide has it ("the
+ * QueryClient gets cleared before every test"). A file that seeds the client for all its tests does
+ * it in `beforeEach`.
  */
 const { queryClient } = await import("../src/query-client");
-let lastFile: string | undefined;
+beforeEach(() => queryClient.clear());
+
+/*
+ * EVERY TEST STARTS WITH A BROWSER THAT HOLDS NOTHING: no cookies, nothing in local or session
+ * storage. A DOM test file registers one happy-dom window for all its tests, so a cookie one test set
+ * was still there for the next: second-organization.test.tsx's entry-address cookie made a later
+ * test ask with the page's cookies first. Its own clean-up wrote the cookie with `max-age=0`, which
+ * happy-dom keeps as an empty cookie rather than removing (RFC 6265 §5.3 removes it); an expiry in
+ * the past removes it in both.
+ */
 beforeEach(() => {
-  if (Bun.main === lastFile) return;
-  lastFile = Bun.main;
-  queryClient.clear();
+  if (typeof document === "undefined") return;
+  for (const pair of document.cookie.split(";")) {
+    const name = pair.split("=")[0]?.trim();
+    if (!name) continue;
+    // biome-ignore lint/suspicious/noDocumentCookie: removing what the last test left, as a browser would.
+    document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  }
+  globalThis.localStorage?.clear();
+  globalThis.sessionStorage?.clear();
 });
 
 /** The longest stretch of a node's markup a failed assertion prints. */

@@ -13,6 +13,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * On a phone, a size tapped on the model picker's slider is the model the conversation runs on.
@@ -234,12 +235,14 @@ async function tapOpen(page: Page): Promise<Locator> {
   return shown;
 }
 
-/** The middle of the slider's stop `index`, its dot, where a finger lands on it. */
+/**
+ * The middle of the slider's stop `index`, its dot, where a finger lands on it: read once the popup
+ * has stopped moving, since it opens in one place and moves a frame later (#3602).
+ */
 async function stopAt(shown: Locator, index: number) {
-  const dot = await shown
-    .locator("[data-slot=slider-stop]")
-    .nth(index)
-    .boundingBox();
+  const dot = await steadyBox(
+    shown.locator("[data-slot=slider-stop]").nth(index),
+  );
   if (!dot) throw new Error(`no stop ${index}`);
   return { x: dot.x + dot.width / 2, y: dot.y + dot.height / 2 };
 }

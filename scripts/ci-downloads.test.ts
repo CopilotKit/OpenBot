@@ -27,7 +27,15 @@
  * A line that is not a download (a probe meant to fail fast, a request to a model under test) says
  * so on the line before: `# not a download: <why>` (or `// not a download: <why>`).
  */
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -469,17 +477,22 @@ describe("a release's file, read from git (scripts/git-file.ts)", () => {
   const v1 = run(origin, "rev-parse", "HEAD");
   writeFileSync(join(origin, "api", "openapi.yaml"), "openapi: 3.1.0 # main\n");
   run(origin, "commit", "-qam", "main");
-  const shallow = join(dir, "shallow");
-  run(
-    dir,
-    "clone",
-    "-q",
-    "--depth",
-    "1",
-    "--no-tags",
-    `file://${origin}`,
-    shallow,
-  );
+  // Each test its own shallow clone: a test fetches tags into it, and the next must start without them.
+  let shallow = "";
+  beforeEach(() => {
+    shallow = mkdtempSync(join(dir, "shallow-"));
+    run(
+      dir,
+      "clone",
+      "-q",
+      "--depth",
+      "1",
+      "--no-tags",
+      `file://${origin}`,
+      shallow,
+    );
+  });
+  afterEach(() => rmSync(shallow, { recursive: true, force: true }));
   const noWait = () => {};
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
