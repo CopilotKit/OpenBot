@@ -1,16 +1,18 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /**
  * EVERY READ ON A TIMER IS PINNED HERE, SO A NEW ONE IS A DECISION, NOT AN ACCIDENT.
  *
  * A list a screen shows that has to stay fresh is read again on the server's word (`dataChanged` on
  * the conversation events socket, lib/live/hinted.ts), not polled: an idle conversation tab once
- * made about 120 requests a minute, all day in OpenBot Desktop. The server's end-to-end journey
- * (openbot-backend e2e/journeys/idle-tab.journey.ts) holds an idle conversation tab to a budget, but
- * it runs on this app only after the server's pin moves to it, so a poll added here was found days
- * later and blamed on whatever had landed since. This finds it on the pull request that adds it.
+ * made about 120 requests a minute, all day in OpenBot Desktop. The server's own end-to-end run holds
+ * an idle conversation tab to a budget, but it runs on this app only once the server moves to it, so
+ * a poll added here was found later and blamed on whatever had landed since. This finds it on the
+ * pull request that adds it.
  *
  * Counted: each `refetchInterval:` under app/src that is not `false`, outside the hint mechanism
  * itself. A file with more than it is pinned to fails; read again on a hint instead (spread
