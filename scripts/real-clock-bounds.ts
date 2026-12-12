@@ -2361,7 +2361,11 @@ export function codeTimersIn(file: string, source: string): Offence[] {
     /(?<![.\w$])(?:test|it)(?:\s*\.\s*\w+)*\s*\(/g,
   )) {
     const open = (m.index as number) + m[0].length - 1;
-    const end = closerOf(code, open);
+    let end = closerOf(code, open);
+    // `test.each(table)(name, fn)`: the test is the second call.
+    const next = end > 0 ? code.slice(end + 1).search(/\S/) : -1;
+    if (next >= 0 && code[end + 1 + next] === "(")
+      end = closerOf(code, end + 1 + next);
     if (end > 0) tests.push([m.index as number, end]);
   }
   const helpers: { name: string; from: number; to: number }[] = [];

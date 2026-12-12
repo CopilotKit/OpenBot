@@ -931,6 +931,12 @@ test("a poll's own pace, a runner's limits and a yield", async () => {
   await database.end({ timeout: 80 });
   await Bun.sleep(50);
 });
+test.each([1, 2])("a handover per table row, %i", async () => {
+  build({ handoverTimeoutMs: 150 });
+});
+test("a watch that checks until stopped", async () => {
+  await Bun.sleep(60);
+});
 test("a server's idle limit, in seconds", async () => {
   Bun.serve({ port: 0, idleTimeout: 60, fetch: () => new Response("ok") });
   await Bun.sleep(50);
