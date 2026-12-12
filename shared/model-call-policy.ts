@@ -126,12 +126,26 @@ export type ReasoningPolicy = {
   readonly thinking_levels?: PerModel<{ readonly levels: readonly string[] }>;
 };
 
+/**
+ * How a step with tools off (the last step of a turn the run guard wound up, a helper at its
+ * budget, the person's Stop here) is sent, so it reads the cache the step before wrote:
+ * - `tool_choice_none`: the tool list as the step before, `tool_choice: "none"` (OpenAI's caching
+ *   guide: preserve tool definitions; set tool_choice "none" instead of removing them);
+ * - `keep_and_refuse`: the tool list and the tool choice as the step before, and any call the
+ *   step makes refused, not run (Anthropic: changing tools invalidates the whole cache, changing
+ *   tool_choice the messages cache; and wherever a provider publishes no guarantee).
+ * Never with the tool list dropped: that rewrites the whole prompt and reads nothing from cache.
+ */
+export const OFF_STEPS = ["tool_choice_none", "keep_and_refuse"] as const;
+export type OffStep = (typeof OFF_STEPS)[number];
+
 export type ToolsPolicy = {
   readonly on_demand: OnDemandTools;
   readonly defer_field: string | null;
   readonly search_tool?: string;
   readonly add_mid_thread: string | null;
   readonly narrow_without_change: string | null;
+  readonly off_step: OffStep;
 };
 
 export type NativeClearing = {
@@ -471,6 +485,7 @@ function readPolicy(): {
     requireOneOf(row, "cache.mode", where, CACHE_MODES);
     requireOneOf(row, "reasoning.carry", where, REASONING_CARRIES);
     requireOneOf(row, "tools.on_demand", where, ON_DEMAND_TOOLS);
+    requireOneOf(row, "tools.off_step", where, OFF_STEPS);
     if (row.cache && isObject(row.cache)) {
       if (row.cache.mode === "explicit_marks" && !isObject(row.cache.marks))
         fail(

@@ -107,6 +107,7 @@ import {
 import { modelCallFailureLine } from "../../shared/model-call-log.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
+  botSettings,
   chatModel,
   type Env,
   gatewayUrl,
@@ -170,6 +171,7 @@ import {
   nextStep,
   runTools,
   stepTools,
+  toolsOffFor,
 } from "./step-tools.ts";
 import { signatureOf, signatureOfDelta } from "./thought-signatures.ts";
 
@@ -815,6 +817,21 @@ export async function runAgent(
       at,
       // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
       ...runTools(offered),
+      // The caller turned this step's tools off: kept, and turned off as the route says.
+      ...(props.openbotToolsOff === true
+        ? {
+            toolsOff: toolsOffFor(props, {
+              via:
+                choice.route?.via ??
+                (env.CHATGPT_PLAN_HARNESS_URL?.trim()
+                  ? "chatgpt-plan"
+                  : undefined),
+              provider: botSettings(env).provider,
+              baseUrl: modelBaseUrl(env),
+              model: at.model,
+            }),
+          }
+        : {}),
       model,
       emit,
       signal: options.signal,
