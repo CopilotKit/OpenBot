@@ -713,9 +713,7 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
       await page.getByRole("combobox", { name: "Region" }).click();
       await page.getByRole("option", { name: "EMEA" }).click();
       await page.keyboard.press("Escape");
-      await expect(
-        total.getByText("$1,715,000").waitFor(),
-      ).resolves.toBeUndefined();
+      expect(await total.getByText("$1,715,000").waitFor()).toBeUndefined();
       const table = page.locator('[data-widget-id="reps_table"]');
       expect(await table.innerText()).not.toContain("Sam Rivera");
       await shoot(page, "kinds-dashboard-filtered-light-1200");

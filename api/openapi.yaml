@@ -3853,7 +3853,7 @@ paths:
         - Conversations
       operationId: markConversationRead
       summary: Mark a conversation read
-      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+      description: Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
       security:
         - webSession: []
         - appOAuth:
@@ -3861,6 +3861,16 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkConversationReadRequest'
+            examples:
+              request:
+                value:
+                  messageId: msg_01JD8Q2X4N7K
       responses:
         '204':
           description: The conversation is read.
@@ -33816,7 +33826,7 @@ paths:
         - Tasks
       operationId: getMorningBriefSettings
       summary: Read a person's morning brief settings
-      description: 'Whether the person''s Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person''s time zone, Monday to Friday. The brief is the workday''s first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.'
+      description: 'Whether the person''s Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person''s time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person''s own, so briefs set for the same time don''t all start at once. nextAt is that minute. The brief is the workday''s first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -39695,6 +39705,12 @@ components:
             - 'null'
           format: date-time
           description: When the caller last had it open. Null for never.
+        lastReadMessageId:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn''t say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.'
         canRename:
           type: boolean
           description: Whether the caller started it, and so may rename it.
@@ -39894,6 +39910,16 @@ components:
         threadId:
           type: string
           description: The caller's own thread in the conversation now, when its Bot was changed. The new Bot's history is on it, so its messages, approvals and reactions name this one from here on.
+    MarkConversationReadRequest:
+      type: object
+      description: Where the caller read to, when their app knows. Keys it doesn't name are ignored, as every body this operation took before it was.
+      additionalProperties: true
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The newest message the caller has on screen in the conversation, by the id its transcript gives it. The caller's list gives it back as lastReadMessageId until their next read.
     ConversationActivity:
       type: object
       additionalProperties: false
@@ -60544,7 +60570,7 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time it briefs at, 24-hour HH:MM. 08:00 unless the person chose otherwise.
+          description: The local time the person set, 24-hour HH:MM. 08:00 unless the person chose otherwise. The brief starts within half an hour after it, at the same minute every day (nextAt), not at this exact time.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
           description: 'The IANA time zone the time is read in: the person''s own, or UTC when OpenBot doesn''t know theirs yet. While it doesn''t, no brief comes and nextAt is null: the person is never briefed at UTC''s time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person''s Slack or Teams profile; or the person sets it here.'
@@ -60560,7 +60586,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When it next briefs. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.
+          description: 'When the next brief starts: the person''s own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn''t know their time zone yet.'
         lastAt:
           type:
             - string
@@ -60583,7 +60609,7 @@ components:
         time:
           type: string
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
-          description: The local time to brief at, 24-hour HH:MM.
+          description: The local time to brief at, 24-hour HH:MM. The brief starts within half an hour after it, at the same minute every day.
         timeZone:
           $ref: '#/components/schemas/TimeZoneName'
           description: 'The person''s own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn''t know is refused.'
@@ -71622,6 +71648,7 @@ components:
             createdAt: '2026-11-13T09:00:00.000Z'
             pinned: false
             lastReadAt: '2026-11-14T12:00:05.000Z'
+            lastReadMessageId: msg_01JD8Q2X4N7K
             canRename: true
             task: false
             work: []

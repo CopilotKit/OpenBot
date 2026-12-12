@@ -70,8 +70,8 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
-      # A run that starts after the pull request's head already failed elsewhere stops here
-      # (.github/actions/stop-on-failure).
+      # The start check, which costs no API request outside CI: CI's own start stops the pull
+      # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
@@ -82,6 +82,9 @@ jobs:
         name: Decide what runs
         env:
           GH_TOKEN: ${{ github.token }}
+          # Its reads of earlier runs are best effort within this job's few minutes: at a rate
+          # limit scripts/gh.sh gives up at once rather than waiting for the hour's reset.
+          GH_RATE_LIMIT_MAX_WAIT: "0"
           # The caller's name when another workflow calls this one, so Desktop's own run of a push to
           # main is told from it.
           WORKFLOW_NAME: ${{ github.workflow }}

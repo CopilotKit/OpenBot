@@ -57,6 +57,12 @@ export interface ConversationSummary {
    * @nullable
    */
   lastReadAt: string | null;
+  /**
+   * The newest message the caller had on screen when they last read it, as their app named it to markConversationRead: where they left off. A conversation with something new opens at the first message after it. Null when that read named no message (never read, or read by an app that doesn't say). Absent from a server that predates it. An app reads null and absence alike, and opens as it did before.
+   * @maxLength 500
+   * @nullable
+   */
+  lastReadMessageId?: string | null;
   /** Whether the caller started it, and so may rename it. */
   canRename: boolean;
   /** Whether it is a task's own conversation, which holds one piece of work. */
