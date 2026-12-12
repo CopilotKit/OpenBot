@@ -560,7 +560,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # In a file that marks its groups `describe.concurrent` (its tests each open their own page
@@ -826,7 +826,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
@@ -890,6 +890,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
           runner: depot-ubuntu-24.04-4
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
@@ -908,7 +910,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
       # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
@@ -980,7 +982,7 @@ jobs:
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
     steps:
@@ -1086,6 +1088,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
           runner: depot-ubuntu-24.04-4
 
   # One result for the suite, under the name the unsharded job had. A passing job must include the
@@ -1186,7 +1190,7 @@ jobs:
       # before a test ran (scripts/playwright-apt.test.ts).
       - name: Run the changed tests
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
           TESTS: ${{ needs.changes.outputs.tests }}
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
@@ -1247,6 +1251,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: startup (${{ matrix.os }})
           runner: depot-ubuntu-24.04-4
 
   # The TypeScript LangGraph engine, the default Bot engine: its type check and its own tests, on the
@@ -1355,6 +1361,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: python harness (${{ matrix.harness }})
           runner: depot-ubuntu-24.04-4
 
   # The Compose file the harnesses are picked through, checked once rather than per harness.
@@ -1541,6 +1549,8 @@ jobs:
       - if: failure()
         uses: $/.github/actions/stop-on-failure
         with:
+          # The leg as the checks list names it: no context holds a job's display name.
+          job: component dockerfile (${{ matrix.image }})
           runner: depot-ubuntu-24.04-4
 
   # The OpenBot server serves this commit: the API spec it would merge, and the screens' routes and

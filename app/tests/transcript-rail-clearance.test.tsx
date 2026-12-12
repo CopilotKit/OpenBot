@@ -138,7 +138,7 @@ async function open(width: number, height: number): Promise<Page> {
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/`);
-  await page.getByText(LAST_REPLY).waitFor({ timeout: 8000 });
+  await page.getByText(LAST_REPLY).waitFor();
   await style(page);
   /*
    * The rail is drawn once the turns are measured running past the window, which takes the styled

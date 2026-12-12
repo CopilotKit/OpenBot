@@ -41,6 +41,9 @@
  *
  * CI watch is handed each run as its event, with the failed runs of the same workflow and commit
  * this tick already listed (`earlier_failed_runs`), so it reads neither the run nor that list again.
+ * And every process of the tick shares one tick (scripts/ci-tick.ts, CI_WATCH_TICK): the runs' jobs
+ * and test notes read up front in GraphQL (`ci-watch.ts --prefetch`), each label's issues listed
+ * once, and each record and each issue's comments written once as the tick ends (`--flush`).
  *
  * Env: GITHUB_REPOSITORY, GITHUB_RUN_ID (this tick's run), GH_TOKEN (actions: read, checks: read,
  * issues: write, pull-requests: read). `--run <id>` reads that one run and no window; `--dry-run`
@@ -49,6 +52,7 @@
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -64,6 +68,7 @@ import {
   treeAt,
   watchedBudgets,
 } from "./ci-budget";
+import type { PrefetchRun } from "./ci-tick";
 import {
   belowReserve,
   fetchWithRetry,
@@ -116,6 +121,8 @@ export type SweptRun = Run &
     run_started_at?: string;
     /** The workflow's file, `.github/workflows/ci.yml`. */
     path?: string;
+    /** Its check suite, as GraphQL names it: what the tick reads its jobs by (scripts/ci-tick.ts). */
+    check_suite_node_id?: string;
   };
 
 /** What CI watch can find in a repository's runs, from its budgets and workflow files. */
@@ -360,6 +367,15 @@ export function earlierFailed(run: SweptRun, listed: SweptRun[]): SweptRun[] {
   );
 }
 
+/** A run as the tick reads it up front (scripts/ci-tick.ts): by its check suite. */
+export function prefetchOf(run: SweptRun): PrefetchRun {
+  return {
+    id: run.id,
+    run_attempt: run.run_attempt,
+    check_suite_node_id: run.check_suite_node_id,
+  };
+}
+
 /** Where the tick before this one stopped, from its notice. */
 async function previousStop(
   get: ReturnType<typeof api>["get"],
@@ -488,6 +504,42 @@ async function main() {
     );
   }
 
+  // One tick's reads and writes, shared by every CI watch and Flaky tests it starts
+  // (scripts/ci-tick.ts): the runs' jobs and test notes read up front in a few GraphQL queries, each
+  // label's issues listed once, each record written once and each issue's comments posted as one,
+  // at the tick's end. On 12 Dec 2026 a tick read 138 runs at about 3.3 REST requests each, and
+  // Flaky tests 13 more for each run of main, against the token's 5,000 an hour.
+  const watchEnv: Record<string, string | undefined> = {
+    ...process.env,
+    CI_ROOT: root,
+    // Its `gh` calls keep the sweep's reserve and never wait (scripts/gh.sh).
+    GH_RESERVE_PERCENT: String(RESERVE_PERCENT),
+    GH_RATE_LIMIT_MAX_WAIT: "0",
+  };
+  const tickDir = listed ? join(work, "tick") : undefined;
+  if (tickDir && listed) {
+    mkdirSync(tickDir);
+    process.env.CI_WATCH_TICK = tickDir;
+    watchEnv.CI_WATCH_TICK = tickDir;
+    const ahead = runs.flatMap((run) => {
+      const reason = watchFor(run, listed as SweptRun[], holds, repository);
+      const notes = flakyWatched(run);
+      if (!reason && !notes) return [];
+      return [
+        { ...prefetchOf(run), notes },
+        ...(reason
+          ? earlierFailed(run, listed as SweptRun[]).map(prefetchOf)
+          : []),
+      ];
+    });
+    const file = join(work, "prefetch.json");
+    writeFileSync(file, JSON.stringify(ahead));
+    Bun.spawnSync(
+      ["bun", join(import.meta.dir, "ci-watch.ts"), "--prefetch", file],
+      { env: watchEnv, stdout: "inherit", stderr: "inherit" },
+    );
+  }
+
   let stoppedAt: string | undefined;
   const overRun: { workflow: string; verdict: string }[] = [];
   const failedRuns: SweptRun[] = [];
@@ -560,13 +612,9 @@ async function main() {
       }
       const watched = Bun.spawnSync(["bun", ...args], {
         env: {
-          ...process.env,
+          ...watchEnv,
           GITHUB_EVENT_PATH: event,
           GITHUB_OUTPUT: output,
-          CI_ROOT: root,
-          // Its `gh` calls keep the sweep's reserve and never wait (scripts/gh.sh).
-          GH_RESERVE_PERCENT: String(RESERVE_PERCENT),
-          GH_RATE_LIMIT_MAX_WAIT: "0",
           GH_LIMITED_FILE: limitedFile,
         },
         stdout: "inherit",
@@ -610,6 +658,22 @@ async function main() {
   say(
     `CI watch read ${handed} run(s); ${skipped} could show neither a flake nor a budget breach, so were left.`,
   );
+  // What the tick's runs put off, written once each: before the notice, so a tick that stopped for
+  // the reserve still writes the runs it read. A few requests, so past the reserve (scripts/gh.sh).
+  if (tickDir)
+    Bun.spawnSync(
+      [
+        "bun",
+        join(import.meta.dir, "ci-watch.ts"),
+        "--flush",
+        ...(dryRun ? ["--dry-run"] : []),
+      ],
+      {
+        env: { ...watchEnv, GH_RESERVE_PERCENT: "" },
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    );
   // What the hour went on since the tick before (scripts/api-spend.ts): measured, and by workflow.
   let spendTable: string | undefined;
   let endCount: Carried | undefined;

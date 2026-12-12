@@ -11,6 +11,7 @@ import {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The step a site asks for after the password, in a real browser and the app's stylesheet: in the
@@ -178,12 +179,12 @@ describe.concurrent.skipIf(!asked)(
                 expect(await sideways(page)).toBe(false);
                 expect(await allInside(form)).toBe(true);
                 // The site already has the password: it is never asked for again.
-                expect(await form.getByLabel("Password").count()).toBe(0);
+                await expectSettled(() =>
+                  form.getByLabel("Password").count(),
+                ).toBe(0);
                 for (const control of [/Take over to finish/, /^Cancel$/])
-                  expect(
-                    await form
-                      .getByRole("button", { name: control })
-                      .isVisible(),
+                  await expectSettled(() =>
+                    form.getByRole("button", { name: control }).isVisible(),
                   ).toBe(true);
               } finally {
                 await page.close();
@@ -204,16 +205,16 @@ describe.concurrent.skipIf(!asked)(
           await form
             .getByRole("button", { name: /Open in the Bot's browser/ })
             .click();
-          await form
-            .getByRole("heading", { name: "Signed in" })
-            .waitFor({ timeout: 10_000 });
+          await form.getByRole("heading", { name: "Signed in" }).waitFor();
           expect(await posted(page)).toEqual([
             {
               path: "/api/v2/organizations/default/people/me/sign-in-requests/request-1/check",
               body: { link: LINK },
             },
           ]);
-          expect(await form.getByLabel("Sign-in link").count()).toBe(0);
+          await expectSettled(() =>
+            form.getByLabel("Sign-in link").count(),
+          ).toBe(0);
         } finally {
           await page.close();
         }

@@ -55,6 +55,17 @@ import { asParagraphs } from "./format";
  * agents found they "default to overly long, specific queries that return few results" and told
  * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
  *
+ * EVERY SOURCE, BEFORE ANSWERING, NEVER A SUBSET (2026-12-12, the server's recorded
+ * `read-the-source` run on Claude Opus 5.5). Told to "open every item that could qualify, however
+ * long the list", the Bot still read the invite lists, opened only the calls with an outside invitee,
+ * judged the rest "plainly" internal and posted 3 of 5. So the rule is said as the leaders say it:
+ * Anthropic's `<investigate_before_answering>` ("you MUST read the file before answering ... Never make
+ * any claims ... before investigating", Prompting best practices), named as the thing that happens
+ * before the answer and over the whole set the request or the run turned up, with the loophole word
+ * ("plainly") gone. OpenAI's GPT-6.3 guide says the same of a partial job: finish the rest and say
+ * what could not be done. Room for it came from this section and the reply rules, so a Bot's first
+ * call is no longer (e2e prefix budget).
+ *
  * NOT A JUDGE. The unfinished-ending check reads how a turn ended, from a few hundred characters of
  * each result; it cannot hold a draft against everything the turn read, and Claude's own products
  * run no grader on a person's turn. A check that could would be a second model rereading every
@@ -64,11 +75,11 @@ const GROUNDING_LINES = [
   "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
   "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
   "preview, label, status or someone's summary says which items to open first, never the answer",
-  "either way: people join calls uninvited, labels go stale, summaries leave things out. So open every",
-  "item that could qualify, however long the list; leave unopened only what plainly could not,",
-  "whatever it says inside, such as an automatic receipt. When an item cannot be read, decide from",
-  "what you have and, in your answer, never in a line while you work, say which items you decided",
-  "that way, and on what: 'no transcript, so I went by the invite list'.",
+  "either way: people join calls uninvited, labels go stale, summaries leave things out. Before",
+  "answering, open every source the request names and every item you found that could qualify, never",
+  "a subset; skip only what could not, whatever it says inside, such as a receipt. When an item",
+  "cannot be read, decide from what you have and, in your answer, never in a line while you work, say",
+  "which items you decided that way, and on what: 'no transcript, so I went by the invite list'.",
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
   "comes from something you read in this conversation: what happened, what someone said, felt or",

@@ -35,6 +35,7 @@ import {
 } from "./cards-fit-the-chat.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // A card in each column, light and dark, in a real browser: 5x its slowest on a loaded runner.
 setDefaultTimeout(60_000);
@@ -387,7 +388,10 @@ describe("every card a Bot draws is measured here", () => {
   });
 });
 
-describe.skipIf(!asked)(
+// Side by side: each test opens its own page in the one browser and closes it, and shares nothing
+// else. One after another its 111 tests took 4.5 minutes, the whole of Chromium's second shard and
+// most of WebKit's (main run 48925409621), against the 2.5 a file may take (scripts/browser-timings.ts).
+describe.concurrent.skipIf(!asked)(
   "a card a Bot draws fits the chat it is drawn in",
   () => {
     test("every component the gallery registers has a large fixture", async () => {
@@ -442,12 +446,10 @@ describe.skipIf(!asked)(
                 page,
                 `cards-${card.replace("/", "-")}-${column.name}-${engine}-${theme}-open`,
               );
-              expect(
-                await page
-                  .locator("[data-card-under-test] [data-folded]")
-                  .count(),
+              await expectSettled(() =>
+                page.locator("[data-card-under-test] [data-folded]").count(),
               ).toBe(0);
-              expect(await whole.isVisible()).toBe(true);
+              await expectSettled(() => whole.isVisible()).toBe(true);
               const opened = await measure(page);
               expect(opened.sideways).toBe(false);
               expect(opened.outside).toEqual([]);

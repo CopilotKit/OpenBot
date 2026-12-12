@@ -19,8 +19,10 @@ import {
   type Row,
   readDefaults,
   readSchedule,
+  recordedSource,
   renderReport,
   retiredModels,
+  run,
   SOURCE_DEFAULTS,
   shippedModels,
   uncheckedDefaults,
@@ -499,6 +501,66 @@ test("a deprecations page that can't be read, or no longer parses, is an error: 
     expect(alertLine({ checkedAt: "", rows: [], notes: [], errors })).toContain(
       "Could not read",
     );
+  } finally {
+    await server.stop(true);
+  }
+});
+
+/*
+ * With no key and no recording (the backend's hard-coded-models check, another checkout), the three
+ * public deprecations pages still flag every shipped ID with a shutdown date: OpenAI's 2027-01-14
+ * shutdown of gpt-4o was caught this way. The pages are the real ones (2026-12-10/11), served on
+ * loopback in place of the providers' addresses.
+ */
+test("keyless: every --defaults ID with a shutdown on a deprecations page is flagged, by name, date and where", async () => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const name = new URL(request.url).pathname.slice(1);
+      return new Response(readFileSync(join(FIXTURES, name), "utf8"));
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const defaults = [
+      { model: "openai/gpt-4o", where: "server/sign-in.ts: fallback" },
+      {
+        model: "anthropic/claude-opus-4-5-20251101",
+        where: "server/seed.ts: demo Bot",
+      },
+      {
+        model: "google/gemini-3.1-flash-lite",
+        where: "server/summary.ts: model",
+      },
+    ];
+    const report = await run({
+      source: recordedSource({ recordedAt: "never" }),
+      now: DEC_11,
+      defaults,
+      pages: {
+        openai: `${base}/openai-deprecations.md`,
+        anthropic: `${base}/anthropic-deprecations.md`,
+        google: `${base}/google-deprecations.md`,
+      },
+    });
+    expect(report.errors).toEqual([]);
+    for (const { model, where } of defaults) {
+      const id = model.split("/")[1];
+      const row = report.rows.find(
+        (one) => one.id === id && one.where.includes(where),
+      );
+      expect(row?.status, id).toBe("deprecated");
+      expect(row?.date, id).toMatch(/^2027-/);
+      expect(row && failing(row), id).toBe(true);
+    }
+    expect(
+      report.rows.find((one) => one.id === "gpt-4o" && one.isDefault)?.date,
+    ).toBe("2027-01-14");
+    // Each provider says it was checked on its page alone, not silently skipped.
+    expect(
+      report.notes.filter((note) => note.includes("deprecations page only")),
+    ).toHaveLength(3);
   } finally {
     await server.stop(true);
   }

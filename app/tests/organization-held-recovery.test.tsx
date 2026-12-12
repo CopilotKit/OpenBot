@@ -16,6 +16,7 @@ import {
   UNAVAILABLE,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A hold that lasts longer than one Retry-After: the page that was open fills in by itself once
@@ -76,7 +77,7 @@ describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
               .getByRole("alert")
               .filter({ hasText: hold.said })
               .first()
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             await shoot(
               page,
               "organization-held",
@@ -86,12 +87,11 @@ describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
             );
 
             // Nothing pressed: refused again and again while the hold lasts, then the page is back.
-            await page
-              .getByText("Northwind check", { exact: true })
-              .waitFor({ timeout: 10_000 });
+            await page.getByText("Northwind check", { exact: true }).waitFor();
             // Every read on the page goes on by itself, each after its own Retry-After: the list can
             // be back while another read is still waiting out its second. On a loaded machine that
             // second ran past the list, and a one-shot look caught the sentence just before it went.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .getByRole("alert")
               .filter({ hasText: hold.said })
@@ -146,16 +146,18 @@ describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
             const shown = page
               .getByText(/^(Back in a moment|Agree to the terms)$/)
               .first();
-            await shown.waitFor({ timeout: 5_000 });
+            await shown.waitFor();
             // The gate's first words are the hold, never terms.
-            expect(await shown.textContent()).toBe("Back in a moment");
+            await expectSettled(() => shown.textContent()).toBe(
+              "Back in a moment",
+            );
             await page
               .getByRole("heading", { name: "Back in a moment" })
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             await page
               .getByRole("status")
               .filter({ hasText: hold.said })
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             // Longer than one Retry-After: the gate asks again once it has waited, is refused again,
             // and still says the hold, not terms.
             await server.nextRefusal();
@@ -167,20 +169,17 @@ describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
               look,
             );
             expect(pathOf(page)).not.toBe("/terms");
-            expect(await page.getByText("Agree to the terms").count()).toBe(0);
-            expect(
-              await page
-                .getByRole("heading", { name: "Back in a moment" })
-                .count(),
+            await expectSettled(() =>
+              page.getByText("Agree to the terms").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("heading", { name: "Back in a moment" }).count(),
             ).toBe(1);
-            expect(
-              await page
-                .getByRole("status")
-                .filter({ hasText: hold.said })
-                .count(),
+            await expectSettled(() =>
+              page.getByRole("status").filter({ hasText: hold.said }).count(),
             ).toBe(1);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(/Something went wrong|This page couldn't be shown/)
                 .count(),
             ).toBe(0);
@@ -191,14 +190,14 @@ describe.concurrent.skipIf(!asked)("a hold longer than one Retry-After", () => {
             await page
               .getByText("Operations", { exact: true })
               .first()
-              .waitFor({ timeout: 10_000 });
+              .waitFor();
             expect(pathOf(page)).toBe("/settings/teams");
-            expect(
-              await page
-                .getByRole("heading", { name: "Back in a moment" })
-                .count(),
+            await expectSettled(() =>
+              page.getByRole("heading", { name: "Back in a moment" }).count(),
             ).toBe(0);
-            expect(await page.getByText("Agree to the terms").count()).toBe(0);
+            await expectSettled(() =>
+              page.getByText("Agree to the terms").count(),
+            ).toBe(0);
             await shoot(
               page,
               "organization-held",

@@ -1543,6 +1543,41 @@ the rest of the process environment. Userinfo is stripped from a proxy URL, so a
 `HTTP_PROXY` is not in `env`. `COMPUTER_SHELL_ENV` is a comma-separated list of extra names to
 pass. Naming a secret or a credentialed proxy there is an operator's decision; the default does not.
 
+### A Bot's browser console and network log
+
+A Bot's browser keeps a log of what its pages do: what each page wrote to its console, with its
+uncaught errors, and the network requests it made. A person and the Bot read the same log.
+
+- **The person** presses **Developer tools** at the end of the Bot's browser bar. A panel opens under
+  the screen with **Console** and **Network**. A failed request and an error are marked; selecting a
+  request shows its headers and its body. Anybody who may watch the Bot's screen may open it, without
+  taking control. It is on the web app and OpenBot Desktop, not on OpenBot Mobile.
+- **The Bot** has three tools for it, the names and shapes of Chrome DevTools MCP's and Playwright
+  MCP's: `openbot_browser_console_messages` (the console, by level), `openbot_browser_network_requests`
+  (the requests, all or only the failed ones) and `openbot_browser_network_request` (one request's
+  headers and, when asked, its body). A Bot reaches for them when a page misbehaves, a form fails or a
+  request errors, so you can ask it "why won't this form submit?". Every Bot holds them, a Bot
+  connected over AG-UI as much as a built-in one, in a conversation, a routine and a task. They are
+  reads: they ask nobody's approval and need nobody to hand over control. They need the Bots'
+  browser switch (`cloudBrowser`), as every browser tool does, and a computer that is asleep is not
+  woken to read them: its browser has no log yet.
+
+What is kept, and what isn't:
+
+- The last 500 console messages and the last 500 requests of each tab, in the computer's memory
+  only. Nothing is written to disk or to the database. **Clear browser data** and closing the
+  browser drop the log, and a request's detail is gone once it falls out of the last 500.
+- Text and addresses are cut to 2,048 characters and masked by the computer's secret masking, so a
+  key or a token in a console message or a URL never reaches the person's panel or the Bot. The
+  values of headers that carry credentials (`Cookie`, `Set-Cookie`, `Authorization`,
+  `Proxy-Authorization`, and any the masking treats as secret) read `[redacted]`. A response body is
+  read only when asked for, for text types only, and only its first 65,536 characters, masked.
+- Reading the log leaves no row on the audit trail. It shows what the person watching the screen
+  can already see.
+
+The API is `listBotBrowserConsoleMessages`, `listBotBrowserNetworkRequests` and
+`getBotBrowserNetworkRequest` under Browsers, served where the deployment answers `botBrowserLogs`.
+
 ### Per-Bot egress
 
 The two egress variables live in `egress.env` at the repository root, not in `.env`. `EGRESS_PROXY_<BOT_ID>`

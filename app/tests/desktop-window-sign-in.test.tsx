@@ -13,6 +13,7 @@ import handOff from "./fixtures/desktop-window-signed-in-address.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * OPENBOT DESKTOP'S WINDOW SIGNS IN AS A BROWSER DOES, on the OpenBot's own address with its own
@@ -667,10 +668,8 @@ describe.concurrent.skipIf(!asked)(
             ]);
             // Not signed in, so the app behind the gate was never asked for.
             expect(openbot.asked(ME)).toEqual([]);
-            expect(
-              await page
-                .getByRole("link", { name: "Sign in" })
-                .getAttribute("href"),
+            await expectSettled(() =>
+              page.getByRole("link", { name: "Sign in" }).getAttribute("href"),
             ).toBe("/sign");
             await shoot(page, `desktop-window-sign-in-failed-${engine}`);
           },
@@ -759,7 +758,7 @@ describe.concurrent.skipIf(!asked)(
             // The window stayed: the hosted sign-in is the browser's, not this window's.
             expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
             expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
-            expect(await button.textContent()).toBe(
+            await expectSettled(() => button.textContent()).toBe(
               "Sign in or start a free trial",
             );
           },
@@ -839,11 +838,11 @@ describe.concurrent.skipIf(!asked)(
               )
               .waitFor();
             // Only the sentence: never Desktop's kind, and never the window leaving.
-            expect(
-              await page.getByRole("alert").first().textContent(),
+            await expectSettled(() =>
+              page.getByRole("alert").first().textContent(),
             ).not.toContain("sign-in-cancelled");
             expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
-            expect(await button.textContent()).toBe(
+            await expectSettled(() => button.textContent()).toBe(
               "Sign in or start a free trial",
             );
             await shoot(

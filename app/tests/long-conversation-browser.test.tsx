@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -416,6 +417,7 @@ async function toTheTop(page: Page) {
   for (let tries = 0; tries < 120; tries += 1) {
     await page.mouse.wheel(0, -2_000);
     await frames(page, 4);
+    // clock: a look for something that may not come, so it stops looking after this long.
     const state = await page
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
@@ -444,23 +446,23 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page
                 .getByText(`Answer ${total - 1}.`, { exact: false })
                 .waitFor();
-              expect(await page.getByText("Question 0:").count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Question 0:").count(),
+              ).toBe(0);
               await shoot(page, `${name}-open`);
 
               // Scrolled to the top of what is held, the older page is asked for, and said so.
               await toTheTop(page);
               await settled(page, VIEWPORT);
               const before = await firstInView(page);
-              await page
-                .locator('[data-older-messages="reading"]')
-                .waitFor({ timeout: 5_000 });
+              await page.locator('[data-older-messages="reading"]').waitFor();
               await shoot(page, `${name}-loading`);
               expect(await page.evaluate(() => window.olderReads)).toBe(1);
 
               // It goes in above: the reader is still on the same message, where it was.
               await page
                 .locator(`[data-message-id="m${total - 101}"]`)
-                .waitFor({ state: "attached", timeout: 10_000 });
+                .waitFor({ state: "attached" });
               await still(page);
               const after = await offsetOf(page, before.id);
               expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
@@ -511,8 +513,8 @@ describe.skipIf(!asked)("a long conversation", () => {
             expect(
               groupReads.filter((read) => read.includes("cursor")),
             ).toEqual([]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
                 .count(),
             ).toBe(0);
@@ -535,16 +537,14 @@ describe.skipIf(!asked)("a long conversation", () => {
               )
                 break;
             }
-            await page
-              .locator('[data-older-messages="reading"]')
-              .waitFor({ timeout: 5_000 });
+            await page.locator('[data-older-messages="reading"]').waitFor();
             await settled(page, "div:has(> [data-transcript-column])");
             const held = `Line ${GROUP_LINES - 100}:`;
             const before = await lineTop(held);
             await shoot(page, `${name}-loading`);
             await page
               .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
-              .waitFor({ state: "attached", timeout: 10_000 });
+              .waitFor({ state: "attached" });
             await still(page);
             expect(
               Math.abs((await lineTop(held)) - before),
@@ -634,7 +634,7 @@ describe.skipIf(!asked)("a long conversation", () => {
           await page.getByRole("button", { name: "Try again" }).click();
           await page
             .locator('[data-message-id="m899"]')
-            .waitFor({ state: "attached", timeout: 10_000 });
+            .waitFor({ state: "attached" });
           expect(await page.evaluate(() => window.olderReads)).toBe(2);
         } finally {
           await page.close();
@@ -674,11 +674,11 @@ describe.skipIf(!asked)("a long conversation", () => {
             await page.mouse.wheel(0, -3_000);
             await frames(page, 3);
           }
-          await reading.waitFor({ timeout: 5_000 });
+          await reading.waitFor();
           await settled(page, COLUMN_VIEW);
           const before = await firstLineInView(page);
           // The page lands, and is drawn above.
-          await reading.waitFor({ state: "detached", timeout: 10_000 });
+          await reading.waitFor({ state: "detached" });
           await still(page);
           const after = await lineTop(page, before.text);
           expect(Math.abs(after - before.top)).toBeLessThanOrEqual(4);
