@@ -60,19 +60,27 @@ type Message =
 function longTask(steps: number, seed = 7): Message[] {
   const next = lcg(seed);
   const thread: Message[] = [
-    { role: "user", id: "ask-1", text: "Pull together the quarter's pipeline review." },
+    {
+      role: "user",
+      id: "ask-1",
+      text: "Pull together the quarter's pipeline review.",
+    },
   ];
   for (let step = 0; step < steps; step += 1) {
     const count = 1 + Math.floor(next() * 5);
     const calls = Array.from({ length: count }, (_, at) => {
       const tool = PICKS[Math.floor(next() * PICKS.length)] ?? "update_plan";
-      return { id: `call-${step}-${at}`, tool, args: `{"query":"q${step}-${at}"}` };
+      return {
+        id: `call-${step}-${at}`,
+        tool,
+        args: `{"query":"q${step}-${at}"}`,
+      };
     });
     thread.push({ role: "assistant", calls });
     for (const call of calls) {
       const shape = SHAPES.find(([tool]) => tool === call.tool) ?? SHAPES[0];
       const size = Math.floor(shape[1] + next() * (shape[2] - shape[1]));
-      const words = `{"id":"${call.id}","rows":[${"{\"name\":\"Acme\",\"stage\":\"won\",\"amount\":1200},".repeat(60)}]}`;
+      const words = `{"id":"${call.id}","rows":[${'{"name":"Acme","stage":"won","amount":1200},'.repeat(60)}]}`;
       thread.push({
         role: "tool",
         callId: call.id,
@@ -87,12 +95,25 @@ function longTask(steps: number, seed = 7): Message[] {
 function entriesOf(thread: readonly Message[]): RoomEntry[] {
   return thread.map((message): RoomEntry => {
     if (message.role === "tool")
-      return { kind: "result", callId: message.callId, tool: message.tool, text: message.text };
+      return {
+        kind: "result",
+        callId: message.callId,
+        tool: message.tool,
+        text: message.text,
+      };
     if (message.role === "user")
-      return { kind: "other", chars: message.text.length, fromPerson: true, id: message.id };
+      return {
+        kind: "other",
+        chars: message.text.length,
+        fromPerson: true,
+        id: message.id,
+      };
     return {
       kind: "other",
-      chars: message.calls.reduce((sum, call) => sum + call.tool.length + call.args.length, 0),
+      chars: message.calls.reduce(
+        (sum, call) => sum + call.tool.length + call.args.length,
+        0,
+      ),
       callIds: message.calls.map((call) => call.id),
     };
   });
@@ -107,7 +128,9 @@ function sent(thread: readonly Message[], plan: RoomPlan): string[] {
     if (message.role === "tool")
       return plan.leftOut.has(message.callId)
         ? []
-        : [`tool ${message.callId}: ${plan.notes.get(message.callId) ?? message.text}`];
+        : [
+            `tool ${message.callId}: ${plan.notes.get(message.callId) ?? message.text}`,
+          ];
     if (message.role === "user") return [`user: ${message.text}`];
     return message.calls.every((call) => plan.leftOut.has(call.id))
       ? []
@@ -115,7 +138,11 @@ function sent(thread: readonly Message[], plan: RoomPlan): string[] {
   });
   if (plan.leftOutSteps === 0) return parts;
   const ask = parts.findLastIndex((part) => part.startsWith("user: "));
-  return [...parts.slice(0, ask + 1), `user: ${leftOutNote(plan.leftOutSteps)}`, ...parts.slice(ask + 1)];
+  return [
+    ...parts.slice(0, ask + 1),
+    `user: ${leftOutNote(plan.leftOutSteps)}`,
+    ...parts.slice(ask + 1),
+  ];
 }
 
 function providerTokens(parts: readonly string[]): number {
@@ -169,12 +196,17 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     const requests = drive(thread, trigger);
     expect(requests.length).toBeGreaterThan(250);
     // Counted before it is sent: the provider's last count is exact, the newest step an estimate.
-    for (const request of requests) expect(request.tokens).toBeLessThanOrEqual(trigger * 1.01);
+    for (const request of requests)
+      expect(request.tokens).toBeLessThanOrEqual(trigger * 1.01);
     // It does clear, and lets the conversation grow close to the trigger first (not at 2.3 a token).
     const clearings = requests.filter((request) => request.added.length > 0);
     expect(clearings.length).toBeGreaterThan(0);
-    const firstClearing = requests.findIndex((request) => request.added.length > 0);
-    expect(requests[firstClearing - 1]?.tokens ?? 0).toBeGreaterThan(trigger * 0.85);
+    const firstClearing = requests.findIndex(
+      (request) => request.added.length > 0,
+    );
+    expect(requests[firstClearing - 1]?.tokens ?? 0).toBeGreaterThan(
+      trigger * 0.85,
+    );
   });
 
   test("clearings pay for their miss: what they make the provider write again is under 5% of input", () => {
@@ -192,9 +224,13 @@ describe("the one context room, on a long run shaped like the parity runs", () =
       let same = 0;
       while (same < before.length && now[same] === before[same]) same += 1;
       // The newest step, from its call on, is new to the provider whatever the room does.
-      const newest = now.findLastIndex((part) => part.startsWith("assistant: "));
+      const newest = now.findLastIndex((part) =>
+        part.startsWith("assistant: "),
+      );
       input += requests[at]?.tokens ?? 0;
-      rewritten += now.slice(same, Math.max(same, newest)).join("").length / REAL_CHARS_PER_TOKEN;
+      rewritten +=
+        now.slice(same, Math.max(same, newest)).join("").length /
+        REAL_CHARS_PER_TOKEN;
     }
     expect(rewritten / input).toBeLessThan(0.05);
   });
@@ -221,7 +257,9 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   test("a cleared result says how to read it whole in one step, and keeps its start", () => {
     const requests = drive(thread, trigger);
     const last = requests.at(-1)?.parts ?? [];
-    const cleared = last.filter((part) => part.includes("cleared to make room"));
+    const cleared = last.filter((part) =>
+      part.includes("cleared to make room"),
+    );
     expect(cleared.length).toBeGreaterThan(0);
     for (const part of cleared) {
       const callId = /^tool (\S+):/.exec(part)?.[1];
@@ -235,13 +273,17 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     const last = requests.at(-1)?.parts ?? [];
     const results = last.filter((part) => part.startsWith("tool "));
     const newest = results.slice(-CONTEXT_ROOM.keep_recent_results);
-    for (const part of newest) expect(part).not.toContain("cleared to make room");
+    for (const part of newest)
+      expect(part).not.toContain("cleared to make room");
   });
 
   test("a search's step is never left out, and its first line, naming the tools found, stays whole", () => {
     const searching = longTask(300).map((message) =>
       message.role === "tool" && message.tool === "search_tools"
-        ? { ...message, text: `Tools found: slack__SEND, hubspot__READ\n${message.text}` }
+        ? {
+            ...message,
+            text: `Tools found: slack__SEND, hubspot__READ\n${message.text}`,
+          }
         : message,
     );
     const requests = drive(searching, trigger);
@@ -251,16 +293,22 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     );
     expect(searches.length).toBeGreaterThan(10);
     for (const search of searches) {
-      const part = last.find((each) => each.startsWith(`tool ${search.role === "tool" ? search.callId : ""}:`));
+      const part = last.find((each) =>
+        each.startsWith(`tool ${search.role === "tool" ? search.callId : ""}:`),
+      );
       expect(part).toBeDefined();
-      expect(part?.split(": ").slice(1).join(": ").split("\n")[0]).toBe("Tools found: slack__SEND, hubspot__READ");
+      expect(part?.split(": ").slice(1).join(": ").split("\n")[0]).toBe(
+        "Tools found: slack__SEND, hubspot__READ",
+      );
     }
   });
 
   test("taken in turn by three server copies, from the kept room alone, the run is the same", () => {
     const one = drive(thread, trigger, 1);
     const three = drive(thread, trigger, 3);
-    expect(three.map((request) => request.parts)).toEqual(one.map((request) => request.parts));
+    expect(three.map((request) => request.parts)).toEqual(
+      one.map((request) => request.parts),
+    );
   });
 });
 
@@ -269,7 +317,10 @@ describe("counting", () => {
     const entries: RoomEntry[] = [{ kind: "other", chars: 34_000 }];
     const plan = planRoom(entries, undefined, roomRule(150_000));
     expect(plan.counted).toBe("estimate");
-    expect(plan.tokens).toBeCloseTo(34_000 / CONTEXT_ROOM.chars_per_token_fallback, 0);
+    expect(plan.tokens).toBeCloseTo(
+      34_000 / CONTEXT_ROOM.chars_per_token_fallback,
+      0,
+    );
   });
 
   test("with a provider count, that count plus only what was added since", () => {
@@ -277,7 +328,10 @@ describe("counting", () => {
     const held = withCount(undefined, 30_000, 61_000);
     const plan = planRoom(entries, held, roomRule(150_000));
     expect(plan.counted).toBe("usage");
-    expect(plan.tokens).toBeCloseTo(61_000 + 10_000 / CONTEXT_ROOM.chars_per_token_fallback, 0);
+    expect(plan.tokens).toBeCloseTo(
+      61_000 + 10_000 / CONTEXT_ROOM.chars_per_token_fallback,
+      0,
+    );
   });
 });
 
@@ -285,11 +339,18 @@ describe("leaving old steps out", () => {
   test("not while the results kept whole are what fills the room: clearing results comes first", () => {
     // FOUND BY THE LIVE CHECK: at a small trigger the newest results kept whole held most of the
     // room, so clearing could not reach the low mark, and every step was left out at once.
-    const entries: RoomEntry[] = [{ kind: "other", chars: 40, fromPerson: true, id: "ask" }];
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+    ];
     for (let step = 0; step < 7; step += 1)
       entries.push(
         { kind: "other", chars: 30, callIds: [`c${step}`] },
-        { kind: "result", callId: `c${step}`, tool: "read_page", text: "x".repeat(5_000) },
+        {
+          kind: "result",
+          callId: `c${step}`,
+          tool: "read_page",
+          text: "x".repeat(5_000),
+        },
       );
     const plan = planRoom(entries, withCount(undefined, 30_000, 12_700), {
       ...roomRule(14_000),
@@ -302,7 +363,11 @@ describe("leaving old steps out", () => {
 
 describe("previews and handles", () => {
   test("a preview keeps the start, the length and the call's handle", () => {
-    const note = previewNote({ callId: "c1", tool: "gmail__GMAIL_FETCH_EMAILS", text: `Subject:   Renewal\n\n${"x".repeat(5_000)}` });
+    const note = previewNote({
+      callId: "c1",
+      tool: "gmail__GMAIL_FETCH_EMAILS",
+      text: `Subject:   Renewal\n\n${"x".repeat(5_000)}`,
+    });
     expect(note).toContain("gmail__GMAIL_FETCH_EMAILS");
     expect(note).toContain("Subject: Renewal");
     expect(note).toContain('call_id "c1"');
@@ -311,16 +376,25 @@ describe("previews and handles", () => {
   });
 
   test("a result kept whole behind a res_ handle keeps that handle's note word for word", () => {
-    const line = '[OpenBot: this answer is 120,000 characters long (2,400 lines), more than one result shows, so it is kept whole under handle "res_0123456789abcdef01234567". Read a part with recall_earlier_results.]';
+    const line =
+      '[OpenBot: this answer is 120,000 characters long (2,400 lines), more than one result shows, so it is kept whole under handle "res_0123456789abcdef01234567". Read a part with recall_earlier_results.]';
     const text = `${"row,".repeat(8_000)}\n${line}`;
-    const note = previewNote({ callId: "c2", tool: "slack__SLACK_SEARCH_MESSAGES", text });
+    const note = previewNote({
+      callId: "c2",
+      tool: "slack__SLACK_SEARCH_MESSAGES",
+      text,
+    });
     expect(note).toContain(line);
     expect(note).not.toContain('call_id "c2"');
   });
 
   test("a JSON result's res_ note in openbot_note is kept too", () => {
-    const line = '[OpenBot: this answer is 90,000 characters long (1 lines), more than one result shows, so it is kept whole under handle "res_abcdefabcdefabcdefabcdef".]';
-    const text = JSON.stringify({ rows: "y".repeat(9_000), openbot_note: line });
+    const line =
+      '[OpenBot: this answer is 90,000 characters long (1 lines), more than one result shows, so it is kept whole under handle "res_abcdefabcdefabcdefabcdef".]';
+    const text = JSON.stringify({
+      rows: "y".repeat(9_000),
+      openbot_note: line,
+    });
     const note = previewNote({ callId: "c3", tool: "hubspot", text });
     expect(note).toContain(line);
   });
@@ -328,10 +402,22 @@ describe("previews and handles", () => {
 
 describe("the turn's level after a refusal", () => {
   test("kept for the same turn, through JSON, and let go of by a new message", () => {
-    const held = withLevel(undefined, "ask-1", { stage: 2, trigger: 40_000, accepted: 30_000 });
+    const held = withLevel(undefined, "ask-1", {
+      stage: 2,
+      trigger: 40_000,
+      accepted: 30_000,
+    });
     const back = readHeldRoom(JSON.parse(JSON.stringify(held)));
-    expect(levelOf(back, "ask-1", 150_000)).toEqual({ stage: 2, trigger: 40_000, accepted: 30_000 });
-    expect(levelOf(back, "ask-2", 150_000)).toEqual({ stage: 0, trigger: 150_000, accepted: 0 });
+    expect(levelOf(back, "ask-1", 150_000)).toEqual({
+      stage: 2,
+      trigger: 40_000,
+      accepted: 30_000,
+    });
+    expect(levelOf(back, "ask-2", 150_000)).toEqual({
+      stage: 0,
+      trigger: 150_000,
+      accepted: 0,
+    });
   });
 
   test("a room that can't be read is a thread with nothing cleared", () => {
@@ -352,29 +438,52 @@ describe("the provider's own room", () => {
       type: "clear_tool_uses_20250919",
       trigger: { type: "input_tokens", value: 150_000 },
       keep: { type: "tool_uses", value: 6 },
-      clear_at_least: { type: "input_tokens", value: CONTEXT_ROOM.clear_at_least_tokens },
+      clear_at_least: {
+        type: "input_tokens",
+        value: CONTEXT_ROOM.clear_at_least_tokens,
+      },
       exclude_tools: ["search_tools"],
     });
-    expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe("clearing");
-    expect(stepsAside(route, { clearingSent: false, compactionOn: false })).toBeUndefined();
+    expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe(
+      "clearing",
+    );
+    expect(
+      stepsAside(route, { clearingSent: false, compactionOn: false }),
+    ).toBeUndefined();
   });
 
   test("where the provider clears results, the room clears none and leaves out only old steps", () => {
     // A task of 2,000 steps: each a call and a 10,000-character result.
-    const entries: RoomEntry[] = [{ kind: "other", chars: 40, fromPerson: true, id: "ask" }];
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+    ];
     for (let step = 0; step < 2_000; step += 1)
       entries.push(
         { kind: "other", chars: 60, callIds: [`c${step}`] },
-        { kind: "result", callId: `c${step}`, tool: "slack__SEARCH", text: "x".repeat(10_000) },
+        {
+          kind: "result",
+          callId: `c${step}`,
+          tool: "slack__SEARCH",
+          text: "x".repeat(10_000),
+        },
       );
     const rule = roomRule(MOST_TRIGGER_TOKENS, CONTEXT_ROOM, "clearing");
     expect(rule.clearResults).toBe(false);
     // The provider read its placeholders (about 100 characters) for all but the newest results: its
     // count of the request before this step, as it reported it, is past the trigger on those alone.
     const before = entries.slice(0, -2);
-    const ownChars = before.reduce((sum, entry) => sum + (entry.kind === "result" ? entry.text.length : entry.chars), 0);
-    const providerSaw = 48_000 + (1_999 * 160 + CONTEXT_ROOM.keep_recent_results * 10_000) / 3.4;
-    const plan = planRoom(entries, withCount(undefined, ownChars, providerSaw), rule);
+    const ownChars = before.reduce(
+      (sum, entry) =>
+        sum + (entry.kind === "result" ? entry.text.length : entry.chars),
+      0,
+    );
+    const providerSaw =
+      48_000 + (1_999 * 160 + CONTEXT_ROOM.keep_recent_results * 10_000) / 3.4;
+    const plan = planRoom(
+      entries,
+      withCount(undefined, ownChars, providerSaw),
+      rule,
+    );
     expect(plan.added).toEqual([]);
     expect(plan.leftOutAdded.length).toBeGreaterThan(1_000);
     expect(plan.tokens).toBeLessThanOrEqual(rule.low + 1);
@@ -382,14 +491,35 @@ describe("the provider's own room", () => {
 
   test("a harder try keeps fewer results, clears any amount and lets go of the boundary", () => {
     expect(harderRule(100_000, 0)).toEqual(roomRule(100_000));
-    expect(harderRule(100_000, 1)).toMatchObject({ keep: 3, clearAtLeast: 0, holdBoundary: false });
+    expect(harderRule(100_000, 1)).toMatchObject({
+      keep: 3,
+      clearAtLeast: 0,
+      holdBoundary: false,
+    });
     expect(harderRule(100_000, 3)).toMatchObject({ keep: 0 });
   });
 
   test("OpenAI routes step aside only where compaction is on; others never", () => {
-    expect(anthropicClearing(routePolicy("openai-api"), 150_000)).toBeUndefined();
-    expect(stepsAside(routePolicy("openai-api"), { clearingSent: false, compactionOn: true })).toBe("compaction");
-    expect(stepsAside(routePolicy("openai-api"), { clearingSent: false, compactionOn: false })).toBeUndefined();
-    expect(stepsAside(routePolicy("gemini-api"), { clearingSent: true, compactionOn: true })).toBeUndefined();
+    expect(
+      anthropicClearing(routePolicy("openai-api"), 150_000),
+    ).toBeUndefined();
+    expect(
+      stepsAside(routePolicy("openai-api"), {
+        clearingSent: false,
+        compactionOn: true,
+      }),
+    ).toBe("compaction");
+    expect(
+      stepsAside(routePolicy("openai-api"), {
+        clearingSent: false,
+        compactionOn: false,
+      }),
+    ).toBeUndefined();
+    expect(
+      stepsAside(routePolicy("gemini-api"), {
+        clearingSent: true,
+        compactionOn: true,
+      }),
+    ).toBeUndefined();
   });
 });

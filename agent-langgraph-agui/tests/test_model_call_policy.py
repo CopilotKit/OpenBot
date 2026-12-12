@@ -19,19 +19,20 @@ import pytest
 SHARED = Path(__file__).resolve().parents[2] / "shared"
 
 sys.path.insert(0, str(SHARED))
-from model_call_policy import (  # noqa: E402
+from model_call_policy import (
     CONTEXT_ROOM,
     MODEL_CALL_ROUTES,
     family_of,
     marks_apply,
     min_cacheable_tokens,
+    model_family,
     price_cliff,
     route_for,
 )
 
-CASES = json.loads((SHARED / "fixtures" / "model-call-routes.json").read_text(encoding="utf-8"))[
-    "cases"
-]
+CASES = json.loads(
+    (SHARED / "fixtures" / "model-call-routes.json").read_text(encoding="utf-8")
+)["cases"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
@@ -44,12 +45,21 @@ def test_the_route_a_real_call_takes(case):
     )
     assert route["id"] == case["route"]
     if "min_cacheable_tokens" in case:
-        assert min_cacheable_tokens(route, case.get("model")) == case["min_cacheable_tokens"]
+        assert (
+            min_cacheable_tokens(route, case.get("model"))
+            == case["min_cacheable_tokens"]
+        )
     if "price_cliff_tokens" in case:
         cliff = price_cliff(route, case.get("model"))
-        assert cliff is not None and cliff["above_input_tokens"] == case["price_cliff_tokens"]
+        assert (
+            cliff is not None
+            and cliff["above_input_tokens"] == case["price_cliff_tokens"]
+        )
     if "marks_apply" in case:
         assert marks_apply(route, case.get("model")) is case["marks_apply"]
+    if "family_cache" in case:
+        family = model_family(route, case.get("model"))
+        assert family is not None and family["cache"] == case["family_cache"]
 
 
 def test_a_route_that_extends_another_keeps_what_it_does_not_say():
@@ -57,7 +67,11 @@ def test_a_route_that_extends_another_keeps_what_it_does_not_say():
     api = MODEL_CALL_ROUTES["openai-api"]
     assert plan["wire"] == "openai.responses"
     assert plan["reasoning"] == api["reasoning"]
-    assert plan["cache"]["session_headers"] == ["session-id", "thread-id", "x-client-request-id"]
+    assert plan["cache"]["session_headers"] == [
+        "session-id",
+        "thread-id",
+        "x-client-request-id",
+    ]
     assert plan["tools"]["defer_field"] is None
     assert plan["speed_tier"] is None
 
@@ -69,6 +83,12 @@ def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
     assert bedrock["wire"] == "bedrock.invoke_anthropic"
     assert bedrock["cache"]["marks"]["automatic_top_level"] is False
     assert bedrock["betas_in"] == "body.anthropic_beta"
+    assert (
+        bedrock["betas_accepted"]["advanced-tool-use-2025-11-20"]
+        == "tool-search-tool-2025-10-19"
+    )
+    assert "interleaved-thinking-2025-05-14" not in bedrock["betas_accepted"]
+    assert "betas_accepted" not in anthropic
 
 
 def test_the_family_behind_an_address():
@@ -90,9 +110,12 @@ def _load_with(tmp_path, change):
     shutil.copy(SHARED / "model_call_policy.py", tmp_path / "model_call_policy.py")
     policy = json.loads((SHARED / "model-call-policy.json").read_text(encoding="utf-8"))
     change(policy)
-    (tmp_path / "model-call-policy.json").write_text(json.dumps(policy), encoding="utf-8")
+    (tmp_path / "model-call-policy.json").write_text(
+        json.dumps(policy), encoding="utf-8"
+    )
     return subprocess.run(
         [sys.executable, "-c", "import model_call_policy"],
+        check=False,
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -114,7 +137,10 @@ def test_the_file_as_it_is_loads(tmp_path):
             lambda p: p["routes"]["claude-plan"].update({"extends": "anthropic"}),
             "routes.claude-plan.extends names no route",
         ),
-        (lambda p: p["routes"]["xai-api"].update({"wire": "grpc"}), "routes.xai-api.wire must be one of"),
+        (
+            lambda p: p["routes"]["xai-api"].update({"wire": "grpc"}),
+            "routes.xai-api.wire must be one of",
+        ),
         (
             lambda p: p["routes"]["anthropic-api"]["cache"].update({"marks": None}),
             "routes.anthropic-api.cache.marks must say where the marks go",
@@ -124,9 +150,17 @@ def test_the_file_as_it_is_loads(tmp_path):
             "routes.openai-api.hosts[0] is not a regular expression",
         ),
     ],
-    ids=["unknown route", "broken extends", "unknown wire", "marks nowhere", "bad host pattern"],
+    ids=[
+        "unknown route",
+        "broken extends",
+        "unknown wire",
+        "marks nowhere",
+        "bad host pattern",
+    ],
 )
-def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(tmp_path, change, said):
+def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
+    tmp_path, change, said
+):
     result = _load_with(tmp_path, change)
     assert result.returncode != 0
     assert said in result.stderr

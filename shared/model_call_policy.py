@@ -95,7 +95,9 @@ def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     for key, value in over.items():
         below = out.get(key)
         out[key] = (
-            _merged(below, value) if isinstance(value, dict) and isinstance(below, dict) else value
+            _merged(below, value)
+            if isinstance(value, dict) and isinstance(below, dict)
+            else value
         )
     return out
 
@@ -109,7 +111,9 @@ def _at(row: dict[str, Any], path: str) -> Any:
     return value
 
 
-def _require_one_of(row: dict[str, Any], path: str, where: str, allowed: tuple[str, ...]) -> None:
+def _require_one_of(
+    row: dict[str, Any], path: str, where: str, allowed: tuple[str, ...]
+) -> None:
     value = _at(row, path)
     if not isinstance(value, str) or value not in allowed:
         raise _fail(f"{where}.{path} must be one of {', '.join(allowed)}.")
@@ -134,7 +138,9 @@ def _require_per_model(row: dict[str, Any], path: str, where: str) -> None:
         _require_pattern(rule.get("model"), f"{where}.{path}[{index}].model")
 
 
-def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]]:
+def _load() -> tuple[
+    dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]
+]:
     path = Path(__file__).resolve().with_name("model-call-policy.json")
     if not path.is_file():
         raise FileNotFoundError(
@@ -163,9 +169,13 @@ def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]
         if parent is None:
             return row
         if not isinstance(parent, str) or parent not in raw_routes:
-            raise _fail(f"routes.{route_id}.extends names no route: {json.dumps(parent)}.")
+            raise _fail(
+                f"routes.{route_id}.extends names no route: {json.dumps(parent)}."
+            )
         if parent in seen:
-            raise _fail(f"routes.{route_id}.extends goes round: {' -> '.join((*seen, parent))}.")
+            raise _fail(
+                f"routes.{route_id}.extends goes round: {' -> '.join((*seen, parent))}."
+            )
         own = {key: value for key, value in row.items() if key != "extends"}
         return _merged(resolve(parent, (*seen, parent)), own)
 
@@ -181,13 +191,26 @@ def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]
         _require_one_of(row, "reasoning.carry", where, REASONING_CARRIES)
         _require_one_of(row, "tools.on_demand", where, ON_DEMAND_TOOLS)
         cache = row.get("cache")
-        if isinstance(cache, dict) and cache.get("mode") == "explicit_marks":
-            if not isinstance(cache.get("marks"), dict):
-                raise _fail(
-                    f"{where}.cache.marks must say where the marks go: the mode is explicit_marks."
-                )
+        if (
+            isinstance(cache, dict)
+            and cache.get("mode") == "explicit_marks"
+            and not isinstance(cache.get("marks"), dict)
+        ):
+            raise _fail(
+                f"{where}.cache.marks must say where the marks go: the mode is explicit_marks."
+            )
+        betas = row.get("betas_accepted", _MISSING)
+        if betas is not _MISSING and (
+            not isinstance(betas, dict)
+            or not all(isinstance(taken, str) and taken for taken in betas.values())
+        ):
+            raise _fail(
+                f"{where}.betas_accepted must map each beta to the beta the route takes."
+            )
         _require_per_model(row, "cache.min_cacheable_tokens", where)
         _require_per_model(row, "price_cliffs", where)
+        if "model_families" in row:
+            _require_per_model(row, "model_families", where)
         hosts = row.get("hosts")
         if not isinstance(hosts, list):
             raise _fail(f"{where}.hosts must be a list.")
@@ -220,7 +243,11 @@ def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]
         "chars_per_token_fallback",
     ):
         value = room.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not value > 0
+        ):
             raise _fail(f"context_room.{key} must be a number above zero.")
     low_share = room.get("low_share")
     if (
@@ -284,13 +311,22 @@ def route_for(
         at_host = [
             route_id
             for route_id in ROUTE_IDS
-            if any(re.search(pattern, host) for pattern in MODEL_CALL_ROUTES[route_id]["hosts"])
+            if any(
+                re.search(pattern, host)
+                for pattern in MODEL_CALL_ROUTES[route_id]["hosts"]
+            )
         ]
         for_family = next(
             (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") == family), None
         )
-        for_any = next((r for r in at_host if MODEL_CALL_ROUTES[r].get("family") is None), None)
-        chosen = (for_family if family else None) or for_any or (at_host[0] if at_host else None)
+        for_any = next(
+            (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") is None), None
+        )
+        chosen = (
+            (for_family if family else None)
+            or for_any
+            or (at_host[0] if at_host else None)
+        )
         if chosen:
             return MODEL_CALL_ROUTES[chosen]
     elif not (base_url or "").strip():
@@ -321,6 +357,12 @@ def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
 def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
     """The input size past which this model on this route is billed higher for the whole request."""
     return _first_for(route["price_cliffs"], model)
+
+
+def model_family(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
+    """How this model's family is called on a route that serves many vendors, if the route says."""
+    families = route.get("model_families")
+    return _first_for(families, model) if families else None
 
 
 def marks_apply(route: dict[str, Any], model: str | None) -> bool:
