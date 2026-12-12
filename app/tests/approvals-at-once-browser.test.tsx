@@ -639,7 +639,9 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
         console.log(`[${engine}] Allow shown as waiting: ${ms.toFixed(1)} ms`);
         expect(ms).toBeLessThan(AT_ONCE_MS);
         // Never shown as allowed before the server says so: the row is still there, waiting.
-        await expectSettled(async () => await page.getByText(ORDER).count()).toBeGreaterThan(0);
+        await expectSettled(
+          async () => await page.getByText(ORDER).count(),
+        ).toBeGreaterThan(0);
         await shoot(page, "allow-pending", engine, theme);
         // The server decides; every read after it is held, and the row goes all the same.
         server.reads = deferred();
@@ -662,7 +664,9 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
         ).toBeLessThan(AT_ONCE_MS);
         server.writes.release();
         await shows(page, { button: "Allow", disabled: false });
-        await expectSettled(async () => await page.getByText(ORDER).count()).toBeGreaterThan(0);
+        await expectSettled(
+          async () => await page.getByText(ORDER).count(),
+        ).toBeGreaterThan(0);
         expect(await alerts(page)).toContain(REFUSED);
         await shoot(page, "allow-refused", engine, theme);
       }, 30_000);

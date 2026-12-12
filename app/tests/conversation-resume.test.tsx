@@ -644,7 +644,9 @@ describe.skipIf(!asked)("going back to a conversation", () => {
                   : 0,
             ),
           );
-          await expectSettled(async () => await page.getByText(lastAnswer()).count()).toBe(1);
+          await expectSettled(
+            async () => await page.getByText(lastAnswer()).count(),
+          ).toBe(1);
 
           // A reload has nothing kept: the thread is replayed whole, as on any first opening.
           const before = joins[DESIGN_THREAD]?.length ?? 0;

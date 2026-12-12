@@ -397,18 +397,24 @@ for (const engine of engines) {
         },
       ]);
 
-      await expectSettled(async () => (await bookings.locator("[data-slot='source-note']").textContent())
+      await expectSettled(async () =>
+        (await bookings.locator("[data-slot='source-note']").textContent())
           ?.replace(/\s+/g, " ")
-          .trim()).toBe(
+          .trim(),
+      ).toBe(
         "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
       );
 
       // Each filter says what it is set to, and picking another sends the Bot the new filters.
       const segment = bookings.getByRole("combobox", { name: "Segment" });
-      await expectSettled(async () => (await segment.textContent())?.trim()).toBe("SegmentAll");
+      await expectSettled(async () =>
+        (await segment.textContent())?.trim(),
+      ).toBe("SegmentAll");
       await segment.click();
       await page.getByRole("option", { name: "Enterprise" }).click();
-      await expectSettled(async () => (await segment.textContent())?.trim()).toBe("SegmentEnterprise");
+      await expectSettled(async () =>
+        (await segment.textContent())?.trim(),
+      ).toBe("SegmentEnterprise");
       const event = await waitUntil(
         () =>
           sent

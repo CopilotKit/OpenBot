@@ -553,11 +553,14 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
         });
         await heading.waitFor({ timeout: 15_000 });
         await expectNoRouterError(page, false);
-        await expectSettled(async () => await page
-            .getByText(
-              "OpenBot couldn't download part of this page. Reload to try again.",
-            )
-            .isVisible()).toBe(true);
+        await expectSettled(
+          async () =>
+            await page
+              .getByText(
+                "OpenBot couldn't download part of this page. Reload to try again.",
+              )
+              .isVisible(),
+        ).toBe(true);
         // The details for a bug report: what failed, where, and on which build.
         const details =
           (await page.getByLabel("Error details").textContent()) ?? "";
@@ -580,9 +583,12 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
           "error_boundary",
         ]);
         // In the pane, beside the sidebar, which stays.
-        await expectSettled(async () => await page
-            .getByRole("navigation", { name: "Conversations" })
-            .isVisible()).toBe(true);
+        await expectSettled(
+          async () =>
+            await page
+              .getByRole("navigation", { name: "Conversations" })
+              .isVisible(),
+        ).toBe(true);
         if (shots) {
           await style(page);
           mkdirSync(shots, { recursive: true });

@@ -370,13 +370,16 @@ describe.skipIf(!asked)("a Bot's page", () => {
           page,
           `bot-not-synced-opened-${engine}-${look.theme}-${look.width}`,
         );
-        await expectSettled(async () => {
+        await expectSettled(async () => ({
           errorScreen: await page.getByText(ERROR_SCREEN).count(),
           thrown: thrown.filter((said) =>
             said.includes("not found after runtime sync"),
           ),
-        }).toEqual({ errorScreen: 0, thrown: [] });
-        await expectSettled(async () => await page.getByRole("heading", { name: MADE.name }).count()).toBe(1);
+        })).toEqual({ errorScreen: 0, thrown: [] });
+        await expectSettled(
+          async () =>
+            await page.getByRole("heading", { name: MADE.name }).count(),
+        ).toBe(1);
 
         // And it answers: the run goes to the Bot that was made.
         await box.click();
@@ -417,7 +420,9 @@ describe.skipIf(!asked)("a Bot's page", () => {
           `bot-not-synced-unavailable-${engine}-${look.theme}-${look.width}`,
         );
         await expectSettled(async () => await said.count()).toBe(1);
-        await expectSettled(async () => await page.getByText(ERROR_SCREEN).count()).toBe(0);
+        await expectSettled(
+          async () => await page.getByText(ERROR_SCREEN).count(),
+        ).toBe(0);
         await page.getByRole("button", { name: "Open Bots" }).click();
         await page.getByText("Somewhere else in OpenBot").waitFor();
         expect(new URL(page.url()).pathname).toBe("/bots");

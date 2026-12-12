@@ -241,9 +241,14 @@ describe.skipIf(!asked)("Send while dictating", () => {
         await send.click();
         await until(() => sentList(page), [sent]);
         await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        await expectSettled(async () => await page.getByRole("button", { name: "Stop dictation" }).count()).toBe(0);
+        await expectSettled(
+          async () =>
+            await page.getByRole("button", { name: "Stop dictation" }).count(),
+        ).toBe(0);
         await expectSettled(async () => await box.textContent()).toBe("");
-        await expectSettled(async () => await page.getByRole("alert").count()).toBe(0);
+        await expectSettled(
+          async () => await page.getByRole("alert").count(),
+        ).toBe(0);
         if (source === "desktop") {
           const commands = await page.evaluate(() =>
             (
@@ -263,7 +268,9 @@ describe.skipIf(!asked)("Send while dictating", () => {
       await until(() => box.textContent(), "I am opening the expenses page");
       await box.press("Enter");
       await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-      await expectSettled(async () => await box.textContent()).toBe("I am opening the expenses page");
+      await expectSettled(async () => await box.textContent()).toBe(
+        "I am opening the expenses page",
+      );
       expect(await sentList(page)).toEqual([]);
       await shot(page, engine, "web", "enter-stopped");
       await box.press("Enter");
@@ -296,10 +303,16 @@ describe.skipIf(!asked)("Send while dictating", () => {
         expect(transcriptions).toHaveLength(1);
         expect(transcriptions[0] ?? 0).toBeGreaterThan(0);
         await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        await expectSettled(async () => await page
-            .getByRole("button", { name: "Transcribe and send" })
-            .count()).toBe(0);
-        await expectSettled(async () => await page.getByRole("textbox", { name: "Message" }).textContent()).toBe("");
+        await expectSettled(
+          async () =>
+            await page
+              .getByRole("button", { name: "Transcribe and send" })
+              .count(),
+        ).toBe(0);
+        await expectSettled(
+          async () =>
+            await page.getByRole("textbox", { name: "Message" }).textContent(),
+        ).toBe("");
         await shot(page, engine, "recording", "sent");
       },
       60_000,
