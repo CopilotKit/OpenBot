@@ -14,6 +14,14 @@ import type {
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
+import { ME_PATH, meBody } from "./accounts-api";
+import {
+  APPS_SETTING_PATH,
+  DEPLOYMENT_PATH,
+  deploymentBody,
+} from "./admin-settings-api";
+import { appAccess } from "./app-access-fixture";
 import {
   bundle,
   ORIGIN,
@@ -25,6 +33,8 @@ import {
   THEMES,
   type Theme,
 } from "./artifacts-screens.harness";
+import { botAppBody, botAppPath } from "./bot-grants-api";
+import { BOTS_PATH } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   COLUMNS,
@@ -35,7 +45,6 @@ import {
 } from "./cards-fit-the-chat.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 // A card in each column, light and dark, in a real browser: 5x its slowest on a loaded runner.
 setDefaultTimeout(60_000);
@@ -171,7 +180,38 @@ const BRIEF: MorningBrief = {
 /** A tall picture, for the cards that show one. */
 const POSTER = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1792" viewBox="0 0 1024 1792"><rect width="1024" height="1792" fill="#0f766e"/><circle cx="512" cy="600" r="260" fill="#fde68a"/></svg>`;
 
-/** The API's answer to one request, as the server's routes give it. */
+/** The Bot the app-access card asks about, as `getBot` answers it. */
+const SALES_BOT = {
+  id: "sales",
+  name: "Sales",
+  title: "Sales",
+  roleDescription: "Renewals and the calendar around them.",
+  avatarSeed: null,
+  visibility: "private",
+  hidden: false,
+  pinned: false,
+  systemOwned: false,
+  packageBotId: null,
+  endpoint: null,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  canManage: true,
+  mine: true,
+  ownerless: false,
+  withheld: false,
+  assignedToMe: false,
+  builtIn: false,
+  runsOnOpenBotModel: false,
+  keyFromOpenBot: false,
+  isolationActive: false,
+  isolationOffReason: null,
+};
+
+/**
+ * The API's answer to one request, as the server's routes give it, or undefined where this test's
+ * server has no answer (and the test fails, naming it).
+ */
 function answer(path: string, method: string): unknown {
   if (method === "GET" && path === `${PEOPLE}/morning-briefs/brief_1`)
     return BRIEF;
@@ -179,6 +219,32 @@ function answer(path: string, method: string): unknown {
   if (method === "POST" && path.endsWith("/components/showActivityReport/call"))
     return { allowed: true, data: REFUSALS };
   if (method === "POST" && path.endsWith("/bots/read")) return { bots: [] };
+  // The app-access card: Google Calendar, which this member hasn't connected, on their own Bot.
+  if (method === "GET" && path === botAppPath("sales", "googlecalendar"))
+    return botAppBody(
+      appAccess({
+        key: "googlecalendar",
+        displayName: "Google Calendar",
+        state: "not_connected",
+        accountHolder: "you",
+        needsConnect: true,
+      }),
+    );
+  if (method === "GET" && path === `${BOTS_PATH}/sales`)
+    return { bot: SALES_BOT };
+  if (method === "GET" && path === DEPLOYMENT_PATH)
+    return deploymentBody({ edition: "team" });
+  if (method === "GET" && path === ME_PATH)
+    return meBody({
+      user: {
+        id: "dana",
+        name: "Dana Whitfield",
+        email: "dana.whitfield@northwind.example",
+        role: "member",
+      },
+    });
+  if (method === "GET" && path === APPS_SETTING_PATH)
+    return { lockedDown: false };
   return undefined;
 }
 
@@ -186,6 +252,14 @@ let browser: Browser | undefined;
 let script: string;
 /** What each page reported as a page error. */
 const pageErrors = new WeakMap<Page, string[]>();
+/**
+ * The requests each page made that this test's server had no answer for. A card is measured as a
+ * person sees it, from the server's answers, so every one fails the test, by name (as Mock Service
+ * Worker's `onUnhandledRequest: "error"` does). FOUND IN CI: the app-access card's reads went
+ * unanswered, the card was measured while they were retried, and a second later it fell back to the
+ * Connect card under the test's hands (issues #3740, #3742, #3745).
+ */
+const unansweredReads = new WeakMap<Page, string[]>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -215,6 +289,8 @@ async function open(
   });
   const errors: string[] = [];
   pageErrors.set(page, errors);
+  const unanswered: string[] = [];
+  unansweredReads.set(page, unanswered);
   page.on("pageerror", (error) => {
     errors.push(error.message);
     console.error(error);
@@ -235,10 +311,13 @@ async function open(
         body: route.request().method() === "HEAD" ? "" : POSTER,
       });
     if (at.startsWith("/api/")) {
-      const served = answer(at, route.request().method());
-      return served === undefined
-        ? route.fulfill({ status: 404, json: { detail: "Not found." } })
-        : route.fulfill({ json: served });
+      const method = route.request().method();
+      const served = answer(at, method);
+      if (served !== undefined) return route.fulfill({ json: served });
+      // Not a request the real server leaves unanswered: the card would be measured in the state
+      // it falls back to on a failure, not the one a person sees.
+      unanswered.push(`${method} ${at}`);
+      return route.fulfill({ status: 404, json: { detail: "Not found." } });
     }
     return route.fulfill({
       contentType: "text/html",
@@ -416,6 +495,10 @@ describe.concurrent.skipIf(!asked)(
           for (const theme of themes) {
             const page = await open(card, column, theme);
             try {
+              expect({
+                card,
+                unanswered: unansweredReads.get(page) ?? [],
+              }).toEqual({ card, unanswered: [] });
               const folded = await measure(page);
               await shoot(
                 page,
