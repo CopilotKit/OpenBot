@@ -226,7 +226,14 @@ describe.skipIf(!asked)("the settings read cards", () => {
               });
               // The guide's cards on their own, the by-hand line beside the robot line it matches.
               // And a Bots search's card, the Bots then the conversations, for the narrow column.
-              for (const part of ["guide-done", "guide-by-hand", "bots-search"])
+              // And the OpenBot version cards, newer and with a security problem.
+              for (const part of [
+                "guide-done",
+                "guide-by-hand",
+                "bots-search",
+                "update-newer",
+                "update-security",
+              ])
                 await page.locator(`[data-part="${part}"]`).screenshot({
                   path: join(
                     shots,
@@ -240,7 +247,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(14);
+            expect(Object.keys(cards)).toHaveLength(18);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -358,6 +365,50 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Let members set personal rules": "On",
               "Paying and buying": "Members do it themselves",
             });
+
+            // Whether a newer OpenBot is out, as Admin's notice says it: the release this one runs,
+            // the newest, the steps and the notes, opening Admin.
+            const updateSteps =
+              "https://github.com/CopilotKit/OpenBot/blob/main/docs/deployment.md#updating-openbot";
+            for (const part of ["update-newer", "update-security"]) {
+              expect(cards[part]).toMatchObject({
+                state: "done",
+                rows: {
+                  "This OpenBot runs": "1.2.10",
+                  "Newest release": "1.2.18",
+                },
+              });
+              expect(cards[part]?.links.map((link) => link.href)).toEqual([
+                updateSteps,
+                "https://open.bot/changelog",
+                "/admin",
+              ]);
+            }
+            // A security problem is said in the warning tone; a newer release alone isn't.
+            const warning = (part: string) =>
+              page
+                .locator(
+                  `[data-part="${part}"] [data-openbot-update="security"][data-variant="warning"]`,
+                )
+                .count();
+            expect(await warning("update-security")).toBe(1);
+            expect(await warning("update-newer")).toBe(0);
+            // Current: the two releases, and nothing to do.
+            expect(cards["update-current"]).toMatchObject({
+              state: "done",
+              rows: {
+                "This OpenBot runs": "1.2.18",
+                "Newest release": "1.2.18",
+              },
+              links: [{ text: "Open Admin", href: "/admin" }],
+            });
+            // Where it doesn't look, the server's sentence, and nothing else.
+            expect(cards["update-refused"]).toMatchObject({
+              state: "refused",
+              sections: [],
+              links: [],
+            });
+            expect(cards["update-refused"]?.text).toContain("OpenBot Cloud");
 
             const refused = cards["organization-refused"];
             expect(refused).toMatchObject({
@@ -525,6 +576,10 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Open Settings",
               "Open Bots",
               "Open Bots",
+              "Open Admin",
+              // The three answered OpenBot version cards.
+              "Open Admin",
+              "Open Admin",
               "Open Admin",
               "Open Scout's Apps",
               "Open Scout's Approvals",
