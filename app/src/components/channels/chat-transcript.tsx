@@ -1194,15 +1194,37 @@ const UNDER_BUTTON_FADE = {
     "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
 } as CSSProperties;
 
+/*
+ * AT THE END, AND FOLLOWING IT, THE BROWSER'S OWN SCROLL ANCHORING IS OFF. Anchoring keeps the row at
+ * the top of the view where it is when what is above it moves, which is right for a reader holding a
+ * place and wrong for one at the newest message. WebKit has anchoring now (Safari 27, and the WebKit
+ * Playwright drives), and on the real product it moved a long conversation that had just opened at
+ * its end 2 to 6 px back up in half the openings, a frame at a time, with no row changing size (the
+ * newest rows were still rising 6 px into place, `history-arrive`) and so nothing to send the scroller
+ * back to the end. With anchoring off there, every opening stayed at the end. Following the end is the
+ * scroller's job, so the browser stays out of it there; anywhere else anchoring stays on and helps
+ * hold the reader's place.
+ */
+const AT_THE_END: CSSProperties = { overflowAnchor: "none" };
+
 function TranscriptViewport({
   style,
   ...props
-}: ComponentProps<typeof MessageScrollerViewport>) {
+}: ComponentProps<typeof MessageScrollerViewport> & {
+  "data-following"?: boolean;
+}) {
   const more = useMessageScrollerScrollable().end;
+  const atTheEnd = props["data-following"] === true && !more;
   return (
     <MessageScrollerViewport
       {...props}
-      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+      style={
+        more
+          ? { ...style, ...UNDER_BUTTON_FADE }
+          : atTheEnd
+            ? { ...style, ...AT_THE_END }
+            : style
+      }
     />
   );
 }
