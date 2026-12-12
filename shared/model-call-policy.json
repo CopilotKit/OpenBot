@@ -231,8 +231,8 @@
           "max": 4,
           "field": "cache_control",
           "places": ["tools", "system", "previous_step", "moving_end"],
-          "automatic_top_level": false,
-          "automatic_top_level_verified": false,
+          "automatic_top_level": true,
+          "automatic_top_level_verified": true,
           "lookback_blocks": 20
         },
         "instructions_placement": "system",
@@ -269,7 +269,7 @@
         "thinking-display-updates-2026-08-18": "thinking-display-updates-2026-08-18",
         "tool-search-tool-2025-10-19": "tool-search-tool-2025-10-19"
       },
-      "betas_accepted_verified": false,
+      "betas_accepted_verified": true,
       "always_send_max_tokens": true,
       "context": {
         "native_clearing": {
@@ -284,9 +284,10 @@
       },
       "sources": [
         "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: Claude caches only with explicit marks, 4 checkpoints, 5-minute or 1-hour life, minimum 4,096 on Opus 4.7 (read 2026-12-11)",
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching: a top-level cache_control is a 400 on bedrock-runtime; AWS says it is supported: unresolved, so off until a live probe (read 2026-12-11)",
-        "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11)",
-        "betas_accepted: github.com/BerriAI/litellm litellm/anthropic_beta_headers_config.json, key 'bedrock' (InvokeModel): only mapped non-null betas are forwarded, advanced-tool-use renamed to tool-search-tool; Claude Code's other betas (claude-code-*, interleaved-thinking, token-efficient-tools, output-128k, web-search, files-api, ...) are refused by Bedrock as an invalid beta flag (docs.litellm.ai/blog/claude-code-beta-headers-incident) (read 2026-12-11). Unlisted betas are dropped; not yet probed live",
+        "automatic_top_level: platform.claude.com/docs/en/build-with-claude/prompt-caching says a top-level cache_control is a 400 on bedrock-runtime and AWS says it is supported (read 2026-12-11). Live probe 12 Dec 2026, InvokeModel, global.anthropic.claude-sonnet-5-5, us-east-1: taken (200), 12,815 tokens written, then the same 12,815 read on the next call. So on, as on the Anthropic API",
+        "platform.claude.com/docs/en/api/beta-headers: InvokeModel reads betas from the body's anthropic_beta (read 2026-12-11). Live 12 Dec 2026: context_management with the context-management beta in the anthropic-beta header is a 400 'context_management: Extra inputs are not permitted'; the same beta in the body is a 200",
+        "betas_accepted: github.com/BerriAI/litellm litellm/anthropic_beta_headers_config.json, key 'bedrock' (InvokeModel): only mapped non-null betas are forwarded, advanced-tool-use renamed to tool-search-tool; Claude Code's other betas were refused by Bedrock as an invalid beta flag (docs.litellm.ai/blog/claude-code-beta-headers-incident) (read 2026-12-11). Live 12 Dec 2026 (Sonnet and Opus 5.5, us-east-1): every value in the map taken (200); claude-code-20250219 and interleaved-thinking-2025-05-14, outside the map, also taken now. The map stays an allowlist: an unlisted beta is dropped, never sent on a guess",
+        "Thinking on InvokeModel, live 12 Dec 2026 (Sonnet, Opus, Haiku 5.5): adaptive by default, skipped on steps the model finds simple; thinking text omitted by default (empty text, signature only); carried every step with the cache marks moving each step and no binding refusal; 'disabled' refused (Sonnet: send between_tools; Opus: use adaptive with output_config.effort); max_tokens required ('max_tokens: Field required')",
         "Tool search works on InvokeModel, not Converse (platform.claude.com tool-search-tool, read 2026-12-11); on-demand compaction on bedrock-runtime unclear, so off"
       ]
     },

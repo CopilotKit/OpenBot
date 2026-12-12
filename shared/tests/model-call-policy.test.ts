@@ -90,7 +90,10 @@ describe("what every route says, once its extends are merged", () => {
     expect(bedrock.reasoning).toEqual(anthropic.reasoning);
     expect(bedrock.tools).toEqual(anthropic.tools);
     expect(bedrock.wire).toBe("bedrock.invoke_anthropic");
-    expect(bedrock.cache.marks?.automatic_top_level).toBe(false);
+    // Live on 12 Dec 2026: Bedrock takes a request-wide mark and caches from it, as Anthropic does.
+    expect(bedrock.cache.marks?.automatic_top_level).toBe(true);
+    expect(bedrock.cache.marks?.automatic_top_level_verified).toBe(true);
+    expect(bedrock.betas_accepted_verified).toBe(true);
     expect(bedrock.betas_in).toBe("body.anthropic_beta");
     expect(bedrock.always_send_max_tokens).toBe(true);
     // Bedrock takes tool search under its own name, and only the betas it lists.
