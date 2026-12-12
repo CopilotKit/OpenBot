@@ -15,7 +15,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import httpx
-from ag_ui.core import Context, EventType, RunAgentInput, RunErrorEvent, Tool
+from ag_ui.core import (
+    Context,
+    EventType,
+    ReasoningEncryptedValueEvent,
+    RunAgentInput,
+    RunErrorEvent,
+    Tool,
+)
 from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
@@ -27,6 +34,7 @@ from langgraph.graph import END
 from .model_retries import sort_model_failure
 from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
+from . import reasoning as carried_reasoning
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
 
@@ -57,6 +65,10 @@ class RunTools:
     # Whether this run asked its Claude model for progress updates, and what it said in them
     # (progress_updates.py).
     progress: ProgressLines = field(default_factory=ProgressLines, compare=False, repr=False)
+    # Each step's reasoning, carried on its message from one run to the next (reasoning.py).
+    reasoning: carried_reasoning.ReasoningCarry = field(
+        default_factory=carried_reasoning.ReasoningCarry, compare=False, repr=False
+    )
 
 
 # The reasoning efforts the server sends, in its own spelling. Anything else is not an effort.
@@ -426,6 +438,7 @@ class ToolAwareAgent(WholeThreadAgent):
             send_once=props.get("openbotSendOnce") is True,
             unattended=props.get("openbotUnattended") is True,
             signatures=from_thread(input.messages or []),
+            reasoning=carried_reasoning.ReasoningCarry(thread=carried_reasoning.from_thread(input.messages or [])),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
         # also isolates graph tasks across concurrent requests and resets on
@@ -451,6 +464,11 @@ class ToolAwareAgent(WholeThreadAgent):
                     if event.type == EventType.MESSAGES_SNAPSHOT:
                         event = with_sealed_calls(event, context.signatures)
                         event = context.progress.in_snapshot(event)
+                        event = carried_reasoning.in_snapshot(event, context.reasoning)
+                    if event.type == EventType.REASONING_ENCRYPTED_VALUE and not (
+                        carried_reasoning.own_value(event, context.reasoning)
+                    ):
+                        continue
                     if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
                         ended = True
                     yield event
@@ -547,6 +565,27 @@ class ToolAwareAgent(WholeThreadAgent):
         for sealed in sealed_events(message, self._resolve_public_tool_call_id):
             current_tools().signatures[sealed.entity_id] = sealed.encrypted_value
             dispatched = self._dispatch_event(sealed)
+            if dispatched is not None:
+                yield dispatched
+        # And the step's reasoning, on its message, now that the message exists: only on one the
+        # caller holds, with words (a progress update's included) or a call (reasoning.py).
+        carry = current_tools().reasoning
+        value = carried_reasoning.value_of(message, carry)
+        message_id = getattr(message, "id", None)
+        holds = bool(getattr(message, "tool_calls", None)) or bool(
+            carried_reasoning.said_of(message).strip()
+        ) or message_id in current_tools().progress.lines
+        if value and isinstance(message_id, str) and holds:
+            public = self._resolve_public_message_id(message_id)
+            carry.issued[public] = value
+            dispatched = self._dispatch_event(
+                ReasoningEncryptedValueEvent(
+                    type=EventType.REASONING_ENCRYPTED_VALUE,
+                    subtype="message",
+                    entity_id=public,
+                    encrypted_value=value,
+                )
+            )
             if dispatched is not None:
                 yield dispatched
 
