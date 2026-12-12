@@ -408,6 +408,78 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     );
   });
 
+  /*
+   * FOUND ON CANDIDATE 2 (DB56): the Samsung helper's answer (Boaz only), cleared as a last resort,
+   * was read back, then 27K and three 11-20K tokens of transcripts came in. The read-back was cleared
+   * as an ordinary result, a second read-back was refused by the turn's limit, and the Bot, with only
+   * notes left, drafted two replies quoting a speaker "Tong" who doesn't exist.
+   */
+  test("a helper's answer read back keeps its answer's place: transcripts are cleared first", () => {
+    const answer = JSON.stringify({
+      answer: `Samsung: only Boaz spoke. ${"Boaz said the renewal waits on legal. ".repeat(60)}`,
+      threadId: "helper-thread-1",
+      steps: 7,
+    });
+    const step = (id: string, tool: string, text: string): RoomEntry[] => [
+      { kind: "other", chars: 60, callIds: [id] },
+      { kind: "result", callId: id, tool, text },
+    ];
+    const transcript = (id: string, tokens: number) =>
+      step(
+        id,
+        "fireflies__get_transcript",
+        `${id}: ${"Speaker A: the quarter's notes. ".repeat(Math.round((tokens * 3.4) / 32))}`,
+      );
+    const readBack = `Result of run_subagent (call_id "helper-1"):\n${answer}`;
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
+      ...step("helper-1", "run_subagent", answer),
+      ...step("recall-1", "recall_earlier_results", readBack),
+      ...transcript("t-27k", 27_000),
+      ...transcript("t-15k", 15_000),
+      ...transcript("t-20k", 20_000),
+      ...transcript("t-11k", 11_000),
+    ];
+    // The helper's answer was cleared before, as a last resort, and read back since.
+    const held: HeldRoom = {
+      v: 1,
+      cleared: [
+        {
+          callId: "helper-1",
+          note: previewNote({
+            callId: "helper-1",
+            tool: "run_subagent",
+            text: answer,
+          }),
+        },
+      ],
+    };
+    const plan = planRoom(entries, held, roomRule(70_000));
+    const cleared = plan.added.map((each) => each.callId);
+    // The transcripts make the room; the read-back stays whole in the drafting request.
+    expect(cleared).toContain("t-27k");
+    expect(cleared).not.toContain("recall-1");
+    expect(plan.notes.has("recall-1")).toBe(false);
+    expect(plan.tokens).toBeLessThanOrEqual(roomRule(70_000).low + 1);
+
+    // With nothing else left, it goes last like the answer itself, and its note says what was in it
+    // and names the answer it read back, which a recall can read.
+    const last = planRoom(
+      [
+        { kind: "other", chars: 40, fromPerson: true, id: "ask-1" },
+        ...step("helper-1", "run_subagent", answer),
+        ...step("recall-1", "recall_earlier_results", readBack),
+        ...transcript("t-big", 30_000),
+      ],
+      held,
+      { ...roomRule(12_000), clearAtLeast: 0 },
+    );
+    const note = last.notes.get("recall-1") ?? "";
+    expect(note).toContain("Samsung: only Boaz spoke.");
+    expect(note).toContain('call_id "helper-1"');
+    expect(note).not.toContain('call_id "recall-1"');
+  });
+
   test("taken in turn by three server copies, from the kept room alone, the run is the same", () => {
     const one = drive(thread, trigger, 1);
     const three = drive(thread, trigger, 3);
@@ -543,12 +615,21 @@ describe("the provider's own room", () => {
       type: "clear_tool_uses_20250919",
       trigger: { type: "input_tokens", value: 150_000 },
       keep: { type: "tool_uses", value: 6 },
-      clear_at_least: {
-        type: "input_tokens",
-        value: CONTEXT_ROOM.clear_at_least_tokens,
-      },
+      // One clearing down to the room's low mark, as the room's own: 150,000 to 90,000.
+      clear_at_least: { type: "input_tokens", value: 60_000 },
       exclude_tools: [...NEVER_CLEARED],
     });
+    for (const trigger of [67_000, 100_000, 150_000]) {
+      const least =
+        anthropicClearing(route, trigger)?.contextManagement.edits[0]
+          ?.clear_at_least?.value ?? 0;
+      expect(trigger - least).toBe(roomRule(trigger).low);
+    }
+    // Never a batch under the table's least, on a small trigger.
+    expect(
+      anthropicClearing(route, 37_000)?.contextManagement.edits[0]
+        ?.clear_at_least?.value,
+    ).toBe(CONTEXT_ROOM.clear_at_least_tokens);
     expect(stepsAside(route, { clearingSent: true, compactionOn: false })).toBe(
       "clearing",
     );

@@ -48,10 +48,39 @@ NEVER_CLEARED: tuple[str, ...] = (
     "message_bot",
     "ask_person",
 )
-# Answers the room never clears: what costs a run or the person's time to get again.
+# Answers the room clears last: what costs a run or the person's time to get again.
 KEPT_WHOLE: tuple[str, ...] = tuple(
     tool for tool in NEVER_CLEARED if tool != SEARCH_TOOLS
 )
+
+# JavaScript's line terminators, where its multiline `^` and `$` match.
+_JS_LINE_END = "\n\r" + chr(0x2028) + chr(0x2029)
+# The heading a read-back names each result it read back by: `Result of <tool> (call_id "<id>"):`,
+# a line of its own, as JavaScript's `/^Result of (.+?) \(call_id "([^"]+)"\):$/gm` reads it.
+_READ_BACK_HEADING = re.compile(
+    f"(?:^|(?<=[{_JS_LINE_END}]))"
+    f'Result of ([^{_JS_LINE_END}]+?) \\(call_id "([^"]+)"\\):'
+    f"(?=[{_JS_LINE_END}]|\\Z)"
+)
+
+
+def read_back_of(entry: dict[str, Any]) -> list[dict[str, str]]:
+    """What a read-back (`recall_earlier_results`) read back, by tool and call id, in order."""
+    if entry.get("tool") != RECALL_EARLIER_RESULTS:
+        return []
+    return [
+        {"tool": match.group(1), "callId": match.group(2)}
+        for match in _READ_BACK_HEADING.finditer(entry.get("text") or "")
+        if match.group(1) and match.group(2)
+    ]
+
+
+def kept_whole(entry: dict[str, Any]) -> bool:
+    """Whether a result is cleared last: an answer that costs a run to get again, or a read-back of
+    one, which takes its source's place (`keptWhole` in the TypeScript, which says why: DB56)."""
+    return entry.get("tool") in KEPT_WHOLE or any(
+        source["tool"] in KEPT_WHOLE for source in read_back_of(entry)
+    )
 
 
 # How the room travels over plain AG-UI, so every Bot gets it (see the TypeScript).
@@ -245,12 +274,20 @@ def preview_note(
     head = _head_of(flat, preview_chars)
     more = "…" if _units(head) < _units(flat) else ""
     tool = entry["tool"] or "a tool"
+    # A read-back's note names what it read back (see the TypeScript).
+    sources = list(dict.fromkeys(source["callId"] for source in read_back_of(entry)))
+    if len(sources) > 1:
+        handle = (
+            "each call_id of "
+            + ", ".join(f'"{source}"' for source in sources)
+            + " to read them whole."
+        )
+    else:
+        handle = f'call_id "{sources[0] if sources else call_id}" to read it whole.'
     if kept:
         how = f" {kept}"
     elif recall:
-        how = (
-            f' Call {RECALL_EARLIER_RESULTS} with call_id "{call_id}" to read it whole.'
-        )
+        how = f" Call {RECALL_EARLIER_RESULTS} with {handle}"
     else:
         how = ""
     note = (
@@ -404,7 +441,7 @@ def plan_room(
         used = 0.0
         for at in reversed(results):
             entry = entries[at]
-            if entry["tool"] in KEPT_WHOLE:
+            if kept_whole(entry):
                 continue
             size = _entry_chars(entry, None)
             if used + size > budget and (kept or budget <= 0):
@@ -444,7 +481,7 @@ def plan_room(
         entry = entries[at]
         if entry["callId"] in notes:
             continue
-        if is_room_note(entry["text"]) or entry["tool"] in KEPT_WHOLE:
+        if is_room_note(entry["text"]) or kept_whole(entry):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
         gain = _entry_chars(entry, None) - sent_chars(note)
@@ -465,7 +502,7 @@ def plan_room(
         entry = entries[at]
         if entry["callId"] in notes or entry["callId"] in new_notes:
             continue
-        if entry["tool"] not in KEPT_WHOLE:
+        if not kept_whole(entry):
             continue
         note = preview_note(entry, rule.preview_chars, rule.recall)
         gain = _entry_chars(entry, None) - sent_chars(note)
@@ -493,7 +530,7 @@ def plan_room(
                 entry = entries[at]
                 if entry["kind"] != "result" or at in kept:
                     return False
-                if entry["tool"] in NEVER_CLEARED:
+                if entry["tool"] in NEVER_CLEARED or kept_whole(entry):
                     return False
                 # The provider cleared every result older than the newest it keeps.
                 if not rule.clear_results:
@@ -759,6 +796,17 @@ def steps_aside(
     return None
 
 
+def native_clear_at_least(trigger: float, table: dict[str, Any] | None = None) -> int:
+    """The least one of Anthropic's own clearings must free: from the trigger down to the room's
+    low mark, never under the table's `clear_at_least_tokens` (`nativeClearAtLeast` in the
+    TypeScript, which says why)."""
+    table = CONTEXT_ROOM if table is None else table
+    return max(
+        table["clear_at_least_tokens"],
+        math.floor(trigger * (1 - table["low_share"])),
+    )
+
+
 def anthropic_clearing(
     route: dict[str, Any] | None,
     trigger: float,
@@ -783,7 +831,7 @@ def anthropic_clearing(
     if native.get("clear_at_least"):
         edit["clear_at_least"] = {
             "type": "input_tokens",
-            "value": table["clear_at_least_tokens"],
+            "value": native_clear_at_least(trigger, table),
         }
     edit["exclude_tools"] = list(NEVER_CLEARED)
     return {"beta": native["beta"], "context_management": {"edits": [edit]}}

@@ -21,6 +21,7 @@ SHARED = Path(__file__).resolve().parents[2] / "shared"
 sys.path.insert(0, str(SHARED))
 from context_room import (  # noqa: E402
     RoomRule,
+    anthropic_clearing,
     forwarded_room,
     harder_rule,
     held_after,
@@ -30,9 +31,11 @@ from context_room import (  # noqa: E402
     room_rule,
 )
 from context_window import clear_trigger_for, price_cliff_tokens  # noqa: E402
-from model_call_policy import provider_behind  # noqa: E402
+from model_call_policy import provider_behind, route_policy  # noqa: E402
 
-FIXTURE = json.loads((SHARED / "fixtures" / "context-room-cases.json").read_text(encoding="utf-8"))
+FIXTURE = json.loads(
+    (SHARED / "fixtures" / "context-room-cases.json").read_text(encoding="utf-8")
+)
 
 
 def expand(text):
@@ -79,11 +82,16 @@ def as_typescript(rule):
     }
 
 
-@pytest.mark.parametrize("case", FIXTURE["cases"], ids=[case["name"] for case in FIXTURE["cases"]])
+@pytest.mark.parametrize(
+    "case", FIXTURE["cases"], ids=[case["name"] for case in FIXTURE["cases"]]
+)
 def test_the_plan_is_the_typescript_plan(case):
     held = case.get("held")
     plan = plan_room(
-        entries_of(case["entries"]), held, rule_of(case["rule"]), case.get("extraChars", 0)
+        entries_of(case["entries"]),
+        held,
+        rule_of(case["rule"]),
+        case.get("extraChars", 0),
     )
     expected = case["expected"]
     assert plan.notes == expected["notes"]
@@ -103,7 +111,10 @@ def test_the_plan_is_the_typescript_plan(case):
     ids=[f"{case['entry']['callId']}-{case['recall']}" for case in FIXTURE["previews"]],
 )
 def test_a_preview_is_the_typescript_preview_word_for_word(case):
-    assert preview_note(case["entry"], case["previewChars"], case["recall"]) == case["note"]
+    assert (
+        preview_note(case["entry"], case["previewChars"], case["recall"])
+        == case["note"]
+    )
 
 
 def test_notes_forwarded_rooms_triggers_and_rules_are_the_typescript_ones():
@@ -131,3 +142,16 @@ def test_notes_forwarded_rooms_triggers_and_rules_are_the_typescript_ones():
         assert clear_trigger_for(case["window"], cliff) == case["trigger"]
     for case in FIXTURE["rules"]:
         assert as_typescript(rule_of(case["spec"])) == case["rule"]
+    # Anthropic's own clearing, one clearing down to the low mark, as the TypeScript sends it.
+    for case in FIXTURE["nativeClearings"]:
+        clearing = anthropic_clearing(
+            route_policy(case["route"]), case["trigger"], case["latest"]
+        )
+        expected = case["clearing"]
+        if expected is None:
+            assert clearing is None, case["route"]
+            continue
+        assert clearing == {
+            "beta": expected["beta"],
+            "context_management": expected["contextManagement"],
+        }, case

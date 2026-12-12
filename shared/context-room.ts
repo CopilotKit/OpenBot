@@ -41,7 +41,8 @@
  * - THE PROVIDER'S OWN WHERE IT HAS ONE. On a route the table gives native clearing (Anthropic's
  *   `clear_tool_uses_20250919`) or native compaction (OpenAI's), the room steps aside
  *   ({@link stepsAside}) and the request carries the provider's edit with the same numbers
- *   ({@link anthropicClearing}), instead of trimming on top of it.
+ *   ({@link anthropicClearing}), instead of trimming on top of it: one clearing down to the low mark
+ *   there too ({@link nativeClearAtLeast}).
  *
  * NOTHING IS LOST. Only what is sent is cut. The thread stays whole, and the handle reads any cleared
  * result back.
@@ -84,6 +85,40 @@ export const NEVER_CLEARED: readonly string[] = [
 export const KEPT_WHOLE: readonly string[] = NEVER_CLEARED.filter(
   (tool) => tool !== SEARCH_TOOLS,
 );
+
+/**
+ * The heading a read-back names each result it read back by, on every engine (`rereadHeading` in the
+ * toolkit, the LangGraph engine's recall): `Result of <tool> (call_id "<id>"):`.
+ */
+const READ_BACK_HEADING = /^Result of (.+?) \(call_id "([^"]+)"\):$/gm;
+
+/** What a read-back (`recall_earlier_results`) read back, by tool and call id, in order. */
+export function readBackOf(entry: {
+  readonly tool: string;
+  readonly text: string;
+}): { tool: string; callId: string }[] {
+  if (entry.tool !== RECALL_EARLIER_RESULTS) return [];
+  return [...entry.text.matchAll(READ_BACK_HEADING)].flatMap((match) =>
+    match[1] && match[2] ? [{ tool: match[1], callId: match[2] }] : [],
+  );
+}
+
+/**
+ * Whether a result is cleared last ({@link KEPT_WHOLE}): an answer that costs a run to get again, or
+ * a read-back of one, which takes its source's place. FOUND ON CANDIDATE 2 (DB56): a helper's answer,
+ * cleared as a last resort and read back, was cleared again as an ordinary result by the next long
+ * transcripts, the same turn's limit on rereads refused a second read-back, and the Bot drafted two
+ * replies quoting a speaker who doesn't exist.
+ */
+export function keptWhole(entry: {
+  readonly tool: string;
+  readonly text: string;
+}): boolean {
+  return (
+    KEPT_WHOLE.includes(entry.tool) ||
+    readBackOf(entry).some((source) => KEPT_WHOLE.includes(source.tool))
+  );
+}
 
 /**
  * HOW THE ROOM TRAVELS OVER PLAIN AG-UI, SO EVERY BOT GETS IT.
@@ -339,11 +374,22 @@ export function previewNote(
   const head = headOf(flat, previewChars);
   const more = head.length < flat.length ? "…" : "";
   const tool = entry.tool || "a tool";
+  /*
+   * A read-back's note names what it read back: the recall reads the source, never a recall's own
+   * answer, so a handle to the read-back itself would find nothing.
+   */
+  const sources = [
+    ...new Set(readBackOf(entry).map((source) => source.callId)),
+  ];
+  const handle =
+    sources.length > 1
+      ? `each call_id of ${sources.map((id) => `"${id}"`).join(", ")} to read them whole.`
+      : `call_id "${sources[0] ?? entry.callId}" to read it whole.`;
   // Where the Bot is offered no way to read it back (`recall`), the note says nothing of one.
   const how = kept
     ? ` ${kept}`
     : recall
-      ? ` Call ${RECALL_EARLIER_RESULTS} with call_id "${entry.callId}" to read it whole.`
+      ? ` Call ${RECALL_EARLIER_RESULTS} with ${handle}`
       : "";
   const note = `[Earlier result of ${tool}, ${entry.text.length.toLocaleString("en-US")} characters, cleared to make room: "${head}${more}"${how}]`;
   return found ? `${found}\n${note}` : note;
@@ -512,7 +558,7 @@ export function planRoom(
     let used = 0;
     for (const at of [...results].reverse()) {
       const entry = entries[at];
-      if (entry?.kind !== "result" || KEPT_WHOLE.includes(entry.tool)) continue;
+      if (entry?.kind !== "result" || keptWhole(entry)) continue;
       const size = entryChars(entry, undefined);
       if (used + size > budget && (kept.size > 0 || budget <= 0)) break;
       kept.add(at);
@@ -553,7 +599,7 @@ export function planRoom(
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
-    if (isRoomNote(entry.text) || KEPT_WHOLE.includes(entry.tool)) continue;
+    if (isRoomNote(entry.text) || keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
     const gain = entryChars(entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
@@ -573,8 +619,7 @@ export function planRoom(
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
-    if (newNotes.has(entry.callId) || !KEPT_WHOLE.includes(entry.tool))
-      continue;
+    if (newNotes.has(entry.callId) || !keptWhole(entry)) continue;
     const note = previewNote(entry, rule.previewChars, rule.recall);
     const gain = entryChars(entry, undefined) - sentChars(note);
     if (gain <= 0) continue;
@@ -598,7 +643,8 @@ export function planRoom(
         if (at === undefined) return true;
         const entry = entries[at];
         if (entry?.kind !== "result" || kept.has(at)) return false;
-        if (NEVER_CLEARED.includes(entry.tool)) return false;
+        if (NEVER_CLEARED.includes(entry.tool) || keptWhole(entry))
+          return false;
         // The provider cleared every result older than the newest it keeps.
         if (!rule.clearResults) return true;
         // Every result of it cleared already, cleared now, or no longer than its note would be.
@@ -897,6 +943,28 @@ export function stepsAside(
 }
 
 /**
+ * The least one of Anthropic's own clearings must free: from the trigger down to the room's low mark
+ * (`low_share`), and never under the table's `clear_at_least_tokens`, the same batch the room clears
+ * in. Anthropic clears as soon as a request passes the trigger, oldest first, worked out again on
+ * every request, so with a small `clear_at_least` the next step is soon past the trigger again and
+ * clears again, each a new prefix. FOUND LIVE on Claude Haiku 5.5 through OpenBot's gateway (14
+ * pages of ~9,000 tokens, 12 Dec 2026): with 20,000 the request dropped 73,000 to 60,000 every other
+ * step, and each of those steps read 13% from cache. Freeing down to the low mark, the steps after a clearing grow back to the
+ * trigger on the same cleared prefix, as Anthropic's own `clear_at_least` is meant for, "to determine
+ * whether context clearing is worth breaking your prompt cache" (platform.claude.com/docs/en/
+ * build-with-claude/context-editing, read 12 Dec 2026).
+ */
+export function nativeClearAtLeast(
+  trigger: number,
+  table: ContextRoom = CONTEXT_ROOM,
+): number {
+  return Math.max(
+    table.clear_at_least_tokens,
+    Math.floor(trigger * (1 - table.low_share)),
+  );
+}
+
+/**
  * Anthropic's own clearing (`clear_tool_uses_20250919`) with the room's numbers, for a route whose
  * table row offers it, or undefined where it does not. `latestStepResults` is how many results the
  * latest step made: they are never cleared, whatever `keep_recent_results` says, as the room keeps
@@ -938,7 +1006,7 @@ export function anthropicClearing(
             ? {
                 clear_at_least: {
                   type: "input_tokens" as const,
-                  value: table.clear_at_least_tokens,
+                  value: nativeClearAtLeast(trigger, table),
                 },
               }
             : {}),

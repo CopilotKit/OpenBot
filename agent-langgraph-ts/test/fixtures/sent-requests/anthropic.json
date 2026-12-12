@@ -71,7 +71,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -201,7 +201,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -358,7 +358,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -556,7 +556,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -782,7 +782,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1034,7 +1034,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1313,7 +1313,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1619,7 +1619,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1933,7 +1933,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 20000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",

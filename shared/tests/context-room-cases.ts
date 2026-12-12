@@ -14,6 +14,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  anthropicClearing,
   forwardedRoom,
   type HeldRoom,
   harderRule,
@@ -29,7 +30,11 @@ import {
   withCount,
 } from "../context-room";
 import { clearTriggerFor, priceCliffTokens } from "../context-window";
-import { providerBehind, type RouteQuestion } from "../model-call-policy";
+import {
+  providerBehind,
+  type RouteQuestion,
+  routePolicy,
+} from "../model-call-policy";
 
 export const FIXTURE = join(
   import.meta.dir,
@@ -337,6 +342,58 @@ export function buildCases() {
     rule: { trigger: 150_000, stage: 2 },
   });
 
+  /*
+   * DB56: a helper's answer, cleared as a last resort and read back, then four long transcripts.
+   * The read-back takes its answer's place: the transcripts go first, it stays whole.
+   */
+  const helper = {
+    kind: "result" as const,
+    callId: "helper-1",
+    tool: "run_subagent",
+    text: JSON.stringify({
+      answer: `Samsung: only Boaz spoke. ${"Boaz said the renewal waits on legal. ".repeat(60)}`,
+      threadId: "helper-thread-1",
+      steps: 7,
+    }),
+  };
+  const transcript = (id: string, chars: number): CaseEntry[] => [
+    { kind: "other", chars: 60, callIds: [id] },
+    {
+      kind: "result",
+      callId: id,
+      tool: "fireflies__get_transcript",
+      text: {
+        parts: [
+          [`${id}: `, 1],
+          ["Speaker A: the quarter's notes. ", Math.round(chars / 32)],
+        ],
+      },
+    },
+  ];
+  const helperNote = previewNote(helper, 200);
+  const db56: CaseEntry[] = [
+    ASK,
+    { kind: "other", chars: 60, callIds: ["helper-1"] },
+    helper,
+    { kind: "other", chars: 60, callIds: ["recall-1"] },
+    {
+      kind: "result",
+      callId: "recall-1",
+      tool: "recall_earlier_results",
+      text: `Result of run_subagent (call_id "helper-1"):\n${helper.text}`,
+    },
+    ...transcript("t-27k", 92_160),
+    ...transcript("t-15k", 51_120),
+    ...transcript("t-20k", 68_040),
+    ...transcript("t-11k", 37_440),
+  ];
+  cases.push({
+    name: "DB56: a helper's answer read back stays whole while transcripts are cleared",
+    entries: db56,
+    held: { v: 1, cleared: [{ callId: "helper-1", note: helperNote }] },
+    rule: { trigger: 70_000 },
+  });
+
   const previews = [
     {
       callId: "p1",
@@ -376,6 +433,17 @@ export function buildCases() {
       callId: "p10",
       tool: "x",
       text: ` ﻿ lead\t\n\x1c\x85 words${"z".repeat(300)}`,
+    },
+    // A read-back: its note names what it read back, which the recall reads, not the read-back.
+    {
+      callId: "p11",
+      tool: "recall_earlier_results",
+      text: `Result of run_subagent (call_id "helper-1"):\n{"answer":"Samsung: only Boaz spoke. ${"y".repeat(400)}"}`,
+    },
+    {
+      callId: "p12",
+      tool: "recall_earlier_results",
+      text: `Result of run_subagent (call_id "helper-1"):\n${"a".repeat(300)}\n\nResult of gmail (call_id "g-2"):\r\n${"b".repeat(300)}\n\nResult of run_subagent (call_id "helper-1"):\n${"c".repeat(30)}`,
     },
   ].flatMap((entry) =>
     [true, false].map((recall) => ({
@@ -498,6 +566,23 @@ export function buildCases() {
     { trigger: 100_000, stage: 9 },
     { trigger: 14_000, clearAtLeast: 2_000, recall: false },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
+  // Anthropic's own clearing, as every engine sends it: one clearing down to the low mark.
+  const nativeClearings = (
+    ["anthropic-api", "claude-plan", "bedrock-claude", "openai-api"] as const
+  ).flatMap((route) =>
+    [
+      [37_000, 0],
+      [67_000, 6],
+      [100_000, 0],
+      [150_000, 2],
+    ].map(([trigger, latest]) => ({
+      route,
+      trigger,
+      latest,
+      clearing:
+        anthropicClearing(routePolicy(route), trigger ?? 0, latest) ?? null,
+    })),
+  );
 
   return {
     _readme:
@@ -518,6 +603,7 @@ export function buildCases() {
     forwarded,
     triggers,
     rules,
+    nativeClearings,
   };
 }
 
