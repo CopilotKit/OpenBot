@@ -96,6 +96,7 @@ import {
   stopContextEditing,
   tooBig,
 } from "./context-room.ts";
+import { deferredToolNames } from "./deferred-tools.ts";
 import {
   declinedByGateway,
   droppedConnection,
@@ -103,7 +104,6 @@ import {
   ModelDeclinedError,
   runFailure,
 } from "./errors.ts";
-import { deferredToolNames } from "./deferred-tools.ts";
 import { modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
 import {
   chatModel,
@@ -821,6 +821,8 @@ export async function runAgent(
       at,
       // The caller's tools, and the recall answered here unless it offered its own (step-tools.ts).
       ...runTools(offered, marked ? new Set() : waiting),
+      // Sent marked deferred, kept out of the model's context: not counted by the room (step-tools.ts).
+      ...(marked && waiting.size > 0 ? { deferred: waiting } : {}),
       model,
       emit,
       signal: options.signal,

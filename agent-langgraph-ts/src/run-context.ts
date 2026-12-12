@@ -36,6 +36,12 @@ export type Carry = {
 
 export type RunContext = {
   tools: readonly Tool[];
+  /**
+   * The tools among `tools` sent marked `defer_loading` (deferred-tools.ts), which the provider keeps
+   * out of the model's context until a search loads one, so the room doesn't count them
+   * (`stepTools`). Empty where none are sent marked.
+   */
+  deferred?: ReadonlySet<string>;
   model: BaseChatModel;
   emit: Emit;
   signal?: AbortSignal;

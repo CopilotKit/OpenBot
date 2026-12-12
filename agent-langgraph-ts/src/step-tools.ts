@@ -60,15 +60,26 @@ export function boundTools(tools: readonly Tool[]) {
 }
 
 /**
- * The tools one step offers, and their size in characters, which every request carries beside the
- * conversation (the room made for it counts them, step-history.ts).
+ * The tools one step offers, and the size in characters of those the model holds, which every
+ * request carries beside the conversation (the room made for it counts them, step-history.ts).
+ *
+ * Not the ones sent marked deferred (`run.deferred`): the provider keeps those out of the model's
+ * context until a search loads one, Anthropic "excludes deferred tools from the system-prompt
+ * prefix" (platform.claude.com, tool search, read 12 Dec 2026). FOUND ON CANDIDATE 3: counted whole,
+ * hundreds of waiting tools pushed a short conversation past the trigger, and the room cleared an
+ * earlier result every couple of steps, writing the provider's cache again from there.
  */
 export function stepTools(run: RunContext): {
   offered: ReturnType<typeof boundTools>;
   chars: number;
 } {
   const offered = boundTools(run.tools);
-  return { offered, chars: JSON.stringify(offered).length };
+  const deferred = run.deferred;
+  const held =
+    deferred && deferred.size > 0
+      ? offered.filter((tool) => !deferred.has(tool.function.name))
+      : offered;
+  return { offered, chars: JSON.stringify(held).length };
 }
 
 /**
