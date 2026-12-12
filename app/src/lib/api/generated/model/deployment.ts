@@ -32,6 +32,8 @@ export interface Deployment {
   listEntryChanges?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
+  /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
+  partialAppChanges?: boolean;
   /** Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone. */
   conversationSearchWords?: boolean;
   /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */

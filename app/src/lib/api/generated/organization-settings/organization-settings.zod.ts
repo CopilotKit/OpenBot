@@ -97,6 +97,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    partialAppChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.",
+      ),
     conversationSearchWords: zod
       .boolean()
       .optional()

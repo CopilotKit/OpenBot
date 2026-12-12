@@ -6958,7 +6958,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. On a server already at the id, an absent title or url keeps the one it has too, so a change sends only what changes (where the deployment says partialAppChanges); adding one needs both. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -6993,6 +6993,12 @@ paths:
                   title: Acme Wiki
                   url: https://mcp.acme.com/mcp
                   credentialId: 3b9a5f8e-6c1d-4e2a-9f47-1d2c3b4a5e6f
+              hostAppChange:
+                summary: Change only how a server already here is reached as the person; its name and address stay as they are.
+                value:
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                    scope: orders:write
       responses:
         '200':
           description: The server, as saved.
@@ -37534,6 +37540,9 @@ components:
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        partialAppChanges:
+          type: boolean
+          description: 'Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.'
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
@@ -42045,22 +42054,20 @@ components:
     ReplaceAppRequest:
       type: object
       additionalProperties: false
-      required:
-        - title
-        - url
+      description: 'Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn''t say partialAppChanges, the server needs title and url every time.'
       properties:
         title:
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: What people will call the server. Trimmed.
+          description: What people will call the server. Trimmed. Needed to add one; absent keeps the name a server at the id has.
         url:
           type: string
           minLength: 1
           maxLength: 2048
           pattern: \S
-          description: The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused.
+          description: The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused. Needed to add one; absent keeps the address a server at the id has.
         credentialId:
           type: string
           minLength: 1
