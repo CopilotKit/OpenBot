@@ -149,13 +149,11 @@ export function proposalState(proposal: {
  * `approved`): never "Published", which it isn't. Used by the Automatic learning page's rows, the
  * proposal dialog and the Bot's review card alike.
  *
- * PLACEHOLDER WORDS. These are strings the app already shows ("Approved" is the approval cards'
- * badge). The wording for this state is still to be decided; it drops in here, for every surface at
- * once.
+ * The row and the Bot's card say "Approved"; the dialog says what comes next.
  */
 export const APPROVED_NOT_WRITTEN = {
   row: "Approved",
-  note: "Approved",
+  note: "Approved. Its skill appears here for review once OpenBot has written it.",
 } as const;
 
 /*

@@ -95,11 +95,16 @@ function defaultWords(own: string | null, organization: string | undefined) {
       };
 }
 
-/** How one Bot takes part in Learning: the default space, none, or a space of its own. */
+/**
+ * How one Bot takes part in Learning: the default space, or a space of its own.
+ *
+ * NO "LEAVE OUT OF LEARNING". Intelligence 0.18 learns from every finished conversation of an
+ * organization that has Learning, whatever space it is in, so leaving a Bot out did nothing. The
+ * setting stays in the API for released apps (`bots[id]: null`); this page no longer offers it.
+ */
 function participation(own: string | null, organization: string | undefined) {
   return [
     { value: "inherit", label: defaultWords(own, organization).use },
-    { value: "exclude", label: "Leave out of Learning" },
     { value: "container", label: "Use a specific container" },
   ];
 }
@@ -231,10 +236,10 @@ function BotParticipation({
   organization: string | undefined;
 }) {
   const override = settings.bots[id];
-  const mode = !Object.hasOwn(settings.bots, id)
-    ? "inherit"
-    : override === null
-      ? "exclude"
+  // A Bot saved as left out (null) learns into the default all the same, and reads as it does.
+  const mode =
+    !Object.hasOwn(settings.bots, id) || override === null
+      ? "inherit"
       : "container";
   return (
     <div className="grid gap-3 rounded-lg border p-4">

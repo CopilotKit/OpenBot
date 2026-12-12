@@ -84,7 +84,11 @@ const configuration = (
     learningConfigurationBody({ settings, automatic }),
   );
 
-test("an administrator excludes a Bot and saves without losing the default or pause state", async () => {
+/*
+ * Intelligence 0.18 learns from every finished conversation of an organization that has Learning, so
+ * leaving a Bot out did nothing: the choice is gone. A Bot is put back on the default here instead.
+ */
+test("an administrator puts a Bot back on the default and saves without losing the default or pause state, and no Bot can be left out", async () => {
   let settings: Record<string, unknown> = {
     enabled: false,
     defaultTarget: { containerId: "support" },
@@ -116,15 +120,19 @@ test("an administrator excludes a Bot and saves without losing the default or pa
   await user.click(
     await view.findByRole("combobox", { name: "bot participation" }),
   );
-  await user.click(
-    await view.findByRole("option", { name: "Leave out of Learning" }),
+  // The choices a Bot has: the default or a container of its own, and nothing that leaves it out.
+  const choices = (await view.findAllByRole("option")).map(
+    (option) => option.textContent,
   );
+  expect(choices).toHaveLength(2);
+  expect(view.queryByRole("option", { name: /Leave out/ })).toBeNull();
+  await user.click(view.getByRole("option", { name: /^Use .*default$/ }));
   fireEvent.click(view.getByRole("button", { name: "Save Learning settings" }));
   await waitFor(() =>
     expect(saved).toEqual({
       enabled: false,
       defaultTarget: { containerId: "support" },
-      bots: { bot: null },
+      bots: {},
     }),
   );
   await view.findByText("Settings saved.");

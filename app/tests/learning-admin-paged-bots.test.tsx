@@ -126,7 +126,9 @@ test("Bots with a setting come first, the rest a page at a time, and a search fi
   const ga200 = await view.findByRole("combobox", {
     name: "General Assistant (Person 200) participation",
   });
-  expect(ga200.textContent).toContain("Leave out of Learning");
+  // Saved as left out, which Intelligence 0.18 no longer honours: it reads as the default it learns into.
+  expect(ga200.textContent).toMatch(/default/);
+  expect(ga200.textContent).not.toContain("Leave out");
   await view.findByLabelText("Assistant 00 (Person 000) participation");
 
   // Nothing past a first page was read: the shown Bots, by name, once. Hidden ones follow them.
@@ -156,14 +158,14 @@ test("Bots with a setting come first, the rest a page at a time, and a search fi
   // A Bot found by searching is set like any other, and Save sends the whole settings together.
   await user.click(zephyr);
   await user.click(
-    await view.findByRole("option", { name: "Leave out of Learning" }),
+    await view.findByRole("option", { name: "Use a specific container" }),
   );
   fireEvent.click(view.getByRole("button", { name: "Save Learning settings" }));
   await waitFor(() =>
     expect(saved.at(-1)).toEqual({
       enabled: true,
       defaultTarget: { containerId: "support" },
-      bots: { "ga-200": null, zephyr: null },
+      bots: { "ga-200": null, zephyr: { containerId: "support" } },
     }),
   );
 });
