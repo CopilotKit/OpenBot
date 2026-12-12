@@ -16,4 +16,6 @@ export interface ModelOption {
   efforts?: string[];
   /** The effort it thinks at when none is sent, when its provider says. */
   defaultEffort?: string;
+  /** The faster tiers a person may pick for it in a conversation (replaceModelChoice speedTier), at a higher price: fast, OpenAI's Fast mode, on a model reached with an OpenAI API key. Absent when it has none. A client shows only the ones it knows. */
+  speedTiers?: string[];
 }

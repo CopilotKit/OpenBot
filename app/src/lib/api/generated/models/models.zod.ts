@@ -80,6 +80,12 @@ export const GetModelCatalogueResponse = zod
               .describe(
                 "The effort it thinks at when none is sent, when its provider says.",
               ),
+            speedTiers: zod
+              .array(zod.string())
+              .optional()
+              .describe(
+                "The faster tiers a person may pick for it in a conversation (replaceModelChoice speedTier), at a higher price: fast, OpenAI's Fast mode, on a model reached with an OpenAI API key. Absent when it has none. A client shows only the ones it knows.",
+              ),
           })
           .describe("One model a Bot can run on."),
       )
@@ -184,6 +190,12 @@ export const GetModelCatalogueResponse = zod
                       .describe(
                         "The effort it thinks at when none is sent, when its provider says.",
                       ),
+                    speedTiers: zod
+                      .array(zod.string())
+                      .optional()
+                      .describe(
+                        "The faster tiers a person may pick for it in a conversation (replaceModelChoice speedTier), at a higher price: fast, OpenAI's Fast mode, on a model reached with an OpenAI API key. Absent when it has none. A client shows only the ones it knows.",
+                      ),
                   })
                   .describe("One model a Bot can run on."),
               )
@@ -274,6 +286,12 @@ export const GetModelChoiceResponse = zod
   .object({
     model: zod.string().nullable(),
     effort: zod.string().nullable(),
+    speedTier: zod
+      .string()
+      .nullish()
+      .describe(
+        "The faster tier picked for the conversation's model, one of its speedTiers (fast: OpenAI's Fast mode, up to 2.5 times faster at twice the price). Null or absent: the provider's standard speed, which is what every conversation runs at unless someone picks it. Null too while the pick can't be used (its model no longer offers it).",
+      ),
     defaultModel: zod
       .object({
         model: zod.string(),
@@ -431,6 +449,12 @@ export const ReplaceModelChoiceBody = zod.object({
     .describe(
       "An effort the model takes, or null for its own. Trimmed, and read in lower case.",
     ),
+  speedTier: zod
+    .union([zod.literal("default"), zod.literal("fast"), zod.literal(null)])
+    .nullish()
+    .describe(
+      "fast: ask the provider's faster tier on every call of the conversation's runs, which costs more (the model must list fast in its speedTiers). default, null or absent: standard speed. Every choice saved without it is at standard speed, so picking another model or effort turns it off unless it is sent again.",
+    ),
   pinModel: zod
     .boolean()
     .optional()
@@ -452,6 +476,12 @@ export const ReplaceModelChoiceResponse = zod
   .object({
     model: zod.string().nullable(),
     effort: zod.string().nullable(),
+    speedTier: zod
+      .string()
+      .nullish()
+      .describe(
+        "The faster tier picked for the conversation's model, one of its speedTiers (fast: OpenAI's Fast mode, up to 2.5 times faster at twice the price). Null or absent: the provider's standard speed, which is what every conversation runs at unless someone picks it. Null too while the pick can't be used (its model no longer offers it).",
+      ),
     defaultModel: zod
       .object({
         model: zod.string(),

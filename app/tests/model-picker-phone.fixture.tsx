@@ -17,6 +17,8 @@ import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
  * column, as a team limited to models that don't think sees it.
  */
 const thinks = new URLSearchParams(location.search).get("thinking") !== "none";
+/** `?fast=1`: the model in use offers Fast mode (OpenAI's faster tier on an API key). */
+const fast = new URLSearchParams(location.search).get("fast") === "1";
 /** `?at=start`: the picker on the left of the row, after the plus, rather than at its right end. */
 const atStart = new URLSearchParams(location.search).get("at") === "start";
 
@@ -123,6 +125,7 @@ const catalogue: ModelCatalogue = several
           ...(thinks
             ? { efforts: ["none", "low", "medium", "high", "xhigh", "max"] }
             : {}),
+          ...(fast ? { speedTiers: ["fast"] } : {}),
         },
         { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", vendor: "openai" },
         { id: "gpt-4.1", label: "GPT-4.1", vendor: "openai" },
