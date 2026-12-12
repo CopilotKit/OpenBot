@@ -154,10 +154,10 @@ test("Claude: every step's signed thinking goes back, unchanged and in order, on
 
   // Thinking first in its message, then the step's call, as Claude answered it.
   const step = (
-    requests[1]?.body.messages as { role: string; content: unknown }[]
+    (requests[1]?.body.messages ?? []) as { role: string; content: unknown }[]
   ).findLast((message) => message.role === "assistant");
   assert.deepEqual(
-    (step?.content as { type: string }[]).map((block) => block.type),
+    ((step?.content ?? []) as { type: string }[]).map((block) => block.type),
     ["thinking", "tool_use"],
   );
 
@@ -217,7 +217,9 @@ test("OpenAI Responses: stateless, and every step's encrypted reasoning goes bac
   assert.deepEqual(sentBack(3), ["enc-1", "enc-2", "enc-3"]);
   // Each step's reasoning right before the call it planned.
   const order = input(2)
-    .filter((item) => item.type === "reasoning" || item.type === "function_call")
+    .filter(
+      (item) => item.type === "reasoning" || item.type === "function_call",
+    )
     .map((item) =>
       item.type === "reasoning" ? item.encrypted_content : item.call_id,
     );

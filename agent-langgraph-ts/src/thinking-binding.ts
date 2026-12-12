@@ -28,7 +28,9 @@ import { links, providerWords, statusOf } from "./errors.ts";
 export const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 /** What a block whose prefix changed does: dropped, the request still answered. */
-export const BLOCK_BINDING = { prefix_mismatch_behavior: "drop_block" } as const;
+export const BLOCK_BINDING = {
+  prefix_mismatch_behavior: "drop_block",
+} as const;
 
 /**
  * The Claude models with preserved thinking, as Anthropic lists them: Fable 5.1 and 5.2, Mythos 5.1

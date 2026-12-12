@@ -356,19 +356,21 @@ function anthropicModel(
       withThinkingBinding(
         withProgressUpdates(
           new ChatAnthropic({
-          model,
-          apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-          maxRetries: retries(run),
-          ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-          ...(fetch ? { clientOptions: { fetch } } : {}),
-          ...(ANTHROPIC_EFFORTS.has(run.effort)
-            ? { outputConfig: { effort: run.effort as never } }
-            : {}),
-          // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-          // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-          // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-          // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-          ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
+            model,
+            apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+            maxRetries: retries(run),
+            ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+            ...(fetch ? { clientOptions: { fetch } } : {}),
+            ...(ANTHROPIC_EFFORTS.has(run.effort)
+              ? { outputConfig: { effort: run.effort as never } }
+              : {}),
+            // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+            // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+            // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+            // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+            ...(thinksByDefault(model)
+              ? { thinking: { type: "adaptive" } }
+              : {}),
           }),
         ),
       ),

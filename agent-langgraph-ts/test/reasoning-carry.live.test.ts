@@ -71,7 +71,10 @@ const TASK =
   "answer in one line: the city, then the codes in order.";
 
 /** A provider's answer read for its usage, by wire. */
-function usageOf(path: string, text: string): { output?: number; reasoning?: number } {
+function usageOf(
+  path: string,
+  text: string,
+): { output?: number; reasoning?: number } {
   const found: { output?: number; reasoning?: number } = {};
   for (const line of text.split("\n")) {
     if (!line.startsWith("data:")) continue;
@@ -92,7 +95,8 @@ function usageOf(path: string, text: string): { output?: number; reasoning?: num
     }
     if (path.endsWith("/messages") && event.type === "message_delta") {
       const usage = event.usage as { output_tokens?: number } | undefined;
-      if (usage?.output_tokens !== undefined) found.output = usage.output_tokens;
+      if (usage?.output_tokens !== undefined)
+        found.output = usage.output_tokens;
     }
     const gemini = event.usageMetadata as
       | { candidatesTokenCount?: number; thoughtsTokenCount?: number }
@@ -109,9 +113,9 @@ function usageOf(path: string, text: string): { output?: number; reasoning?: num
 /** Whether a request sends earlier reasoning back, by wire. */
 function carries(path: string, body: Record<string, unknown>): boolean {
   if (path.endsWith("/responses"))
-    return ((body.input ?? []) as { type?: string; encrypted_content?: string }[]).some(
-      (item) => item.type === "reasoning" && !!item.encrypted_content,
-    );
+    return (
+      (body.input ?? []) as { type?: string; encrypted_content?: string }[]
+    ).some((item) => item.type === "reasoning" && !!item.encrypted_content);
   if (path.endsWith("/messages"))
     return ((body.messages ?? []) as { role: string; content: unknown }[]).some(
       (message) =>
@@ -122,7 +126,12 @@ function carries(path: string, body: Record<string, unknown>): boolean {
             block.type === "thinking" || block.type === "redacted_thinking",
         ),
     );
-  return ((body.contents ?? []) as { role?: string; parts?: Record<string, unknown>[] }[]).some(
+  return (
+    (body.contents ?? []) as {
+      role?: string;
+      parts?: Record<string, unknown>[];
+    }[]
+  ).some(
     (content) =>
       content.role === "model" &&
       (content.parts ?? []).some(
@@ -165,7 +174,8 @@ async function recording(upstream: string) {
           carried: carries(path, raw.length ? JSON.parse(raw.toString()) : {}),
         });
       response.writeHead(answer.status, {
-        "content-type": answer.headers.get("content-type") ?? "application/json",
+        "content-type":
+          answer.headers.get("content-type") ?? "application/json",
       });
       response.end(text);
     },
@@ -187,21 +197,32 @@ async function chainTurn(base: string, model: string): Promise<Message[]> {
       forwardedProps: { openbotModel: { model, reasoningEffort: "high" } },
     }),
     messages: [
-      { id: "standing-role:live", role: "system", content: "You are careful and brief." },
+      {
+        id: "standing-role:live",
+        role: "system",
+        content: "You are careful and brief.",
+      },
       { id: "ask", role: "user", content: TASK },
     ],
   };
   for (let step = 0; step < 12; step += 1) {
     const result = await run(base, input);
-    const failed = result.events.find((event: Event) => event.type === "RUN_ERROR");
+    const failed = result.events.find(
+      (event: Event) => event.type === "RUN_ERROR",
+    );
     assert.equal(failed?.message, undefined, "the run ended without an error");
     const thread = await threadAfter(input, result.events);
     const pending = pendingOf(result.events) ?? [];
     if (pending.length === 0) return thread;
     const calls = new Map(
       thread.flatMap((message) =>
-        ((message as { toolCalls?: { id: string; function: { arguments: string } }[] })
-          .toolCalls ?? []).map((call) => [call.id, call.function.arguments]),
+        (
+          (
+            message as {
+              toolCalls?: { id: string; function: { arguments: string } }[];
+            }
+          ).toolCalls ?? []
+        ).map((call) => [call.id, call.function.arguments]),
       ),
     );
     input = {
@@ -264,40 +285,40 @@ const PROVIDERS = [
 ];
 
 for (const provider of PROVIDERS) {
-  test(
-    `${provider.name}: every later step of a tool turn is sent the reasoning before it`,
-    { skip: provider.key ? false : `no OPENBOT_LIVE_${provider.name.split(" ")[0]?.toUpperCase()}_KEY` },
-    async () => {
-      const proxy = await recording(provider.upstream);
-      try {
-        const thread = await withEngine(
-          { env: provider.env(provider.key ?? "", proxy.base) },
-          (base) => chainTurn(base, provider.model),
-        );
-        const later = proxy.steps.slice(1);
-        console.log(
-          JSON.stringify({
-            type: "reasoning-carry-live",
-            provider: provider.name,
-            model: provider.model,
-            steps: proxy.steps,
-            laterOutputMean:
-              later.reduce((sum, step) => sum + (step.output ?? 0), 0) /
-              Math.max(1, later.length),
-            laterSecondsMean:
-              later.reduce((sum, step) => sum + step.seconds, 0) /
-              Math.max(1, later.length),
-          }),
-        );
-        assert.ok(proxy.steps.length >= 3, "a turn of three steps or more");
-        // Every later step was sent the reasoning of the steps before it.
-        for (const [index, step] of later.entries())
-          assert.ok(step.carried, `step ${index + 2} carried the reasoning`);
-        const answer = thread.at(-1);
-        assert.match(String(answer?.content ?? ""), /K7.*Q2.*M9.*R4/s);
-      } finally {
-        await proxy.close();
-      }
-    },
-  );
+  test(`${provider.name}: every later step of a tool turn is sent the reasoning before it`, {
+    skip: provider.key
+      ? false
+      : `no OPENBOT_LIVE_${provider.name.split(" ")[0]?.toUpperCase()}_KEY`,
+  }, async () => {
+    const proxy = await recording(provider.upstream);
+    try {
+      const thread = await withEngine(
+        { env: provider.env(provider.key ?? "", proxy.base) },
+        (base) => chainTurn(base, provider.model),
+      );
+      const later = proxy.steps.slice(1);
+      console.log(
+        JSON.stringify({
+          type: "reasoning-carry-live",
+          provider: provider.name,
+          model: provider.model,
+          steps: proxy.steps,
+          laterOutputMean:
+            later.reduce((sum, step) => sum + (step.output ?? 0), 0) /
+            Math.max(1, later.length),
+          laterSecondsMean:
+            later.reduce((sum, step) => sum + step.seconds, 0) /
+            Math.max(1, later.length),
+        }),
+      );
+      assert.ok(proxy.steps.length >= 3, "a turn of three steps or more");
+      // Every later step was sent the reasoning of the steps before it.
+      for (const [index, step] of later.entries())
+        assert.ok(step.carried, `step ${index + 2} carried the reasoning`);
+      const answer = thread.at(-1);
+      assert.match(String(answer?.content ?? ""), /K7.*Q2.*M9.*R4/s);
+    } finally {
+      await proxy.close();
+    }
+  });
 }
