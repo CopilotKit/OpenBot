@@ -65,6 +65,15 @@
     },
     {
       "match": {
+        "model": "gpt-6.3-astra",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
         "model": "gpt-4.1-mini",
         "userMessage": "Reply with the single word OK."
       },
