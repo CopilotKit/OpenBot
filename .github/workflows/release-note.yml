@@ -78,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/release-note-check.ts
       - name: The title and description name nothing that is not public
-        if: success() || failure()
+        if: (success() || failure()) && hashFiles('scripts/public-text.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: GITHUB_EVENT_PATH="${DISPATCHED_EVENT:-$GITHUB_EVENT_PATH}" bun scripts/public-text.ts text

@@ -50,6 +50,7 @@ import {
 } from "@/lib/bot-browser/mutations";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useOffersBotBrowserLogs } from "@/lib/deployment/queries";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { DevToolsButton, DevToolsPanel } from "./bot-browser-dev-tools";
@@ -377,6 +378,7 @@ function BotToolbar({
   notice?: ReactNode;
 }) {
   const language = narrationLanguage();
+  const learning = useLearningOffered();
   const listening =
     state.recordingIsMine && state.recorder?.phase === "recording";
   const choice = useNarrationChoice();
@@ -406,8 +408,11 @@ function BotToolbar({
         {address}
         {/* Record and Take control work without the wheel: above the layer that offers it (computer-view.tsx). */}
         <div className="relative z-20 ml-auto flex items-center gap-2 py-1.5 pl-2">
-          {/* Where the Bots share one computer, so another Bot could read the person's Recorder connection. */}
-          {state.recordRefused ? (
+          {/*
+            Recording teaches Learning: where the organization has no Learning there is no Record at all. Where the
+            Bots share one computer, so another Bot could read the person's Recorder connection, it is refused.
+          */}
+          {!learning ? null : state.recordRefused ? (
             <RecordRefused reason={state.recordRefused} />
           ) : recording.theirs ? (
             <span className="text-muted-foreground text-sm">

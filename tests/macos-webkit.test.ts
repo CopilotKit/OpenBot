@@ -31,6 +31,21 @@ setDefaultTimeout(30_000);
 
 const repositoryRoot = resolve(import.meta.dir, "..");
 
+/**
+ * What `promise` was refused with, as a function that throws it, for `toThrow`. Awaited here rather
+ * than with `expect(promise).rejects` (scripts/browser-matchers.test.ts says why).
+ */
+async function rejection(promise: Promise<unknown>): Promise<() => void> {
+  try {
+    await promise;
+  } catch (error) {
+    return () => {
+      throw error;
+    };
+  }
+  return () => {};
+}
+
 function fakeWebkit() {
   const made: string[] = [];
   const page = () => ({
@@ -105,34 +120,34 @@ describe("the guarded WebKit", () => {
 
     const browser = await webkit.launch();
     const video = { recordVideo: { dir: "videos" } };
-    await expect(browser.newContext(video)).rejects.toThrow(
+    expect(await rejection(browser.newContext(video))).toThrow(
       "WebKit cannot record a video on this Mac",
     );
-    await expect(browser.newPage(video)).rejects.toThrow(
+    expect(await rejection(browser.newPage(video))).toThrow(
       "WebKit cannot record a video on this Mac",
     );
-    await expect(
-      webkit.launchPersistentContext("profile", video),
-    ).rejects.toThrow("WebKit cannot record a video on this Mac");
+    expect(
+      await rejection(webkit.launchPersistentContext("profile", video)),
+    ).toThrow("WebKit cannot record a video on this Mac");
 
     const context = await browser.newContext({ viewport: null });
-    await expect(context.tracing.start({ screenshots: true })).rejects.toThrow(
-      "WebKit cannot take a trace's screenshots on this Mac",
-    );
+    expect(
+      await rejection(context.tracing.start({ screenshots: true })),
+    ).toThrow("WebKit cannot take a trace's screenshots on this Mac");
     await context.tracing.start({ snapshots: true, sources: true });
 
     const page = await context.newPage();
-    await expect(page.screencast.start({ path: "film.webm" })).rejects.toThrow(
-      "WebKit cannot film a page on this Mac",
-    );
+    expect(
+      await rejection(page.screencast.start({ path: "film.webm" })),
+    ).toThrow("WebKit cannot film a page on this Mac");
     const opened = await browser.newPage();
-    await expect(opened.screencast.start()).rejects.toThrow(
+    expect(await rejection(opened.screencast.start())).toThrow(
       "WebKit cannot film a page on this Mac",
     );
     const persistent = await webkit.launchPersistentContext("profile", {});
-    await expect(
-      persistent.tracing.start({ screenshots: true }),
-    ).rejects.toThrow("WebKit cannot take a trace's screenshots on this Mac");
+    expect(
+      await rejection(persistent.tracing.start({ screenshots: true })),
+    ).toThrow("WebKit cannot take a trace's screenshots on this Mac");
 
     // Only what was let through reached the browser.
     expect(made).toEqual([

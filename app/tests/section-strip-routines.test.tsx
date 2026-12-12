@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -335,16 +336,20 @@ const CHATS_OVER_ROUTINES: Seen = {
   panel: "Conversations",
 };
 
-/** What the page shows once the sidebar has finished moving, or what it last showed. */
+/**
+ * What the page shows once the sidebar has finished moving to `want`. The test's own limit ends a
+ * wait for a state that never comes, and the wait says what the page last showed.
+ */
 async function settled(page: Page, want: Seen): Promise<Seen> {
-  const deadline = Date.now() + 3_000;
-  let now = await seen(page);
-  while (Date.now() < deadline) {
-    if (JSON.stringify(now) === JSON.stringify(want)) return now;
-    await page.waitForTimeout(50);
-    now = await seen(page);
-  }
-  return now;
+  let now: Seen | undefined;
+  return waitUntil(
+    async () => {
+      now = await seen(page);
+      return JSON.stringify(now) === JSON.stringify(want) ? now : undefined;
+    },
+    () =>
+      `the strip and panel to show ${JSON.stringify(want)} (last showed ${JSON.stringify(now)})`,
+  );
 }
 
 describe.skipIf(!asked)("Routines on the strip", () => {

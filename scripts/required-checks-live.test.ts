@@ -2,7 +2,8 @@
  * .github/required-checks.json against the ruleset that requires its checks (scripts/required-checks.ts).
  * The ruleset is GitHub's own answer for this repository (GET /repos/CopilotKit/OpenBot/rulesets/28439267,
  * recorded 11 Dec 2026 in required-checks.fixture.json, with "guards on main's tip" added as the
- * ruleset was before .github/workflows/guards.yml merged), and the script runs against a `gh` that
+ * ruleset was before .github/workflows/guards.yml merged, and "server compatibility", posted by the
+ * server's CI's GitHub App, added 12 Dec 2026), and the script runs against a `gh` that
  * returns it, or a drifted or switched-off copy.
  */
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
@@ -80,6 +81,7 @@ test("the ruleset, as GitHub reports it, requires what this repository's list na
   expect(requiredByRuleset(RULESET)).toEqual([
     "guards on main's tip",
     "release note",
+    "server compatibility",
     "verify",
   ]);
   expect(differences(OWN, requiredByRuleset(RULESET))).toEqual({

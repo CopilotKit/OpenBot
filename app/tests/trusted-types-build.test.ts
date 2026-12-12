@@ -297,6 +297,7 @@ describe.skipIf(!asked)("the built app under Trusted Types", () => {
   test("the sign-in page loads with no Trusted Types violation", async () => {
     const { page, problems } = await open("/", "light");
     try {
+      // clock: a look for something that may not come, so it stops looking after this long.
       await page
         .getByRole("button", { name: /Continue with|Sign in/ })
         .first()

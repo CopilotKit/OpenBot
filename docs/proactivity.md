@@ -273,16 +273,22 @@ task carries on with it.
 
 ## Your morning brief
 
-On weekdays at 8:00 your time, your Chief of Staff takes its first look of the day. It rebuilds
-your Tasks list and posts one brief in its conversation, with a notification: its read of the
-day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
+On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes its first look of
+the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
+once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
+read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
 first step for you to review, such as a reply. Nothing is sent until you say so. Open the
 conversation later and the brief shows what has been done since.
 
 "Your time" is your time zone, which OpenBot takes from the first device you use it on (the web
 app, OpenBot Desktop or the phone app) or from your Slack or Teams profile. Until it knows your
-time zone, no brief comes: you are never briefed at a time in a zone you didn't choose. A device
-on another time zone later never moves it; the **Morning brief** row offers the move instead.
+time zone, your brief still comes, at its best guess of your morning: the zone of your newest
+routine, else the zone your own activity over the last 2 weeks puts the start of your working day
+in, else the zone most people in your organization use, else UTC. The **Morning brief** row shows
+the zone it's using. A guess from your activity, your organization or UTC is never kept as yours:
+the moment one of your apps names your time zone, your brief moves to it, and a day you were
+already briefed isn't briefed again. A device on another time zone later never moves a zone that is
+yours; the **Morning brief** row offers the move instead.
 
 **When you're away for 2 weeks.** If you haven't done anything in OpenBot for 2 weeks, your Chief of
 Staff stops working on its own: no morning brief, no looks on its schedule, no Bots asked to look
@@ -292,7 +298,7 @@ itself after the next thing you do, with nothing to switch back on, and its next
 usual schedule.
 
 To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
-switch to turn it off or on, and the time it comes. Or ask any of your Bots:
+switch to turn it off or on, and the time it's set for. Or ask any of your Bots:
 
 - "Turn off my morning brief" or "brief me at 7:30 instead".
 - "What's on my Tasks list?" lists what needs you, what is being handled and what is done.

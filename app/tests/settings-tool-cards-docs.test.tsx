@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { docsAnswerOf } from "@/components/settings-tools/search-openbot-docs-card";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
@@ -296,6 +297,11 @@ describe.skipIf(!asked)("the docs card", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
+            // A long passage is measured and cut a frame after the stylesheet lands: the cards are
+            // read once that has happened, not before.
+            await expectSettled(async () =>
+              (await read(page))["docs-found"]?.docs.some((doc) => doc.showAll),
+            ).toBe(true);
             const cards = await read(page);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);

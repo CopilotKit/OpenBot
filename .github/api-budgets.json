@@ -1,0 +1,100 @@
+{
+  "$comment": "The most GitHub API requests each CI script may make for one unit of its work, against the repository token's REST hour (GitHub's rate_limit reports it; GraphQL is a separate bucket). Each script's own test runs it against a stand-in that answers as GitHub does and fails past these: ci-watch-requests, ci-sweep, release-freeze, release-refs, stop-run, stop-on-failure-runs and zizmor-online (against a zizmor that asks as zizmor 1.32.0 did: one /advisories request per distinct action and version it audits online). Raise one only with the reason in the pull request.",
+  "ci-watch per run": { "rest": 4, "graphql": 0 },
+  "ci-watch per run, from the sweep": { "rest": 3, "graphql": 0 },
+  "ci-watch per tick, reading every run up front, per 50 runs": {
+    "rest": 0,
+    "graphql": 1
+  },
+  "ci-watch per run, in a sweep's tick": { "rest": 0, "graphql": 0 },
+  "ci-watch per run, in a sweep's tick, taking the whole run's time": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "ci-watch per tick, the issue lists and each workflow's record": {
+    "rest": 3,
+    "graphql": 0
+  },
+  "ci-sweep per tick, finding its window": { "rest": 3, "graphql": 0 },
+  "ci-sweep per tick, per workflow listed": { "rest": 1, "graphql": 0 },
+  "ci-sweep per tick, the spend report, per 100 runs created": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "release-freeze sweep, nothing to change": { "rest": 3, "graphql": 0 },
+  "release-refs freeze, not behind a release": { "rest": 0, "graphql": 0 },
+  "ci-changes per pull request run, a new head on an earlier head and a base that passed": {
+    "rest": 5,
+    "graphql": 0
+  },
+  "flaky-tests list per run": { "rest": 1, "graphql": 0 },
+  "release manifests, however many releases": { "rest": 1, "graphql": 0 },
+  "stop-run per stop, looks at most": { "rest": 8, "graphql": 0 },
+  "stop-on-failure start, outside CI": { "rest": 0, "graphql": 0 },
+  "stop-on-failure start in CI, before its cancels": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "stop-on-failure start in CI, on a pull request's first head": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure stop, before its cancels": { "rest": 3, "graphql": 0 },
+  "stop-on-failure stop of a one-job run, before its cancels": {
+    "rest": 2,
+    "graphql": 0
+  },
+  "stop-on-failure later stop of the same run attempt": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure per cancel": { "rest": 1, "graphql": 0 },
+  "zizmor online audits, per run whose added uses: lines passed today": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "zizmor online audits, per daily run over every workflow": {
+    "rest": 21,
+    "graphql": 0
+  },
+  "per run": {
+    "$comment": "What one run of each workflow spends of the Actions token's REST hour, typically: a green pull request's run, plus a failure's stop where that is common. Every workflow file has a line, 0 for one that never hands GitHub's API the token, so a tick never meets a workflow it cannot price (scripts/api-spend.test.ts: a line for every workflow file, and more than 0 for each that calls the API, itself, through an action of this repository or through a workflow it calls). The CI sweep multiplies these by the runs each tick saw and sets the total beside the token's measured count (scripts/api-spend.ts), so the next overspend names the workflow that grew. Set from each workflow's steps on 12 Dec 2026; then from measurement the same day: over the CI sweep's eight measured ticks from 03:35 to 06:50 UTC (6,176 REST measured against 2,227 declared), what the declared lines left over tracked ci.yml's runs at about 47 a run over its 6 (so 53) and guards.yml's at none (-0.3 a run over 240 runs: it hands the API no token), the first sweep that failed for it being run 48943656679. ci.yml's 47 was traced the same day, request by request: its API spec job fetched each of 38 releases' manifests with a `gh release download` (76 REST, 38 GraphQL) on every run that checks the release policy (every push to main, and every pull request that runs everything), and a pull request's `changes` read 5 to 10 for its history; now one request in all for the manifests (scripts/release-manifests.sh) and `changes` at its own line, so a green pull request's run is the sum scripts/api-spend.test.ts adds up from ci.yml's steps. A workflow that calls another (commit-images.yml, release-signing.yml) spends what the called one does: its runs are counted under the caller's file.",
+    "behind-upstream.yml": { "rest": 5, "graphql": 0 },
+    "bot-pr-canary.yml": { "rest": 10, "graphql": 2 },
+    "ci-sweep.yml": { "rest": 25, "graphql": 2 },
+    "ci.yml": { "rest": 7, "graphql": 1 },
+    "commit-images.yml": { "rest": 1, "graphql": 0 },
+    "date-bomb.yml": { "rest": 4, "graphql": 0 },
+    "desktop-build.yml": { "rest": 1, "graphql": 0 },
+    "desktop-macos-signing.yml": { "rest": 3, "graphql": 0 },
+    "desktop-shell-updates.yml": { "rest": 2, "graphql": 0 },
+    "desktop-signing.yml": { "rest": 3, "graphql": 0 },
+    "desktop-upgrade.yml": { "rest": 3, "graphql": 0 },
+    "desktop.yml": { "rest": 3, "graphql": 0 },
+    "downloads-sync.yml": { "rest": 5, "graphql": 0 },
+    "guards-sweep.yml": { "rest": 20, "graphql": 3 },
+    "guards.yml": { "rest": 0, "graphql": 0 },
+    "images.yml": { "rest": 1, "graphql": 0 },
+    "internal-build.yml": { "rest": 1, "graphql": 0 },
+    "main-red-revert.yml": { "rest": 2, "graphql": 1 },
+    "mobile-build.yml": { "rest": 2, "graphql": 0 },
+    "mobile-update.yml": { "rest": 2, "graphql": 0 },
+    "model-lifecycle.yml": { "rest": 0, "graphql": 0 },
+    "model-lock.yml": { "rest": 0, "graphql": 0 },
+    "publish-release.yml": { "rest": 40, "graphql": 5 },
+    "release-freeze-check.yml": { "rest": 1, "graphql": 0 },
+    "release-freeze.yml": { "rest": 3, "graphql": 0 },
+    "release-note.yml": { "rest": 1, "graphql": 1 },
+    "release-signing.yml": { "rest": 6, "graphql": 0 },
+    "release.yml": { "rest": 10, "graphql": 2 },
+    "runner-image-smoke.yml": { "rest": 1, "graphql": 0 },
+    "security-floor.yml": { "rest": 3, "graphql": 0 },
+    "security_zizmor.yml": { "rest": 2, "graphql": 0 },
+    "shuffled-tests.yml": { "rest": 1, "graphql": 0 },
+    "stop-run.yml": { "rest": 5, "graphql": 0 },
+    "supersede.yml": { "rest": 2, "graphql": 0 },
+    "timings-refresh.yml": { "rest": 20, "graphql": 0 },
+    "upstream-upgrade.yml": { "rest": 10, "graphql": 0 },
+    "zizmor-advisories.yml": { "rest": 21, "graphql": 0 }
+  }
+}
