@@ -372,6 +372,8 @@ const signInScreen = (page: Page) =>
 /** Holds for `ms`, checking all the while that the person was never signed out. */
 async function neverSignedOut(page: Page, ms: number) {
   const until = Date.now() + ms;
+  // Clock-bound on purpose: a hold proving the person stays signed in for the whole window, sampled
+  // all the way through; it never waits for anything to happen.
   while (Date.now() < until) {
     expect(await signInScreen(page).count()).toBe(0);
     expect(await page.getByRole("button", { name: /try again/i }).count()).toBe(

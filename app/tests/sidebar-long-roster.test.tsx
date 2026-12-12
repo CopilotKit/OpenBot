@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -310,46 +311,36 @@ async function inSight(page: Page): Promise<string[]> {
   });
 }
 
-/** Scroll the roster down until `depth` conversations have been loaded. */
+/**
+ * Scroll the roster down until `depth` conversations have been loaded. The test's own limit ends a
+ * scroll that never gets there, and the wait says how far it got.
+ */
 async function scrollDown(page: Page, server: Server, depth: number) {
-  const deadline = Date.now() + 90_000;
-  for (;;) {
-    const held = await page.evaluate(() => window.rosterHeld?.());
-    if (!held) throw new Error("the fixture says nothing of the roster");
-    if (held.firstOffset + held.rows >= depth) return;
-    if (Date.now() > deadline) {
-      const seen = await scroller(page).evaluate((root) => ({
-        top: root.scrollTop,
-        height: root.scrollHeight,
-        client: root.clientHeight,
-        buttons: [...root.querySelectorAll("button")].map(
-          (button) => button.textContent,
-        ),
-        alerts: [...root.querySelectorAll('[role="alert"]')].map(
-          (alert) => alert.textContent,
-        ),
-        lines: [...root.querySelectorAll<HTMLElement>("[data-index]")]
-          .slice(0, 6)
-          .map((line) => line.getBoundingClientRect().height),
-      }));
-      throw new Error(
-        `scrolled for 90s and loaded ${held.firstOffset + held.rows} of ${depth}: ${JSON.stringify({ held, seen, reads: server.reads.length })}`,
+  let held: ReturnType<NonNullable<Window["rosterHeld"]>> | undefined;
+  await waitUntil(
+    async () => {
+      const now = await page.evaluate(() => window.rosterHeld?.());
+      if (!now) throw new Error("the fixture says nothing of the roster");
+      held = now;
+      if (now.firstOffset + now.rows >= depth) return true;
+      await scroller(page).evaluate((root) => {
+        root.scrollTop = root.scrollHeight;
+      });
+      // The next frames drawn, then a pause before the next poll. What the roster holds, read at
+      // the top of the check, is what says the scroll was answered: no timer is raced against a
+      // read, which left a scroll that asked for nothing waiting five seconds
+      // (tests/real-clock-bounds.test.ts).
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
       );
-    }
-    await scroller(page).evaluate((root) => {
-      root.scrollTop = root.scrollHeight;
-    });
-    // A pause between polls, then the next frames drawn. What the roster holds, read at the top of
-    // the loop, is what says the scroll was answered: no timer is raced against a read, which left a
-    // scroll that asked for nothing waiting five seconds (tests/real-clock-bounds.test.ts).
-    await Bun.sleep(50);
-    await page.evaluate(
-      () =>
-        new Promise((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(done)),
-        ),
-    );
-  }
+      return false;
+    },
+    () =>
+      `the roster to load ${depth} conversations as it is scrolled (${JSON.stringify({ held, reads: server.reads.length })})`,
+  );
 }
 
 async function shot(page: Page, name: string) {
