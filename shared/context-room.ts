@@ -270,7 +270,11 @@ function keptNoteOf(text: string): string | undefined {
  * a `res_` handle, that handle's own note is kept word for word, and reads it back.
  */
 export function previewNote(
-  entry: { readonly callId: string; readonly tool: string; readonly text: string },
+  entry: {
+    readonly callId: string;
+    readonly tool: string;
+    readonly text: string;
+  },
   previewChars: number = CONTEXT_ROOM.preview_chars,
   recall = true,
 ): string {
@@ -312,7 +316,8 @@ export function isRoomNote(text: string): boolean {
   return (
     text.startsWith("[Earlier result of ") ||
     text.startsWith("[This result was cleared to make room") ||
-    (text.startsWith(TOOLS_FOUND_LINE) && text.includes("\n[Earlier result of "))
+    (text.startsWith(TOOLS_FOUND_LINE) &&
+      text.includes("\n[Earlier result of "))
   );
 }
 
@@ -389,7 +394,9 @@ export function planRoom(
       boundary = Math.max(boundary, resultAt.get(call) ?? -1);
     }
   }
-  let chars = extraChars + (leftOutSteps > 0 ? leftOutNote(leftOutSteps, rule.recall).length : 0);
+  let chars =
+    extraChars +
+    (leftOutSteps > 0 ? leftOutNote(leftOutSteps, rule.recall).length : 0);
   const results: number[] = [];
   entries.forEach((entry, at) => {
     if (entry.kind === "result") {
@@ -403,7 +410,10 @@ export function planRoom(
       chars += entryChars(entry, note);
       return;
     }
-    if (entry.callIds?.length && entry.callIds.every((call) => leftOut.has(call)))
+    if (
+      entry.callIds?.length &&
+      entry.callIds.every((call) => leftOut.has(call))
+    )
       return;
     chars += entryChars(entry, undefined);
   });
@@ -428,14 +438,12 @@ export function planRoom(
 
   const latestCalls = new Set(latest?.calls ?? []);
   const kept = new Set(
-    results
-      .slice(Math.max(0, results.length - rule.keep))
-      .concat(
-        results.filter((at) => {
-          const entry = entries[at];
-          return entry?.kind === "result" && latestCalls.has(entry.callId);
-        }),
-      ),
+    results.slice(Math.max(0, results.length - rule.keep)).concat(
+      results.filter((at) => {
+        const entry = entries[at];
+        return entry?.kind === "result" && latestCalls.has(entry.callId);
+      }),
+    ),
   );
   const open = (at: number) => !rule.holdBoundary || at > boundary;
 
@@ -546,7 +554,10 @@ export function planRoom(
 }
 
 /** The room a thread keeps after this request: what it cleared and left out added, in order. */
-export function heldAfter(held: HeldRoom | undefined, plan: RoomPlan): HeldRoom {
+export function heldAfter(
+  held: HeldRoom | undefined,
+  plan: RoomPlan,
+): HeldRoom {
   const base = held ?? EMPTY_ROOM;
   if (plan.added.length === 0 && plan.leftOutAdded.length === 0) return base;
   return {
@@ -570,7 +581,10 @@ export function withCount(
 ): HeldRoom {
   const base = held ?? EMPTY_ROOM;
   if (!tokens || tokens <= 0 || !Number.isFinite(tokens)) return base;
-  return { ...base, last: { chars: Math.round(chars), tokens: Math.round(tokens) } };
+  return {
+    ...base,
+    last: { chars: Math.round(chars), tokens: Math.round(tokens) },
+  };
 }
 
 /**
@@ -681,12 +695,19 @@ export type NativeRoom = "clearing" | "compaction";
  * left out is already applied to the messages), and, where the room stepped aside, what the Bot must
  * ask of the provider instead.
  */
-export type ForwardedRoom = { readonly held: HeldRoom; readonly native?: NativeRoom };
+export type ForwardedRoom = {
+  readonly held: HeldRoom;
+  readonly native?: NativeRoom;
+};
 
 /** What a Bot hands back in a {@link CONTEXT_ROOM_EVENT}. */
 export type RoomReport = {
   /** The level a refusal took the turn to, for every later step of the turn. */
-  readonly level?: { readonly stage: number; readonly trigger: number; readonly accepted: number };
+  readonly level?: {
+    readonly stage: number;
+    readonly trigger: number;
+    readonly accepted: number;
+  };
   /** The input tokens the run's first model call came to, cached included, as the provider said. */
   readonly firstCallTokens?: number;
 };
@@ -729,8 +750,17 @@ export function readRoomReport(value: unknown): RoomReport | undefined {
   const raw = value as Record<string, unknown>;
   const report: { -readonly [K in keyof RoomReport]: RoomReport[K] } = {};
   const level = raw.level as Record<string, unknown> | undefined;
-  if (level && isCount(level.stage) && isCount(level.trigger) && isCount(level.accepted))
-    report.level = { stage: level.stage, trigger: level.trigger, accepted: level.accepted };
+  if (
+    level &&
+    isCount(level.stage) &&
+    isCount(level.trigger) &&
+    isCount(level.accepted)
+  )
+    report.level = {
+      stage: level.stage,
+      trigger: level.trigger,
+      accepted: level.accepted,
+    };
   if (isCount(raw.firstCallTokens) && raw.firstCallTokens > 0)
     report.firstCallTokens = raw.firstCallTokens;
   return report.level || report.firstCallTokens ? report : undefined;
