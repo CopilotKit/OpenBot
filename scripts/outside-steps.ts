@@ -12,6 +12,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { OUTSIDE_STEPS, type OutsideStep } from "../shared/outside-steps";
+import { fetchWithRetry } from "./fetch-retry";
 
 /** A page's text, with tags, entities and runs of white space flattened, for finding a quote in. */
 export function pageText(html: string): string {
@@ -36,11 +37,15 @@ export function pageSays(html: string, quote: string): boolean {
 export async function staleDocs(
   steps: Record<string, OutsideStep> = OUTSIDE_STEPS,
   fetchPage: (url: string) => Promise<string> = async (url) => {
-    const response = await fetch(url, {
-      headers: { "user-agent": "Mozilla/5.0 (OpenBot docs check)" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(30_000),
-    });
+    // Through the one bounded retry CI scripts send outside requests through: a blip isn't a stale doc.
+    const response = await fetchWithRetry(
+      url,
+      {
+        headers: { "user-agent": "Mozilla/5.0 (OpenBot docs check)" },
+        redirect: "follow",
+      },
+      { tries: 3, timeoutMs: 30_000 },
+    );
     if (!response.ok) throw new Error(`${url} answered ${response.status}`);
     return response.text();
   },
