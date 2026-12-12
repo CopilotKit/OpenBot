@@ -106,7 +106,9 @@ export type CachePolicy = {
     readonly field: string;
     readonly only_models: string;
     readonly default_on: boolean;
-  };
+  } | null;
+  /** Tokens at the end of each request a provider leaves uncached even on a hit, per model. */
+  readonly uncached_tail_tokens?: PerModel<{ readonly tokens: number }>;
   readonly min_cacheable_tokens: PerModel<{ readonly tokens: number }>;
 };
 
@@ -120,6 +122,8 @@ export type ReasoningPolicy = {
   /** Whether a change to the history before a reasoning artefact drops it or is refused. */
   readonly history_before_must_be_unchanged: boolean;
   readonly pin_per_conversation?: string;
+  /** The thinking levels each model accepts, where the route names levels. */
+  readonly thinking_levels?: PerModel<{ readonly levels: readonly string[] }>;
 };
 
 export type ToolsPolicy = {

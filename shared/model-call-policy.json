@@ -335,11 +335,8 @@
         "instructions_placement": "system_instruction",
         "lifetime_seconds": null,
         "long_lifetime_seconds": null,
-        "explicit_cache": {
-          "field": "cachedContent",
-          "only_models": "gemini-(2\\.5|3)",
-          "default_on": false
-        },
+        "explicit_cache": null,
+        "uncached_tail_tokens": [{ "model": "gemini-3\\.8-flash", "tokens": 2200 }],
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
       },
       "reasoning": {
@@ -348,10 +345,15 @@
         "store": null,
         "must_be_unmodified": true,
         "history_before_must_be_unchanged": false,
-        "pin_per_conversation": "thinking_level"
+        "pin_per_conversation": "thinking_level",
+        "thinking_levels": [
+          { "model": "gemini-4-(neon|hydrogen)", "levels": ["low", "medium", "high", "xhigh"] },
+          { "model": "gemini-3\\.8-flash", "levels": ["low", "medium", "high"] },
+          { "model": "gemini-3\\.5-flash-lite", "levels": ["minimal", "low", "medium", "high"] }
+        ]
       },
       "tools": {
-        "on_demand": "native_tool_retrieval",
+        "on_demand": "call_found_tool",
         "defer_field": null,
         "add_mid_thread": null,
         "narrow_without_change": null
@@ -364,8 +366,9 @@
       "sources": [
         "aistudio.google.com/docs/caching: implicit caching on by default for Gemini 2.5+, 4,096-token minimum on Gemini 4 and 3.x, static content (tools, system instruction, thinking level) first; explicit cache objects only on Gemini 3 and 2.5 generateContent (read 2026-12-11)",
         "aistudio.google.com/docs/thought-signatures: return thought signatures with the parts they came on (read 2026-12-11)",
-        "aistudio.google.com/docs/tool-retrieval: found schemas appended inline (read 2026-12-11)",
-        "Explicit cache off by default, a setting per connection (decision 2)"
+        "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
+        "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
+        "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)"
       ]
     },
     "xai-api": {

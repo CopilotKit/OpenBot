@@ -87,6 +87,14 @@ describe("what every route says, once its extends are merged", () => {
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
+  test("Gemini on generateContent loads found tools through a call, with no explicit cache", () => {
+    const gemini = MODEL_CALL_ROUTES["gemini-api"];
+    expect(gemini.wire).toBe("gemini.generate_content");
+    expect(gemini.tools.on_demand).toBe("call_found_tool");
+    expect(gemini.cache.explicit_cache).toBeNull();
+    expect(gemini.reasoning.pin_per_conversation).toBe("thinking_level");
+  });
+
   test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
     expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
   });
