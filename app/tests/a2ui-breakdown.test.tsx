@@ -5,7 +5,7 @@ import {
   useGenerativeUIRuntime,
 } from "@copilotkit/react-core/v2/generative-ui";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { SERIES_COLOURS } from "@/components/gallery/palette";
@@ -192,8 +192,11 @@ test("a part's slider changes the total, and a part at nothing leaves the bar", 
   const food = slider(view.container, "Food");
   expect(total(view.container)).toBe("$380");
 
-  // Home is the slider's lowest value: food costs nothing, so it has no slice of the bar.
-  fireEvent.keyDown(food, { key: "Home" });
+  // Home is the slider's lowest value: food costs nothing, so it has no slice of the bar. Pressed
+  // as a person presses it, on the slider they moved to.
+  const user = userEvent.setup({ document });
+  act(() => food.focus());
+  await user.keyboard("{Home}");
   expect(total(view.container)).toBe("$300");
   expect(slices(view.container).map((slice) => slice.part)).toEqual([
     "Transport",

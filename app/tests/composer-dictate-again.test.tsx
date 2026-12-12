@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { bundle, stylesheet } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -122,6 +123,8 @@ async function open(engine: Engine, query: string, phone = false) {
     userAgent: phone ? IPHONE : MAC,
     ...(query.includes("recording") ? { permissions: ["microphone"] } : {}),
   });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const transcriptions: number[] = [];
@@ -144,24 +147,19 @@ async function open(engine: Engine, query: string, phone = false) {
   });
   await page.goto(`${ORIGIN}/?${query}`);
   await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-  return { page, context, transcriptions };
+  return { page, transcriptions };
 }
 
-/** Reads until it gives `want`, and fails with the last reading once `timeout` has passed. */
-async function until<T>(
-  read: () => Promise<Awaited<T>>,
-  want: Awaited<T>,
-  timeout = 8000,
-) {
-  const end = Date.now() + timeout;
-  for (;;) {
-    const got: Awaited<T> = await read();
-    if (Bun.deepEquals(got, want) || Date.now() > end) {
-      expect(got).toEqual(want);
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+/** Reads until it gives `want`; if the test's limit ends the wait, says what it read last. */
+async function until<T>(read: () => Promise<Awaited<T>>, want: Awaited<T>) {
+  let got: Awaited<T> | undefined;
+  await waitUntil(
+    async () => {
+      got = await read();
+      return Bun.deepEquals(got, want);
+    },
+    () => `${JSON.stringify(want)} (read ${JSON.stringify(got)} last)`,
+  );
 }
 
 const sentList = (page: Page) =>
@@ -201,129 +199,108 @@ async function dictateAndSend(page: Page) {
 describe.skipIf(!asked)("dictating again", () => {
   for (const engine of engines) {
     test(`${engine}, a browser that hears: three dictations in a row each send their words, and none is left listening`, async () => {
-      const { page, context } = await open(engine, "source=chrome");
-      try {
-        for (let round = 1; round <= 3; round++) {
-          await dictateAndSend(page);
-          await until(() => sentList(page), Array(round).fill(HEARD));
-        }
-        // A new recognizer each time, and nothing left open.
-        expect(await probe(page)).toMatchObject({
-          recognitions: 3,
-          liveTracks: 0,
-          openContexts: 0,
-        });
-        await shot(page, engine, "chrome", "three-sent");
-      } finally {
-        await context.close();
+      const { page } = await open(engine, "source=chrome");
+      for (let round = 1; round <= 3; round++) {
+        await dictateAndSend(page);
+        await until(() => sentList(page), Array(round).fill(HEARD));
       }
+      // A new recognizer each time, and nothing left open.
+      expect(await probe(page)).toMatchObject({
+        recognitions: 3,
+        liveTracks: 0,
+        openContexts: 0,
+      });
+      await shot(page, engine, "chrome", "three-sent");
     }, 60_000);
 
     test(`${engine}, Safari on an iPhone: the first dictation hears, and every later one that can't hear says why`, async () => {
-      const { page, context } = await open(engine, "source=ios", true);
-      try {
-        await dictateAndSend(page);
-        await until(() => sentList(page), [HEARD]);
-        await shot(page, engine, "ios", "first-sent");
+      const { page } = await open(engine, "source=ios", true);
+      await dictateAndSend(page);
+      await until(() => sentList(page), [HEARD]);
+      await shot(page, engine, "ios", "first-sent");
 
-        // The second and third: the microphone comes on, Safari sends nothing, and Stop says why.
-        for (let round = 2; round <= 3; round++) {
-          await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
-          await page.getByRole("button", { name: "Stop dictation" }).click();
-          await until(() => saysDeaf(page), [true]);
-          await page
-            .getByRole("button", { name: "Dictate a message" })
-            .waitFor();
-          if (round === 2) await shot(page, engine, "ios", "nothing-heard");
-          await expectSettled(() => box(page).textContent()).toBe("");
-          expect(await sentList(page)).toEqual([HEARD]);
-          // Every recognizer has ended: none is left holding the microphone.
-          expect(await probe(page)).toMatchObject({
-            recognitions: round,
-            runningRecognitions: 0,
-          });
-          await page.getByRole("button", { name: "Dismiss" }).click();
-          await until(() => alerts(page), []);
-        }
-      } finally {
-        await context.close();
+      // The second and third: the microphone comes on, Safari sends nothing, and Stop says why.
+      for (let round = 2; round <= 3; round++) {
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+        await page.getByRole("button", { name: "Stop dictation" }).click();
+        await until(() => saysDeaf(page), [true]);
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+        if (round === 2) await shot(page, engine, "ios", "nothing-heard");
+        await expectSettled(async () => await box(page).textContent()).toBe("");
+        expect(await sentList(page)).toEqual([HEARD]);
+        // Every recognizer has ended: none is left holding the microphone.
+        expect(await probe(page)).toMatchObject({
+          recognitions: round,
+          runningRecognitions: 0,
+        });
+        await page.getByRole("button", { name: "Dismiss" }).click();
+        await until(() => alerts(page), []);
       }
     }, 60_000);
 
     test(`${engine}, Safari on an iPhone: a deaf recognizer that never ends is let go, and says why`, async () => {
-      const { page, context } = await open(engine, "source=ios&silent=1", true);
-      try {
-        await dictateAndSend(page);
-        // Left listening, it sends nothing at all, not even an end: after a while it is let go.
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        await page.getByRole("button", { name: "Stop dictation" }).waitFor();
-        await until(() => saysDeaf(page), [true], 14_000);
-        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
-        // Stopped at once, it sends nothing either: once Stop's wait is over, it says why.
-        await page.getByRole("button", { name: "Dismiss" }).click();
-        await page.getByRole("button", { name: "Dictate a message" }).click();
-        await page.getByRole("button", { name: "Stop dictation" }).click();
-        await until(() => saysDeaf(page), [true], 6_000);
-        expect(await sentList(page)).toEqual([HEARD]);
-      } finally {
-        await context.close();
-      }
+      const { page } = await open(engine, "source=ios&silent=1", true);
+      await dictateAndSend(page);
+      // Left listening, it sends nothing at all, not even an end: after a while it is let go.
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+      await until(() => saysDeaf(page), [true]);
+      await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+      // Stopped at once, it sends nothing either: once Stop's wait is over, it says why.
+      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Dictate a message" }).click();
+      await page.getByRole("button", { name: "Stop dictation" }).click();
+      await until(() => saysDeaf(page), [true]);
+      expect(await sentList(page)).toEqual([HEARD]);
     }, 60_000);
 
     // Chromium only: see the top of this file.
     test.skipIf(engine === "webkit")(
       `${engine}, with a transcription provider: three recordings in a row each send their own words, and close the microphone`,
       async () => {
-        const { page, context, transcriptions } = await open(
+        const { page, transcriptions } = await open(
           engine,
           `source=recording${toneMicrophone ? "&microphone=tone" : ""}`,
         );
-        try {
-          for (let round = 1; round <= 3; round++) {
-            await page
-              .getByRole("button", { name: "Dictate a message" })
-              .click();
-            const stop = page.getByRole("button", {
-              name: "Stop and transcribe",
-            });
-            await stop.waitFor();
-            // A second of the microphone, by the recording's own timer, so it has audio in it.
-            await until(
-              () =>
-                page
-                  .getByRole("timer", { name: "Recording duration" })
-                  .textContent(),
-              "0:01",
-            );
-            expect((await probe(page)).liveTracks).toBe(1);
-            if (round === 2) await shot(page, engine, "recording", "recording");
-            await stop.click();
-            await until(
-              () => box(page).textContent(),
-              `recording number ${round}`,
-              15_000,
-            );
-            // The microphone and the waveform's audio are let go as soon as the recording ends.
-            await until(() => probe(page), {
-              liveTracks: 0,
-              openContexts: 0,
-              recognitions: 0,
-              runningRecognitions: 0,
-            });
-            await page.getByRole("button", { name: "Send message" }).click();
-            await until(() => box(page).textContent(), "");
-          }
-          expect(await sentList(page)).toEqual([
-            "recording number 1",
-            "recording number 2",
-            "recording number 3",
-          ]);
-          expect(transcriptions).toHaveLength(3);
-          for (const size of transcriptions) expect(size).toBeGreaterThan(0);
-        } finally {
-          await context.close();
+        for (let round = 1; round <= 3; round++) {
+          await page.getByRole("button", { name: "Dictate a message" }).click();
+          const stop = page.getByRole("button", {
+            name: "Stop and transcribe",
+          });
+          await stop.waitFor();
+          // A second of the microphone, by the recording's own timer, so it has audio in it.
+          await until(
+            () =>
+              page
+                .getByRole("timer", { name: "Recording duration" })
+                .textContent(),
+            "0:01",
+          );
+          expect((await probe(page)).liveTracks).toBe(1);
+          if (round === 2) await shot(page, engine, "recording", "recording");
+          await stop.click();
+          await until(
+            () => box(page).textContent(),
+            `recording number ${round}`,
+          );
+          // The microphone and the waveform's audio are let go as soon as the recording ends.
+          await until(() => probe(page), {
+            liveTracks: 0,
+            openContexts: 0,
+            recognitions: 0,
+            runningRecognitions: 0,
+          });
+          await page.getByRole("button", { name: "Send message" }).click();
+          await until(() => box(page).textContent(), "");
         }
+        expect(await sentList(page)).toEqual([
+          "recording number 1",
+          "recording number 2",
+          "recording number 3",
+        ]);
+        expect(transcriptions).toHaveLength(3);
+        for (const size of transcriptions) expect(size).toBeGreaterThan(0);
       },
       90_000,
     );
