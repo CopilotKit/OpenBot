@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -63,8 +63,28 @@ declare global {
 }
 window.olderReads = 0;
 
+/*
+ * `?opening=late`: the conversation opens as one whose store is slow does. Its history placeholder
+ * comes down with nothing read yet (the opening's read gave up at its deadline), and the newest page
+ * arrives a moment later, from the read after it.
+ */
+const late = search.get("opening") === "late";
+const LATE_MS = 400;
+
 function Conversation() {
-  const [held, setHeld] = useState<Message[]>(() => stored.slice(-PAGE));
+  const [held, setHeld] = useState<Message[]>(() =>
+    late ? [] : stored.slice(-PAGE),
+  );
+  const [restoring, setRestoring] = useState(late);
+  useEffect(() => {
+    if (!late) return;
+    const placeholderDown = setTimeout(() => setRestoring(false), LATE_MS);
+    const pageIn = setTimeout(() => setHeld(stored.slice(-PAGE)), 2 * LATE_MS);
+    return () => {
+      clearTimeout(placeholderDown);
+      clearTimeout(pageIn);
+    };
+  }, []);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
   const more = held.length < stored.length;
@@ -93,8 +113,8 @@ function Conversation() {
     <ChatTranscript
       busy={false}
       messages={held}
-      restoring={false}
-      {...(more ? { older: { reading, failed, load } } : {})}
+      restoring={restoring}
+      {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />
   );
 }

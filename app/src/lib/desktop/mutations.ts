@@ -188,16 +188,27 @@ export function renewLicenceMutationOptions(queryClient: QueryClient) {
       accepted?: string;
       signIn?: boolean;
     } = {}): Promise<LicenceRenewal> => {
-      if (signIn) {
+      const signInNow = async () => {
         const account = await invokeDesktop<{ signedIn: boolean }>(
           "licence_sign_in",
         );
         if (!account.signedIn) throw new Error("not signed in");
+      };
+      const renew = () =>
+        invokeDesktop<{
+          outcome: string;
+          reason?: string | null;
+        }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
+      if (signIn) await signInNow();
+      let report = await renew();
+      // Every call here is the person's own press (Renew, Accept and renew), so a sign-in that has
+      // ended is signed in again at once and the renewal carries on, acceptance and all: one press,
+      // as a signed-in app re-authenticates and carries on. The CopilotKit sign-in made at setup
+      // lasts 30 days, as the licence does, so this is the usual case on the day it ends.
+      if (report.reason === "authentication-required" && !signIn) {
+        await signInNow();
+        report = await renew();
       }
-      const report = await invokeDesktop<{
-        outcome: string;
-        reason?: string | null;
-      }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
       if (report.outcome === "completed") return { step: "renewed" };
       if (report.reason === "authentication-required")
         return { step: "sign-in" };

@@ -618,6 +618,50 @@ describe.skipIf(!asked)("a long conversation", () => {
           }
         }, 60_000);
 
+  /*
+   * A CONVERSATION WHOSE STORE IS SLOW holds the reader in place page after page too. Found in the
+   * real product on a 3,300-message conversation: the opening's read gave up at its deadline, the
+   * placeholder came down with nothing drawn, and the newest page arrived from the read after it.
+   * Every row then went in below the block the scroller counts as its first child, so an older page
+   * was never seen as rows put in above: in Safari the reader was moved to the top of each page
+   * (thrown back 45 turns at a time) and the next page was read at once with nobody scrolling, and
+   * the next, through the whole history; Chrome held only where its own scroll anchoring did.
+   * Two pages deep, each read once, the reader on the same line after each.
+   */
+  for (const engine of engines)
+    test(`a conversation whose newest page comes after its placeholder holds the reader in place page after page, and reads each page once, in ${engine}`, async () => {
+      const total = 1_000;
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        `total=${total}&delay=1500&opening=late`,
+      );
+      try {
+        await page
+          .getByText(`Answer ${total - 1}.`, { exact: false })
+          .waitFor();
+        for (const read of [1, 2]) {
+          await toTheTop(page);
+          await settled(page, VIEWPORT);
+          const before = await firstInView(page);
+          await page.locator('[data-older-messages="reading"]').waitFor();
+          await page
+            .locator(`[data-message-id="m${total - 100 * read - 1}"]`)
+            .waitFor({ state: "attached" });
+          await still(page);
+          const after = await offsetOf(page, before.id);
+          expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
+          // Nobody scrolled: no other page is read.
+          await settled(page, VIEWPORT);
+          expect(await page.evaluate(() => window.olderReads)).toBe(read);
+          await shoot(page, `long-late-opening-${engine}-page-${read}`);
+        }
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
   for (const engine of engines)
     for (const theme of THEMES)
       test(`a page that couldn't be read says so with Try again, and Try again reads it, in ${engine}, ${theme}`, async () => {

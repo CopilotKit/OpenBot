@@ -6,19 +6,78 @@
  * workflow and a test file they reject; neither run had seen the other, and main went red.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseBunOutput } from "./flaky-tests";
 import {
   guards,
   isGuard,
   mustRun,
   needsSetup,
   type OpenPull,
+  relayed,
   sweepTargets,
 } from "./guards-on-tip";
 
 // It starts real processes (git, to find the guards; scripts/test-timeouts.ts): 15 s, not bun's 5 s.
 setDefaultTimeout(15_000);
+
+describe("the guards' run, read by the flaky-test wrapper", () => {
+  test("names each test from the repository's root, and gives one set of counts for every slice", async () => {
+    // Real `bun test` output of two slices of a package that is not the root, as on GitHub Actions
+    // (each file's header a log group), as the guards' run passes it on to scripts/flaky-tests.ts.
+    const dir = mkdtempSync(join(tmpdir(), "guards-relay-"));
+    try {
+      writeFileSync(join(dir, "package.json"), "{}");
+      writeFileSync(
+        join(dir, "a.test.ts"),
+        'import { test, expect } from "bun:test";\ntest("holds", () => expect(1).toBe(1));\n',
+      );
+      writeFileSync(
+        join(dir, "b.test.ts"),
+        'import { test, expect } from "bun:test";\ntest("breaks", () => expect(1).toBe(2));\n',
+      );
+      const slice = async (file: string) => {
+        const proc = Bun.spawn(["bun", "test", `./${file}`], {
+          cwd: dir,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            CLAUDECODE: "",
+            AI_AGENT: "",
+            AGENT: "",
+            GITHUB_ACTIONS: "true",
+          },
+        });
+        const [out, err] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        return relayed("desktop", `${out}${err}`);
+      };
+      const one = await slice("a.test.ts");
+      const two = await slice("b.test.ts");
+      const run = parseBunOutput(
+        `${one.text}\n${two.text}\n 1 pass\n 1 fail\n`,
+      );
+      expect(run.tests.map((t) => [t.file, t.name, t.status])).toEqual([
+        ["desktop/a.test.ts", "holds", "pass"],
+        ["desktop/b.test.ts", "breaks", "fail"],
+      ]);
+      expect([one.counts, two.counts]).toEqual([
+        { pass: 1, fail: 0 },
+        { pass: 0, fail: 1 },
+      ]);
+      // One set of counts for the run, as the wrapper reads one.
+      expect(run.counts).toEqual({ pass: 1, fail: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 const ROOT = join(import.meta.dir, "..");
 const FIX = join(import.meta.dir, "fixtures/guards-on-tip");
@@ -316,7 +375,11 @@ describe("guards.yml and guards-sweep.yml", () => {
       "pull-requests": "read",
     });
     expect(guardsWf.permissions).toEqual({ contents: "read" });
-    expect(guardsWf.jobs.guards?.permissions).toBeUndefined();
+    // And the tests set aside, read once for the guards (.github/actions/flaky-tests-list).
+    expect(guardsWf.jobs.guards?.permissions).toEqual({
+      contents: "read",
+      issues: "read",
+    });
   });
   test("both run on Depot, by label, never a variable or a self-hosted pool", () => {
     for (const job of [guardsWf.jobs.guards, sweepWf.jobs.sweep]) {
