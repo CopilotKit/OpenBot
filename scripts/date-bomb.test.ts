@@ -40,6 +40,7 @@ import {
   movedClockEnv,
   nextMoment,
   readOffset,
+  readStarts,
   sharedMonotonic,
   startOffset,
   writeOffset,
@@ -668,7 +669,7 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       );
       expect(plain.exitCode).toBe(0);
       expect(readOffset(readFileSync(file, "utf8"))).toBe(before);
-      expect(existsSync(`${file}.starts`)).toBe(false);
+      expect(readStarts(file)).toEqual([]);
       // A test run does move it: on to the leg's moment, and writes down its start.
       const tests = Bun.spawnSync(
         ["bun", "test", "--preload", preload, "./a.test.ts"],
@@ -677,8 +678,8 @@ console.log(JSON.stringify({ reads, bad: [...bad] }));
       expect(tests.exitCode).toBe(0);
       expect(readOffset(readFileSync(file, "utf8"))).toBeGreaterThan(before);
       expect(
-        readFileSync(`${file}.starts`, "utf8").split("\n").filter(Boolean),
-      ).toHaveLength(1);
+        readStarts(file).map((start) => start.file.split("/").at(-1)),
+      ).toEqual(["a.test.ts"]);
     },
   );
 
