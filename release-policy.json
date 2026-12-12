@@ -9,6 +9,7 @@
       "from": [
         "0263_proactive_item_news",
         "0262_chief_of_staff_why",
+        "0242_assistant_imports",
         "0241_bot_browser_sign_ins_backfill",
         "0233_users_signup_reported",
         "0226_close_moved_on_approvals",
