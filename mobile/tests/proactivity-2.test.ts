@@ -179,7 +179,7 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     const page: TaskListPage =
       spec.components.examples.TaskListPageExample.value;
     // The page's approval is one the phone holds; its item, and a stalled hand-off, it doesn't.
-    const handoff = entry("handoff", "ho_1", 3, {
+    const handoff = entry("handoff", "ho_1", 4, {
       title: "Research Bot's hand-off to Sales Bot stalled",
       bots: [
         {
@@ -212,6 +212,8 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
       [
         ["listed", "item:c1f0e7a2-3d4b-4c5e-9f60-1a2b3c4d5e6f", "now"],
         ["approval", "approval:appr_5d1c2b3a", "now"],
+        // A scheduled check paused at its limit, with no conversation: listed with its run, to answer there.
+        ["listed", "card:thread_7d2e:call_5b1f", "now"],
         ["listed", "handoff:ho_1", "today"],
       ],
     );
@@ -219,9 +221,13 @@ describe("the Tasks tab lists what the web app's Tasks tab lists", () => {
     expect(first?.kind === "listed" && first.record.title).toBe(
       "Approve the revised Acme contract before their 11:00 deadline",
     );
+    const paused = list.needs_you[2];
+    expect(paused?.kind === "listed" && paused.record.pausedRun?.id).toBe(
+      "3f0c9a7e2b5d41c8a6e91d04b7f2c853",
+    );
     // The badge says the server's count of the whole list, past the page the phone read.
     expect(needsYouCount(list)).toBe(page.counts.needsYou);
-    expect(needsYouCount({ ...list, counts: undefined })).toBe(3);
+    expect(needsYouCount({ ...list, counts: undefined })).toBe(4);
   });
 
   test("Proactivity 2 is read through the generated client, and an OpenBot from before each part is not an error", () => {
