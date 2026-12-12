@@ -63,6 +63,11 @@
 //!
 //! And a downloaded file's Show in Finder (`show_download`): a file the window saved for the page,
 //! named by the number the page heard when it was saved (`downloads`), and never a path.
+//!
+//! And the licence banner (`licence`, `renew_licence`, `licence_terms`, `licence_sign_in`): when the
+//! evaluation licence of this computer's backend ends, as the last status read it, and Renew, with
+//! the agreement the person accepts in the banner when CopilotKit asks for it, and the CopilotKit
+//! sign-in when renewal needs one. Refused while connected elsewhere, like `intelligence`.
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -73,7 +78,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 50] = [
+pub const PERMISSIONS: [&str; 54] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -87,6 +92,10 @@ pub const PERMISSIONS: [&str; 50] = [
     "openbot-desktop:allow-restart",
     "openbot-desktop:allow-stop",
     "openbot-desktop:allow-intelligence",
+    "openbot-desktop:allow-licence",
+    "openbot-desktop:allow-renew-licence",
+    "openbot-desktop:allow-licence-terms",
+    "openbot-desktop:allow-licence-sign-in",
     "openbot-desktop:allow-update-offer",
     "openbot-desktop:allow-check-update",
     "openbot-desktop:allow-dismiss-update",
@@ -373,6 +382,99 @@ async fn intelligence(
             .unwrap_or_default()
     );
     crate::run_local_eval(app, attempt, action, stack.as_str().to_owned()).await
+}
+
+/// The stack recorded for this installation, as `intelligence` asks it, and an attempt named so it
+/// cannot be mistaken for the setup window's own calls in the CLI's log. Refused while the app is
+/// connected to an OpenBot that runs elsewhere: there is no backend on this computer to ask.
+fn page_stack<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(local_eval::StackId, String), local_eval::Failure> {
+    if crate::desktop_connected::is_connected(app) {
+        return Err(local_eval::Failure::Unavailable);
+    }
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    let stack = local_eval_state::read(&root, None)
+        .ok_or(local_eval::Failure::Unavailable)?
+        .stack_id();
+    Ok((stack, page_attempt()))
+}
+
+fn page_attempt() -> String {
+    format!(
+        "page-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or_default()
+    )
+}
+
+/**
+The licence banner on OpenBot's page: the evaluation licence of this computer's backend, as the
+last `local status` read it (`licence_seen`), or nothing before one has. The page counts the days
+to `expiresAt` itself, so a page left open crosses into the warning on its own.
+
+The setup window warned only while it was on screen, and it is not while OpenBot runs, so a licence
+ran out with nobody told. Refused while connected elsewhere: the licence is that OpenBot's, not ours.
+*/
+#[tauri::command]
+pub async fn licence<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<crate::licence_seen::Seen>, local_eval::Failure> {
+    if crate::desktop_connected::is_connected(&app) {
+        return Err(local_eval::Failure::Unavailable);
+    }
+    Ok(crate::licence_seen::last())
+}
+
+/**
+The banner's Renew: `local renew` for the recorded stack (`crate::renew_licence`).
+
+Asked first with no agreement accepted, which renews only where CopilotKit requires no acceptance,
+and answers `eula-acceptance-required` otherwise; then with the version the person accepted in the
+banner, after `licence_terms` named it. Their click is their acceptance; nothing passes one on by
+itself.
+*/
+#[tauri::command]
+pub async fn renew_licence<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    accepted_eula_version: Option<String>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    let (stack, attempt) = page_stack(&app)?;
+    let accepted = accepted_eula_version
+        .as_deref()
+        .map(local_eval::EulaVersion::parse)
+        .transpose()?;
+    crate::renew_licence(attempt, stack, accepted).await
+}
+
+/// The evaluation agreement renewal asks the person to accept, for the banner's link and its Accept
+/// and renew: `status` `required`, with its `url` and `version`, as the setup window reads it.
+#[tauri::command]
+pub async fn licence_terms<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<local_eval::Terms, local_eval::Failure> {
+    let (_, attempt) = page_stack(&app)?;
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    tauri::async_runtime::spawn_blocking(move || {
+        // The CLI checks its engine before it answers. See `know_cli_engine`.
+        crate::know_cli_engine(&root);
+        local_eval::terms_installed(&attempt)
+    })
+    .await
+    .map_err(|_| local_eval::Failure::Spawn)?
+}
+
+/// The banner's Sign in to renew: the CopilotKit account sign-in the setup window runs
+/// (`sign_in_to_copilotkit`). The CLI opens the approval page in the browser itself; this answers
+/// once the person approved it there (`signedIn`), or it failed.
+#[tauri::command]
+pub async fn licence_sign_in<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
+    let (_, attempt) = page_stack(&app)?;
+    crate::sign_in_to_copilotkit(app, attempt).await
 }
 
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless
@@ -775,6 +877,10 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             restart,
             stop,
             intelligence,
+            licence,
+            renew_licence,
+            licence_terms,
+            licence_sign_in,
             update_offer,
             check_update,
             dismiss_update,
@@ -856,7 +962,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 50);
+        assert_eq!(super::PERMISSIONS.len(), 54);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

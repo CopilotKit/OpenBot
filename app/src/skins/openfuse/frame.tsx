@@ -1,3 +1,12 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link, useParams, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useState } from "react";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import AgentOrb from "@/components/agents/orb/agent-orb";
+import {
+  BotsNavBadge,
+  useWaitingCount,
+} from "@/components/bot-profile/attention";
 import {
   IconBell,
   IconBulb,
@@ -8,17 +17,9 @@ import {
   IconTable,
   IconTriangleSquareCircle,
 } from "@/components/icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import {
-  BotsNavBadge,
-  useWaitingCount,
-} from "@/components/bot-profile/attention";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
@@ -151,6 +152,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
         <MovedAppsBanner />
         <MovedBotKeysBanner />
         <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         {/* Beside the header, the column's own margin moves the window too (`data-desktop-drag`). */}
