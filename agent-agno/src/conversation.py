@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from context_window import (  # noqa: E402
     UNKNOWN_WINDOW_TRIGGER_TOKENS,
     clear_trigger_for,
+    context_window_for,
     litellm_price_cliff,
 )
 
@@ -94,9 +95,12 @@ def replay_budget(model_id: str) -> int:
     (Claude Haiku 5.5 from 100,000 prompt tokens), no more than where every engine clears below it,
     a step under the cliff. Grok 4's cliff, 200,000, is past the 100,000 this replays anyway."""
     try:
-        window = litellm.get_model_info(model_id).get("max_input_tokens")
+        listed = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
-        window = None
+        listed = None
+    # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
+    # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
+    window = context_window_for(model_id, listed)
     budget = min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
     cliff = litellm_price_cliff(model_id)
     return min(budget, clear_trigger_for(window, cliff)) if cliff else budget

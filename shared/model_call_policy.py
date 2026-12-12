@@ -428,6 +428,18 @@ def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | No
     return _first_for(route["price_cliffs"], model)
 
 
+def window_entry(model: str | None) -> dict[str, Any] | None:
+    """The table's entry for this model (`windows`), verified or not: the first that matches."""
+    return _first_for(MODEL_WINDOWS, model) if (model or "").strip() else None
+
+
+def table_window(model: str | None) -> int | None:
+    """How many input tokens this model takes, as the table says (`tableWindow`): None where no
+    entry matches, or the one that matches was not verified on the provider's own page."""
+    entry = window_entry(model)
+    return entry["tokens"] if entry and entry.get("verified") is not False else None
+
+
 def model_family(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
     """How this model's family is called on a route that serves many vendors, if the route says."""
     families = route.get("model_families")

@@ -385,6 +385,24 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     );
   });
 
+  test("a window that is no number of tokens, or cites nothing", () => {
+    type Windows = { windows: { models: Record<string, unknown>[] } };
+    const tokens = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) first.tokens = 922.5;
+    });
+    expect(tokens.code).not.toBe(0);
+    expect(tokens.said).toContain(
+      "windows.models[0].tokens must be a whole number of tokens",
+    );
+    const source = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) delete first.source;
+    });
+    expect(source.code).not.toBe(0);
+    expect(source.said).toContain("windows.models[0].source must be said");
+  });
+
   test("a host pattern that is not one", () => {
     const { code, said } = loadWith((file) => {
       row(file, "openai-api").hosts = ["(api.openai.com"];

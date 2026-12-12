@@ -20,7 +20,7 @@ from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id
 from run_model_key import RunModelKey
-from context_window import clear_trigger_for, litellm_price_cliff
+from context_window import clear_trigger_for, context_window_for, litellm_price_cliff
 import gemini_signatures
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
@@ -407,7 +407,8 @@ async def health():
 #
 # The threshold is where every OpenBot engine makes room (shared/context_window.py, the twin of
 # context-window.ts): 150,000 input tokens, Anthropic's default compaction trigger, whatever the
-# window; earlier on a window too small for that; 100,000 where litellm does not know the model.
+# window; earlier on a window too small for that; 100,000 where neither litellm nor the shared table
+# (`windows` in shared/model-call-policy.json) knows the model.
 # ADK counts it in the provider's own reported prompt tokens, so no characters-per-token estimate is
 # needed here. The retention is ADK's own: what follows it is a summary, not the room's previews and
 # handles, so it keeps about the last ten tool calls and their results (one event each) as they were.
@@ -419,10 +420,12 @@ def compaction_threshold(model_id: str) -> int:
     a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
     tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
     try:
-        window = litellm.get_model_info(model_id).get("max_input_tokens")
+        listed = litellm.get_model_info(model_id).get("max_input_tokens")
     except litellm.exceptions.ModelNotMappedError:
-        window = None
-    return clear_trigger_for(window, litellm_price_cliff(model_id))
+        listed = None
+    # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
+    # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
+    return clear_trigger_for(context_window_for(model_id, listed), litellm_price_cliff(model_id))
 
 
 def _app() -> App:

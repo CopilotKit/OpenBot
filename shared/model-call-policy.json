@@ -241,7 +241,7 @@
       },
       "price_cliffs": [
         {
-          "model": "(^|[./:])gpt-(6(\\.[0-9]+)?|5\\.[5-9])(-|$)|(^|[./:])gpt-5\\.4(-pro)?(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
+          "model": "(^|[./:])gpt-6(\\.[0-9]+)?-[a-z]|(^|[./:])gpt-5\\.[5-9](-|$)|(^|[./:])gpt-5\\.4(-pro)?(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$",
           "above_input_tokens": 272000,
           "applies_to": "whole_request"
         }
@@ -600,7 +600,7 @@
       "speed_tier": null,
       "price_cliffs": [
         {
-          "model": "(^|[./])openai\\.gpt-(6(\\.[0-9]+)?|5\\.[5-9])(-|$)|(^|[./])openai\\.gpt-5\\.4$",
+          "model": "(^|[./])openai\\.gpt-6(\\.[0-9]+)?-[a-z]|(^|[./])openai\\.gpt-5\\.[5-9](-|$)|(^|[./])openai\\.gpt-5\\.4$",
           "above_input_tokens": 272000,
           "applies_to": "whole_request"
         }

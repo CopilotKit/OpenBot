@@ -105,9 +105,33 @@ describe("no step crosses a model's price cliff", () => {
     expect(
       priceCliffTokens({
         baseUrl: "https://api.openai.com/v1",
-        model: "gpt-6.1-sol",
+        model: "gpt-5.4-mini",
       }),
     ).toBeUndefined();
     expect(clearTriggerFor(1_000_000, undefined)).toBe(MOST_TRIGGER_TOKENS);
+  });
+
+  test("OpenAI's long-context price from 272,000 input tokens is far past where a GPT-6 run clears", () => {
+    // developers.openai.com Pricing: past 272K input tokens the whole request costs twice the input
+    // rate, on gpt-6.x and gpt-5.4 to 5.6, and on Bedrock the same (read 2026-12-12).
+    for (const question of [
+      { baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-sol" },
+      { provider: "openai", model: "gpt-5.6-sol" },
+      {
+        baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+        model: "us.openai.gpt-6.1-sol",
+      },
+    ]) {
+      const cliff = priceCliffTokens(question);
+      expect(cliff).toBe(272_000);
+      expect(clearTriggerFor(922_000, cliff)).toBe(MOST_TRIGGER_TOKENS);
+    }
+    // Gemini 3.1 Pro Preview from 200,000 (ai.google.dev Pricing, read 2026-12-12).
+    expect(
+      priceCliffTokens({ provider: "google", model: "gemini-3.1-pro-preview" }),
+    ).toBe(200_000);
+    expect(
+      priceCliffTokens({ provider: "google", model: "gemini-4-neon" }),
+    ).toBeUndefined();
   });
 });
