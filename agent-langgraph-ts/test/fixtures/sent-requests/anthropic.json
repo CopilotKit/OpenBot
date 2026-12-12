@@ -449,7 +449,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -648,7 +648,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -875,7 +875,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1130,7 +1130,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1413,7 +1413,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -1724,7 +1724,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
@@ -2053,7 +2053,7 @@
             {
               "type": "tool_use",
               "id": "call-email",
-              "name": "send_email",
+              "name": "call_found_tool",
               "input": {
                 "to": "a@example.com",
                 "body": "Hi"
