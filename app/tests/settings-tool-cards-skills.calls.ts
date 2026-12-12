@@ -99,8 +99,7 @@ const SOURCE_PAUSE = {
       after: "Turned off",
     },
   ],
-  affected:
-    "Atlas keeps what it already read in from it. Resume it any time on Atlas's Memory page",
+  affected: "Only your memory: Atlas keeps what it already read in",
   bot: { id: "bot-atlas", name: "Atlas" },
 };
 

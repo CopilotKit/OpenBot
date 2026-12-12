@@ -7,7 +7,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -19,12 +18,12 @@ import {
   SettingsChangeCard,
   type SettingsChangeState,
 } from "./settings-change-card";
-import { isObject, SwitchLook, screenLinkOf, text } from "./skills-card-parts";
+import { isObject, screenLinkOf, text } from "./skills-card-parts";
 
 /**
  * `manage_event_wake_ups`, drawn: the events that wake a check-in between its scheduled looks, as the
  * Bot's Proactivity tab lists them under Wakes when ("A new email arrives in Gmail · only if it's
- * from my boss", and its switch), the events the person can pick from, a test against recent
+ * from my boss", and "Off" when switched off), the events the person can pick from, a test against recent
  * events as Add event's Test results draws it, and an event added, changed (its condition, or
  * switched off or on) or removed.
  *
@@ -92,7 +91,8 @@ function statusOf(wakeUp: WakeUp, removed: boolean): string {
 
 /**
  * One event that wakes the check-in, as Wakes when draws its row: the event and its condition on one
- * line, where it stands, and its switch. A condition just replaced is struck through under it.
+ * line, and where it stands ("Off" when switched off). A condition just replaced is struck through
+ * under it.
  */
 export function WakeUpRow({
   wakeUp,
@@ -105,10 +105,12 @@ export function WakeUpRow({
   removed?: boolean;
 }) {
   return (
-    <Item data-row="wake-up" data-wake-up={wakeUp.id} size="sm">
-      <ItemMedia variant="icon">
-        <IconBolt />
-      </ItemMedia>
+    <Item
+      data-enabled={removed ? undefined : wakeUp.enabled}
+      data-row="wake-up"
+      data-wake-up={wakeUp.id}
+      size="sm"
+    >
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none w-auto break-words">
           {wakeUpLine(wakeUp)}
@@ -130,11 +132,6 @@ export function WakeUpRow({
           </p>
         ) : null}
       </ItemContent>
-      {removed ? null : (
-        <ItemActions>
-          <SwitchLook on={wakeUp.enabled} />
-        </ItemActions>
-      )}
     </Item>
   );
 }
