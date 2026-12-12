@@ -970,9 +970,26 @@ export function planRoom(
     freedOwnChars += gain;
   }
 
-  // 2. Still over, and old steps' calls and notes alone fill the room: the oldest left out whole.
+  /*
+   * 2. Still over, and old steps' calls and notes alone fill the room, or clearing results alone
+   * frees less than a band: the oldest steps left out whole, in the same batch, down to the low mark.
+   *
+   * FOUND ON CANDIDATE 3 (PX-51, 12 Dec 2026, a ChatGPT-plan Bot reading six Slack and Fireflies
+   * results a step): what the room never clears, the instructions and tools (about 46,000 tokens),
+   * the newest results it keeps whole (up to 20,000), the latest step's six results (15,000-20,000)
+   * and old steps' calls and notes (kept until they pass 25,000), came to about the ceiling. So the
+   * band never came free under it, and past it the room cleared whatever was left, 15,000-36,000
+   * tokens, on every first or second step: 62-71% of what the provider read uncached, and the Bot read
+   * cleared results back about 90 times a run. The leaders never clear a sliver: Anthropic's clearing
+   * "isn't applied" where it can't free `clear_at_least`, OpenCode prunes only where it frees
+   * 20,000 tokens (PRUNE_MINIMUM), and where pruning can't keep up, each compacts the whole history in
+   * one go (Anthropic's server-side compaction, "the primary strategy for managing context in
+   * long-running conversations"; Codex's auto-compact; OpenCode's compaction). Leaving old steps out
+   * whole is this room's compaction, so a clearing short of a band takes them too, in the one batch.
+   */
   const leftOutAdded: string[] = [];
   const newlyLeftOut = new Set<string>();
+  const shortOfBand = clearResults && freedChars / cpt < rule.clearAtLeast;
   if (over()) {
     const old: { step: Step; gain: number; ownGain: number }[] = [];
     const failedOld: typeof old = [];
@@ -1022,10 +1039,13 @@ export function planRoom(
     // A step whose call failed goes last: what it came to is what keeps it from being used again.
     old.push(...failedOld);
     let total = old.reduce((sum, each) => sum + each.gain, 0) / cpt;
-    // Only once they pass their room, and then down to a share of it: rarely, and in one go.
-    if (total > rule.oldSteps)
+    // Once they pass their room, down to a share of it; or, where clearing results alone is short
+    // of a band, down to the low mark: rarely, and in one go.
+    const passed = total > rule.oldSteps;
+    if (passed || shortOfBand)
       for (const { step, gain, ownGain } of old) {
-        if (total <= rule.oldSteps * rule.lowShare) break;
+        const forRoom = passed && total > rule.oldSteps * rule.lowShare;
+        if (!forRoom && !(shortOfBand && over())) break;
         // The note that says steps were left out comes with the first.
         const note =
           leftOutSteps + leftOutAdded.length === 0

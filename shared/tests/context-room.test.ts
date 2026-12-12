@@ -20,7 +20,51 @@ import {
 } from "../context-room";
 import { MOST_TRIGGER_TOKENS, WINDOW_RESERVE_TOKENS } from "../context-window";
 import { CONTEXT_ROOM, routePolicy } from "../model-call-policy";
-import { NX11_LOOKUP } from "./context-room-cases";
+import {
+  entriesOf as caseEntries,
+  NX11_LOOKUP,
+  PX51_EXTRA_CHARS,
+  PX51_TRIGGER,
+  px51Run,
+} from "./context-room-cases";
+
+/*
+ * FOUND ON CANDIDATE 3 (PX-51): what the room never clears came to about its ceiling, and past it
+ * the room cleared 15,000-36,000 tokens on every first or second step. Every clearing of the run is
+ * now one batch: it comes only past the trigger, and it frees at least a band or reaches the low mark,
+ * so the steps after it only grow.
+ */
+test("PX-51's shape: every clearing is one batch past the trigger, never a sliver", () => {
+  const rule = roomRule(PX51_TRIGGER);
+  const clearings: { step: number; from: number; to: number }[] = [];
+  for (const [step, each] of px51Run(40).entries()) {
+    const made = planRoom(
+      caseEntries(each.entries),
+      each.held,
+      rule,
+      PX51_EXTRA_CHARS,
+    );
+    const before = planRoom(
+      caseEntries(each.entries),
+      each.held,
+      { ...rule, trigger: Number.POSITIVE_INFINITY },
+      PX51_EXTRA_CHARS,
+    ).tokens;
+    if (made.added.length > 0 || made.leftOutAdded.length > 0)
+      clearings.push({ step, from: before, to: made.tokens });
+  }
+  expect(clearings.length).toBeGreaterThan(3);
+  for (const each of clearings) {
+    expect(each.from).toBeGreaterThan(rule.trigger);
+    expect(
+      each.from - each.to >= rule.clearAtLeast || each.to <= rule.low,
+    ).toBe(true);
+  }
+  // So never two steps in a row.
+  expect(
+    clearings.filter((each, i) => clearings[i - 1]?.step === each.step - 1),
+  ).toEqual([]);
+});
 
 /*
  * NX-11 (candidate 2, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404, the answer
