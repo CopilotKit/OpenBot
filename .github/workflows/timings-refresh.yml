@@ -28,7 +28,7 @@ jobs:
   refresh:
     name: Refresh the timing records
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     # Holds CI_APP_PRIVATE_KEY, the CI App's key, which pushes and opens the refresh. Only the jobs
     # that open a bot's pull request name this environment (scripts/bot-prs.test.ts).

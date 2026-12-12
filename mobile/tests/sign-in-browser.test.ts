@@ -60,7 +60,10 @@ test("the shared sign-in session is never private, so it shares the browser's si
   const shared =
     files.find(({ file }) => file === "src/sign-in-browser.ts")?.text ?? "";
   expect(shared).toContain(
-    "WebBrowser.openAuthSessionAsync(url, returnTo, BROWSER_OPTIONS)",
+    "options: typeof BROWSER_OPTIONS = BROWSER_OPTIONS,",
+  );
+  expect(shared).toContain(
+    "WebBrowser.openAuthSessionAsync(url, returnTo, options)",
   );
   // Only OpenBot's own sign-in is private, so Sign out stays signed out (tests/onboarding-port.test.ts).
   expect(using(/preferEphemeralSession/)).toEqual(["src/auth.ts"]);

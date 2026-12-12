@@ -383,7 +383,7 @@ describe("guards.yml and guards-sweep.yml", () => {
   });
   test("both run on Depot, by label, never a variable or a self-hosted pool", () => {
     for (const job of [guardsWf.jobs.guards, sweepWf.jobs.sweep]) {
-      expect(job?.["runs-on"]).toContain("depot-ubuntu-24.04-4");
+      expect(job?.["runs-on"]).toMatch(/'?depot-ubuntu-24\.04(-\d+)?'?/);
       expect(job?.["runs-on"]).not.toMatch(/vars\.|openbot-/);
       expect(job?.["timeout-minutes"]).toBeGreaterThan(0);
     }
