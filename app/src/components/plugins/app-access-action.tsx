@@ -50,6 +50,10 @@ import {
 } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { invalidateAppConnection } from "@/lib/plugins/mutations";
+import {
+  botSharedAppsQueryOptions,
+  requestSharedUseMutationOptions,
+} from "@/lib/plugins/shared-use";
 import { teamBotConsentMutationOptions } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 
@@ -453,8 +457,10 @@ function disabledSentence(
  * The button for the person's next move, and what it says while it happens.
  *
  * - `ready` — nothing.
- * - `shared_not_approved` — nothing either: the call that was refused already filed the
- *   administrator's request, so there is no second one to make.
+ * - `shared_not_approved` — for the Bot's owner, Request approval, which asks an admin to approve
+ *   the shared account for everyone the Bot reaches, and then Waiting for an admin to approve. A
+ *   call the account refused already filed that request, so it reads as waiting. Nothing for an
+ *   admin, whose approval it is, or for anybody else, whose ask the server refuses.
  * - `reconnect` on an account the Bot's owner holds — nothing. Only the owner can reconnect their
  *   own account, and nobody else's press could do it for them.
  * - `not_connected` / `reconnect` — the person's own connection. Connect and Reconnect start the
@@ -699,8 +705,11 @@ function appAccessButton({
   // Somebody else's shared Bot, on the person's own account: they can say yes before the first use.
   if (access.state === "ready" && access.asksFirst)
     return <AllowOwnAccountAction access={access} agentId={agentId} />;
-  if (access.state === "ready" || access.state === "shared_not_approved")
-    return null;
+  if (access.state === "shared_not_approved")
+    return isOrganizationAdmin(role) ? null : (
+      <SharedUseRequestAction access={access} agentId={agentId} />
+    );
+  if (access.state === "ready") return null;
   /*
    * NOTHING TO PRESS WHERE NOTHING CAN WORK. Nobody can connect this app on this OpenBot, so no
    * button: not Connect, not Give, not Request access, for an admin or anybody else. The sentence
@@ -1551,6 +1560,73 @@ const URGENCY_LABEL: Record<Urgency, string> = {
 };
 /** The longest note the server keeps (`AppAccessRequestInput.note`). */
 const NOTE_LENGTH = 500;
+
+/**
+ * A shared account the Bot reaches more people with than an admin approved: its owner asks an admin
+ * to approve it, with the one press the Bot's Share screen has (`SharedAppNotice`), the same request
+ * (`createSharedUseRequest`). What is asked for is the Bot's reach as the server reads it, never
+ * anything sent from here. Waiting once asked, and after a reload: the Bot's own read of its shared
+ * apps says so. A call the account refused files the same request itself, so that reads as waiting
+ * too. Nobody but the owner is offered it: the server answers anybody else 403.
+ */
+function SharedUseRequestAction({
+  agentId,
+  access,
+}: {
+  agentId: string;
+  access: AppAccess;
+}) {
+  const mine = useQuery(agentQueryOptions(agentId)).data?.mine === true;
+  const shared = useQuery({
+    ...botSharedAppsQueryOptions(agentId),
+    enabled: mine,
+  });
+  const ask = useMutation(requestSharedUseMutationOptions(queryClient));
+  const sent = sentTo(useOrganizationAdmins(mine));
+  if (!mine || !shared.data) return null;
+  const app = shared.data.apps.find((one) => one.serverId === access.key);
+  const waiting = shared.data.pending.some(
+    (request) => request.serverId === access.key,
+  );
+  if (!app || (app.covered && !waiting)) return null;
+  if (waiting)
+    return (
+      <span
+        className="flex max-w-56 flex-col items-end text-right text-muted-foreground text-xs"
+        role="status"
+      >
+        <span>Waiting for an admin to approve</span>
+        {sent ? <span>{sent}</span> : null}
+      </span>
+    );
+  // Reaching outside input is what an admin approves for a Bot an event wakes; anything else, who uses it.
+  const reason =
+    app.needed.outsideInput && !app.approval?.outsideInput
+      ? "trigger"
+      : "publish";
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {ask.error ? (
+        <p className="text-destructive text-xs" role="alert">
+          <RefusalSaid error={ask.error} />
+        </p>
+      ) : null}
+      <Button
+        aria-label={
+          ask.isPending ? undefined : `Request approval for ${app.title}`
+        }
+        disabled={ask.isPending}
+        onClick={() =>
+          ask.mutate({ botId: agentId, serverId: app.serverId, reason })
+        }
+        size="sm"
+        variant="outline"
+      >
+        {ask.isPending ? "Requesting…" : "Request approval"}
+      </Button>
+    </div>
+  );
+}
 
 /**
  * A step only an administrator can take: ask for it, with a note and how urgent it is, and withdraw
