@@ -2,6 +2,19 @@
   "$comment": "The most GitHub API requests each CI script may make for one unit of its work, against the repository token's REST hour (GitHub's rate_limit reports it; GraphQL is a separate bucket). Each script's own test runs it against a stand-in that answers as GitHub does and fails past these: ci-watch-requests, ci-sweep, release-freeze, release-refs, stop-run, stop-on-failure-runs and zizmor-online (against a zizmor that asks as zizmor 1.32.0 did: one /advisories request per distinct action and version it audits online). Raise one only with the reason in the pull request.",
   "ci-watch per run": { "rest": 4, "graphql": 0 },
   "ci-watch per run, from the sweep": { "rest": 3, "graphql": 0 },
+  "ci-watch per tick, reading every run up front, per 50 runs": {
+    "rest": 0,
+    "graphql": 1
+  },
+  "ci-watch per run, in a sweep's tick": { "rest": 0, "graphql": 0 },
+  "ci-watch per run, in a sweep's tick, taking the whole run's time": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "ci-watch per tick, the issue lists and each workflow's record": {
+    "rest": 3,
+    "graphql": 0
+  },
   "ci-sweep per tick, finding its window": { "rest": 3, "graphql": 0 },
   "ci-sweep per tick, per workflow listed": { "rest": 1, "graphql": 0 },
   "ci-sweep per tick, the spend report, per 100 runs created": {
