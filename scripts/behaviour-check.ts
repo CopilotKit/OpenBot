@@ -386,9 +386,9 @@ const tasks: Task[] = [
   },
   {
     name: "artifact-rule-unclear-asks",
-    // Mark's case (shared/tests/artifacts-prompt.test.ts): something to make that could be used
-    // here or kept, and the words don't say where.
-    ask: "Plan an omakase dinner for eight next Saturday. Make me an interactive dinner planner.",
+    // The rule's own case: something to make that could be used here or kept, and the words don't
+    // say where. Not writing, which goes to an artifact by the act of asking for it.
+    ask: "Make me a tip calculator.",
     tools: () => artifactTools(),
     check: (run) =>
       called(run, ARTIFACT_CREATE_TOOL).length
@@ -563,6 +563,14 @@ function artifactTools(): Record<string, Tool> {
       },
       required: ["kind", "title", "content"],
       run: () => json({ id: "a1", version: 1, link: "https://open.bot/a/a1" }),
+    },
+    // Drawing here, as the product's generative UI does, so "here" is a real choice.
+    show_interface: {
+      description:
+        "Draw an interactive interface or component in the conversation: a chart, table, form, checklist or small tool. Give it as a JSON description of its parts.",
+      properties: { title: { type: "string" }, spec: { type: "string" } },
+      required: ["title", "spec"],
+      run: () => json({ shown: true }),
     },
   };
 }
