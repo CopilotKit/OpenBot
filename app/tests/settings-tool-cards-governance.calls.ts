@@ -12,7 +12,12 @@
  * three say the same thing.
  */
 
-export type Scene = "approvals" | "boundaries" | "what-if" | "activity";
+export type Scene =
+  | "approvals"
+  | "allows"
+  | "boundaries"
+  | "what-if"
+  | "activity";
 
 export type Call = {
   id: string;
@@ -27,6 +32,11 @@ export type Call = {
   state: "waiting" | "done" | "refused" | "failed";
   /** The preview the approval card is given while it waits. */
   change?: Record<string, unknown>;
+  /**
+   * Why it waits, as the server says it, where that isn't a governance change's ask-every-time:
+   * turning off an allow only tightens, so it waits only because the person asked to review changes.
+   */
+  waitReason?: { source: string; reason: string; closed: boolean };
   /** What the transcript holds as the call's result, if it has one yet. */
   result?: string;
   /** The tool's structured output, for a call that answered. */
@@ -274,6 +284,92 @@ const CHECK_GUIDANCE = {
   },
   screens: [{ label: "Approvals", path: "/admin/approvals" }],
 };
+
+// ——— allowed for a conversation ———
+
+/**
+ * What the person allowed with "Allow for this conversation", each as the line above that
+ * conversation's composer says it (`allowRows`): two here, one in another conversation.
+ */
+const ALLOW_INVOICE = {
+  id: "grant_invoice",
+  action: "Send invoice on Ledger",
+  conversation: {
+    id: "thread-allows",
+    channelId: "chan-here",
+    title: "Invoices for December",
+    here: true,
+  },
+  bot: { id: "scout", name: "Scout" },
+  allowedAt: "2026-12-10T15:20:00.000Z",
+};
+const ALLOW_DRIVE = {
+  id: "grant_drive",
+  action: "Upload a file to Google Drive",
+  conversation: {
+    id: "thread-allows",
+    channelId: "chan-here",
+    title: "Invoices for December",
+    here: true,
+  },
+  bot: { id: "scout", name: "Scout" },
+  allowedAt: "2026-12-10T15:05:00.000Z",
+};
+export const ALLOW_ELSEWHERE = {
+  id: "grant_slack",
+  action: "Send message on Slack",
+  conversation: {
+    id: "thread-launch",
+    channelId: "chan-launch",
+    // Under the 80 characters the server clips a title to.
+    title: "Q4 launch plan for the Northwind freight portal rollout",
+    here: false,
+  },
+  bot: { id: "atlas", name: "Atlas" },
+  allowedAt: "2026-12-08T11:00:00.000Z",
+};
+
+/** The preview of turning one off, as `planRemoveConversationAllow` writes it: it only tightens. */
+const removeAllow = (
+  allow: typeof ALLOW_INVOICE,
+  where: string,
+  toolRef: string,
+) => ({
+  before: {
+    conversationAllow: {
+      id: allow.id,
+      threadId: allow.conversation.id,
+      botId: allow.bot.id,
+      toolRef,
+      effect: "write",
+      scope: "*",
+    },
+  },
+  after: { conversationAllow: null },
+  summary: `${allow.action} in ${where} asks you again.${TIGHTENS}`,
+  changes: [
+    {
+      label: allow.action,
+      before: "Allowed without asking",
+      after: "Asks you first",
+    },
+  ],
+  protection: {
+    direction: "tightens",
+    reasons: [`${allow.bot.name} will ask you again before doing this.`],
+  },
+});
+
+export const REMOVE_HERE_CHANGE = removeAllow(
+  ALLOW_INVOICE,
+  "this conversation",
+  "composio-ledger/LEDGER_SEND_INVOICE",
+);
+export const REMOVE_ELSEWHERE_CHANGE = removeAllow(
+  ALLOW_ELSEWHERE,
+  `“${ALLOW_ELSEWHERE.conversation.title}”`,
+  "composio-slack/SLACK_SEND_MESSAGE",
+);
 
 // ——— boundaries ———
 
@@ -764,6 +860,75 @@ export const CALLS: Call[] = [
       "Refused. That rule is your organization's. Only an admin can change it, in Admin under Approvals.",
   },
 
+  // Allowed for a conversation: this one's, every one's, and turning one off, which only tightens.
+  ran({
+    id: "call-allows-here",
+    scene: "allows",
+    ask: "What have I let you do here without asking?",
+    tool: "manage_approval_rules",
+    args: { action: "list_conversation_allows" },
+    output: {
+      kind: "approval_rules",
+      scope: "mine",
+      action: "list_conversation_allows",
+      conversationAllows: [ALLOW_INVOICE, ALLOW_DRIVE],
+      total: 2,
+      everywhere: false,
+      screens: [],
+    },
+  }),
+  ran({
+    id: "call-allows-everywhere",
+    scene: "allows",
+    ask: "And in all my conversations?",
+    tool: "manage_approval_rules",
+    args: { action: "list_conversation_allows", everywhere: true },
+    output: {
+      kind: "approval_rules",
+      scope: "mine",
+      action: "list_conversation_allows",
+      conversationAllows: [ALLOW_INVOICE, ALLOW_DRIVE, ALLOW_ELSEWHERE],
+      total: 3,
+      everywhere: true,
+      screens: [],
+    },
+  }),
+  {
+    id: "call-allows-remove-waiting",
+    scene: "allows",
+    ask: "Make sending invoices ask me again here.",
+    tool: "manage_approval_rules",
+    args: { action: "remove_conversation_allow", allowId: ALLOW_INVOICE.id },
+    change: REMOVE_HERE_CHANGE,
+    // As the gate says it for a person who turned on reviewing changes (approvals/policy.ts).
+    waitReason: {
+      source: "default",
+      reason: "You asked to review changes before they happen.",
+      closed: false,
+    },
+    state: "waiting",
+  },
+  ran({
+    id: "call-allows-remove-done",
+    scene: "allows",
+    ask: "Turn off the Slack one in the launch conversation.",
+    tool: "manage_approval_rules",
+    args: { action: "remove_conversation_allow", allowId: ALLOW_ELSEWHERE.id },
+    change: REMOVE_ELSEWHERE_CHANGE,
+    output: {
+      kind: "approval_rules",
+      scope: "mine",
+      action: "remove_conversation_allow",
+      conversationAllows: [ALLOW_ELSEWHERE],
+      screens: [
+        {
+          label: ALLOW_ELSEWHERE.conversation.title,
+          path: `/channel/${ALLOW_ELSEWHERE.conversation.channelId}`,
+        },
+      ],
+    },
+  }),
+
   // Boundaries: the list, a rule from words with what it would have stopped, adding it, trial mode.
   ran({
     id: "call-boundaries-list",
@@ -933,9 +1098,11 @@ export function waitingRequests(): unknown[] {
       target: { change: call.change },
       policy: {
         behaviour: "ask",
-        source: "safety",
-        reason: "Changing what Bots may do always asks you first.",
-        closed: true,
+        ...(call.waitReason ?? {
+          source: "safety",
+          reason: "Changing what Bots may do always asks you first.",
+          closed: true,
+        }),
       },
     },
   }));
