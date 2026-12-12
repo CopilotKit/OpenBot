@@ -14,6 +14,7 @@ import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * THE HISTORY. A conversation read a page at a time (`thread-messages.ts`) holds only its newest
@@ -351,3 +352,4 @@ export function forgetHeldRunParts(): void {
   formRefused = false;
   partOfHistory.clear();
 }
+keptByThePage(forgetHeldRunParts);

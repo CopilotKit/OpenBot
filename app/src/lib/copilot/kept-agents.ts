@@ -14,6 +14,7 @@ import {
   onOrganizationChange,
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * One agent per conversation, kept while the person goes elsewhere, so coming back joins its thread
@@ -437,6 +438,7 @@ export function forgetAgents(): void {
   keptFor = undefined;
   era += 1;
 }
+keptByThePage(forgetAgents);
 
 // Conversations belong to an organization; no agent is kept across a change of the one worked in.
 onOrganizationChange(() => forgetAgents());
