@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A conversation opened while the OpenBot it is connected to can't be reached, in a real browser.
@@ -205,7 +206,9 @@ describe.skipIf(!asked)(
                 });
               }
               const header = page.locator('[data-slot="conversation-header"]');
-              expect(await header.textContent()).toContain("Release Bot");
+              await expectSettled(() => header.textContent()).toContain(
+                "Release Bot",
+              );
               const drawn = await page
                 .getByText(PLACEHOLDER)
                 .evaluate((line) => {
@@ -226,7 +229,9 @@ describe.skipIf(!asked)(
                 sideways: false,
                 quiet: true,
               });
-              expect(await page.getByRole("alert").count()).toBe(0);
+              await expectSettled(() => page.getByRole("alert").count()).toBe(
+                0,
+              );
             } finally {
               await page.close();
             }

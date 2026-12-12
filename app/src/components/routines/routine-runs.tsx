@@ -8,7 +8,11 @@ import {
   type RoutineRunRecord,
 } from "@/lib/routines/queries";
 import { runSourceLabel } from "@/lib/routines/run-source";
-import { type RunTone, runStatusWords } from "@/lib/routines/words";
+import {
+  type RunTone,
+  runStatusWords,
+  WAITING_STATUS,
+} from "@/lib/routines/words";
 import { STOPPED_STATUS } from "@/lib/run-stop";
 import { cn } from "@/lib/utils";
 import { useRoutineRuns } from "./use-routine-runs";
@@ -66,6 +70,14 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun.status === STOPPED_STATUS) {
     return {
       text: `Stopped ${when}`,
+      className: "text-warning",
+      dot: "bg-warning",
+    };
+  }
+  // It waits on the person (an approval, or a run paused at its limit to ask them): never Finished.
+  if (lastRun.status === WAITING_STATUS) {
+    return {
+      text: "Waiting for you",
       className: "text-warning",
       dot: "bg-warning",
     };

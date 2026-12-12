@@ -24,6 +24,7 @@ import {
   HISTORY_SYNC_SENTENCE,
   HISTORY_SYNC_TITLE,
 } from "@/lib/import-sync/format";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { managePaths } from "@/lib/manage-paths";
 import { MANAGEMENT_SENTENCE } from "@/lib/management/format";
 import {
@@ -46,6 +47,12 @@ const team = managePaths("team");
 
 /** The Admin page where an organization sets up its own company sign-in. */
 export const IDENTITY_PROVIDERS_PATH = "/admin/identity-providers";
+
+/** Admin's Automatic learning, there only where the organization has Learning (`learning` on the deployment). */
+export const LEARNING_PATH = "/admin/learning";
+
+/** Where an entry goes, as a path. */
+const pathOf = (item: AdminEntry) => (item.linkOptions as { to?: string }).to;
 
 /**
  * Admin's pages, grouped by the thing a Bot has that each one sets for everybody, in the fixed order
@@ -88,7 +95,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         description:
           "Learn from finished conversations, review the skills it proposes, and choose whether people may share theirs.",
         icon: IconBulb,
-        linkOptions: { to: "/admin/learning" },
+        linkOptions: { to: LEARNING_PATH },
       },
     ],
   },
@@ -264,32 +271,37 @@ export const USAGE_ENTRY: AdminEntry = {
  * Admin's pages, with Managed updates at the end of the organization's when it applies, without
  * Identity providers on OpenBot by CopilotKit (`hostedSignIn`): people sign in there with their
  * CopilotKit account, so an organization has no identity provider of its own to set up. And with
- * Usage under Activity where the server keeps token counts.
+ * Usage under Activity where the server keeps token counts. Without Automatic learning where the
+ * organization has no Learning (`learning`), as if Admin had never had it: a group it leaves empty
+ * goes too, so no heading stands over nothing.
  */
 export function adminSections(
   management: boolean,
   hosted = false,
   tokenUsage = false,
+  learning = true,
 ): readonly AdminSection[] {
-  if (!management && !hosted && !tokenUsage) return ADMIN_SECTIONS;
-  return ADMIN_SECTIONS.map((section) => {
-    if (section.title === primitive("activity").label)
+  if (!management && !hosted && !tokenUsage && learning) return ADMIN_SECTIONS;
+  return ADMIN_SECTIONS.map((section): AdminSection => {
+    const kept = learning
+      ? section
+      : {
+          ...section,
+          items: section.items.filter((item) => pathOf(item) !== LEARNING_PATH),
+        };
+    if (kept.title === primitive("activity").label)
       return tokenUsage
-        ? { ...section, items: [...section.items, USAGE_ENTRY] }
-        : section;
-    if (section.title !== "Organization") return section;
+        ? { ...kept, items: [...kept.items, USAGE_ENTRY] }
+        : kept;
+    if (kept.title !== "Organization") return kept;
     const items = hosted
-      ? section.items.filter(
-          (item) =>
-            (item.linkOptions as { to?: string }).to !==
-            IDENTITY_PROVIDERS_PATH,
-        )
-      : section.items;
+      ? kept.items.filter((item) => pathOf(item) !== IDENTITY_PROVIDERS_PATH)
+      : kept.items;
     return {
-      ...section,
+      ...kept,
       items: management ? [...items, MANAGEMENT_ENTRY] : items,
     };
-  });
+  }).filter((section) => section.items.length > 0);
 }
 
 /**
@@ -297,15 +309,18 @@ export function adminSections(
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
  * where the server says people sign in through OpenBot by CopilotKit; Admin's route has read that
  * answer before any of its pages draws (`admin/route.tsx`). Usage is there only where the server says
- * it keeps token counts.
+ * it keeps token counts. Automatic learning goes only once the server says the organization has no
+ * Learning; Admin's route warms that answer before its pages draw, so it doesn't come and go.
  */
 export function useAdminSections(): readonly AdminSection[] {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const asks = asksForManagement(capabilities);
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
+  const learning = useLearningOffered();
   return adminSections(
     asks && management.data?.applies === true,
     capabilities.data?.hostedSignIn === true,
     capabilities.data?.tokenUsage === true,
+    learning,
   );
 }

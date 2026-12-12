@@ -1,0 +1,128 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Reply with the single word OK.",
+        "model": "gemma-4-31b-it",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "<thought>The user wants me to reply with a single word: \"OK\".\n\n    *   The request is a direct command.\n    *   The constraint is \"single word\".\n    *   The word is \"OK\".\nOK.</thought>OK"
+      },
+      "recordedTimings": {
+        "ttftMs": 2187,
+        "interChunkDelaysMs": [1, 0, 0, 0, 0],
+        "totalDurationMs": 2188
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What's the weather in Paris? Use the tool, then tell me in one sentence.",
+        "model": "gemma-4-31b-it",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}",
+            "id": "call_8444984401669344753"
+          }
+        ]
+      },
+      "recordedTimings": {
+        "ttftMs": 963,
+        "interChunkDelaysMs": [0, 0, 0],
+        "totalDurationMs": 963
+      },
+      "metadata": {
+        "toolsHash": "196abe5b",
+        "requestHash": "10ddffa9541b1763"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What's the weather in Paris? Use the tool, then tell me in one sentence.",
+        "model": "gemma-4-31b-it",
+        "turnIndex": 1,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "The weather in Paris is currently sunny and 21°C."
+      },
+      "recordedTimings": {
+        "ttftMs": 933,
+        "interChunkDelaysMs": [0, 0, 0, 0],
+        "totalDurationMs": 933
+      },
+      "metadata": {
+        "toolsHash": "196abe5b",
+        "requestHash": "ae148bd698c23146"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Reply with the single word OK.",
+        "model": "gemma-4-26b-a4b-it",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "<thought>The user wants me to reply with the single word \"OK\".\n\n    - Prompt: \"Reply with the single word OK.\"\n    - Constraint: Single word \"OK\".\n\nPlan: Reply with \"OK\".</thought>OK"
+      },
+      "recordedTimings": {
+        "ttftMs": 1369,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0],
+        "totalDurationMs": 1369
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What's the weather in Paris? Use the tool, then tell me in one sentence.",
+        "model": "gemma-4-26b-a4b-it",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}",
+            "id": "call_6132199153208253075"
+          }
+        ]
+      },
+      "recordedTimings": {
+        "ttftMs": 731,
+        "interChunkDelaysMs": [0, 0, 0],
+        "totalDurationMs": 731
+      },
+      "metadata": {
+        "toolsHash": "196abe5b",
+        "requestHash": "63d6e5dff588cbce"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What's the weather in Paris? Use the tool, then tell me in one sentence.",
+        "model": "gemma-4-26b-a4b-it",
+        "turnIndex": 1,
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "The weather in Paris is currently sunny with a temperature of 21°C."
+      },
+      "recordedTimings": {
+        "ttftMs": 810,
+        "interChunkDelaysMs": [0, 0, 0, 0],
+        "totalDurationMs": 810
+      },
+      "metadata": {
+        "toolsHash": "196abe5b",
+        "requestHash": "8cea06b729f2df7e"
+      }
+    }
+  ]
+}

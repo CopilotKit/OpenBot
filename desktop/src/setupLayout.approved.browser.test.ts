@@ -13,6 +13,7 @@ import {
   toTheAiStep,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The setup window's approved layouts, step by step, and the screens for an OpenBot this app is too
@@ -442,9 +443,11 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
             .waitFor();
           await shot("checking");
           const initial = await check();
-          expect(await page.locator(".sign-in-wait h3").count()).toBe(0);
-          expect(
-            await page.locator(".sign-in-wait .step-spinner").count(),
+          await expectSettled(() =>
+            page.locator(".sign-in-wait h3").count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            page.locator(".sign-in-wait .step-spinner").count(),
           ).toBe(1);
           await reachable(".sign-in-wait button");
           await page.evaluate(() =>
@@ -575,7 +578,9 @@ describe.concurrent.skipIf(!asked)("approved layout: account", () => {
             .waitFor();
           await shot("engine-wait");
           await check(initial.titleY);
-          expect(await page.locator(".sign-in-code").count()).toBe(0);
+          await expectSettled(() => page.locator(".sign-in-code").count()).toBe(
+            0,
+          );
           await page.evaluate(() => {
             globalThis.__workbench!.setAnswer("connect_copilotkit_apps", {
               mode: "fail",
@@ -1423,10 +1428,8 @@ describe.concurrent.skipIf(!asked)("approved layout: install", () => {
           const download = await check();
           expect(download.rows[0]?.label).toBe("Downloading OpenBot");
           expect(download.rows[1]?.label).toBe("Preparing this computer");
-          expect(
-            await page
-              .getByRole("button", { name: "Cancel", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Cancel", exact: true }).count(),
           ).toBe(0);
           await shot("download");
           await emit({
@@ -1791,14 +1794,12 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             }),
           );
           await page.locator(".cannot-cancel").waitFor();
-          expect(
-            await page
-              .getByRole("button", { name: "Cancel", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Cancel", exact: true }).count(),
           ).toBe(0);
-          expect(await page.locator(".cannot-cancel").textContent()).toContain(
-            "half started",
-          );
+          await expectSettled(() =>
+            page.locator(".cannot-cancel").textContent(),
+          ).toContain("half started");
           await check(true, "start");
           // Exercise a real failure and Retry from the native Start call.
           await page.evaluate(() =>
@@ -1885,10 +1886,8 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             .waitFor();
           await reach("Start fresh");
           await reach("Back");
-          expect(
-            await page
-              .getByRole("button", { name: "Retry", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Retry", exact: true }).count(),
           ).toBe(0);
           await check(false, "leftover");
           await page.evaluate(() =>
@@ -2071,8 +2070,8 @@ describe.concurrent.skipIf(!asked)("approved layout: failed start", () => {
           expect(seen.pageHeight).toBeLessThanOrEqual(height);
           // Everything else the failure offers is still there, under it.
           for (const name of ["Copy logs", "Save to a file", "Back"])
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .locator(".finishing-layout")
                 .getByRole("button", { name, exact: true })
                 .count(),
@@ -2266,10 +2265,8 @@ describe.concurrent.skipIf(!asked)("approved layout: finishing", () => {
             .waitFor();
           await reach("Start fresh");
           await reach("Back");
-          expect(
-            await page
-              .getByRole("button", { name: "Retry", exact: true })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Retry", exact: true }).count(),
           ).toBe(0);
           const lost = await state();
           expect(lost).toEqual(held);
@@ -2473,8 +2470,8 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
             );
           });
           await settled(page);
-          expect(
-            await page.locator(".booking-calendar[data-ready]").count(),
+          await expectSettled(() =>
+            page.locator(".booking-calendar[data-ready]").count(),
           ).toBe(0);
           const protocol = await page.evaluate(() => {
             const frame = document.querySelector<HTMLIFrameElement>(
@@ -2503,8 +2500,8 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
           );
           expect(protocol.referrer).toBe("strict-origin-when-cross-origin");
           await calendarMessage(page, "calendly.page_height", "26px");
-          expect(
-            await page.locator(".booking-calendar[data-ready]").count(),
+          await expectSettled(() =>
+            page.locator(".booking-calendar[data-ready]").count(),
           ).toBe(0);
           await shot("first-height");
           const first = await check();
@@ -2539,8 +2536,8 @@ describe.concurrent.skipIf(!asked)("approved layout: booking", () => {
                 expect(
                   Math.abs(now[key][dimension] - initial[key][dimension]),
                 ).toBeLessThanOrEqual(1);
-          expect(
-            await page.locator('iframe[title="Booking calendar"]').count(),
+          await expectSettled(() =>
+            page.locator('iframe[title="Booking calendar"]').count(),
           ).toBe(0);
           expect(await page.evaluate(() => document.activeElement?.id)).toBe(
             "book-a-demo-title",

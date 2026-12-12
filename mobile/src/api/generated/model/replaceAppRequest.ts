@@ -3,21 +3,24 @@
  */
 import type { AppHostToken } from "./appHostToken";
 
+/**
+ * Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.
+ */
 export interface ReplaceAppRequest {
   /**
-   * What people will call the server. Trimmed.
+   * What people will call the server. Trimmed. Needed to add one; absent keeps the name a server at the id has.
    * @minLength 1
    * @maxLength 200
    * @pattern \S
    */
-  title: string;
+  title?: string;
   /**
-   * The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused.
+   * The server's HTTPS address, with no key in it. Trimmed. An address on a private network, or over plain HTTP, is refused. Needed to add one; absent keeps the address a server at the id has.
    * @minLength 1
    * @maxLength 2048
    * @pattern \S
    */
-  url: string;
+  url?: string;
   /**
    * The vault credential (createCredential) the server is reached with.
    * @minLength 1

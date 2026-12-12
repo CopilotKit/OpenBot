@@ -11,6 +11,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * What a person sees when a connected Bot gets something wrong, in a real browser.
@@ -379,11 +380,11 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page,
               `connected-bot-chart-${engine}-${theme}-${window.width}`,
             );
-            expect(
-              await page.getByText("There is no data to chart.").count(),
+            await expectSettled(() =>
+              page.getByText("There is no data to chart.").count(),
             ).toBe(0);
             const failed = page.getByTestId("component-failed");
-            expect(await failed.textContent()).toContain(
+            await expectSettled(() => failed.textContent()).toContain(
               "Couldn't show the bar chart.",
             );
             const told = scene.runs[1]?.messages.find(
@@ -411,12 +412,14 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page,
               `connected-bot-fails-${engine}-${theme}-${window.width}`,
             );
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              UNREADABLE_REPLY,
-            );
-            expect(await page.getByText(/already in progress/).count()).toBe(0);
-            expect(
-              await stopped.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(UNREADABLE_REPLY);
+            await expectSettled(() =>
+              page.getByText(/already in progress/).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              stopped.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(1);
             await noSidewaysScroll(page);
           } finally {
