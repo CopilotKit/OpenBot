@@ -587,9 +587,7 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
       const { page, bot, close } = await phone(engine, true);
       try {
         const keyboardButton = page.getByRole("button", { name: "Keyboard" });
-        await expect(keyboardButton.getAttribute("aria-pressed")).resolves.toBe(
-          "false",
-        );
+        expect(await keyboardButton.getAttribute("aria-pressed")).toBe("false");
 
         // The page's own button: pressed on the Bot's page, and no keyboard on the phone.
         const later = await onPhone(page, bot.remote, "#later");
@@ -678,8 +676,10 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
         const keyboardButton = page.getByRole("button", { name: "Keyboard" });
         await keyboardButton.tap();
         expect(await focusedField(page)).not.toBeNull();
-        await expect(keyboardButton.getAttribute("aria-pressed")).resolves.toBe(
-          "true",
+        await waitUntil(
+          async () =>
+            (await keyboardButton.getAttribute("aria-pressed")) === "true",
+          "the Keyboard button shown pressed",
         );
         await shot(page, "keyboard-button", engine);
         await page.keyboard.insertText("atai");
@@ -702,8 +702,10 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
           async () => (await focusedField(page)) === null,
           "the keyboard put away",
         );
-        await expect(keyboardButton.getAttribute("aria-pressed")).resolves.toBe(
-          "false",
+        await waitUntil(
+          async () =>
+            (await keyboardButton.getAttribute("aria-pressed")) === "false",
+          "the Keyboard button shown not pressed",
         );
       } finally {
         await close();

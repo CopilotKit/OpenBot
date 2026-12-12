@@ -1555,7 +1555,7 @@ export function LiveScreen({
           aria-label="Keyboard"
           aria-pressed={keyboardUp}
           data-slot="screen-keyboard-button"
-          className="absolute right-2 bottom-2 rounded-full shadow-md aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/80"
+          className="absolute right-2 bottom-2 rounded-full shadow-lg aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/80"
           onMouseDown={(event) => event.preventDefault()}
           onClick={toggleKeyboard}
         >
