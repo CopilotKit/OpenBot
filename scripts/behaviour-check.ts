@@ -37,6 +37,7 @@ import {
   todayGuidance,
   workingGuidance,
 } from "../shared/bot-prompt";
+import { fetchWithRetry } from "./fetch-retry";
 import { inCi } from "./model-replay";
 
 type Answer = { text: string; isError?: boolean };
@@ -584,8 +585,10 @@ function nextSaturday(): string {
 // ---- The model ------------------------------------------------------------------------------------
 
 async function messages(key: string, body: Record<string, unknown>) {
-  for (let attempt = 0; ; attempt++) {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+  // Through the repository's retry (rate limits and blips), with room for a long model turn.
+  const response = await fetchWithRetry(
+    "https://api.anthropic.com/v1/messages",
+    {
       method: "POST",
       headers: {
         "x-api-key": key,
@@ -593,20 +596,17 @@ async function messages(key: string, body: Record<string, unknown>) {
         "content-type": "application/json",
       },
       body: JSON.stringify(body),
-    });
-    if (response.ok)
-      return (await response.json()) as {
-        content: Record<string, unknown>[];
-        stop_reason: string;
-      };
-    if (attempt < 3 && (response.status === 429 || response.status >= 500)) {
-      await new Promise((done) => setTimeout(done, 5_000 * (attempt + 1)));
-      continue;
-    }
+    },
+    { timeoutMs: 600_000 },
+  );
+  if (!response.ok)
     throw new Error(
       `Anthropic answered ${response.status}: ${await response.text()}`,
     );
-  }
+  return (await response.json()) as {
+    content: Record<string, unknown>[];
+    stop_reason: string;
+  };
 }
 
 async function runTask(
