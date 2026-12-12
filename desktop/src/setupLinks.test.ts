@@ -137,5 +137,7 @@ test("the shell plugin, whose link script asked for a command no page had, is no
       "@tauri-apps/plugin-shell",
     );
   expect(identifiers.filter((id) => id.startsWith("shell:"))).toEqual([]);
-  expect([...setupCalls().keys()].filter((call) => call.startsWith("plugin:shell|"))).toEqual([]);
+  expect(
+    [...setupCalls().keys()].filter((call) => call.startsWith("plugin:shell|")),
+  ).toEqual([]);
 });

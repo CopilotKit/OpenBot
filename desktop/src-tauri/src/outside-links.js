@@ -129,9 +129,14 @@
   const openOutside = (href) => {
     const ipc = window.__TAURI_INTERNALS__;
     if (!ipc) return;
-    Promise.resolve()
-      .then(() => ipc.invoke("plugin:opener|open_url", { url: href }))
-      .catch((refusal) => notOpened(href, refusal));
+    let answer;
+    try {
+      answer = ipc.invoke("plugin:opener|open_url", { url: href });
+    } catch (refusal) {
+      notOpened(href, refusal);
+      return;
+    }
+    Promise.resolve(answer).catch((refusal) => notOpened(href, refusal));
   };
 
   // The platform's keys (Apple, "Right-click on Mac"; Safari's Command-click opens a new tab). On a

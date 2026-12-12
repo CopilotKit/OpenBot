@@ -162,7 +162,10 @@ test("a mail link meant for a new tab opens in the mail app", () => {
  * nobody handled, and the link did nothing. The shim waits for the answer and tells the page.
  */
 for (const [href, said] of [
-  ["mailto:support@open.bot", "Command plugin:opener|open_url not allowed by ACL"],
+  [
+    "mailto:support@open.bot",
+    "Command plugin:opener|open_url not allowed by ACL",
+  ],
   ["http://127.0.0.1:3011/settings", "Failed to open URL"],
 ] as const)
   test(`a link the system won't open (${href.split(":")[0]}) is said to the page, never left unhandled`, async () => {
