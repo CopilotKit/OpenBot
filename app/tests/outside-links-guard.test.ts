@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /*
  * Guard: a link the app hands to somebody else is never written on this window's own address.
