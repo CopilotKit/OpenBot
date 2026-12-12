@@ -16,7 +16,20 @@
     "rest": 1,
     "graphql": 0
   },
-  "stop-on-failure stop, before its cancels": { "rest": 4, "graphql": 0 },
+  "stop-on-failure start in CI, on a pull request's first head": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure stop, before its cancels": { "rest": 3, "graphql": 0 },
+  "stop-on-failure stop of a one-job run, before its cancels": {
+    "rest": 2,
+    "graphql": 0
+  },
+  "stop-on-failure later stop of the same run attempt": {
+    "rest": 0,
+    "graphql": 0
+  },
+  "stop-on-failure per cancel": { "rest": 1, "graphql": 0 },
   "per run": {
     "$comment": "What one run of each workflow that calls GitHub's API with the Actions token spends of its REST hour, typically: a green pull request's run, plus a failure's stop where that is common. The CI sweep multiplies these by the runs each tick saw and sets the total beside the token's measured count (scripts/api-spend.ts), so the next overspend names the workflow that grew. scripts/api-spend.test.ts fails when a workflow that uses the token has no line here. Measured from each workflow's steps and the budgets above, 12 Dec 2026.",
     "bot-pr-canary.yml": { "rest": 10, "graphql": 2 },

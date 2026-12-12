@@ -13,7 +13,8 @@
  * - Nobody else's runs: another pull request on the same commit, a fork, an older commit.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   FAILING_RUNNER,
@@ -38,11 +39,16 @@ const action = Bun.YAML.parse(
     join(ROOT, ".github/actions/stop-on-failure/action.yml"),
     "utf8",
   ),
-) as { inputs: Record<string, { default?: string }>; runs: { steps: Step[] } };
-const stopStep = action.runs.steps[0];
+) as {
+  inputs: Record<string, { default?: string }>;
+  runs: { steps: (Step & { id?: string })[] };
+};
+const stopStep = action.runs.steps.find((step) => step.id === "stop");
 
 const fake = fakeGitHub(REPOSITORY);
 afterAll(fake.cleanup);
+const OUTPUTS = mkdtempSync(join(tmpdir(), "stop-on-failure-outputs-"));
+afterAll(() => rmSync(OUTPUTS, { recursive: true, force: true }));
 const { run, job } = fake;
 
 const LIST = action.inputs.required?.default ?? "";
@@ -70,6 +76,12 @@ function runStop(
   inputs: Record<string, string> = {},
   runner = FAILING_RUNNER,
   files: Record<string, string> = { [LIST]: TEST_LIST },
+  context: {
+    /** The pull request's event (`opened`, `synchronize`, ...). */
+    event?: string;
+    /** What the Actions cache lookup found: "true" when a job of the run attempt stopped already. */
+    stopped?: string;
+  } = {},
 ) {
   const given = Object.fromEntries(
     Object.entries(action.inputs ?? {}).map(([name, input]) => [
@@ -88,6 +100,9 @@ function runStop(
     "inputs.cancel-older-heads": given["cancel-older-heads"] ?? "",
     "inputs.runner": given.runner ?? "",
     "inputs.required": given.required ?? "",
+    "inputs.only-job": given["only-job"] ?? "",
+    "github.event.action": context.event ?? "synchronize",
+    "steps.seen.outputs.cache-hit": context.stopped ?? "",
     "github.event.pull_request.head.sha": SHA,
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
@@ -95,13 +110,22 @@ function runStop(
     // The action's own folder: it runs scripts/gh.sh from its repository's copy beside it.
     "github.action_path": join(ROOT, ".github/actions/stop-on-failure"),
   });
-  return fake.bash(
-    stopStep.run ?? "",
+  const output = join(OUTPUTS, `output-${Math.random()}`);
+  writeFileSync(output, "");
+  const after = fake.bash(
+    stopStep?.run ?? "",
     // A runner always sets RUNNER_NAME; "" here leaves it unset, to hold the script to `set -u`.
-    { ...env, RELIST_AFTER: "0", ...(runner ? { RUNNER_NAME: runner } : {}) },
+    {
+      ...env,
+      RELIST_AFTER: "0",
+      GITHUB_OUTPUT: output,
+      ...(runner ? { RUNNER_NAME: runner } : {}),
+    },
     runs,
     files,
   );
+  // The step's outputs: `stopped` tells the action's next steps to save the run's marker.
+  return { ...after, outputs: readFileSync(output, "utf8") };
 }
 
 // This pull request's head: one run of each workflow, in every state GitHub lists before a run is
@@ -140,13 +164,16 @@ const RECORDED = JSON.parse(
 );
 
 describe("a matrix leg that fails, as in a recorded CI run", () => {
-  test("is named as the checks list shows it, with its failed step, and never cancels its own run", () => {
+  // The leg's name comes from its step (`job:`), not a listing of the run's jobs: no context holds a
+  // job's display name, and the listing was a request a stop (12 Dec 2026).
+  test("is named as the checks list shows it, without reading the run's jobs, and never cancels its own run", () => {
     const leg = recordedRun(fake, "ci.yml", RECORDED);
     expect(leg.name).toBe("tests (shard 5 of 5)");
-    const after = runStop("ci.yml", [leg.run], {}, leg.runner);
+    const after = runStop("ci.yml", [leg.run], { job: leg.name }, leg.runner);
     expect(after.out).toContain(
-      `::error title=Stopped at the first failure::${leg.name} failed at "${leg.step}"`,
+      `::error title=Stopped at the first failure::${leg.name} failed,`,
     );
+    expect(after.calls.some((call) => call.includes("/jobs"))).toBe(false);
     expect(after.cancelled).not.toContain(String(OWN));
     expect(after.dispatched).toEqual([
       {
@@ -155,6 +182,38 @@ describe("a matrix leg that fails, as in a recorded CI run", () => {
       },
     ]);
   });
+
+  test("every matrix job's stop passes the leg's name, exactly as the job names it", () => {
+    const legs: string[] = [];
+    for (const file of new Bun.Glob("*.yml").scanSync(
+      join(ROOT, ".github/workflows"),
+    )) {
+      const wf = Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows", file), "utf8"),
+      ) as {
+        jobs?: Record<
+          string,
+          {
+            name?: string;
+            strategy?: { matrix?: unknown };
+            steps?: { uses?: string; with?: Record<string, string> }[];
+          }
+        >;
+      };
+      for (const [id, one] of Object.entries(wf.jobs ?? {})) {
+        if (!one.strategy?.matrix) continue;
+        for (const step of one.steps ?? []) {
+          if (!step.uses?.includes("stop-on-failure")) continue;
+          if (step.with?.at === "start") continue;
+          legs.push(`${file} ${id}`);
+          expect(`${file} ${id}: ${step.with?.job}`).toBe(
+            `${file} ${id}: ${one.name}`,
+          );
+        }
+      }
+    }
+    expect(legs.length).toBeGreaterThan(0);
+  });
 });
 
 // On the shared pool, Stop a run waited 4 min 49 s behind the jobs it was to cancel (10 Dec 2026).
@@ -162,6 +221,7 @@ describe("Stop a run is dispatched with the runner the stop was given", () => {
   test("a runner given goes with the dispatch", () => {
     const after = runStop("ci.yml", [ownRun(fake, "ci.yml")], {
       runner: "reserved-linux",
+      job: "test (3)",
     });
     expect(after.dispatched).toEqual([
       {
@@ -177,9 +237,10 @@ describe("Stop a run is dispatched with the runner the stop was given", () => {
 
   test("none given, none passed: a Stop a run without the input still takes the dispatch", () => {
     const after = runStop("ci.yml", [ownRun(fake, "ci.yml")]);
+    // Named by its id, with no `job:` given.
     expect(after.dispatched[0]?.inputs).toEqual({
       run_id: String(OWN),
-      job: "test (3)",
+      job: "format",
     });
   });
 });
@@ -297,7 +358,8 @@ describe("a failure anywhere cancels every other run of this pull request's head
       const expected = runs
         .filter((other) => other.id <= 8 && other.status !== "completed")
         .map((other) => String(other.id));
-      const after = runStop(file, runs);
+      // A matrix leg, which names itself (`job:`).
+      const after = runStop(file, runs, { job: "test (3)" });
       expect(after.cancelled).toEqual(expected);
       // Its own run is cancelled by Stop a run, from the default branch, once this job has ended.
       expect(after.cancelled).not.toContain(String(OWN));
@@ -330,19 +392,24 @@ describe("CI's start: the older heads' runs, and a head that already failed", ()
   // Seen 10 Dec 2026: a push did not cancel the older head's run of a path-filtered workflow, since
   // the new head did not touch its paths and so never started it, and only a new run of the same
   // workflow cancels the older one through its concurrency group.
-  test("it cancels the pull request's runs of an older head, in every workflow, and nothing newer or anyone else's", () => {
+  // A workflow this head started again (desktop.yml: run 2) is cancelled by its own concurrency
+  // group (scripts/workflow-concurrency.test.ts holds every pull request workflow to one), for no
+  // request; on 12 Dec 2026 the start spent a cancel on such a run, already ending, about every
+  // other push.
+  test("it cancels the pull request's runs of an older head in each workflow this head did not start, and nothing newer or anyone else's", () => {
     const OLD = "3".repeat(40);
     expect(
       started([
         run(30, "security_zizmor.yml", { head_sha: OLD }),
         run(31, "desktop.yml", { head_sha: OLD, status: "queued" }),
+        run(35, "model-lifecycle.yml", { head_sha: OLD, status: "queued" }),
         run(32, "desktop-upgrade.yml", { head_sha: OLD, status: "completed" }),
         // Created after this run: a newer head, never cancelled by an older one's re-run.
         run(2000, "ci.yml", { head_sha: "4".repeat(40) }),
         run(33, "desktop.yml", { head_sha: OLD, head_branch: "fix/theirs" }),
         run(34, "desktop.yml", { head_sha: OLD, repo: "someone/OpenBot" }),
       ]),
-    ).toEqual(["30", "31"]);
+    ).toEqual(["30", "35"]);
   });
 
   test("another workflow's run ended failed: this run is cancelled", () => {
@@ -490,48 +557,19 @@ describe("CI's start: the older heads' runs, and a head that already failed", ()
 // call it answers is one REST request. `gh run cancel` (a read of the run, one of its workflow, then
 // the cancel) and `gh workflow run` (a lookup of the workflow, then the dispatch) are gone.
 describe("what a start and a stop cost of the token's hour", () => {
+  /** The REST requests .github/api-budgets.json allows for one unit of the action's work. */
+  const budget = (key: string) =>
+    (
+      JSON.parse(
+        readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+      ) as Record<string, { rest?: number }>
+    )[`stop-on-failure ${key}`]?.rest ?? -1;
   /** The requests that are not one run's cancel. */
   const beyondCancels = (calls: string[]) =>
     calls.filter((call) => !/\/runs\/\d+\/cancel --silent$/.test(call));
-  const passing = [job("checks", "success", ["success"])];
-  const busyHead = () => [
-    ...Array.from({ length: 12 }, (_, i) =>
-      run(100 + i, i % 2 ? "desktop.yml" : "desktop-upgrade.yml", {
-        jobs: passing,
-      }),
-    ),
-    run(150, "desktop.yml", { head_sha: "3".repeat(40) }),
-  ];
-
-  test("every workflow's start but CI's makes no API request, not even for the list", () => {
-    for (const file of [
-      "desktop.yml",
-      "desktop-upgrade.yml",
-      "model-lock.yml",
-    ]) {
-      const after = runStop(file, busyHead(), { at: "start" });
-      expect({ file, calls: after.calls }).toEqual({ file, calls: [] });
-      expect(after.cancelled).toEqual([]);
-    }
-  });
-
-  test("CI's start is one listing, however many runs the head has, and a cancel of one request each", () => {
-    const after = runStop("ci.yml", busyHead(), {
-      at: "start",
-      "cancel-older-heads": "true",
-    });
-    expect(after.calls).toEqual([
-      expect.stringMatching(/^api -X GET repos\/[^ ]+\/actions\/runs /),
-      `api -X POST repos/${REPOSITORY}/actions/runs/150/cancel --silent`,
-    ]);
-    expect(after.cancelled).toEqual(["150"]);
-  });
-
-  test("a stop whose head's runs had all started: its jobs, the list once, one listing, one request per cancel, one dispatch", () => {
-    const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
-    const after = runStop("ci.yml", runs);
-    expect(after.cancelled).toHaveLength(12);
-    const kinds = after.calls.map((call) =>
+  /** The kind of each request a stop made. */
+  const kinds = (calls: string[]) =>
+    calls.map((call) =>
       call.includes("/jobs")
         ? "jobs"
         : call.includes("/contents/")
@@ -544,13 +582,154 @@ describe("what a start and a stop cost of the token's hour", () => {
                 ? "runs"
                 : call,
     );
-    expect(kinds).toEqual([
+  const passing = [job("checks", "success", ["success"])];
+  const busyHead = () => [
+    ...Array.from({ length: 12 }, (_, i) =>
+      run(100 + i, i % 2 ? "desktop.yml" : "desktop-upgrade.yml", {
+        jobs: passing,
+      }),
+    ),
+    // An older head's runs: one of a workflow this head did not start (a path-filtered one), one of
+    // a workflow it did, which that workflow's concurrency group cancels.
+    run(150, "desktop-macos-signing.yml", { head_sha: "3".repeat(40) }),
+    run(151, "desktop.yml", { head_sha: "3".repeat(40) }),
+  ];
+
+  test("every workflow's start but CI's makes no API request, not even for the list", () => {
+    for (const file of [
+      "desktop.yml",
+      "desktop-upgrade.yml",
+      "model-lock.yml",
+    ]) {
+      const after = runStop(file, busyHead(), { at: "start" });
+      expect({ file, calls: after.calls.length }).toEqual({
+        file,
+        calls: budget("start, outside CI"),
+      });
+      expect(after.cancelled).toEqual([]);
+    }
+  });
+
+  test("CI's start is one listing, however many runs the head has, and cancels only what no concurrency group does", () => {
+    const after = runStop("ci.yml", busyHead(), {
+      at: "start",
+      "cancel-older-heads": "true",
+    });
+    expect(after.calls).toEqual([
+      expect.stringMatching(/^api -X GET repos\/[^ ]+\/actions\/runs /),
+      `api -X POST repos/${REPOSITORY}/actions/runs/150/cancel --silent`,
+    ]);
+    expect(beyondCancels(after.calls)).toHaveLength(
+      budget("start in CI, before its cancels"),
+    );
+    expect(after.cancelled).toEqual(["150"]);
+  });
+
+  test("CI's start on a pull request's first head makes no request", () => {
+    const after = runStop(
+      "ci.yml",
+      busyHead().slice(0, 12),
+      { at: "start", "cancel-older-heads": "true" },
+      FAILING_RUNNER,
+      { [LIST]: TEST_LIST },
+      { event: "opened" },
+    );
+    expect(after.calls).toHaveLength(
+      budget("start in CI, on a pull request's first head"),
+    );
+  });
+
+  test("a stop whose head's runs had all started: the list once, one listing, one request per cancel, one dispatch, and the run's marker", () => {
+    const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
+    const after = runStop("ci.yml", runs);
+    expect(after.cancelled).toHaveLength(12);
+    expect(kinds(after.calls)).toEqual([
       "list",
-      "jobs",
       "runs",
       ...Array.from({ length: 12 }, () => "cancel"),
       "dispatch",
     ]);
-    expect(beyondCancels(after.calls)).toHaveLength(4);
+    expect(beyondCancels(after.calls)).toHaveLength(
+      budget("stop, before its cancels"),
+    );
+    expect(after.calls.length - beyondCancels(after.calls).length).toBe(
+      12 * budget("per cancel"),
+    );
+    // The action's next steps save the run attempt's marker in the Actions cache on this output.
+    expect(after.outputs).toContain("stopped=true");
+  });
+
+  // 12 Dec 2026: every failing job of a run repeated the stop (the list, a listing, a cancel of each
+  // run still ending, a dispatch), and while Stop a run was off a run's jobs went on failing one
+  // after another, each stopping the head again.
+  test("a later failure in a run attempt that stopped the head already makes no request", () => {
+    const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
+    const after = runStop(
+      "ci.yml",
+      runs,
+      { job: "tests (shard 4 of 10)" },
+      FAILING_RUNNER,
+      { [LIST]: TEST_LIST },
+      { stopped: "true" },
+    );
+    expect(after.calls).toHaveLength(
+      budget("later stop of the same run attempt"),
+    );
+    expect(after.cancelled).toEqual([]);
+    expect(after.dispatched).toEqual([]);
+    expect(after.outputs).not.toContain("stopped=true");
+  });
+
+  // A repository's Guards on main's tip, one job: 53 of the 103 stops of 12 Dec 2026's busy hour.
+  test("a stop in a run with no other job asks nothing of Stop a run", () => {
+    const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
+    const after = runStop("ci.yml", runs, {
+      job: "guards on main's tip",
+      "only-job": "true",
+    });
+    expect(after.cancelled).toHaveLength(12);
+    expect(kinds(after.calls)).toEqual([
+      "list",
+      "runs",
+      ...Array.from({ length: 12 }, () => "cancel"),
+    ]);
+    expect(beyondCancels(after.calls)).toHaveLength(
+      budget("stop of a one-job run, before its cancels"),
+    );
+    expect(after.outputs).toContain("stopped=true");
+  });
+});
+
+describe("the action's steps around the stop", () => {
+  const steps = action.runs.steps as (Step & {
+    id?: string;
+    uses?: string;
+    with?: Record<string, string | boolean>;
+    "continue-on-error"?: boolean;
+  })[];
+  const ids = steps.map((step) => step.id);
+  const seen = steps.find((step) => step.id === "seen");
+  const save = steps.find((step) =>
+    step.uses?.startsWith("actions/cache/save@"),
+  );
+
+  // The marker is the run attempt's: a re-run is a new attempt, whose first failure stops the head
+  // again; another run, or another pull request, never shares it.
+  test("the lookup comes first, finds the key the save writes, and neither can fail the job", () => {
+    expect(ids.indexOf("seen")).toBe(0);
+    expect(ids.indexOf("stop")).toBe(1);
+    expect(seen?.uses).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}$/);
+    expect(seen?.with?.["lookup-only"]).toBe(true);
+    expect(seen?.with?.key).toBe(
+      "stop-on-failure-${{ github.run_id }}-${{ github.run_attempt }}",
+    );
+    expect(save?.with?.key).toBe(seen?.with?.key);
+    expect(save?.with?.path).toBe(seen?.with?.path);
+    expect(seen?.["continue-on-error"]).toBe(true);
+    expect(save?.["continue-on-error"]).toBe(true);
+    expect(stopStep?.env?.STOPPED).toBe("${{ steps.seen.outputs.cache-hit }}");
+    expect(save?.if).toContain("steps.stop.outputs.stopped == 'true'");
+    // The start makes no lookup: it never reads the marker.
+    expect(seen?.if).toContain("inputs.at != 'start'");
   });
 });
