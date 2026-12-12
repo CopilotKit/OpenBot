@@ -282,13 +282,14 @@ const RESTORE_ASKS =
 const RESTORE: Change = {
   before: { computer: "now" },
   after: { snapshotId: "copy-dec-09", takenAt: "2026-12-09T03:00:00.000Z" },
+  // In the person's own time zone (Pacific here), as the server words it once they have kept one.
   summary:
-    "Put Scout's computer back to Wednesday, December 9 at 3:00 AM UTC. Every file and sign-in on it goes back; OpenBot saves it as it is now first, so you can undo this.",
+    "Put Scout's computer back to Tuesday, December 8 at 7:00 PM. Every file and sign-in on it goes back; OpenBot saves it as it is now first, so you can undo this.",
   changes: [
     {
       label: "Computer",
       before: "As it is now",
-      after: "As it was Wednesday, December 9 at 3:00 AM UTC",
+      after: "As it was Tuesday, December 8 at 7:00 PM",
     },
   ],
   affected:
@@ -728,7 +729,7 @@ export const CALLS: Call[] = [
   {
     id: "call-restore-waiting",
     scene: "bot-page",
-    ask: "Put Scout's computer back to how it was on Wednesday.",
+    ask: "Put Scout's computer back to how it was on Tuesday evening.",
     tool: "manage_bot",
     args: { action: "restore_computer", botId: "Scout", copy: "copy-dec-09" },
     change: RESTORE,
