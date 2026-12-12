@@ -47,16 +47,29 @@ export function noteSection(
     .replace(/<!--[\s\S]*?-->/g, "")
     .split("\n");
   let found = false;
-  let fenced = false;
+  let fence: string | undefined;
   const section: string[] = [];
   for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      const [, delimiter, rest] = marker;
+      if (fence) {
+        if (
+          delimiter[0] === fence[0] &&
+          delimiter.length >= fence.length &&
+          !rest.trim()
+        )
+          fence = undefined;
+      } else if (delimiter[0] === "~" || !rest.includes("`")) {
+        fence = delimiter;
+      }
+    }
     if (!found) {
-      if (!fenced && HEADING.test(line)) found = true;
+      if (!fence && HEADING.test(line)) found = true;
       continue;
     }
     // The next heading of the same level or above ends the section.
-    if (!fenced && /^#{1,2}\s/.test(line)) break;
+    if (!fence && /^#{1,2}\s/.test(line)) break;
     section.push(line);
   }
   return found ? section.join("\n") : undefined;
