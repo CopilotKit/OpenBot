@@ -109,6 +109,24 @@ def test_a_route_that_extends_another_keeps_what_it_does_not_say():
     assert plan["speed_tier"] is None
 
 
+def test_a_step_with_tools_off_keeps_the_tool_list_on_every_route():
+    """The same rule the TypeScript table gives (shared/tests/model-call-policy.test.ts)."""
+    assert MODEL_CALL_ROUTES["openai-api"]["tools"]["off_step"] == "tool_choice_none"
+    assert MODEL_CALL_ROUTES["chatgpt-plan"]["tools"]["off_step"] == "tool_choice_none"
+    for route_id in (
+        "anthropic-api",
+        "claude-plan",
+        "bedrock-claude",
+        "bedrock-other",
+        "gemini-api",
+        "xai-api",
+        "openai-compatible",
+        "compat-claude",
+        "compat-gemini",
+    ):
+        assert MODEL_CALL_ROUTES[route_id]["tools"]["off_step"] == "keep_and_refuse"
+
+
 def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
     bedrock = MODEL_CALL_ROUTES["bedrock-claude"]
     anthropic = MODEL_CALL_ROUTES["anthropic-api"]

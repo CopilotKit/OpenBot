@@ -19,6 +19,7 @@ import {
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { END } from "@langchain/langgraph";
+import { routeFor } from "../../shared/model-call-policy.ts";
 import { RECALL, recall, withRecall } from "./context-room.ts";
 import { cachedTools, cachesPrompt, EPHEMERAL } from "./prompt-cache.ts";
 import { type RunContext, runOf } from "./run-context.ts";
@@ -36,6 +37,42 @@ export function runTools(
     tools: withRecall(offered),
     answersRecall: !offered.some((tool) => tool.name === RECALL),
   };
+}
+
+/**
+ * How this run turns its tools off, when its caller turned them off (`openbotToolsOff`): by the row
+ * of shared/model-call-policy.json for the route the run's model is reached by. A sign-in names its
+ * route (the ChatGPT or Claude plan); a call through OpenBot's gateway, its provider; else the
+ * deployment's own provider, address and model.
+ */
+export function toolsOffFor(
+  props: Record<string, unknown>,
+  how: {
+    via?: string;
+    provider?: string;
+    baseUrl?: string;
+    model?: string;
+  },
+): RunContext["toolsOff"] {
+  if (props.openbotToolsOff !== true) return undefined;
+  const signIn =
+    how.via === "chatgpt-plan"
+      ? "chatgpt"
+      : how.via === "claude-plan"
+        ? "claude"
+        : undefined;
+  const route = routeFor(
+    signIn
+      ? { signIn, model: how.model }
+      : how.via === "openai" || how.via === "anthropic"
+        ? { provider: how.via, model: how.model }
+        : {
+            provider: how.provider,
+            baseUrl: how.baseUrl,
+            model: how.model,
+          },
+  );
+  return { choiceNone: route.tools.off_step === "tool_choice_none" };
 }
 
 /** The step's tools as OpenAI-format function tools, which every LangChain chat model binds. */
@@ -70,14 +107,17 @@ export function boundModel(
   run: RunContext,
   offered: ReturnType<typeof boundTools>,
 ): BaseChatModel | ReturnType<NonNullable<BaseChatModel["bindTools"]>> {
+  // A step with tools off keeps its tools, and says "none" where the route turns them off that way.
+  const choice = run.toolsOff?.choiceNone ? { tool_choice: "none" } : {};
   return cachesPrompt(run.model)
     ? offered.length
       ? run.model.bindTools(cachedTools(run.tools), {
           cache_control: EPHEMERAL,
+          ...choice,
         })
       : run.model.withConfig({ cache_control: EPHEMERAL })
     : offered.length && run.model.bindTools
-      ? run.model.bindTools(offered)
+      ? run.model.bindTools(offered, choice)
       : run.model;
 }
 
@@ -101,7 +141,9 @@ export function nextStep(
   state: StepState,
   config: RunnableConfig,
 ): "tools" | typeof END {
-  if (!runOf(config).answersRecall) return END;
+  const run = runOf(config);
+  // Tools off: every call, the recall included, goes back to the caller, which refuses it.
+  if (!run.answersRecall || run.toolsOff) return END;
   const calls = lastCalls(state);
   return calls.some((call) => call.name === RECALL) ? "tools" : END;
 }
