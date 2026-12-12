@@ -81,7 +81,11 @@ export function routeAt(
   return route;
 }
 
-/** A model whose every call has `extra` merged into its provider options (the caller's win). */
+/**
+ * A model whose every call has `extra` merged into its provider options, key by key. `extra` is
+ * worked out from the call's own options, so what it gives for a key is the call's value with this
+ * module's added (an `include` list joined, a `thinking` kept and bound), and it wins.
+ */
 function withOptions<M>(
   model: M,
   extra: (options: Options) => ProviderOptions,
@@ -94,8 +98,8 @@ function withOptions<M>(
     };
     for (const [provider, values] of Object.entries(add))
       providerOptions[provider] = {
-        ...values,
         ...(providerOptions[provider] ?? {}),
+        ...values,
       };
     return { ...options, providerOptions };
   };
