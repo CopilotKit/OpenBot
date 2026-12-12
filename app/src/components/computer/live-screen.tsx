@@ -1154,7 +1154,8 @@ export function LiveScreen({
       return;
     }
     const size = frameSize.current;
-    const point = lastTap.current ??
+    const point =
+      lastTap.current ??
       (size ? { x: size.width / 2, y: size.height / 2 } : { x: 0, y: 0 });
     raiseKeyboard(
       focused ?? { x: point.x, y: point.y - 20, width: 1, height: 40 },

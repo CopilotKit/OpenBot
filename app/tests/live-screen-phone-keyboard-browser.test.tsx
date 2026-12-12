@@ -249,7 +249,8 @@ async function computer(engine: string, fields: boolean) {
   const remote = await context.newPage();
   await remote.setContent(SIGN_IN);
   await waitUntil(
-    () => remote.frames().some((frame) => frame.url().startsWith(CAPTCHA_ORIGIN)),
+    () =>
+      remote.frames().some((frame) => frame.url().startsWith(CAPTCHA_ORIGIN)),
     "the captcha's frame loaded",
   );
   const sent: Sent[] = [];
@@ -390,6 +391,11 @@ async function phone(engine: string, fields: boolean) {
     .getByRole("dialog", { name: "The Bot's screen" })
     .locator("canvas");
   await canvas.waitFor({ state: "attached" });
+  await waitUntil(
+    async () => (await canvas.getAttribute("data-connected")) === "true",
+    "the screen connected",
+  );
+  // Read once the screen is connected, so what only a connected screen draws (the Keyboard button) is styled too.
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -397,10 +403,6 @@ async function phone(engine: string, fields: boolean) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await waitUntil(
-    async () => (await canvas.getAttribute("data-connected")) === "true",
-    "the screen connected",
-  );
   await waitUntil(
     () =>
       page.evaluate(() => (document.querySelector("canvas")?.width ?? 0) > 300),

@@ -1909,16 +1909,20 @@ components:
                         What the field takes, so the viewer shows the keyboard
                         for it. multiline is a text area or an editable region.
                         frame is a frame from another site, whose fields can't
-                        be read: the focus is somewhere inside it. A kind the
-                        viewer doesn't know is text.
+                        be read: the focus is somewhere inside it, on a field or
+                        on anything else (a captcha), so a tap there is no
+                        reason to show the keyboard. A kind the viewer doesn't
+                        know is text.
         editable:
           type: array
           maxItems: 100
           description: >-
             Every text field a person can type into that is in view, at most
             100: input fields that take text, text areas and editable regions,
-            not those disabled or read-only, and every frame from another site,
-            which may hold one. Each box is the part in view.
+            not those disabled or read-only. Never a frame from another site,
+            whose fields can't be read and which may hold a captcha instead, so
+            a viewer shows the keyboard on a tap only where there is a field.
+            Each box is the part in view.
           items:
             $ref: "#/components/schemas/ScreenFieldBox"
     ScreenFieldsWanted:
