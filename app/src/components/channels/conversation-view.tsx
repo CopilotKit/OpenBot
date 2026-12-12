@@ -246,8 +246,11 @@ export function ConversationView({
    */
   starterSuggestions?: ReactNode;
   onSubmit: (draft: ComposerDraft) => void | Promise<void>;
-  /** Stop the Bot mid-answer; forwarded to turn the send button into a stop button. */
-  onStop?: () => void;
+  /**
+   * Stop the Bot mid-answer; forwarded to turn the send button into a stop button. `forNext` is
+   * Send now's stop: the turn makes way for a queued message, so it is not said to have stopped.
+   */
+  onStop?: (stop?: { forNext?: boolean }) => void;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
@@ -662,7 +665,7 @@ export function ConversationView({
       return;
     }
     if (!next.queue.some((message) => message.next)) return;
-    if (canStop) onStop?.();
+    if (canStop) onStop?.({ forNext: true });
     else stopWhenStoppable.current = true;
   };
   /** The latest, for a Send now that goes once its message is taken back. */
@@ -689,7 +692,7 @@ export function ConversationView({
     }
     if (canStop && stopWhenStoppable.current) {
       stopWhenStoppable.current = false;
-      onStop?.();
+      onStop?.({ forNext: true });
     }
   }, [canStop, inFlight, onStop]);
 

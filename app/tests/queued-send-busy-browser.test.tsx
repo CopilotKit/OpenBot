@@ -621,8 +621,19 @@ describe.skipIf(!asked)("A message sent while a run is still going", () => {
             // Not drawn as sent anywhere, and nothing about a refusal said.
             await expectSettled(() => page.getByText(FOLLOW).count()).toBe(0);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
+            /*
+             * The turn Send now stopped stays stopped, with nothing sent in its place: said at most
+             * as a stop, quietly (a status), never as a failure (turn-ending-notice.test.tsx).
+             */
             await expectSettled(() =>
-              page.getByTestId("transcript-stopped").count(),
+              page
+                .locator(
+                  '[data-testid="transcript-stopped"]:not([data-ending="stopped"])',
+                )
+                .count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").getByRole("alert").count(),
             ).toBe(0);
             await fits(page);
           } finally {
