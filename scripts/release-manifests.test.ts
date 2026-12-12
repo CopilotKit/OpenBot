@@ -8,7 +8,14 @@
  * Run against a stand-in `gh` that answers the releases list as GitHub's API does and counts each
  * request, and a local server for the release downloads (github.com, which is not the API).
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -20,6 +27,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// It starts the script and curl (scripts/test-timeouts.ts): 5x its slowest test, at least 15 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const SCRIPT = join(ROOT, "scripts/release-manifests.sh");
