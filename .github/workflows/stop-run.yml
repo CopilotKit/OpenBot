@@ -134,7 +134,9 @@ jobs:
             [ -z "$running" ] && break
             sleep "$EVERY"
           done
-          if retry gh run cancel "$RUN_ID" --repo "$REPOSITORY"; then
+          # One request ("Cancel a workflow run"); `gh run cancel` reads the run and its workflow
+          # first, three requests of the Actions token's hour for one cancel.
+          if retry gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" --silent; then
             echo "Cancelled run $RUN_ID: ${JOB:-a job} failed in it."
           else
             echo "::warning::Could not cancel run $RUN_ID; it may be over already."
