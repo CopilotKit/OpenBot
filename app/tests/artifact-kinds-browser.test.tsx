@@ -14,6 +14,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * Every typed artifact kind, drawn by its renderer in a real browser, in light and in dark, in a
@@ -516,9 +517,9 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       ).toContain("Largest open deals");
 
       // The stage keeps 16:9.
-      const stage = await deck
-        .locator('section[aria-roledescription="slide"]')
-        .boundingBox();
+      const stage = await steadyBox(
+        deck.locator('section[aria-roledescription="slide"]'),
+      );
       expect(
         stage && Math.abs(stage.width / stage.height - 16 / 9),
       ).toBeLessThan(0.02);
@@ -528,7 +529,7 @@ describe.concurrent.skipIf(!asked)("slides", () => {
       const presenting = page.locator('[data-slot="slides-presenting"]');
       await presenting.waitFor();
       await settle(page);
-      const box = await presenting.boundingBox();
+      const box = await steadyBox(presenting);
       expect(box?.width).toBe(1200);
       expect(box?.height).toBe(900);
       await page.keyboard.press("ArrowRight");
@@ -578,9 +579,11 @@ describe.concurrent.skipIf(!asked)("slides", () => {
         await presenting.waitFor();
         await until(filling, "slides-presenting", 5_000);
         // The slide keeps 16:9 inside the screen, bars where the shapes differ.
-        const slide = await presenting
-          .locator('[data-slot="slides-presenting-slide"] [data-slot="slide"]')
-          .boundingBox();
+        const slide = await steadyBox(
+          presenting.locator(
+            '[data-slot="slides-presenting-slide"] [data-slot="slide"]',
+          ),
+        );
         expect(
           slide && Math.abs(slide.width / slide.height - 16 / 9),
         ).toBeLessThan(0.02);
@@ -613,12 +616,12 @@ describe.concurrent.skipIf(!asked)("slides", () => {
   test("narrow: the rail runs under the slide and the slide fits the panel", async () => {
     const { page } = await open("slides", "dark", 390, READY.slides as string);
     try {
-      const rail = await page
-        .locator('[data-slot="slide-thumbnails"]')
-        .boundingBox();
-      const stage = await page
-        .locator('section[aria-roledescription="slide"]')
-        .boundingBox();
+      const rail = await steadyBox(
+        page.locator('[data-slot="slide-thumbnails"]'),
+      );
+      const stage = await steadyBox(
+        page.locator('section[aria-roledescription="slide"]'),
+      );
       expect(rail && stage && rail.y).toBeGreaterThan(
         (stage?.y ?? 0) + (stage?.height ?? 0),
       );
@@ -732,15 +735,13 @@ describe.concurrent.skipIf(!asked)("dashboard", () => {
       READY.dashboard as string,
     );
     try {
-      const first = await page
-        .locator('[data-widget-id="total_bookings"]')
-        .boundingBox();
-      const second = await page
-        .locator('[data-widget-id="june_bookings"]')
-        .boundingBox();
-      const chart = await page
-        .locator('[data-widget-id="trend"]')
-        .boundingBox();
+      const first = await steadyBox(
+        page.locator('[data-widget-id="total_bookings"]'),
+      );
+      const second = await steadyBox(
+        page.locator('[data-widget-id="june_bookings"]'),
+      );
+      const chart = await steadyBox(page.locator('[data-widget-id="trend"]'));
       expect(first?.y).toBe(second?.y);
       expect(chart && first && chart.width).toBeGreaterThan(
         (first?.width ?? 0) * 1.8,
@@ -828,12 +829,12 @@ describe.concurrent.skipIf(!asked)("sheet", () => {
     try {
       const grid = page.locator('[data-slot="sheet-grid"]');
       const account = grid.locator("tbody tr").first().locator("td").first();
-      const before = await account.boundingBox();
+      const before = await steadyBox(account);
       await grid.evaluate((element) => {
         element.scrollLeft = 400;
       });
       await settle(page);
-      const after = await account.boundingBox();
+      const after = await steadyBox(account);
       expect(after?.x).toBe(before?.x);
       await shoot(page, "kinds-sheet-scrolled-dark-390");
     } finally {
