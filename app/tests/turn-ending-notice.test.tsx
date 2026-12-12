@@ -495,7 +495,8 @@ beforeAll(() => {
     },
   );
 });
-afterEach(async () => {
+/** Everything a test left: the screen, the runs and joins still open, and the server's thread. */
+async function fresh() {
   cleanup();
   live?.end();
   for (const join of openJoins) {
@@ -519,6 +520,9 @@ afterEach(async () => {
   delivered = 0;
   endUnheard = false;
   stops = [];
+}
+afterEach(async () => {
+  await fresh();
   bot = "a built-in Bot";
 });
 const askedAgain = { ...askTimes };
@@ -782,6 +786,85 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       quietRunPeriod.ms = period;
     }
   }, 40_000);
+
+/** What a notice is, as a person and assistive technology meet it: its role, name, kind and words. */
+function described(notice: HTMLElement) {
+  return {
+    role: notice.getAttribute("role"),
+    name: notice.getAttribute("aria-label"),
+    ending: notice.getAttribute("data-ending"),
+    says: within(notice).queryAllByRole("status").length,
+    alerts: within(notice).queryAllByRole("alert").length,
+    sentence: notice.textContent,
+    carryOn: within(notice).queryAllByRole("button", { name: "Carry on" })
+      .length,
+  };
+}
+
+/*
+ * NX-14 AND NX-23 SAY THE SAME THING. Stop on the page's own live turn, and Stop on a run the page
+ * follows whose end never reaches it, end the same way: one notice, the same quiet stop, never
+ * nothing for one and a cut-off for the other.
+ */
+for (const kind of Object.keys(BOTS) as BotKind[])
+  test(`with ${kind}, Stop on a live turn and Stop on a followed run say the same single notice`, async () => {
+    const { quietRunPeriod } = await import("@/lib/copilot/quiet-run");
+    const { turnsGoingAway } = await import(
+      "@/lib/channels/turns-finished-away"
+    );
+    const period = quietRunPeriod.ms;
+    quietRunPeriod.ms = 200;
+    try {
+      bot = kind;
+
+      // NX-14: the page's own turn, stopped live.
+      endings = ["waits"];
+      const live14 = open();
+      const user = await send(live14, ASK);
+      await user.click(
+        await live14.findByRole("button", { name: "Stop the Bot" }),
+      );
+      const nx14 = described(await endedOnce(live14));
+      await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
+        timeout: 20_000,
+      });
+      await fresh();
+
+      // NX-23: a run followed after coming back, stopped, its end never arriving.
+      endings = ["waits"];
+      const view = open();
+      await send(view, ASK);
+      view.rerender(conversation(other));
+      await view.findByRole("textbox", { name: "Message" });
+      view.rerender(conversation(channel));
+      await view.findAllByText(SAID, {}, { timeout: 5000 });
+      endUnheard = true;
+      const clicker = userEvent.setup({
+        document: view.container.ownerDocument,
+      });
+      await clicker.click(
+        await view.findByRole("button", { name: "Stop the Bot" }),
+      );
+      live?.end();
+      const nx23 = described(await endedOnce(view));
+      await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
+        timeout: 20_000,
+      });
+
+      expect(nx14).toEqual({
+        role: "group",
+        name: "How the turn ended",
+        ending: "stopped",
+        says: 1,
+        alerts: 0,
+        sentence: nx14.sentence,
+        carryOn: 0,
+      });
+      expect(nx23).toEqual(nx14);
+    } finally {
+      quietRunPeriod.ms = period;
+    }
+  }, 60_000);
 
 test("the next turn takes the last one's notice away", async () => {
   endings = ["declined", "waits"];
