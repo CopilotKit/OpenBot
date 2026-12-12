@@ -95,7 +95,29 @@ export function notDoneOnRecheck(why: string): string {
 
 /** An approved step whose work ran out of tries, with what stopped it. */
 export function notCarriedOut(reason: string): string {
-  return `Not done: this action could not be carried out (${reason.slice(0, 300)}). Check whether it happened before asking the person again.`;
+  return `${NOT_CARRIED_OUT_OPENING}${reason.slice(0, 300)}${NOT_CARRIED_OUT_CLOSING}`;
+}
+
+const NOT_CARRIED_OUT_OPENING =
+  "Not done: this action could not be carried out (";
+const NOT_CARRIED_OUT_CLOSING =
+  "). Check whether it happened before asking the person again.";
+
+/**
+ * What stopped an approved step, read back out of {@link notCarriedOut}'s sentence, or undefined
+ * when the text isn't one. Beside the sentence, so a reader of it can't drift from its wording: it
+ * broke, which a card says as a failure with its reason, not as a step that didn't run.
+ */
+export function notCarriedOutReason(text: string): string | undefined {
+  const said = text.trim();
+  if (
+    !said.startsWith(NOT_CARRIED_OUT_OPENING) ||
+    !said.endsWith(NOT_CARRIED_OUT_CLOSING)
+  )
+    return undefined;
+  return said
+    .slice(NOT_CARRIED_OUT_OPENING.length, -NOT_CARRIED_OUT_CLOSING.length)
+    .trim();
 }
 
 const FOR_PERSON = new Map<string, string>([

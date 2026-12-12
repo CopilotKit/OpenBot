@@ -45,6 +45,8 @@ ON_DEMAND_TOOLS: tuple[str, ...] = (
     "additional_tools_item",
     "call_found_tool",
 )
+# How a step with tools off is sent: see OFF_STEPS in model-call-policy.ts.
+OFF_STEPS: tuple[str, ...] = ("tool_choice_none", "keep_and_refuse")
 ROUTE_IDS: tuple[str, ...] = (
     "openai-api",
     "chatgpt-plan",
@@ -190,6 +192,7 @@ def _load() -> tuple[
         _require_one_of(row, "cache.mode", where, CACHE_MODES)
         _require_one_of(row, "reasoning.carry", where, REASONING_CARRIES)
         _require_one_of(row, "tools.on_demand", where, ON_DEMAND_TOOLS)
+        _require_one_of(row, "tools.off_step", where, OFF_STEPS)
         cache = row.get("cache")
         if (
             isinstance(cache, dict)
@@ -374,6 +377,235 @@ def marks_apply(route: dict[str, Any], model: str | None) -> bool:
     if not only:
         return True
     return bool(re.search(only, (model or "").strip().lower()))
+
+
+# THE SAMPLING SETTINGS A MODEL TAKES: the twin of `samplingTaken` and `samplingToDrop` in
+# model-call-policy.ts, held to the same cases (fixtures/model-call-routes.json, `sampling`). Why
+# the rule exists is written there.
+
+SAMPLING_PARAMS: tuple[str, ...] = ("temperature", "top_p", "top_k")
+_API_VERSION = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _require_version(value: Any, where: str) -> tuple[int, int]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(isinstance(part, int) and not isinstance(part, bool) and part >= 0 for part in value)
+    ):
+        raise _fail(f"{where} must be [major, minor].")
+    return (value[0], value[1])
+
+
+def _require_sampling_param(value: Any, where: str) -> str:
+    if value not in SAMPLING_PARAMS:
+        raise _fail(f"{where} must be one of {', '.join(SAMPLING_PARAMS)}.")
+    return value
+
+
+def _load_sampling() -> dict[str, dict[str, Any]]:
+    policy = json.loads(
+        Path(__file__).resolve().with_name("model-call-policy.json").read_text(encoding="utf-8")
+    )
+    sampling = policy.get("sampling")
+    if not isinstance(sampling, dict):
+        raise _fail("sampling must be an object.")
+    params = sampling.get("params")
+    if not isinstance(params, list) or sorted(params) != sorted(SAMPLING_PARAMS):
+        raise _fail(f"sampling.params must list {', '.join(SAMPLING_PARAMS)}.")
+    raw_families = sampling.get("families")
+    if not isinstance(raw_families, dict):
+        raise _fail("sampling.families must be an object.")
+    known = {name for name, _ in _FAMILIES}
+    out: dict[str, dict[str, Any]] = {}
+    for family, row in raw_families.items():
+        if family.startswith("_"):
+            continue
+        where = f"sampling.families.{family}"
+        if family not in known:
+            raise _fail(f"{where} names no family.")
+        if not isinstance(row, dict):
+            raise _fail(f"{where} must be an object.")
+        patterns = row.get("version_patterns")
+        if not isinstance(patterns, list) or not patterns:
+            raise _fail(f"{where}.version_patterns must list at least one pattern.")
+        for index, pattern in enumerate(patterns):
+            _require_pattern(pattern, f"{where}.version_patterns[{index}]")
+        none = row.get("takes_none")
+        if not isinstance(none, dict):
+            raise _fail(f"{where}.takes_none must be an object.")
+        if "models" in none:
+            _require_pattern(none["models"], f"{where}.takes_none.models")
+        from_api = none.get("from_api_version")
+        if from_api is not None and (
+            not isinstance(from_api, str) or not _API_VERSION.match(from_api)
+        ):
+            raise _fail(f"{where}.takes_none.from_api_version must be a date, YYYY-MM-DD.")
+        if not isinstance(none.get("when_version_unread"), bool):
+            raise _fail(f"{where}.takes_none.when_version_unread must be true or false.")
+        unless_effort = none.get("unless_effort")
+        effort_fields = none.get("effort_fields", [])
+        if unless_effort is not None and not isinstance(unless_effort, str):
+            raise _fail(f"{where}.takes_none.unless_effort must be an effort's name.")
+        if (
+            not isinstance(effort_fields, list)
+            or not all(isinstance(field, str) and field for field in effort_fields)
+            or (unless_effort is not None and not effort_fields)
+        ):
+            raise _fail(
+                f"{where}.takes_none.effort_fields must list where a request says its effort."
+            )
+        together = row.get("not_together")
+        not_together: dict[str, Any] | None = None
+        if together is not None:
+            if not isinstance(together, dict):
+                raise _fail(f"{where}.not_together must be an object.")
+            pair = together.get("params")
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise _fail(f"{where}.not_together.params must name two settings.")
+            not_together = {
+                "from": _require_version(
+                    together.get("from_version"), f"{where}.not_together.from_version"
+                ),
+                "params": [
+                    _require_sampling_param(param, f"{where}.not_together.params[{index}]")
+                    for index, param in enumerate(pair)
+                ],
+                "drop": _require_sampling_param(
+                    together.get("drop"), f"{where}.not_together.drop"
+                ),
+            }
+            if not_together["drop"] not in not_together["params"]:
+                raise _fail(f"{where}.not_together.drop must be one of its params.")
+        sources = row.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise _fail(f"{where}.sources must say where each fact was read.")
+        out[family] = {
+            "version_patterns": [re.compile(pattern) for pattern in patterns],
+            "none_from": _require_version(
+                none.get("from_version"), f"{where}.takes_none.from_version"
+            ),
+            "none_models": re.compile(none["models"]) if "models" in none else None,
+            "none_from_api_version": from_api,
+            "none_when_unread": none["when_version_unread"],
+            "unless_effort": unless_effort,
+            "effort_fields": list(effort_fields),
+            "not_together": not_together,
+        }
+    return out
+
+
+def _load_sampling_routes() -> frozenset[str]:
+    """The routes that take no sampling whatever the model (a ChatGPT plan's Codex backend)."""
+    policy = json.loads(
+        Path(__file__).resolve().with_name("model-call-policy.json").read_text(encoding="utf-8")
+    )
+    routes = policy["sampling"].get("routes")
+    if routes is None:
+        return frozenset()
+    if not isinstance(routes, dict):
+        raise _fail("sampling.routes must be an object.")
+    out = set()
+    for route_id, row in routes.items():
+        if route_id.startswith("_"):
+            continue
+        where = f"sampling.routes.{route_id}"
+        if route_id not in ROUTE_IDS:
+            raise _fail(f"{where} names no route.")
+        if not isinstance(row, dict) or row.get("takes_none") is not True:
+            raise _fail(f"{where}.takes_none must be true.")
+        sources = row.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise _fail(f"{where}.sources must say where each fact was read.")
+        out.add(route_id)
+    return frozenset(out)
+
+
+_SAMPLING = _load_sampling()
+_SAMPLING_ROUTES = _load_sampling_routes()
+
+
+def _effort_in(sent: Any, fields: list[str]) -> str | None:
+    """The reasoning effort a request sets itself, at the first of `fields` that holds one."""
+    for field in fields:
+        value: Any = sent
+        for part in field.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return None
+
+
+def _api_version_date(api_version: str | None) -> str | None:
+    """The date in an API version (`2026-10-21`, or Bedrock's `bedrock-2023-05-31`), if any."""
+    found = re.search(r"\d{4}-\d{2}-\d{2}", api_version or "")
+    return found.group(0) if found else None
+
+
+def sampling_taken(
+    model: str | None,
+    api_version: str | None = None,
+    sent: Any = None,
+    route: str | None = None,
+) -> dict[str, str]:
+    """The sampling settings `model` takes when called with `api_version`: `takes` is `all`,
+    `not_together` or `none`, and `why` says why in a few words. `sent` is the request body, read
+    for a reasoning effort it sets itself; `route` the route it takes (`route_for`). A family the
+    table says nothing about takes all three, unless its route takes none."""
+    if route and route in _SAMPLING_ROUTES:
+        return {"takes": "none", "why": f"route {route}"}
+    family = family_of(model)
+    rule = _SAMPLING.get(family) if family is not None else None
+    if rule is None:
+        return {"takes": "all", "why": "no rule for this family"}
+    model_id = (model or "").strip().lower()
+    date = _api_version_date(api_version)
+    if rule["none_from_api_version"] and date and date >= rule["none_from_api_version"]:
+        return {"takes": "none", "why": f"API version {date}"}
+    if rule["unless_effort"] and _effort_in(sent, rule["effort_fields"]) == rule["unless_effort"]:
+        return {"takes": "all", "why": f"reasoning effort {rule['unless_effort']}"}
+    if rule["none_models"] is not None and rule["none_models"].search(model_id):
+        return {"takes": "none", "why": "named model"}
+    version: tuple[int, int] | None = None
+    for pattern in rule["version_patterns"]:
+        found = pattern.search(model_id)
+        if found:
+            version = (int(found.group(1)), int(found.group(2)) if found.group(2) else 0)
+            break
+    if version is None:
+        takes = "none" if rule["none_when_unread"] else "all"
+        return {"takes": takes, "why": "version not read from the model id"}
+    why = f"{family} {version[0]}.{version[1]}"
+    if version >= rule["none_from"]:
+        return {"takes": "none", "why": why}
+    together = rule["not_together"]
+    if together and version >= together["from"]:
+        return {"takes": "not_together", "why": why}
+    return {"takes": "all", "why": why}
+
+
+def sampling_to_drop(
+    model: str | None, sent: Any, api_version: str | None = None, route: str | None = None
+) -> list[str]:
+    """Which of the settings a request carries `model` refuses, so the caller leaves them out.
+    `sent` is the request body, or any mapping keyed by the settings' names; a setting set to None
+    or left out is not sent. Empty when the model takes everything sent."""
+    present = [
+        param
+        for param in SAMPLING_PARAMS
+        if isinstance(sent, dict) and sent.get(param) is not None
+    ]
+    if not present:
+        return []
+    takes = sampling_taken(model, api_version, sent, route)["takes"]
+    if takes == "none":
+        return present
+    if takes == "not_together":
+        family = family_of(model)
+        together = _SAMPLING[family]["not_together"] if family in _SAMPLING else None
+        if together and all(param in present for param in together["params"]):
+            return [together["drop"]]
+    return []
 
 
 # A MODEL THAT DECLINED, IN ANY PROVIDER'S WORDS: the twin of `refusalInAnswer` and

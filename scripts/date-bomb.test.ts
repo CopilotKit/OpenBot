@@ -9,6 +9,7 @@ import {
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -512,6 +513,78 @@ describe.skipIf(!clockReady)("a time-of-day leg", () => {
     expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
     expect(run.exitCode).toBe(0);
   }, 60_000);
+
+  test("a second copy of the preload in a file's global moves its clock no further: each file starts a day after the last", () => {
+    const folder = join(scratch, "second-copy");
+    mkdirSync(folder, { recursive: true });
+    const copy = join(folder, "date-bomb-time-of-day.ts");
+    cpSync(join(ROOT, "scripts/date-bomb-time-of-day.ts"), copy);
+    const out = join(scratch, "second-copy.json");
+    const run = runScript(
+      [
+        "run",
+        "--days",
+        "7",
+        "--at",
+        "23:58:30",
+        "--out",
+        out,
+        "--",
+        "bun",
+        "test",
+        laneSchedule({ DATE_BOMB_AT: "23:58:30" }).parallel,
+        "./scripts/date-bomb.fixtures/second-copy.fixture.ts",
+        "./scripts/date-bomb.fixtures/one-second.fixture.ts",
+      ],
+      { DATE_BOMB_SECOND_COPY: copy },
+    );
+    expect(`${run.stdout}${run.stderr}`).not.toContain("(fail)");
+    expect(run.exitCode).toBe(0);
+    // Two files, two days in a row from the moved one: not four.
+    const result = JSON.parse(readFileSync(out, "utf8")) as LegResult;
+    const first = Math.floor(realClock() / DAY) * DAY + 7 * DAY;
+    expect(result.ran?.from.slice(0, 10)).toBe(
+      new Date(first).toISOString().slice(0, 10),
+    );
+    expect(result.ran?.to.slice(0, 10)).toBe(
+      new Date(first + DAY).toISOString().slice(0, 10),
+    );
+  }, 60_000);
+
+  test.skipIf(Bun.spawnSync(["sh", "-c", "command -v cc"]).exitCode !== 0)(
+    "threads that read the clock at once, while it is read from the time file on every call, never read the real one",
+    () => {
+      // libfaketime emptied the time file's name in a buffer every thread shares, on each read, so a
+      // thread could read no file and take the real clock for an instant (scripts/date-bomb.ts,
+      // patchLibfaketime): a token minted on one clock and checked on the other was refused.
+      const program = join(scratch, "threads-clock");
+      const built = Bun.spawnSync(
+        [
+          "cc",
+          "-O1",
+          "-pthread",
+          "-o",
+          program,
+          join(ROOT, "scripts/date-bomb.fixtures/threads-clock.c"),
+        ],
+        { env: unmoved(), stderr: "pipe" },
+      );
+      expect(built.stderr.toString()).toBe("");
+      expect(built.exitCode).toBe(0);
+      const run = runScript([
+        "run",
+        "--days",
+        "7",
+        "--at",
+        "12:00:00",
+        "--",
+        program,
+      ]);
+      expect(run.stderr).not.toContain("strayed");
+      expect(run.exitCode).toBe(0);
+    },
+    60_000,
+  );
 
   test("a test that reads the real clock and assumes a minute later is the same day: green at noon, red at 23:58:30 UTC", () => {
     const at = (time: string) =>

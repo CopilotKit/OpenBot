@@ -115,6 +115,114 @@ test("the check is due within the hour", () => {
 `,
   );
   fixture(
+    "carried/through-helpers.test.ts",
+    `async function otherRequest(): Promise<number> {
+  const started = performance.now();
+  await ask();
+  return performance.now() - started;
+}
+
+async function timed(path: string): Promise<{ response: Response; ms: number }> {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+async function msUntil(port: number, since: number) {
+  const seen = await waitUntil(async () =>
+    (await ready(port)) ? { ms: performance.now() - since } : undefined,
+  );
+  return seen.ms;
+}
+
+const minutesOut = (row: { nextRunAt: Date }) =>
+  (row.nextRunAt.getTime() - Date.now()) / 60_000;
+
+const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[0] ?? 0;
+
+test("another organization's request answers in about its usual time", async () => {
+  const during: { at: number; took: number }[] = [];
+  const at = performance.now();
+  during.push({ at, took: await otherRequest() });
+  const slowest = Math.max(...during.map(({ took }) => took));
+  expect(slowest).toBeLessThan(150);
+});
+
+test("refused at once", async () => {
+  const refused = await Promise.all([1, 2].map(() => timed("/heavy")));
+  expect(Math.max(...refused.map((each) => each.ms))).toBeLessThan(250);
+  const { ms: took } = await timed("/light");
+  expect(took).toBeLessThan(100);
+  expect((await timed("/light")).ms).toBeLessThan(100);
+  const quiet: number[] = [];
+  quiet.push((await timed("/light")).ms);
+  expect(p95(quiet)).toBeLessThan(100);
+});
+
+test("every server sees the flip", async () => {
+  const paused = performance.now();
+  const after = await Promise.all([1, 2].map((port) => msUntil(port, paused)));
+  for (const ms of [...after]) expect(ms).toBeLessThan(1_000);
+});
+
+test("the next check-in is one interval out", async () => {
+  expect(minutesOut(await store.get())).toBeLessThanOrEqual(240);
+});
+
+test("a method hands it back", async () => {
+  const server = {
+    async measure() {
+      const t = performance.now();
+      await ask();
+      return performance.now() - t;
+    },
+  };
+  expect(await server.measure()).toBeLessThan(500);
+});
+`,
+  );
+  fixture(
+    "clean/carried.test.ts",
+    `async function timed(path: string) {
+  const started = performance.now();
+  const response = await fetch(path);
+  return { response, ms: performance.now() - started };
+}
+
+function report(): number {
+  const took = performance.now() - begun;
+  log(took);
+  return lines.length;
+}
+
+test("what comes back beside a time, a count of times, a lower bound, a helper that only logs one", async () => {
+  const { response } = await timed("/light");
+  expect(response.status).toBeLessThan(500);
+  const samples: number[] = [];
+  samples.push((await timed("/light")).ms);
+  expect(samples.length).toBeLessThan(10);
+  expect((await timed("/light")).ms).toBeGreaterThanOrEqual(WINDOW_MS);
+  expect(report()).toBeLessThan(5);
+});
+
+test("a time an hour back, and an exact bracket on a time the code set", async () => {
+  const sent = { sentAt: Date.now() - 3_600_000 };
+  const before = Date.now();
+  const created = await store.create();
+  const after = Date.now();
+  expect(sent.sentAt).toBeLessThan(before);
+  expect(created.nextRunAt.getTime()).toBeLessThanOrEqual(after + 240 * MINUTE);
+  expect(created.nextRunAt.getTime()).toBeGreaterThanOrEqual(before + 240 * MINUTE);
+});
+
+test("an order of events", () => {
+  const waited = events.findIndex((event) => event.type === "waited");
+  const answered = events.findIndex((event) => event.type === "answered");
+  expect(waited).toBeLessThan(answered);
+});
+`,
+  );
+  fixture(
     "clean/steady.test.ts",
     `test("waited at least the window", async () => {
   const started = Date.now();
@@ -685,6 +793,72 @@ test("fires after a minute", () => {
 while (Date.now() < deadline) await Bun.sleep(10);
 `,
   );
+  // FOUND ON CI (12 Dec 2026): a test of a CI script racing an image's build against its pull, its
+  // clocks all in the processes it started.
+  fixture(
+    "childclock/tests/image-race.test.ts", // Timed on purpose: a shape the guard must see; nothing runs it.
+    `import { expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(15_000);
+const TEST_SCHEDULE = [1, 2, 4, 8];
+const DOCKER = \`
+sleep "$STAND_IN_DELAY"
+case "$1" in
+  pull)
+    while [ "$PULL_HELD" = 1 ]; do sleep 0.05; done ;;
+  compose)
+    sleep 6 ;;
+  probe)
+    for i in 1 2 3; do curl -fs "$URL" && break; sleep 1; done
+    timeout 3 cat "$FIFO" ;;
+esac
+\`;
+test("the build failed, and the race asks nothing after it", async () => {
+  const proc = Bun.spawn(["bash", "-c", step], {
+    env: {
+      ...process.env,
+      E2E_STOP_GRACE_SECONDS: "1",
+      E2E_PREBUILT_POLL_SCHEDULE: TEST_SCHEDULE.join(" "),
+      CI_IMAGE_WAIT_SECONDS: "120",
+      STAND_IN_DELAY: "0",
+    },
+  });
+  expect(await proc.exited).toBe(0);
+  expect(checksAfterRace()).toBeLessThanOrEqual(1);
+});
+`,
+  );
+  // The same race in the order the test sets: stand-ins held on files, timers of nothing or of longer
+  // than the test, the one timer under test said to be, and words that only look like a wait.
+  fixture(
+    "clean/child-events.test.ts", // Timed on purpose: a shape the guard must pass; nothing runs it.
+    `import { expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(15_000);
+const NEVER = [600];
+const STAND_IN = \`#!/usr/bin/env bash
+while [ ! -e "$DIR/end-build" ]; do sleep 0.05; done
+until [ -e "$DIR/go" ]; do sleep 0.1; done
+sleep 300
+echo "ssh host timeout 3 getent ahostsv4 example" > "$DIR/said"
+\`;
+test("the race, in the order the test sets", async () => {
+  const proc = Bun.spawn(["bash", "-c", STAND_IN], {
+    env: {
+      ...process.env,
+      E2E_STOP_GRACE_SECONDS: "0",
+      E2E_PREBUILT_POLL_SCHEDULE: NEVER.join(" "),
+      CI_IMAGE_WAIT_SECONDS: "120",
+      // Timed on purpose: the stall window is what this tests; the stand-in stalls until stopped.
+      E2E_STALL_SECONDS: "2",
+    },
+  });
+  expect(await proc.exited).toBe(0);
+});
+test("a setting named for a time, given to no child", () => {
+  const settings = { REQUEST_TIMEOUT_MS: 50 };
+  expect(settings.REQUEST_TIMEOUT_MS).toBe(50);
+});
+`,
+  );
 });
 
 afterAll(() => {
@@ -704,6 +878,28 @@ test("every flaky shape is seen, through a variable and two directories down", (
     [37, "elapsed", "toBeLessThan"],
     [48, "elapsed", "toBeLessThan"],
     [52, "remaining", "toBeLessThanOrEqual"],
+  ]);
+});
+
+test("a time carried through a helper, an object or a collection is seen: returned, as a key, pushed, mapped, spread into Math.max, and destructured", () => {
+  const hits = scanTree(FIXTURES).filter((o) => o.file.startsWith("carried/"));
+  expect(hits.map((o) => [o.line, o.role, o.expression])).toEqual([
+    [30, "elapsed", "expect(slowest).toBeLessThan(150)"],
+    [
+      35,
+      "elapsed",
+      "expect(Math.max(...refused.map((each)=>each.ms))).toBeLessThan(250)",
+    ],
+    [37, "elapsed", "expect(took).toBeLessThan(100)"],
+    [38, "elapsed", 'expect((awaittimed("/light")).ms).toBeLessThan(100)'],
+    [41, "elapsed", "expect(p95(quiet)).toBeLessThan(100)"],
+    [47, "elapsed", "expect(ms).toBeLessThan(1_000)"],
+    [
+      51,
+      "remaining",
+      "expect(minutesOut(awaitstore.get())).toBeLessThanOrEqual(240)",
+    ],
+    [62, "elapsed", "expect(awaitserver.measure()).toBeLessThan(500)"],
   ]);
 });
 
@@ -809,6 +1005,36 @@ test("every wait bounded by a deadline of its own is seen, in each loop shape, i
   expect(hits[1]?.context).toEqual(['"the run finishes"']);
 });
 
+test("a clock in a process the test starts is seen: a time handed to the child, and shell that waits", () => {
+  // A finding's words, put together so that no string here is shell this guard reads as a wait.
+  const wait = (word: string, length: string) => `${word} ${length}`;
+  const hits = scanTree(FIXTURES)
+    .filter((o) => o.file.startsWith("childclock/"))
+    .sort((a, b) => a.line - b.line);
+  expect(hits.map((o) => [o.line, o.role, o.matcher, o.expression])).toEqual([
+    // A stand-in slowed by a length the test cannot read, and one "that takes a while".
+    [5, "shell-timer", "sleep", wait("sleep", '"$STAND_IN_DELAY"')],
+    [10, "shell-timer", "sleep", wait("sleep", "6")],
+    // A counted poll, which is a deadline, and a timeout.
+    [12, "shell-timer", "sleep in a for loop", wait("sleep", "1")],
+    [13, "shell-timer", "timeout", wait("timeout", "3")],
+    // The child's grace and its poll schedule, read through the name it was built from; not the
+    // wait longer than the test (120 s), nor the delay of nothing.
+    [20, "child-timer", "E2E_STOP_GRACE_SECONDS", 'E2E_STOP_GRACE_SECONDS:"1"'],
+    [
+      21,
+      "child-timer",
+      "E2E_PREBUILT_POLL_SCHEDULE",
+      'E2E_PREBUILT_POLL_SCHEDULE:TEST_SCHEDULE.join("")',
+    ],
+  ]);
+  expect(hits[4]?.context).toEqual([
+    '"the build failed, and the race asks nothing after it"',
+  ]);
+  // Each is held both ways like every other shape: listed, it passes; fixed, the listing is stale.
+  expect(unmatched(hits, hits)).toEqual([]);
+});
+
 test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
   const source = `test("t", async () => {
   const deadline = Date.now() + 5_000;
@@ -830,25 +1056,31 @@ test("a deadline wait is reported by the same check as every other shape, and it
   expect(unmatched(found, fixed)).toEqual(found);
 });
 
-test("a lower bound on elapsed, an exact bracket, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own and a program the tests start are nothing", () => {
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files and a timer said to be on purpose are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
         (o) =>
           !o.file.startsWith("deep/") &&
+          !o.file.startsWith("carried/") &&
           !o.file.startsWith("racing/") &&
           !o.file.startsWith("pinned/") &&
           !o.file.startsWith("dated/") &&
           !o.file.startsWith("around/") &&
           !o.file.startsWith("sameday/") &&
           !o.file.startsWith("expiry/") &&
-          !o.file.startsWith("waiting/"),
+          !o.file.startsWith("waiting/") &&
+          !o.file.startsWith("childclock/"),
       ),
     ),
   ).toEqual([]);
   expect(testFiles(FIXTURES).map((f) => f.slice(FIXTURES.length + 1))).toEqual([
     "around/time-text.test.ts",
+    "carried/through-helpers.test.ts",
+    "childclock/tests/image-race.test.ts",
     "clean/ca-warning-midday.test.ts",
+    "clean/carried.test.ts",
+    "clean/child-events.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/loops.test.ts",

@@ -86,6 +86,23 @@ const BRING_OVER = {
     "Every Bot of yours knows these from now on. You can change or forget any of them on Memory.",
 };
 
+/** The preview of pausing an app source (`manage_memory` `pause_source`), as the server words it. */
+const SOURCE_PAUSE = {
+  summary:
+    "Pause Project documents: Atlas stops reading it into your memory for now",
+  before: { source: "src-1", enabled: true },
+  after: { source: "src-1", enabled: false },
+  changes: [
+    {
+      label: "Project documents",
+      before: "Reads every 15 minutes",
+      after: "Turned off",
+    },
+  ],
+  affected: "Only your memory: Atlas keeps what it already read in",
+  bot: { id: "bot-atlas", name: "Atlas" },
+};
+
 export type Call = {
   id: string;
   scene:
@@ -94,6 +111,7 @@ export type Call = {
     | "learning"
     | "organization"
     | "memory"
+    | "memory-source"
     | "bring-over";
   ask: string;
   tool:
@@ -537,6 +555,40 @@ export const CALLS: Call[] = [
       ],
     }),
   },
+  // Learn now, for the person's own finished conversations, as Skills' Learn from finished conversations.
+  {
+    id: "call-learning-now",
+    scene: "learning",
+    ask: "Look for new skills in my finished chats now.",
+    tool: "review_learned_skills",
+    args: { scope: "mine", action: "learn_now" },
+    state: "done",
+    result: ranResult({
+      kind: "learned_skills",
+      scope: "mine",
+      action: "learn_now",
+      subject: {
+        kind: "run",
+        id: null,
+        title: "Learn from finished conversations",
+        description: "Check completed chats for reusable skills.",
+        person: null,
+      },
+      status: "started",
+      screens: [{ label: "Skills", path: "/skills" }],
+      summary: "Look for new skills in your finished conversations now",
+      before: null,
+      after: { run: "started", spaces: ["space-conversations"] },
+      changes: [
+        {
+          label: "Learn from finished conversations",
+          before: null,
+          after: "Started",
+        },
+      ],
+      affected: "Nobody yet: what it finds waits for you to review on Skills",
+    }),
+  },
   // An admin's Automatic learning: read it, approve a request to share (waiting), publish one, a failure.
   {
     id: "call-organization-read",
@@ -790,6 +842,40 @@ export const CALLS: Call[] = [
         { label: "Notion project pages", before: null, after: "Read by Atlas" },
       ],
       affected: "Only Atlas sees what it holds.",
+    }),
+  },
+  // A source paused (waiting, then done), as the Bot's Memory page's switch does it.
+  {
+    id: "call-memory-pause-waiting",
+    scene: "memory-source",
+    ask: "Stop Atlas reading my project documents for now.",
+    tool: "manage_memory",
+    args: { action: "pause_source", sourceId: "src-1" },
+    change: SOURCE_PAUSE,
+    state: "waiting",
+  },
+  {
+    id: "call-memory-pause-done",
+    scene: "memory-source",
+    ask: "Yes.",
+    tool: "manage_memory",
+    args: { action: "pause_source", sourceId: "src-1" },
+    state: "done",
+    result: ranResult({
+      kind: "memory",
+      action: "pause_source",
+      memory: null,
+      source: {
+        id: "src-1",
+        title: "Project documents",
+        bot: ATLAS,
+        enabled: false,
+        syncStatus: "succeeded",
+        lastSyncAt: "2026-12-06T08:30:00.000Z",
+        imported: null,
+      },
+      screens: [{ label: "Atlas's memory", path: "/bots/bot-atlas/memory" }],
+      ...SOURCE_PAUSE,
     }),
   },
   // Bring memory over from ChatGPT: the prompt, the pasted answer waiting, then added.

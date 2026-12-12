@@ -45,6 +45,8 @@ const mySettings = answered({
     { kind: "decision", reaches: ["slack", "push"] },
     { kind: "question", reaches: ["slack"] },
     { kind: "attention", reaches: [] },
+    // An admin's requests for apps, which reach them by email too.
+    { kind: "appAccessRequest", reaches: ["email", "slack"] },
   ],
   approvals: { askBeforeChanges: true, autoReview: false, hostCommands: "ask" },
 });
@@ -285,11 +287,13 @@ const guideByHand = answered({
         "Choose **Settings**.",
         "Choose **AI providers** in the Settings sidebar.",
         "Under **Your AI**, press **Connect your AI**.",
+        "Choose **Sign in with my plan**, **Sign in** or **Use an API key**, and sign in or paste your key.",
       ],
       tool: null,
       doneBy: "byHand",
+      // The server's reason for a job done by signing in or by a key (BY_HAND_REASONS.sign_in_or_key).
       reason:
-        "It needs a key typed in, and keys never go through a conversation.",
+        "It's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
     },
   ],
 });
