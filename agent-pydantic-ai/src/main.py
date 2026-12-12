@@ -24,7 +24,11 @@ gemini_signatures.install()
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from dataclasses import replace
+
 from pydantic_ai import Agent
+from pydantic_ai.capabilities import ProcessHistory
+from pydantic_ai.messages import ModelMessage, ModelResponse, ThinkingPart
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 from src.reminders import ProgressReminder
@@ -108,11 +112,55 @@ def _binds_thinking() -> bool:
     return reasoning_carry.binds_thinking(route, settings.model)
 
 
+# Pydantic AI's provider names, by the provider that made the model (`reasoning_carry.maker_of`).
+_PART_MAKERS = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "google": "google",
+    "google-gla": "google",
+    "google-vertex": "google",
+    "gemini": "google",
+    "xai": "xai",
+    "grok": "xai",
+}
+
+
+def _own_providers_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Every earlier step's thinking, less any another provider's model wrote.
+
+    Pydantic AI sends a ThinkingPart back on the provider's own channel to the same provider, and
+    as words in thinking tags to any other (https://pydantic.dev/docs/ai/advanced-features/thinking/).
+    When a thread's Bot changes model, reasoning goes back only within the provider that made the
+    model that wrote it (`reasoning_carry.carried`): never across providers, not even as words,
+    and within one the provider drops what the new model cannot read. A part whose provider is not
+    known is not sent either.
+    """
+    settings = bot_settings("agent-pydantic-ai")
+    maker = reasoning_carry.maker_of(settings.model) or _PART_MAKERS.get(settings.provider)
+    kept_messages: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            parts = [
+                part
+                for part in message.parts
+                if not isinstance(part, ThinkingPart)
+                or (maker is not None and _PART_MAKERS.get(part.provider_name or "") == maker)
+            ]
+            if len(parts) != len(message.parts):
+                message = replace(message, parts=parts)
+        kept_messages.append(message)
+    return kept_messages
+
+
 _drop_blank_base_urls()
 # Claude models with preserved thinking check each block sent back against what came before it.
 reasoning_carry.install_thinking_binding(_binds_thinking)
-# A word now and then on a long job: see reminders.py.
-agent = Agent(_model_id(), capabilities=[ProgressReminder()], model_settings=_model_settings())
+# A word now and then on a long job: see reminders.py. And another provider's thinking stays out.
+agent = Agent(
+    _model_id(),
+    capabilities=[ProgressReminder(), ProcessHistory(_own_providers_thinking)],
+    model_settings=_model_settings(),
+)
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
