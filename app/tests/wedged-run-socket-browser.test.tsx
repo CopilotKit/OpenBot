@@ -619,6 +619,8 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
         // The Bot thinks, with nothing sent; its socket answers as a healthy one does.
         const until = thinkingFrom + THINKS_MS;
         let stopGone = false;
+        // Clock-bound on purpose: a hold proving a run that thinks quietly for THINKS_MS on a healthy
+        // socket keeps Stop up the whole time; it never waits for anything to happen.
         while (Date.now() < until) {
           if ((await stopButton(page).count()) === 0) stopGone = true;
           await sleep(500);
