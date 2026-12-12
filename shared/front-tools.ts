@@ -108,17 +108,21 @@ export const TOOL_GROUPS: readonly ToolGroup[] = Object.freeze([
     holds: named("computer_run_command"),
   },
   {
-    line: "Files: your computer's workspace files, folders the person shared, and sending a file to the person.",
+    line: "Files: your computer's workspace files, a file the person attached, and sending a file to the person.",
     search: "file",
-    holds: (name: string) =>
-      [
-        "computer_list_files",
-        "computer_read_file",
-        "computer_write_file",
-        "computer_send_file",
-        "send_file",
-        "read_attachment",
-      ].includes(name) || name.startsWith("host_"),
+    holds: named(
+      "computer_list_files",
+      "computer_read_file",
+      "computer_write_file",
+      "computer_send_file",
+      "send_file",
+      "read_attachment",
+    ),
+  },
+  {
+    line: "The person's own computer, where they let you use it: its shared folders, files, commands and desktop.",
+    search: "my computer folder desktop",
+    holds: prefixed("host_", "desktop_"),
   },
   {
     line: "Cards and forms drawn in the conversation: charts, tables, metrics, checklists, notices, and asking the person to choose, approve or fill in a form.",
