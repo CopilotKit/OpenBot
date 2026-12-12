@@ -675,6 +675,56 @@ describe("the provider's own room", () => {
     expect(plan.tokens).toBeLessThanOrEqual(rule.low + 1);
   });
 
+  /*
+   * Where the provider's own clearing has less than its clear_at_least to clear (helpers' answers it
+   * never clears, the newest it keeps), it clears nothing, and every request grew toward the window
+   * until the provider refused one. FOUND AFTER THE CLEAR_AT_LEAST CHANGE (s7-room-quality).
+   */
+  test("where the provider's clearing can't keep up, the room takes over past the ceiling, and steps aside under it", () => {
+    const step = (id: string, tool: string, size: number): RoomEntry[] => [
+      { kind: "other", chars: 60, callIds: [id] },
+      { kind: "result", callId: id, tool, text: `${id} ${"x".repeat(size)}` },
+    ];
+    const entries: RoomEntry[] = [
+      { kind: "other", chars: 40, fromPerson: true, id: "ask" },
+      ...Array.from({ length: 8 }, (_, at) =>
+        step(`helper-${at}`, "run_subagent", 30_000),
+      ).flat(),
+      ...Array.from({ length: 4 }, (_, at) =>
+        step(`read-${at}`, "notion__notion-fetch", 30_000),
+      ).flat(),
+    ];
+    const rule = roomRule(100_000, CONTEXT_ROOM, "clearing");
+    expect(rule.ceiling).toBe(100_000 + 16_500);
+    // Anthropic cleared nothing: what it said the last request came to is the whole of it.
+    const whole = entries.reduce(
+      (sum, entry) =>
+        sum + (entry.kind === "result" ? entry.text.length + 2 : entry.chars),
+      0,
+    );
+    const past = planRoom(
+      entries,
+      withCount(undefined, whole - 30_000, 118_000),
+      rule,
+    );
+    // Its count plus the newest read is past the ceiling, so the room clears here, down to its low mark, oldest first, the helpers' answers last.
+    expect(past.added.length).toBeGreaterThan(0);
+    expect(past.added[0]?.callId).toBe("read-0");
+    expect(past.tokens).toBeLessThanOrEqual(rule.low + 1);
+    // Under the ceiling, past the trigger: the provider's own clearing still has its turn.
+    const under = planRoom(
+      entries,
+      withCount(undefined, whole - 30_000, 95_000),
+      rule,
+    );
+    expect(under.tokens).toBeGreaterThan(rule.trigger);
+    expect(under.tokens).toBeLessThanOrEqual(rule.ceiling);
+    expect(under.added).toEqual([]);
+    // Elsewhere the ceiling is the trigger, and a harder try clears as before.
+    expect(roomRule(100_000).ceiling).toBe(100_000);
+    expect(harderRule(100_000, 1).ceiling).toBe(100_000);
+  });
+
   test("a harder try keeps fewer results, clears any amount and lets go of the boundary", () => {
     expect(harderRule(100_000, 0)).toEqual(roomRule(100_000));
     expect(harderRule(100_000, 1)).toMatchObject({

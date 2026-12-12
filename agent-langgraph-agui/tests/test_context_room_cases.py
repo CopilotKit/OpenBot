@@ -79,6 +79,8 @@ def as_typescript(rule):
         "recall": rule.recall,
         "oldSteps": rule.old_steps,
         "lowShare": rule.low_share,
+        "ceiling": rule.ceiling,
+        "nativeLeast": rule.native_least,
     }
 
 

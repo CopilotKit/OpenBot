@@ -62,6 +62,7 @@ import {
   LEFT_OUT_ID,
   leftOutNote,
   levelOf,
+  type NativeRoom,
   planRoom,
   type RoomEntry,
   type RoomPlan,
@@ -394,12 +395,20 @@ function sentMessages(
   return [...sending.slice(0, ask + 1), note, ...sending.slice(ask + 1)];
 }
 
-/** The shared rule at a stage: stage 0 the table's, each later one harder, past `trigger`. */
-function ruleAt(stage: number, trigger: number, recall: boolean): RoomRule {
+/**
+ * The shared rule at a stage: stage 0 the table's, with Anthropic's own clearing where the request
+ * carries it (`native`), each later one harder, past `trigger`.
+ */
+function ruleAt(
+  stage: number,
+  trigger: number,
+  recall: boolean,
+  native?: NativeRoom,
+): RoomRule {
   const rule =
     stage > 0
       ? harderRule(trigger, Math.min(stage, LAST_STAGE))
-      : roomRule(trigger);
+      : roomRule(trigger, CONTEXT_ROOM, native);
   return { ...rule, recall };
 }
 
@@ -409,11 +418,16 @@ function ruleAt(stage: number, trigger: number, recall: boolean): RoomRule {
  */
 export function clearOldResults(
   messages: readonly BaseMessage[],
-  options: { stage: number; trigger: number; recall?: boolean },
+  options: {
+    stage: number;
+    trigger: number;
+    recall?: boolean;
+    native?: NativeRoom;
+  },
   extraChars = 0,
 ): readonly BaseMessage[] {
   const recall = options.recall ?? true;
-  const rule = ruleAt(options.stage, options.trigger, recall);
+  const rule = ruleAt(options.stage, options.trigger, recall, options.native);
   const conversation = conversationOf(messages);
   const entries = entriesOf(conversation);
   const held = replayedRoom(conversation, entries, rule, extraChars);
@@ -481,9 +495,10 @@ export function cutEarlier(
 }
 
 /**
- * What one model call is sent at this stage. A first try goes as it came where the room was made
- * before it reached here: by OpenBot's server (`serverMadeRoom`), or by Anthropic on its side
- * (`clearsOnServer`). Every other request, and every retry, is made room in here.
+ * What one model call is sent at this stage. A first try goes as it came where OpenBot's server made
+ * the room before it reached here (`serverMadeRoom`), and where Anthropic makes it on its side
+ * (`clearsOnServer`) until the room's count passes the shared ceiling. Every other request, and every
+ * retry, is made room in here.
  */
 export function roomFor(
   messages: readonly BaseMessage[],
@@ -511,9 +526,27 @@ export function roomFor(
     summary?: string;
   },
 ): BaseMessage[] {
-  if (options.stage === 0 && (options.clearsOnServer || options.serverMadeRoom))
-    return [...messages];
   const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
+  /*
+   * Anthropic clears old results on its side, and the room steps aside, but only up to the shared
+   * ceiling (`nativeCeiling`): where Anthropic has less than its clear_at_least to clear (helpers'
+   * answers it never clears, the newest it keeps) it clears nothing, and past the ceiling the room
+   * clears here, held from step to step like any clearing (`replayedRoom`).
+   */
+  if (options.stage === 0 && options.clearsOnServer)
+    return [
+      ...clearOldResults(
+        messages,
+        {
+          stage: 0,
+          trigger,
+          native: "clearing",
+          ...(options.recall === undefined ? {} : { recall: options.recall }),
+        },
+        options.extraChars ?? 0,
+      ),
+    ];
+  if (options.stage === 0 && options.serverMadeRoom) return [...messages];
   const cleared = clearOldResults(
     messages,
     {

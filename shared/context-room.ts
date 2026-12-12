@@ -52,6 +52,7 @@ import {
   type ContextRoom,
   type RoutePolicy,
 } from "./model-call-policy";
+import { WINDOW_RESERVE_TOKENS } from "./context-window";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
 import { SEARCH_TOOLS, TOOLS_FOUND_LINE } from "./tool-search";
@@ -251,6 +252,13 @@ export type RoomRule = {
   readonly oldSteps: number;
   /** The share of a room it is brought down to once passed: the table's `low_share`. */
   readonly lowShare: number;
+  /**
+   * Where the provider clears results itself (`clearResults` false), the count past which the room
+   * clears them here after all, on this request ({@link nativeCeiling}). The trigger elsewhere.
+   */
+  readonly ceiling: number;
+  /** Where the provider clears results itself, the least it clears at once (`nativeClearAtLeast`). */
+  readonly nativeLeast: number;
 };
 
 /**
@@ -291,7 +299,47 @@ export function roomRule(
     recall: true,
     oldSteps: OLD_STEPS_TOKENS,
     lowShare: table.low_share,
+    ceiling:
+      native === "clearing"
+        ? nativeCeiling(trigger, table)
+        : Math.floor(trigger),
+    nativeLeast: native === "clearing" ? nativeClearAtLeast(trigger, table) : 0,
   };
+}
+
+/**
+ * WHERE THE PROVIDER'S OWN CLEARING STOPPED KEEPING UP, THE ROOM TAKES OVER.
+ *
+ * Anthropic clears only where at least `clear_at_least` can go (`nativeClearAtLeast`), and never what
+ * its `exclude_tools` names or the newest it keeps. A run whose old room is mostly helpers' answers,
+ * other Bots' and the person's, or a few large results kept as the newest, has less than that to
+ * clear: Anthropic then clears nothing, and every request grows past the trigger toward the window,
+ * until the provider refuses one. The leaders never wait for that: Anthropic calls compaction "the
+ * primary strategy for managing context in long-running conversations", its clearing "useful for
+ * specific scenarios", and says only that where `clear_at_least` can't be met "the strategy isn't
+ * applied" (platform.claude.com/docs/en/build-with-claude/context-editing); Claude Code "manages
+ * context automatically as you approach the auto-compact window" (code.claude.com/docs/en/
+ * how-claude-code-works, "When context fills up"). Both read 12 Dec 2026.
+ *
+ * So where the provider clears, the room still counts every request (what the provider said the one
+ * before came to, plus what is new), and once that passes this ceiling, the provider evidently did
+ * not clear: the room clears and leaves out on that request itself, down to the low mark, as on any
+ * route. Under the ceiling it steps aside again. The ceiling: the trigger plus what Anthropic may
+ * leave above it between two of its own clearings (one `clear_at_least`), never more than half of
+ * what the trigger keeps free below the window or the price cliff for the step's own growth
+ * (`WINDOW_RESERVE_TOKENS`), so a request the room makes never reaches either.
+ */
+export function nativeCeiling(
+  trigger: number,
+  table: ContextRoom = CONTEXT_ROOM,
+): number {
+  return Math.floor(
+    trigger +
+      Math.min(
+        nativeClearAtLeast(trigger, table),
+        Math.floor(WINDOW_RESERVE_TOKENS / 2),
+      ),
+  );
 }
 
 /**
@@ -544,10 +592,42 @@ export function planRoom(
     chars,
   };
   if (tokens <= rule.trigger) return unchanged;
-
   const latestCalls = new Set(latest?.calls ?? []);
+  /*
+   * Where the provider clears results itself, past the ceiling it evidently did not: the room clears
+   * them on this request (`nativeCeiling`). Counted by the provider, its count already says what it
+   * cleared. Counted by characters alone, what it will clear is worked out as it clears: every result
+   * but the newest it keeps, the latest step's and those it never clears, each to a placeholder,
+   * only where that comes to its `clear_at_least`, and down to the trigger.
+   */
+  const providerClears = () => {
+    if (rule.clearResults || counted === "usage") return 0;
+    const newest = new Set(
+      results.slice(
+        Math.max(0, results.length - Math.max(rule.keep, latestCalls.size)),
+      ),
+    );
+    let free = 0;
+    for (const at of results) {
+      const entry = entries[at];
+      if (newest.has(at) || entry?.kind !== "result") continue;
+      if (NEVER_CLEARED.includes(entry.tool) || notes.has(entry.callId))
+        continue;
+      free += Math.max(
+        0,
+        entryChars(entry, undefined) - PROVIDER_PLACEHOLDER_CHARS,
+      );
+    }
+    free /= cpt;
+    return free < rule.nativeLeast
+      ? 0
+      : Math.min(free, Math.max(rule.nativeLeast, tokens - rule.trigger));
+  };
+  const clearResults =
+    rule.clearResults || tokens - providerClears() > rule.ceiling;
+
   const kept = new Set<number>();
-  if (!rule.clearResults) {
+  if (!clearResults) {
     // The provider's own clearing counts what it keeps.
     for (const at of results.slice(Math.max(0, results.length - rule.keep)))
       kept.add(at);
@@ -595,7 +675,7 @@ export function planRoom(
   let freedOwnChars = 0;
   const over = () => tokens - freedChars / cpt > rule.low;
   for (const at of order) {
-    if (!rule.clearResults || !over()) break;
+    if (!clearResults || !over()) break;
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
@@ -615,7 +695,7 @@ export function planRoom(
    * the built-in Bot, 205,000 on a stock agent, against 150,000).
    */
   for (const at of results) {
-    if (!rule.clearResults || !over()) break;
+    if (!clearResults || !over()) break;
     if (!open(at) || kept.has(at)) continue;
     const entry = entries[at];
     if (entry?.kind !== "result" || notes.has(entry.callId)) continue;
@@ -646,7 +726,7 @@ export function planRoom(
         if (NEVER_CLEARED.includes(entry.tool) || keptWhole(entry))
           return false;
         // The provider cleared every result older than the newest it keeps.
-        if (!rule.clearResults) return true;
+        if (!clearResults) return true;
         // Every result of it cleared already, cleared now, or no longer than its note would be.
         return (
           notes.has(entry.callId) ||
@@ -667,7 +747,7 @@ export function planRoom(
           notes.get(entry.callId) ?? newNotes.get(entry.callId),
         );
         ownGain += counted;
-        gain += rule.clearResults
+        gain += clearResults
           ? counted
           : Math.min(counted, PROVIDER_PLACEHOLDER_CHARS);
       }

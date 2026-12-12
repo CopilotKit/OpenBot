@@ -335,6 +335,26 @@ export function buildCases() {
     rule: { trigger: 60_000, native: "clearing" },
   });
 
+  // The provider's clearing had too little to clear (helpers' answers, the newest it keeps): it
+  // cleared nothing, its count is the whole, past the ceiling, and the room takes over.
+  const stuck = [
+    ASK,
+    ...steps(8, 30_000, { tool: () => "run_subagent" }),
+    ...steps(4, 30_000, { from: 8 }),
+  ];
+  cases.push({
+    name: "native clearing that can't keep up: past the ceiling the room clears",
+    entries: stuck,
+    held: withCount(undefined, 330_000, 118_000),
+    rule: { trigger: 100_000, native: "clearing" },
+  });
+  cases.push({
+    name: "native clearing under the ceiling: the room steps aside",
+    entries: stuck,
+    held: withCount(undefined, 330_000, 95_000),
+    rule: { trigger: 100_000, native: "clearing" },
+  });
+
   cases.push({
     name: "a harder try: keep one, any amount, boundary let go",
     entries: grown,

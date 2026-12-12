@@ -442,6 +442,88 @@ test("Claude: every request carries context editing and its beta, with the whole
 });
 
 /*
+ * WHERE ANTHROPIC'S CLEARING CAN'T KEEP UP, THE ROOM TAKES OVER BEFORE THE WINDOW. A thread whose old
+ * room is helpers' answers (`run_subagent`, which Anthropic is told never to clear) and a few reads it
+ * keeps as the newest: Anthropic has less than its clear_at_least to clear, so it clears nothing, and
+ * the request went to the window whole, was refused, and was only then cleared harder. FOUND AFTER
+ * THE CLEAR_AT_LEAST CHANGE (s7-room-quality). Past the shared ceiling (`nativeCeiling`) the room
+ * clears here, the helpers' answers oldest first, and no request is refused.
+ */
+test("Claude: where Anthropic has too little to clear, the room clears before the window and nothing is refused", async () => {
+  const provider = await fakeProvider(
+    behindWindow(128_000, ANTHROPIC_TOO_LONG, lookupOnce),
+  );
+  try {
+    const helpers = 22;
+    const messages: Record<string, unknown>[] = [
+      {
+        id: "u1",
+        role: "user",
+        content: "Start the long task FIRST_USER_MARKER",
+      },
+    ];
+    for (let i = 0; i < helpers + 4; i += 1) {
+      const helper = i < helpers;
+      messages.push(
+        {
+          id: `a${i}`,
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: `call_${i}`,
+              type: "function",
+              function: {
+                name: helper ? "run_subagent" : "lookup",
+                arguments: JSON.stringify({ q: `part ${i}` }),
+              },
+            },
+          ],
+        },
+        {
+          id: `t${i}`,
+          role: "tool",
+          toolCallId: `call_${i}`,
+          content: helper
+            ? `HELPER_${i}_ANSWER ${"the account's renewal notes ".repeat(650)}`
+            : `READ_${i} ${"a page of the notes ".repeat(300)}`,
+        },
+      );
+    }
+    messages.push({
+      id: "u2",
+      role: "user",
+      content: "Keep going LATEST_MARKER",
+    });
+    const base = conversation();
+    const input = conversation({
+      messages: [...(base.messages as unknown[]).slice(0, 2), ...messages],
+      tools: [
+        LOOKUP,
+        { ...LOOKUP, name: "run_subagent", description: "Hand off a part." },
+      ],
+    });
+    input.forwardedProps = { openbotModel: CLAUDE_MODEL };
+    await stepAndContinue(anthropicEnv(provider.base), input, "a short result");
+    assert.equal(provider.requests.length, 2, "no request was refused");
+    for (const request of provider.requests) {
+      assert.ok(fakeTokens(afterAnthropicEditing(request)) <= 128_000);
+      // Anthropic's own clearing still goes with every request.
+      assert.ok(request.body.context_management);
+      const sent = sentResults(request.body);
+      // The oldest helpers' answers made the room, as notes that say how to read them back.
+      assert.match(
+        sent.get("call_0") ?? "",
+        /^\[Earlier result of run_subagent/,
+      );
+      assert.match(sent.get(`call_${helpers + 3}`) ?? "", /^READ_/);
+    }
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
  * NO LATER ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it, on
  * a model OpenBot says has a 1M window (`openbotContextWindow`). FOUND ON OPENBOT CLOUD: the trigger
  * followed the window up to about 367,000, so every step of a long run on a 1M model sent a quarter
@@ -628,7 +710,9 @@ test("A latest message too long even alone ends the run with OPENBOT_MODEL_MESSA
       ),
     );
     const [first, stage2, stage3] = steps.map((request) => request.body);
-    assert.equal(shape(first!).notes.length, 0, "Anthropic clears the first");
+    // Even after all Anthropic could clear, the first is past the shared ceiling, so the room clears
+    // its old results here too (`nativeCeiling`).
+    assert.ok(shape(first!).notes.length > 0, "the room clears the first");
     const firstUser = (body: Record<string, unknown>) =>
       JSON.stringify((body.messages as Block[])[0]!.content);
     // Stages 2 and 3 give up everything before the latest message for its summary, as Claude Code

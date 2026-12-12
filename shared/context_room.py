@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
+from context_window import WINDOW_RESERVE_TOKENS
 from model_call_policy import CONTEXT_ROOM
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
@@ -148,6 +149,11 @@ class RoomRule:
     old_steps: float = 25_000
     # The share of a room it is brought down to once passed: the table's `low_share`.
     low_share: float = 0.6
+    # Where the provider clears results itself (`clear_results` False), the count past which the
+    # room clears them here after all, on this request (`native_ceiling`). The trigger elsewhere.
+    ceiling: float = 0
+    # Where the provider clears results itself, the least it clears at once.
+    native_least: float = 0
 
 
 # How much of a request old steps may take as their calls and notes, in tokens, before the oldest
@@ -183,6 +189,25 @@ def room_rule(
         recall=True,
         old_steps=OLD_STEPS_TOKENS,
         low_share=table["low_share"],
+        ceiling=(
+            native_ceiling(trigger, table)
+            if native == "clearing"
+            else math.floor(trigger)
+        ),
+        native_least=(
+            native_clear_at_least(trigger, table) if native == "clearing" else 0
+        ),
+    )
+
+
+def native_ceiling(trigger: float, table: dict[str, Any] | None = None) -> int:
+    """Where the provider clears results itself, the count past which it evidently did not, and
+    the room clears them on that request: the trigger plus one `clear_at_least`, never more than
+    half of what the trigger keeps free below the window (`nativeCeiling` in the TypeScript, which
+    says why)."""
+    table = CONTEXT_ROOM if table is None else table
+    return math.floor(
+        trigger + min(native_clear_at_least(trigger, table), WINDOW_RESERVE_TOKENS // 2)
     )
 
 
@@ -429,10 +454,34 @@ def plan_room(
     )
     if tokens <= rule.trigger:
         return unchanged
-
     latest_calls = set(latest.calls if latest else [])
+
+    # Where the provider clears results itself, past the ceiling it evidently did not: the room
+    # clears them on this request (`native_ceiling`). Counted by characters alone, what the provider
+    # will clear is worked out as it clears (see the TypeScript).
+    def provider_clears() -> float:
+        if rule.clear_results or counted == "usage":
+            return 0
+        newest = set(
+            results[max(0, len(results) - max(rule.keep, len(latest_calls))) :]
+        )
+        free = 0.0
+        for at in results:
+            entry = entries[at]
+            if at in newest or entry["kind"] != "result":
+                continue
+            if entry["tool"] in NEVER_CLEARED or entry["callId"] in notes:
+                continue
+            free += max(0, _entry_chars(entry, None) - PROVIDER_PLACEHOLDER_CHARS)
+        free /= cpt
+        if free < rule.native_least:
+            return 0
+        return min(free, max(rule.native_least, tokens - rule.trigger))
+
+    clear_results = rule.clear_results or tokens - provider_clears() > rule.ceiling
+
     kept: set[int] = set()
-    if not rule.clear_results:
+    if not clear_results:
         # The provider's own clearing counts what it keeps.
         kept.update(results[max(0, len(results) - rule.keep) :])
     else:
@@ -474,7 +523,7 @@ def plan_room(
         return tokens - freed / cpt > rule.low
 
     for at in order:
-        if not rule.clear_results or not over():
+        if not clear_results or not over():
             break
         if not open_(at) or at in kept:
             continue
@@ -495,7 +544,7 @@ def plan_room(
     # Still over with nothing else left: what costs a run to get again goes last (see the
     # TypeScript).
     for at in results:
-        if not rule.clear_results or not over():
+        if not clear_results or not over():
             break
         if not open_(at) or at in kept:
             continue
@@ -533,7 +582,7 @@ def plan_room(
                 if entry["tool"] in NEVER_CLEARED or kept_whole(entry):
                     return False
                 # The provider cleared every result older than the newest it keeps.
-                if not rule.clear_results:
+                if not clear_results:
                     return True
                 return (
                     entry["callId"] in notes
@@ -558,7 +607,7 @@ def plan_room(
                 own_gain += counted_chars
                 gain += (
                     counted_chars
-                    if rule.clear_results
+                    if clear_results
                     else min(counted_chars, PROVIDER_PLACEHOLDER_CHARS)
                 )
             old.append((step, gain, own_gain))
