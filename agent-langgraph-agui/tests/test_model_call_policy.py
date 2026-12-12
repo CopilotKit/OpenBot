@@ -44,6 +44,11 @@ def test_a_providers_refusal_as_an_error(case):
     found = refusal_in_error(case["status"], case["body"])
     assert (found or {}).get("category") == case["expect"]
     assert (found is not None) == (case["expect"] is not None)
+    # OpenAI's flagged prompt is tried again as sent, then without carried reasoning; others stand.
+    if case["expect"] == "usage_policy":
+        assert found["retry"] == ["as_sent", "without_reasoning"]
+    elif found is not None:
+        assert "retry" not in found
 
 
 @pytest.mark.parametrize(

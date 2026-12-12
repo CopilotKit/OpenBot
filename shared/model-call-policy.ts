@@ -219,6 +219,8 @@ export type RoutePolicy = {
  *   `code` (as any `code` field) or matches `message` (a pattern, any case), or both where both are
  *   set. The category is `category`.
  * A shape `verified: false` is a third party's report, read as unknown: never matched.
+ * An error shape may name `retry`: the request sent again, in order, before the refusal stands
+ * (`RefusalRetry`). With none, the refusal stands at once.
  */
 export type RefusalShape = {
   readonly path?: string;
@@ -230,7 +232,21 @@ export type RefusalShape = {
   readonly category_path?: string;
   readonly explanation_path?: string;
   readonly verified?: boolean;
+  readonly retry?: readonly RefusalRetry[];
 };
+
+/**
+ * One more try at a request the provider refused, as the provider's own advice allows:
+ * - `as_sent`: the same request again (a classifier that flags by chance passes it the next time);
+ * - `without_reasoning`: the same request with the reasoning carried from earlier steps taken out, a
+ *   request that stands on its own. Tried only where the request carried some.
+ */
+export type RefusalRetry = "as_sent" | "without_reasoning";
+
+export const REFUSAL_RETRIES: readonly RefusalRetry[] = [
+  "as_sent",
+  "without_reasoning",
+];
 
 export type RouteRefusals = {
   readonly answers: readonly RefusalShape[];
@@ -381,6 +397,14 @@ function requireRefusals(value: Json, where: string): void {
             !shape.status.every((one) => typeof one === "number"))
         )
           fail(`${at}.status must be a list of statuses.`);
+        if (
+          shape.retry !== undefined &&
+          (!Array.isArray(shape.retry) ||
+            !shape.retry.every((one) =>
+              REFUSAL_RETRIES.includes(one as RefusalRetry),
+            ))
+        )
+          fail(`${at}.retry must list ${REFUSAL_RETRIES.join(" or ")}.`);
       }
       if (shape.category === undefined && shape.category_path === undefined)
         fail(`${at} must say its category, or where the provider says it.`);
@@ -653,6 +677,8 @@ export type Refused = {
   readonly route: RouteId;
   readonly category?: string;
   readonly explanation?: string;
+  /** The tries the shape allows before the refusal stands (an error's only), in order. */
+  readonly retry?: readonly RefusalRetry[];
 };
 
 /** The values at `path` in `value`: `a.b` walks objects, `a[]` takes every item of a list. */
@@ -769,7 +795,59 @@ export function refusalInError(
       return {
         route: policy.id,
         ...(shape.category ? { category: shape.category } : {}),
+        ...(shape.retry?.length ? { retry: shape.retry } : {}),
       };
     }
   return undefined;
+}
+
+/**
+ * How many reasoning items a Responses request carries from earlier steps, and how many of them repeat
+ * one sent before it in the same request (the same id or the same encrypted content). A repeat is a
+ * caller's or the gateway's mistake (found 12 Dec 2026: a step that spoke before its tool call had its
+ * reasoning put back a second time), and a likely trigger of OpenAI's "flagged" 400. Zeros for any
+ * other request.
+ */
+export function carriedReasoning(body: unknown): {
+  readonly items: number;
+  readonly duplicates: number;
+} {
+  if (!isObject(body) || !Array.isArray(body.input))
+    return { items: 0, duplicates: 0 };
+  const seen = new Set<string>();
+  let items = 0;
+  let duplicates = 0;
+  for (const item of body.input) {
+    if (!isObject(item) || item.type !== "reasoning") continue;
+    items += 1;
+    const keys = [
+      typeof item.id === "string" && item.id ? `id:${item.id}` : undefined,
+      typeof item.encrypted_content === "string" && item.encrypted_content
+        ? `enc:${item.encrypted_content}`
+        : undefined,
+    ].filter((key): key is string => key !== undefined);
+    if (keys.some((key) => seen.has(key))) duplicates += 1;
+    for (const key of keys) seen.add(key);
+  }
+  return { items, duplicates };
+}
+
+/**
+ * A Responses request's input with the reasoning items carried from earlier steps taken out, and how
+ * many there were: the request as it stands on its own, for `without_reasoning`. Anything that isn't
+ * a Responses request with reasoning in its input comes back as it was, with 0.
+ */
+export function withoutCarriedReasoning(body: unknown): {
+  readonly body: unknown;
+  readonly removed: number;
+} {
+  if (!isObject(body) || !Array.isArray(body.input))
+    return { body, removed: 0 };
+  const input = body.input.filter(
+    (item) => !(isObject(item) && item.type === "reasoning"),
+  );
+  const removed = body.input.length - input.length;
+  return removed === 0
+    ? { body, removed }
+    : { body: { ...body, input }, removed };
 }
