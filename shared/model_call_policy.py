@@ -279,6 +279,36 @@ def family_of(model: str | None) -> str | None:
     return next((name for name, pattern in _FAMILIES if pattern.search(model_id)), None)
 
 
+# The provider whose own API serves a family's models, for a call whose address names none.
+_FAMILY_PROVIDERS = {"claude": "anthropic", "gemini": "google", "grok": "xai", "gpt": "openai"}
+
+# A gateway's or SDK's `provider:` prefix on a model id (`anthropic:claude-opus-5-5`).
+_PROVIDER_PREFIX = re.compile(r"^(openai|anthropic|google|vertex|xai|bedrock|azure|openrouter):")
+
+
+def maker_of(model: str | None) -> str | None:
+    """Who made a model (`makerOf` in model-call-policy.ts, which says why): `anthropic`, `openai`,
+    `google`, `xai` by the model's family wherever it is served, else `model:<id>`, its router path,
+    `provider:` prefix and dotted spelling aside. None where no model is named."""
+    model_id = (model or "").strip().lower()
+    if not model_id:
+        return None
+    family = family_of(model_id)
+    if family:
+        return _FAMILY_PROVIDERS.get(family, family)
+    bare = _PROVIDER_PREFIX.sub("", model_id.split("/")[-1])
+    return "model:" + re.sub(r"(\d)\.(\d)", r"\1-\2", bare)
+
+
+def same_maker(writer: str | None, reader: str | None) -> bool:
+    """The one rule for reasoning across a model switch (`sameMaker` in model-call-policy.ts, which
+    cites the providers): reasoning `writer` wrote goes to a run on `reader` only when one maker made
+    both. Across makers never; within one, always, since its API drops what the new model can't read.
+    """
+    made = maker_of(writer)
+    return made is not None and made == maker_of(reader)
+
+
 def _host_of(base_url: str | None) -> str | None:
     text = (base_url or "").strip()
     if not text:
@@ -346,9 +376,6 @@ def route_for(
 
 # OpenBot's own model gateway (`<server>/api/model-provider`): its address names no provider.
 _MODEL_GATEWAY_PATH = re.compile(r"/api/model-provider(/|$)")
-
-# The provider whose own API serves a family's models, for a call whose address names none.
-_FAMILY_PROVIDERS = {"claude": "anthropic", "gemini": "google", "grok": "xai", "gpt": "openai"}
 
 
 def on_model_gateway(base_url: str | None) -> bool:

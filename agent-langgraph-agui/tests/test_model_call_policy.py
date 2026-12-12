@@ -23,6 +23,7 @@ from model_call_policy import (
     CONTEXT_ROOM,
     MODEL_CALL_ROUTES,
     family_of,
+    maker_of,
     marks_apply,
     min_cacheable_tokens,
     model_family,
@@ -30,11 +31,30 @@ from model_call_policy import (
     refusal_in_answer,
     refusal_in_error,
     route_for,
+    same_maker,
 )
 
 REFUSALS = json.loads(
     (SHARED / "fixtures" / "model-refusals.json").read_text(encoding="utf-8")
 )
+MAKERS = json.loads(
+    (SHARED / "fixtures" / "model-makers.json").read_text(encoding="utf-8")
+)
+
+
+def test_each_model_id_however_served_names_its_maker():
+    for model, maker in MAKERS["makers"].items():
+        assert (model, maker_of(model)) == (model, maker)
+    assert maker_of("") is None
+    assert maker_of(None) is None
+
+
+@pytest.mark.parametrize(
+    "switch", MAKERS["switches"], ids=[switch["why"] for switch in MAKERS["switches"]]
+)
+def test_reasoning_across_a_model_switch(switch):
+    """Never to another maker, always within one (shared/fixtures/model-makers.json)."""
+    assert same_maker(switch["from"], switch["to"]) is switch["sent"]
 
 
 @pytest.mark.parametrize(
