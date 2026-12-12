@@ -16,9 +16,15 @@ import {
   removeTeamMember,
   replaceTeamModels,
   updateTeam,
+  updateTeamModels,
 } from "@/lib/api/generated/teams/teams";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
+import {
+  applyListChange,
+  type ListChange,
+  takesListEntryChanges,
+} from "@/lib/list-change";
 import { modelKeys } from "@/lib/models/queries";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
@@ -28,6 +34,7 @@ import {
   type TeamPerson,
   type TeamSummary,
   teamKeys,
+  teamModelsQueryOptions,
 } from "./queries";
 
 /** What creating a team takes: the API's own request. */
@@ -215,20 +222,46 @@ const NO_TEAM_MODELS: TeamModelList = {
   updatedAt: null,
 };
 
-/** Set the models a team's people may run. Only an owner or an admin of the organization may. */
-export function replaceTeamModelsMutationOptions(queryClient: QueryClient) {
+/**
+ * Change the models a team's people may run: the ones ticked since the dialog opened go on, the ones
+ * unticked come off, and every other model stays as the server holds it (list-change.ts), so a
+ * model another admin added or took off in the meantime is kept as they left it. Only an owner or
+ * an admin of the organization may.
+ *
+ * A server that doesn't say `listEntryChanges` takes the whole list: it is worked out from the list
+ * as last read, which the screen keeps reading behind the dialog, not the one the dialog opened with.
+ */
+export function changeTeamModelsMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: {
+    mutationFn: async (variables: {
       teamId: string;
-      models: string[];
-    }): Promise<TeamModelList> =>
-      replaceTeamModels(
+      change: ListChange<string>;
+    }): Promise<TeamModelList> => {
+      const { teamId, change } = variables;
+      if (await takesListEntryChanges(queryClient))
+        return updateTeamModels(
+          organizationId(),
+          teamId,
+          {
+            ...(change.add.length > 0 ? { addModels: change.add } : {}),
+            ...(change.remove.length > 0
+              ? { removeModels: change.remove }
+              : {}),
+          },
+          once(),
+          { fallback: MODELS_FALLBACK },
+        );
+      const now = queryClient.getQueryData(
+        teamModelsQueryOptions(teamId).queryKey,
+      );
+      return replaceTeamModels(
         organizationId(),
-        variables.teamId,
-        { models: variables.models },
+        teamId,
+        { models: applyListChange(now?.models ?? [], change) },
         once(),
         { fallback: MODELS_FALLBACK },
-      ),
+      );
+    },
     onSuccess: (models, { teamId }) =>
       teamModelsChanged(queryClient, teamId, models),
   });
