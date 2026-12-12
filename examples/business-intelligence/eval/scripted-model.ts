@@ -268,7 +268,7 @@ export function scriptedAnswer(request: Request, careless = false): object {
 
 /** Starts the scripted model on 127.0.0.1; its URL is the provider's base address. */
 export async function startScriptedModel(careless = false) {
-  const mock = new LLMock({ host: "127.0.0.1", port: 0 } as never);
+  const mock = new LLMock({ host: "127.0.0.1", port: 0, strict: true } as never);
   mock.addFixture({
     match: { predicate: () => true },
     response: (request: unknown) =>
