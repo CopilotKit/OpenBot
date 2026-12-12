@@ -27,6 +27,7 @@ import {
   type RunNotes,
   readState,
   renderBody,
+  WRITES_PER_REQUEST,
   watchRun,
 } from "./flaky-tests-watch";
 import { FLAKY_JOBS, flakyWatched, type SweptRun } from "./ci-sweep";
@@ -560,6 +561,11 @@ describe("the watch of one finished run makes a bounded number of requests", () 
   const FAKE_REPOSITORY = "CopilotKit/OpenBot";
   let fake: ReturnType<typeof Bun.serve>;
   let calls: string[] = [];
+  let graphqlWrites: string[] = [];
+  /** The tests set aside that passed, named in each job's note. */
+  let testsPerNote = 1;
+  const testName = (job: number, k: number) =>
+    k === 0 ? `test ${job}` : `test ${job}.${k}`;
   let jobs = 0;
   let notes = 0;
   let warnings = false;
@@ -625,7 +631,12 @@ describe("the watch of one finished run makes a bounded number of requests", () 
                     {
                       title: "Flaky tests",
                       annotation_level: "notice",
-                      message: `Set aside, passed: test ${id} (in app/tests/t${id}.test.tsx)`,
+                      // A job's note names each of its tests set aside that passed, a line each.
+                      message: Array.from(
+                        { length: testsPerNote },
+                        (_, k) =>
+                          `Set aside, passed: ${testName(id, k)} (in app/tests/t${id}.test.tsx)`,
+                      ).join("\n"),
                     },
                   ]
                 : []),
@@ -633,11 +644,36 @@ describe("the watch of one finished run makes a bounded number of requests", () 
             { headers },
           );
         }
+        if (url.pathname === "/graphql" && request.method === "POST") {
+          // GraphQL's shape: aliased mutations, each answered under its alias, in GraphQL's own
+          // hour. Each issue write is kept, so a test can count them.
+          const { query, variables } = (await request.json()) as {
+            query: string;
+            variables: Record<string, string>;
+          };
+          const data: Record<string, unknown> = {};
+          for (const [, alias, mutation] of query.matchAll(
+            /\b([uc]\d+): (updateIssue|addComment)\(/g,
+          )) {
+            graphqlWrites.push(
+              `${mutation} ${variables[`id${alias?.slice(1)}`]}`,
+            );
+            data[alias as string] =
+              mutation === "updateIssue"
+                ? { issue: { number: 1 } }
+                : { clientMutationId: null };
+          }
+          return Response.json(
+            { data },
+            { headers: { ...headers, "x-ratelimit-resource": "graphql" } },
+          );
+        }
         if (path === "/issues" && request.method === "GET") {
           return Response.json(
-            Array.from({ length: notes }, (_, index) => ({
-              number: 10 + index,
-              title: `Flaky test: test ${1000 + index * 3}`,
+            Array.from({ length: notes * testsPerNote }, (_, at) => ({
+              number: 10 + at,
+              node_id: `I_${10 + at}`,
+              title: `Flaky test: ${testName(1000 + Math.floor(at / testsPerNote) * 3, at % testsPerNote)}`,
               state: "open",
               created_at: "2026-12-01T00:00:00Z",
               body: renderBody({
@@ -672,6 +708,7 @@ describe("the watch of one finished run makes a bounded number of requests", () 
   };
   const watch = async () => {
     calls = [];
+    graphqlWrites = [];
     const github = new GitHub(`http://127.0.0.1:${fake.port}`, "t");
     const said = await watchRun(github, FAKE_REPOSITORY, run, {
       jobs: /^tests \(/,
@@ -698,11 +735,10 @@ describe("the watch of one finished run makes a bounded number of requests", () 
     jobs = 150;
     notes = 50;
     warnings = true;
-    const { github, said } = await watch();
+    const { github } = await watch();
     expect(calls.length).toBe(github.requests);
     expect(calls.length).toBeLessThanOrEqual(MAX_REQUESTS);
-    // Two pages of jobs, at most 12 jobs' notes, the issues once, and then the writes until the
-    // budget is spent, which ends the watch with a warning rather than more requests.
+    // Two pages of jobs, at most 12 jobs' notes, the issues once, and the writes in GraphQL.
     expect(calls.filter((call) => call.endsWith("/check-runs")).length).toBe(2);
     expect(
       calls.filter((call) => call.endsWith("/annotations")).length,
@@ -710,9 +746,32 @@ describe("the watch of one finished run makes a bounded number of requests", () 
     expect(
       calls.filter((call) => call === "GET /repos/CopilotKit/OpenBot/issues"),
     ).toHaveLength(1);
-    expect(said.join("\n")).toContain(
-      `the ${MAX_REQUESTS} requests one watch may`,
-    );
+  });
+
+  // 12 Dec 2026: runs 48941080393 and 48942081467 of CI each left notes on 36 tests set aside that
+  // passed, so 36 issues to update; at a REST call each the watch stopped at its 25 requests, and
+  // the clean runs of the rest went uncounted.
+  test(`a run that passed 48 tests set aside updates every one of their issues, a GraphQL request per ${WRITES_PER_REQUEST}, and no REST write`, async () => {
+    // 12 test jobs (the most whose notes are read), each passing 4 tests set aside.
+    jobs = 36;
+    notes = 12;
+    testsPerNote = 4;
+    warnings = false;
+    const { github, said } = await watch().finally(() => {
+      testsPerNote = 1;
+    });
+    expect(notes * 4).toBe(48);
+    expect(said.join("\n")).not.toContain("Stopped");
+    // Every issue updated once, in two requests; no REST write at all.
+    expect(
+      graphqlWrites.filter((w) => w.startsWith("updateIssue")),
+    ).toHaveLength(48);
+    expect(new Set(graphqlWrites).size).toBe(48);
+    expect(calls.filter((call) => call === "POST /graphql")).toHaveLength(2);
+    expect(
+      calls.filter((call) => /^(PATCH|POST) \/repos\//.test(call)),
+    ).toEqual([]);
+    expect(github.requests).toBeLessThanOrEqual(MAX_REQUESTS);
   });
 
   test(`a token with less than ${RESERVE_PERCENT}% of its hour left stops the watch after its first answer says so`, async () => {
