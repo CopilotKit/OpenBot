@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Reconnect on apps that sign in, in a real browser: one press reaches the sign-in, and the screen
@@ -247,8 +248,8 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await style(page);
             await shoot(page, "card-opening", name);
             expect(new URL(page.url()).pathname).toBe("/");
-            expect(
-              await drawn
+            await expectSettled(() =>
+              drawn
                 .getByRole("button", { name: "Opening sign-in…" })
                 .isDisabled(),
             ).toBe(true);
@@ -281,7 +282,9 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await tile.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "tiles", name);
-            expect(await tile.textContent()).toContain("Reconnect");
+            await expectSettled(() => tile.textContent()).toContain(
+              "Reconnect",
+            );
             expect(await sideways(page)).toBe(false);
 
             await tile.click();

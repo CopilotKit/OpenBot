@@ -12,6 +12,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -439,9 +440,9 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
 
               const stopped = page.getByTestId("transcript-stopped");
               await stopped.waitFor({ timeout: 15_000 });
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_INTERRUPTED);
               await shoot(page, name("1-before"));
               // Dismiss sits beside the sentence, inside the notice, at any width.
               expect(await dismissDrawn(page)).toEqual(DRAWN);
@@ -472,14 +473,14 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await composer(page);
               await page.getByText(SAVED).waitFor({ timeout: 15_000 });
               await shoot(page, name("3-reloaded"));
-              expect(await stopped.count()).toBe(0);
+              await expectSettled(() => stopped.count()).toBe(0);
 
               // The person types to the Bot, and the next turn's notice is said, with Carry on.
               await type(page, CARRY_ON_TYPED);
               await stopped.waitFor({ timeout: 15_000 });
               expect(scene.runs).toBe(2);
-              expect(
-                await stopped.getByRole("button", { name: "Carry on" }).count(),
+              await expectSettled(() =>
+                stopped.getByRole("button", { name: "Carry on" }).count(),
               ).toBe(1);
               await shoot(page, name("4-next-turn"));
             } finally {

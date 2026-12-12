@@ -15,6 +15,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { type MeasuredPage, measuredPage } from "./renderer-memory";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A CONVERSATION WITH ONE VERY LONG TURN OPENS AGAIN, IN A REAL BROWSER, WITHOUT THE TAB RUNNING OUT
@@ -1046,7 +1047,7 @@ beforeAll(async () => {
       await folded.first().click();
       await Bun.sleep(100);
     }
-    expect(await folded.count()).toBe(0);
+    await expectSettled(() => folded.count()).toBe(0);
     await gathered();
     await page.goto(`${origin()}/channel/long-turn`);
     await answerShown(page, LONG_NEWEST, 120_000);
@@ -1406,12 +1407,14 @@ describe.concurrent.skipIf(!asked)(
           await page.goto(`${origin()}/channel/short-turn`);
           await answerShown(page, SHORT_NEWEST, 30_000);
           const messages = page.getByRole("region", { name: "Messages" });
-          expect(await messages.getByText(SHORT_NEWEST).isVisible()).toBe(true);
+          await expectSettled(() =>
+            messages.getByText(SHORT_NEWEST).isVisible(),
+          ).toBe(true);
           // The turn's work, folded, as it always was: one line, its steps not shown.
           const steps = messages.getByRole("list", { name: "Tool steps" });
           const result = messages.getByText(SHORT_RESULT_WORDS).first();
           await shoot(page, `ordinary-folded-${engine}`);
-          expect(await steps.isVisible()).toBe(false);
+          await expectSettled(() => steps.isVisible()).toBe(false);
           await messages.getByText("Worked through 2 steps").click();
           // Opened, each step's line, and nothing a step got back until it is opened.
           await steps.waitFor();
@@ -1436,8 +1439,10 @@ describe.concurrent.skipIf(!asked)(
               );
             }),
           ).toBe(true);
-          expect(await steps.locator(":scope > li").count()).toBe(2);
-          expect(await result.isVisible()).toBe(false);
+          await expectSettled(() => steps.locator(":scope > li").count()).toBe(
+            2,
+          );
+          await expectSettled(() => result.isVisible()).toBe(false);
           await shoot(page, `ordinary-opened-${engine}`);
           // A step opened: what it got back, cut short with Show all under it.
           const first = steps.locator(":scope > li").first();
@@ -1463,7 +1468,7 @@ describe.concurrent.skipIf(!asked)(
           await shoot(page, `ordinary-step-open-${engine}`);
           // Folded and opened again, the step keeps what the person opened in it: all of it.
           await line.click();
-          expect(await result.isVisible()).toBe(false);
+          await expectSettled(() => result.isVisible()).toBe(false);
           await line.click();
           await result.waitFor();
           expect(await box()).toBeGreaterThan(400);

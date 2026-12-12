@@ -10,6 +10,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot made after OpenBot opened has a page that works: in a real browser, with the real Bot page
@@ -366,14 +367,14 @@ describe.skipIf(!asked)("a Bot's page", () => {
             page,
             `bot-not-synced-opened-${engine}-${look.theme}-${look.width}`,
           );
-          expect({
+          await expectSettled(async () => ({
             errorScreen: await page.getByText(ERROR_SCREEN).count(),
             thrown: thrown.filter((said) =>
               said.includes("not found after runtime sync"),
             ),
-          }).toEqual({ errorScreen: 0, thrown: [] });
-          expect(
-            await page.getByRole("heading", { name: MADE.name }).count(),
+          })).toEqual({ errorScreen: 0, thrown: [] });
+          await expectSettled(() =>
+            page.getByRole("heading", { name: MADE.name }).count(),
           ).toBe(1);
 
           // And it answers: the run goes to the Bot that was made.
@@ -416,8 +417,10 @@ describe.skipIf(!asked)("a Bot's page", () => {
             page,
             `bot-not-synced-unavailable-${engine}-${look.theme}-${look.width}`,
           );
-          expect(await said.count()).toBe(1);
-          expect(await page.getByText(ERROR_SCREEN).count()).toBe(0);
+          await expectSettled(() => said.count()).toBe(1);
+          await expectSettled(() => page.getByText(ERROR_SCREEN).count()).toBe(
+            0,
+          );
           await page.getByRole("button", { name: "Open Bots" }).click();
           await page.getByText("Somewhere else in OpenBot").waitFor();
           expect(new URL(page.url()).pathname).toBe("/bots");

@@ -36,6 +36,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -716,13 +717,15 @@ describe.concurrent.skipIf(!asked)(
                 })
                 .waitFor();
               // The admin's own Claude plan is never shown as the organization's.
-              expect(await organization.textContent()).not.toContain("Claude");
+              await expectSettled(() =>
+                organization.textContent(),
+              ).not.toContain("Claude");
               const yours = section(page, "Your AI");
               const link = yours.getByRole("link", {
                 name: /Anthropic.*Signed in with your Claude plan\. Only you use it\./,
               });
               await link.waitFor();
-              expect(await link.getAttribute("href")).toBe(
+              await expectSettled(() => link.getAttribute("href")).toBe(
                 "/settings/providers",
               );
               // One model listed is one model, not "1 models".
@@ -779,7 +782,7 @@ describe.concurrent.skipIf(!asked)(
                   "Off. People can pick any model their own AI lists, and no run is refused for its model.",
                 )
                 .waitFor();
-              expect(await allowlist.textContent()).not.toContain(
+              await expectSettled(() => allowlist.textContent()).not.toContain(
                 "Every listed model",
               );
               expect(await measured(page)).toEqual(FINE);
@@ -816,8 +819,8 @@ describe.concurrent.skipIf(!asked)(
               expect(offered).not.toContain("gpt-5.6-terra");
               expect(offered).not.toContain("No matches");
               // Nothing listed yet, so nothing to search.
-              expect(
-                await dialog
+              await expectSettled(() =>
+                dialog
                   .getByRole("searchbox", { name: "Search models" })
                   .count(),
               ).toBe(0);
@@ -927,7 +930,9 @@ describe.concurrent.skipIf(!asked)(
               name: "Use the saved key",
             });
             await saved.waitFor();
-            expect(await saved.getAttribute("aria-checked")).toBe("true");
+            await expectSettled(() => saved.getAttribute("aria-checked")).toBe(
+              "true",
+            );
             await dialog.getByRole("button", { name: "Connect" }).click();
             await connectedTo(dialog, "OpenAI").waitFor();
             await dialog.getByRole("button", { name: "Done" }).click();
@@ -1062,13 +1067,17 @@ describe.concurrent.skipIf(!asked)(
                 } else {
                   const provider = section(page, "AI provider");
                   await provider.getByText("OpenAI", { exact: true }).waitFor();
-                  expect(await section(page, "Your AI").count()).toBe(0);
+                  await expectSettled(() =>
+                    section(page, "Your AI").count(),
+                  ).toBe(0);
                   if (state === "fixed") {
                     // Set where OpenBot runs: a row that states it, nothing to press.
                     await provider
                       .getByText(/Set by whoever runs OpenBot\./)
                       .waitFor();
-                    expect(await provider.getByRole("button").count()).toBe(0);
+                    await expectSettled(() =>
+                      provider.getByRole("button").count(),
+                    ).toBe(0);
                   }
                 }
                 expect(await measured(page)).toEqual(FINE);
@@ -1091,15 +1100,15 @@ describe.concurrent.skipIf(!asked)(
                   await dialog
                     .getByRole("checkbox", { name: "Use the saved key" })
                     .waitFor();
-                  expect(await dialog.getByRole("tab").count()).toBe(0);
-                  expect(
-                    await dialog
-                      .getByRole("button", { name: /^Sign in/ })
-                      .count(),
+                  await expectSettled(() =>
+                    dialog.getByRole("tab").count(),
                   ).toBe(0);
-                  expect(await dialog.getByText(/for everyone/).count()).toBe(
-                    0,
-                  );
+                  await expectSettled(() =>
+                    dialog.getByRole("button", { name: /^Sign in/ }).count(),
+                  ).toBe(0);
+                  await expectSettled(() =>
+                    dialog.getByText(/for everyone/).count(),
+                  ).toBe(0);
                   expect(server.signIns).toEqual([]);
                   await page.keyboard.press("Escape");
                   await dialog.waitFor({ state: "hidden" });
@@ -1170,14 +1179,12 @@ describe.concurrent.skipIf(!asked)(
               await dialog
                 .getByRole("button", { name: /^Anthropic/ })
                 .waitFor();
-              expect(
-                await dialog
-                  .getByRole("button", { name: /for everyone/ })
-                  .count(),
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: /for everyone/ }).count(),
               ).toBe(0);
               // Sign-in first, as Connect your AI offers it, with the key second.
-              expect(
-                await dialog
+              await expectSettled(() =>
+                dialog
                   .getByRole("button", { name: /^Anthropic/ })
                   .textContent(),
               ).toContain(
@@ -1187,10 +1194,9 @@ describe.concurrent.skipIf(!asked)(
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-list", engine, theme, window);
               await dialog.getByRole("button", { name: /^Anthropic/ }).click();
-              expect(await dialog.getByRole("tab").allTextContents()).toEqual([
-                "Sign in with my plan",
-                "Use an API key",
-              ]);
+              await expectSettled(() =>
+                dialog.getByRole("tab").allTextContents(),
+              ).toEqual(["Sign in with my plan", "Use an API key"]);
               // What sharing does, said before anything is connected.
               await dialog
                 .getByText(
@@ -1200,7 +1206,7 @@ describe.concurrent.skipIf(!asked)(
               const share = dialog.getByRole("button", {
                 name: "Use my Claude plan for everyone",
               });
-              expect(await share.isDisabled()).toBe(true);
+              await expectSettled(() => share.isDisabled()).toBe(true);
               await style(page);
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-sign-in", engine, theme, window);
@@ -1413,7 +1419,9 @@ describe.concurrent.skipIf(!asked)(
             .click();
           await dialog.getByRole("button", { name: /^Anthropic/ }).click();
           // Nothing shared from the person: Desktop signs in and holds it, as it always has.
-          expect(await dialog.getByText(/for everyone/).count()).toBe(0);
+          await expectSettled(() =>
+            dialog.getByText(/for everyone/).count(),
+          ).toBe(0);
           await dialog
             .getByRole("button", {
               name: "Sign in with Anthropic",

@@ -6,6 +6,7 @@ import {
 } from "../src/components/artifacts/viewer/page-frame-policy";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A page artifact's own Full screen works: a person presses it, the page's table fills the screen,
@@ -112,7 +113,9 @@ describe.skipIf(!asked)("a page artifact's own Full screen", () => {
         if (!frame) throw new Error("no frame");
         await frame.getByRole("button", { name: "Full screen" }).click();
         await said(frame, /^(full|refused: .*)$/);
-        expect(await frame.locator("#said").textContent()).toBe("full");
+        await expectSettled(() => frame.locator("#said").textContent()).toBe(
+          "full",
+        );
         expect(
           await frame.evaluate(() => document.fullscreenElement?.id ?? null),
         ).toBe("table");
