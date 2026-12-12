@@ -1173,7 +1173,7 @@ then is a row nothing will read.
 
 | Variable                       | Meaning                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `BOT_SUBAGENTS_AT_ONCE`        | How many of one answer's subagents run at the same time. Any more wait for one to finish. Default `10`.       |
+| `BOT_SUBAGENTS_AT_ONCE`        | The most of one answer's subagents that run at the same time. Any more wait for one to finish. Default `10`.  |
 | `BOT_SUBAGENTS_PER_ANSWER`     | How many subagents one answer may start in all, the guard against a run that never stops. Default `100`.     |
 
 A Bot working through a long list gives out every part: the first ones run, the rest wait their turn
@@ -1181,6 +1181,20 @@ and start as places free up, so no part is refused for arriving late. Past the o
 next one is refused and the Bot is told to do the rest of the work itself. `BOT_SUBAGENTS_PER_ANSWER=0`
 refuses every one. Both are refused at start-up if they are not whole numbers, and
 `BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
+
+How many run at once also follows the AI connection's own per-minute limit, read from what the
+provider sends back with each answer (OpenAI's and Anthropic's rate-limit headers): fewer run when
+the limit is small, and after the provider answers that the account is at its limit, half as many
+run for a minute. A connection that says nothing about its limit runs up to `BOT_SUBAGENTS_AT_ONCE`.
+
+Each subagent works within a budget: about 15 model steps, 25 tool calls, 400,000 input tokens or
+4 minutes, whichever comes first, or 3 failed tool results in a row. A part the Bot marks large gets
+twice the steps, calls, input and time. Once half of the subagents a step started have answered, each
+one still working finishes by twice the time the middle one took. A subagent that reaches a limit
+writes one last answer with no tools, with what it found and what it didn't get to, and that answer is
+marked partial: its line in the conversation says "Stopped at its limit", and the Bot decides whether
+the rest needs another subagent. The budget holds for every Bot, built-in or connected over AG-UI,
+because the server that runs subagents enforces it. Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them
