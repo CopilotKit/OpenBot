@@ -1437,7 +1437,7 @@ paths:
       summary: List Learning's runs over a space (deprecated)
       deprecated: true
       x-deprecation-date: 2026-12-11
-      x-sunset: 2027-12-11
+      x-sunset: 2028-06-30
       description: >-
         Deprecated, with nothing to use instead: Learning now learns from
         finished conversations on its own, so a backend that works that way
@@ -1495,7 +1495,7 @@ paths:
       summary: Learn now in a space (deprecated)
       deprecated: true
       x-deprecation-date: 2026-12-11
-      x-sunset: 2027-12-11
+      x-sunset: 2028-06-30
       description: >-
         Deprecated, with nothing to use instead: Learning now learns from
         finished conversations on its own, so a backend that works that way
@@ -1772,7 +1772,7 @@ paths:
       summary: Learn now in a person's space (deprecated)
       deprecated: true
       x-deprecation-date: 2026-12-11
-      x-sunset: 2027-12-11
+      x-sunset: 2028-06-30
       description: >-
         Deprecated, with nothing to use instead: Learning now learns from
         finished conversations on its own, so a backend that works that way
