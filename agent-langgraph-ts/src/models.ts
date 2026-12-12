@@ -41,23 +41,18 @@ import {
   type RouteId,
   type RoutePolicy,
   type RouteQuestion,
+  routeFor,
   routePolicy,
 } from "../../shared/model-call-policy.ts";
 import { passFetch, RunPass } from "../../shared/model-pass.ts";
 import {
   openAIApiOn,
-  openAIWireRoute,
   responsesByRoute,
   statelessFields,
 } from "../../shared/openai-api.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
-import {
-  type RoutePolicy,
-  routeFor,
-  routePolicy,
-} from "../../shared/model-call-policy.ts";
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import { anthropicRoute, withContextEditing } from "./context-room.ts";
@@ -352,10 +347,14 @@ export function openAIRouteOf(
   model: string,
 ): RoutePolicy {
   if (run.route?.policy) return routePolicy(run.route.policy);
-  return openAIWireRoute({
-    baseUrl: env.OPENAI_BASE_URL?.trim() || undefined,
+  // The provider's own row behind OpenBot's gateway (openai-api for OpenAI), and the address's row
+  // on a key (api.x.ai: xai-api), as `routeAt` reads it.
+  return routeAt(
+    "openai",
     model,
-  });
+    env.OPENAI_BASE_URL?.trim() || undefined,
+    env,
+  );
 }
 
 /**
@@ -417,21 +416,25 @@ function openAIModel(
   // (shared/openai-api.ts). An operator who set COPILOTKIT_OPENAI_API=chat has decided.
   if (!chatOnly && !requiresResponsesApi(model) && responsesByRoute(route)) {
     const stateless = statelessFields(route);
-    return new ChatOpenAI({
-      ...fields,
-      configuration: {
-        ...(baseURL ? { baseURL } : {}),
-        fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
-      },
-      useResponsesApi: true,
-      zdrEnabled: stateless.store === false,
-      // Sent as they are: LangChain keeps `reasoning` for the models it knows as OpenAI's alone, and
-      // the Bot's own effort is kept on every provider (never lowered here).
-      modelKwargs: {
-        ...(stateless.include ? { include: [...stateless.include] } : {}),
-        ...(run.effort ? { reasoning: { effort: run.effort } } : {}),
-      },
-    });
+    // Each step's encrypted reasoning carried to the next run, as on OpenAI's own row (reasoning.ts).
+    return onRoute(
+      new ChatOpenAI({
+        ...fields,
+        configuration: {
+          ...(baseURL ? { baseURL } : {}),
+          fetch: sessionHeadersFetch(route, fetch ?? globalThis.fetch),
+        },
+        useResponsesApi: true,
+        zdrEnabled: stateless.store === false,
+        // Sent as they are: LangChain keeps `reasoning` for the models it knows as OpenAI's alone, and
+        // the Bot's own effort is kept on every provider (never lowered here).
+        modelKwargs: {
+          ...(stateless.include ? { include: [...stateless.include] } : {}),
+          ...(run.effort ? { reasoning: { effort: run.effort } } : {}),
+        },
+      }),
+      route,
+    );
   }
   // THE MODEL DECIDES, NOT THE ADDRESS: a gateway in front of OpenAI cannot say which API a model
   // takes. An operator who set COPILOTKIT_OPENAI_API=chat has decided.
