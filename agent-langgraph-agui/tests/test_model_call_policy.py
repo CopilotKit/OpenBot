@@ -266,11 +266,12 @@ WINDOWS = json.loads((SHARED / "fixtures" / "model-windows.json").read_text(enco
 
 @pytest.mark.parametrize("case", WINDOWS["cases"], ids=[case["name"] for case in WINDOWS["cases"]])
 def test_a_models_window_read_from_its_listing_else_the_shared_table(case):
-    from context_window import clear_trigger_for, context_window_for
+    from context_window import MOST_TRIGGER_TOKENS, clear_trigger_for, context_window_for
 
     window = context_window_for(case["model"], case.get("listed"))
     assert window == case["window"]
-    assert clear_trigger_for(window) == case["trigger"]
+    expected = MOST_TRIGGER_TOKENS if case["trigger"] == "most" else case["trigger"]
+    assert clear_trigger_for(window) == expected
 
 
 def test_every_family_has_a_verified_window():

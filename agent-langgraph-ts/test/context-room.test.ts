@@ -23,6 +23,7 @@ import {
   SUMMARY_INSTRUCTIONS,
   SUMMARY_NOTE_START,
 } from "../../shared/context-summary.ts";
+import { MOST_TRIGGER_TOKENS } from "../../shared/context-window.ts";
 import { CONTEXT_ROOM, routePolicy } from "../../shared/model-call-policy.ts";
 import { roomFor } from "../src/context-room.ts";
 import { modelMessages } from "../src/history.ts";
@@ -534,11 +535,11 @@ test("Claude: where Anthropic has too little to clear, the room clears before th
  * NO LATER ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it, on
  * a model OpenBot says has a 1M window (`openbotContextWindow`). FOUND ON OPENBOT CLOUD: the trigger
  * followed the window up to about 367,000, so every step of a long run on a 1M model sent a quarter
- * of a million tokens and more. It is now 150,000 input tokens, Anthropic's default compaction
- * trigger, on any large window (shared/context-window.ts): this thread is cleared, and Anthropic is
+ * of a million tokens and more. It is now `MOST_TRIGGER_TOKENS` on any large window
+ * (shared/context-window.ts, held at 100,000 for now): this thread is cleared, and Anthropic is
  * told the same trigger. With no window said, 100,000 as before (the tests above).
  */
-test("A model with a 1M window: cleared from 150,000 tokens, not later, on any provider", async () => {
+test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_TOKENS), not later, on any provider", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
   );
@@ -572,7 +573,7 @@ test("A model with a 1M window: cleared from 150,000 tokens, not later, on any p
     for (const request of claude.requests)
       assert.deepEqual(
         request.body.context_management,
-        clearingFor(150_000).contextManagement,
+        clearingFor(MOST_TRIGGER_TOKENS).contextManagement,
       );
   } finally {
     await claude.close();

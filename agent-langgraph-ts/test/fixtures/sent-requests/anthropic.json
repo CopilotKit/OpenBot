@@ -80,7 +80,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -88,7 +88,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -211,7 +211,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -219,7 +219,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -370,7 +370,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -378,7 +378,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -571,7 +571,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -579,7 +579,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -800,7 +800,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -808,7 +808,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1057,7 +1057,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -1065,7 +1065,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1342,7 +1342,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -1350,7 +1350,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1655,7 +1655,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -1663,7 +1663,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
@@ -1986,7 +1986,7 @@
             "type": "clear_tool_uses_20250919",
             "trigger": {
               "type": "input_tokens",
-              "value": 150000
+              "value": 100000
             },
             "keep": {
               "type": "tool_uses",
@@ -1994,7 +1994,7 @@
             },
             "clear_at_least": {
               "type": "input_tokens",
-              "value": 60000
+              "value": 40000
             },
             "exclude_tools": [
               "search_tools",
