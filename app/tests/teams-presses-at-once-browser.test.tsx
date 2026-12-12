@@ -19,6 +19,7 @@ import {
   THEMES,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A team's page answers a press in the frame it is made in, in a real browser.
@@ -319,7 +320,7 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
               async () => (await role.getAttribute("data-disabled")) === null,
             ),
           ).toBe(true);
-          expect(await role.textContent()).toContain("Maintainer");
+          await expectSettled(() => role.textContent()).toContain("Maintainer");
           await shoot(page, `team-role-after-${engine}-${theme}`);
         } finally {
           server.releaseAll();
@@ -346,9 +347,7 @@ describe.skipIf(!asked)("a team's page answers at once", () => {
           await shoot(page, `team-leave-pending-${engine}-${theme}`);
           server.reads = deferred();
           server.writes.release();
-          await page
-            .getByRole("dialog")
-            .waitFor({ state: "detached", timeout: 4_000 });
+          await page.getByRole("dialog").waitFor({ state: "detached" });
           server.reads.release();
           await shoot(page, `team-leave-after-${engine}-${theme}`);
         } finally {

@@ -180,6 +180,7 @@ describe.skipIf(!asked)(
             const wanted: Record<string, unknown> = {};
             for (const { path, name, once } of PAGES) {
               await go(page, path);
+              // clock: a look for something that may not come, so it stops looking after this long.
               await page
                 .getByText(UNAVAILABLE, { exact: true })
                 .first()
@@ -235,9 +236,7 @@ describe.skipIf(!asked)(
             ],
           ] as const) {
             await go(page, path);
-            await page
-              .getByText(words, { exact: true })
-              .waitFor({ timeout: 8_000 });
+            await page.getByText(words, { exact: true }).waitFor();
             await style(page);
             const color = await page.evaluate((said) => {
               const holder = [...document.querySelectorAll("body *")].find(

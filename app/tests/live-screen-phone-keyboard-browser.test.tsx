@@ -12,6 +12,7 @@ import type {
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -515,7 +516,9 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
           ),
         ).toBe(true);
         // Once, as text: never the fill the keyboard's field holds for Backspace.
-        expect(await bot.remote.inputValue("#user")).toBe("atai@copilotkit.ai");
+        await expectSettled(() => bot.remote.inputValue("#user")).toBe(
+          "atai@copilotkit.ai",
+        );
 
         // Enter sends the form; the focus leaves the field, and the keyboard goes with it.
         await page.keyboard.press("Enter");

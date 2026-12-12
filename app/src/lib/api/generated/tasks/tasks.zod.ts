@@ -1323,6 +1323,10 @@ export const ListTaskListEntriesQueryParams = zod.object({
     ),
 });
 
+export const listTaskListEntriesResponseEntriesItemPausedRunOneIdRegExp =
+  new RegExp("^[0-9a-f]{32}$");
+export const listTaskListEntriesResponseEntriesItemPausedRunOneStepsMin = 0;
+
 export const listTaskListEntriesResponseCountsNeedsYouMin = 0;
 
 export const listTaskListEntriesResponseCountsBeingHandledMin = 0;
@@ -1344,12 +1348,12 @@ export const ListTaskListEntriesResponse = zod.object({
           kind: zod
             .string()
             .describe(
-              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
+              "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
             ),
           sourceId: zod
             .string()
             .describe(
-              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
+              "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
             ),
           state: zod
             .string()
@@ -1405,7 +1409,7 @@ export const ListTaskListEntriesResponse = zod.object({
             .string()
             .nullable()
             .describe(
-              "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
+              "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
             ),
           conversationId: zod
             .string()
@@ -1474,6 +1478,77 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "When it was done, for an entry in Done; null otherwise.",
             ),
+          pausedRun: zod
+            .union([
+              zod
+                .object({
+                  id: zod
+                    .string()
+                    .regex(
+                      listTaskListEntriesResponseEntriesItemPausedRunOneIdRegExp,
+                    )
+                    .describe("The paused run's id, for answerPausedRun."),
+                  reason: zod
+                    .string()
+                    .describe(
+                      "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+                    ),
+                  verdict: zod
+                    .string()
+                    .describe(
+                      "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+                    ),
+                  steps: zod
+                    .int()
+                    .min(
+                      listTaskListEntriesResponseEntriesItemPausedRunOneStepsMin,
+                    )
+                    .describe(
+                      "The steps it took since it was started or last kept going.",
+                    ),
+                  host: zod
+                    .object({
+                      kind: zod
+                        .string()
+                        .describe(
+                          "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                        ),
+                      title: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                        ),
+                    })
+                    .describe("What the paused run was doing it for."),
+                  summary: zod
+                    .string()
+                    .optional()
+                    .describe(
+                      "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+                    ),
+                  found: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+                    ),
+                  repeated: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+                    ),
+                })
+                .describe(
+                  "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -1538,6 +1613,11 @@ export const KeepTaskOpenHeader = zod.object({
     ),
 });
 
+export const keepTaskOpenResponsePausedRunOneIdRegExp = new RegExp(
+  "^[0-9a-f]{32}$",
+);
+export const keepTaskOpenResponsePausedRunOneStepsMin = 0;
+
 export const KeepTaskOpenResponse = zod
   .object({
     id: zod
@@ -1548,12 +1628,12 @@ export const KeepTaskOpenResponse = zod
     kind: zod
       .string()
       .describe(
-        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
+        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
       ),
     sourceId: zod
       .string()
       .describe(
-        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
+        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
       ),
     state: zod
       .string()
@@ -1607,7 +1687,7 @@ export const KeepTaskOpenResponse = zod
       .string()
       .nullable()
       .describe(
-        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
+        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
       ),
     conversationId: zod
       .string()
@@ -1668,8 +1748,139 @@ export const KeepTaskOpenResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe("When it was done, for an entry in Done; null otherwise."),
+    pausedRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .regex(keepTaskOpenResponsePausedRunOneIdRegExp)
+              .describe("The paused run's id, for answerPausedRun."),
+            reason: zod
+              .string()
+              .describe(
+                "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+              ),
+            verdict: zod
+              .string()
+              .describe(
+                "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+              ),
+            steps: zod
+              .int()
+              .min(keepTaskOpenResponsePausedRunOneStepsMin)
+              .describe(
+                "The steps it took since it was started or last kept going.",
+              ),
+            host: zod
+              .object({
+                kind: zod
+                  .string()
+                  .describe(
+                    "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                  ),
+                title: zod
+                  .string()
+                  .nullable()
+                  .describe(
+                    "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                  ),
+              })
+              .describe("What the paused run was doing it for."),
+            summary: zod
+              .string()
+              .optional()
+              .describe(
+                "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+              ),
+            found: zod
+              .string()
+              .nullish()
+              .describe(
+                "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+              ),
+            repeated: zod
+              .string()
+              .nullish()
+              .describe(
+                "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+              ),
+          })
+          .describe(
+            "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+      ),
   })
   .describe("One entry on a person's Tasks list.");
+
+/**
+ * The person's answer to a run nobody was watching that paused at its step or spending limit to ask whether to go on: a scheduled check, a Chief of Staff's look, a routine, a goal or a task. Keep going gives it a fresh allowance and it carries on from where it stopped, to its own end. Stop here gives it one last step with no tools, to write its answer from what it has, and it ends as stopped short. Either way the run carries on on the server, whether or not any app stays open, and the entry leaves the Tasks list. It is the same answer as the one given on the run's card in its conversation, or from Slack or Teams: whichever comes first is the answer, and the rest are told it was answered. A paused run that is another person's is not found.
+ * @summary Answer a run paused at its limit
+ */
+
+export const answerPausedRunPathPausedRunIdRegExp = new RegExp(
+  "^[0-9a-f]{32}$",
+);
+
+export const AnswerPausedRunParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  pausedRunId: zod
+    .string()
+    .regex(answerPausedRunPathPausedRunIdRegExp)
+    .describe(
+      "The paused run's id: the `pausedRun.id` of its entry on the Tasks list, an Activity item's `pausedRunId`, or a check-in's `lastRun.pausedRunId`.",
+    ),
+});
+
+export const answerPausedRunHeaderIdempotencyKeyMax = 128;
+
+export const AnswerPausedRunHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(answerPausedRunHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const AnswerPausedRunBody = zod.object({
+  choice: zod
+    .enum(["keep_going", "stop"])
+    .describe(
+      "The person's answer. keep_going: it carries on from where it stopped, with a fresh allowance. stop: one last step with no tools, its answer written from what it has, and it ends as stopped short.",
+    ),
+});
+
+export const AnswerPausedRunResponse = zod
+  .object({
+    id: zod.string().describe("The paused run's id."),
+    choice: zod
+      .string()
+      .describe(
+        "The answer given, as PausedRunChoice says it. A client that doesn't know one reads it as answered.",
+      ),
+    answeredAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When the answer was taken."),
+    conversationId: zod
+      .string()
+      .nullable()
+      .describe(
+        "The conversation the run carries on in, where its answer will be, or null for a run with no conversation (a scheduled check, a Chief of Staff's look): what it finds reaches the Tasks list.",
+      ),
+  })
+  .describe("The answer, as taken.");
 
 /**
  * Whether the person's Chief of Staff briefs them each workday, at what local time, when it next will and when it last did. On by default, at 8:00 in the person's time zone, Monday to Friday. The brief starts within half an hour after that time, at the same minute every day: a minute of the person's own, so briefs set for the same time don't all start at once. nextAt is that minute. The brief is the workday's first look: the Chief of Staff rebuilds the Tasks list and posts one summary in its conversation, with a push. It never emails.
@@ -1729,7 +1940,7 @@ export const GetMorningBriefSettingsResponse = zod
       .min(1)
       .max(getMorningBriefSettingsResponseTimeZoneMax)
       .describe(
-        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs yet. While it doesn't, no brief comes and nextAt is null: the person is never briefed at UTC's time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here.",
+        "The IANA time zone the time is read in: the person's own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person's newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization's most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person's zone: the first real zone replaces it at once, and a day already briefed isn't briefed again.",
       ),
     weekdays: zod
       .array(
@@ -1742,7 +1953,7 @@ export const GetMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn't know their time zone yet too, in the zone timeZone names.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
@@ -1861,7 +2072,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .min(1)
       .max(updateMorningBriefSettingsResponseTimeZoneMax)
       .describe(
-        "The IANA time zone the time is read in: the person's own, or UTC when OpenBot doesn't know theirs yet. While it doesn't, no brief comes and nextAt is null: the person is never briefed at UTC's time. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here.",
+        "The IANA time zone the time is read in: the person's own. OpenBot learns it from the first zone an OpenBot app names on any request (the OpenBot-Time-Zone header) or a chat run carries, or from the person's Slack or Teams profile; or the person sets it here. Until it knows theirs, the brief still comes, read in a best guess: the zone of the person's newest routine, else the zone their own activity over the last 14 days puts the start of their working day in, else their organization's most common zone, else UTC. This field is then that guess. A guess from activity, the organization or UTC is never saved as the person's zone: the first real zone replaces it at once, and a day already briefed isn't briefed again.",
       ),
     weekdays: zod
       .array(
@@ -1874,7 +2085,7 @@ export const UpdateMorningBriefSettingsResponse = zod
       .datetime({ offset: true })
       .nullable()
       .describe(
-        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, before they have a Chief of Staff, or while OpenBot doesn't know their time zone yet.",
+        "When the next brief starts: the person's own minute within half an hour after time, the same minute every day. Null while it is off, while Proactivity is off for the person, or before they have a Chief of Staff. Set while OpenBot doesn't know their time zone yet too, in the zone timeZone names.",
       ),
     lastAt: zod.iso
       .datetime({ offset: true })
@@ -1931,6 +2142,14 @@ export const getMorningBriefResponseCountsBeingHandledMin = 0;
 export const getMorningBriefResponseCountsDoneMin = 0;
 
 export const getMorningBriefResponseCountsNowMin = 0;
+
+export const getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneIdRegExp =
+  new RegExp("^[0-9a-f]{32}$");
+export const getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneStepsMin = 0;
+
+export const getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneIdRegExp =
+  new RegExp("^[0-9a-f]{32}$");
+export const getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneStepsMin = 0;
 
 export const GetMorningBriefResponse = zod
   .object({
@@ -2015,12 +2234,12 @@ export const GetMorningBriefResponse = zod
                     kind: zod
                       .string()
                       .describe(
-                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
                       ),
                     sourceId: zod
                       .string()
                       .describe(
-                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
                       ),
                     state: zod
                       .string()
@@ -2080,7 +2299,7 @@ export const GetMorningBriefResponse = zod
                       .string()
                       .nullable()
                       .describe(
-                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
                       ),
                     conversationId: zod
                       .string()
@@ -2150,6 +2369,81 @@ export const GetMorningBriefResponse = zod
                       .nullable()
                       .describe(
                         "When it was done, for an entry in Done; null otherwise.",
+                      ),
+                    pausedRun: zod
+                      .union([
+                        zod
+                          .object({
+                            id: zod
+                              .string()
+                              .regex(
+                                getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneIdRegExp,
+                              )
+                              .describe(
+                                "The paused run's id, for answerPausedRun.",
+                              ),
+                            reason: zod
+                              .string()
+                              .describe(
+                                "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+                              ),
+                            verdict: zod
+                              .string()
+                              .describe(
+                                "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+                              ),
+                            steps: zod
+                              .int()
+                              .min(
+                                getMorningBriefResponseNeedsYouItemCurrentOnePausedRunOneStepsMin,
+                              )
+                              .describe(
+                                "The steps it took since it was started or last kept going.",
+                              ),
+                            host: zod
+                              .object({
+                                kind: zod
+                                  .string()
+                                  .describe(
+                                    "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                                  ),
+                                title: zod
+                                  .string()
+                                  .nullable()
+                                  .describe(
+                                    "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                                  ),
+                              })
+                              .describe(
+                                "What the paused run was doing it for.",
+                              ),
+                            summary: zod
+                              .string()
+                              .optional()
+                              .describe(
+                                "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+                              ),
+                            found: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+                              ),
+                            repeated: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+                              ),
+                          })
+                          .describe(
+                            "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
                       ),
                   })
                   .describe("One entry on a person's Tasks list."),
@@ -2216,12 +2510,12 @@ export const GetMorningBriefResponse = zod
                     kind: zod
                       .string()
                       .describe(
-                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A client that doesn't know a kind reads it as other and opens its conversation.",
+                        "What the entry is: an item a Bot raised (a check-in item), an action waiting for the person's approval, a question a Bot asked, a task, a hand-off between Bots that stalled, or a card a run outside any task is stopped on in a conversation (an approval card, a choice, a form, or a run paused at its limit asking whether to keep going). A card is answered in its conversation; its `ask` is approval for an approval card and question for the rest. A card asked in a task's own conversation is never an entry of its own: the task is listed, needing the person's input. A run paused at its limit is the exception: it is a card with `pausedRun` set, its `ask` is decision, it is answered with answerPausedRun wherever it ran (a scheduled check or a Chief of Staff's look has no conversation, and its `conversationId` is null), and a paused task is listed once, as this card, with the task's `taskId`. A client that doesn't know a kind reads it as other and opens its conversation.",
                       ),
                     sourceId: zod
                       .string()
                       .describe(
-                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`.",
+                        "The id of what it is, for the operations that act on it: a check-in item's id (startCheckInItem, dismissCheckInItem), an approval's (decideApproval), a question's (respondToQuestion), a task's (resolveTask, keepTaskOpen, retryTask). For a card, the card's own id in its conversation, opaque: no operation here acts on it, and it is answered in `conversationId`, or, for a run paused at its limit, with answerPausedRun and `pausedRun.id`.",
                       ),
                     state: zod
                       .string()
@@ -2281,7 +2575,7 @@ export const GetMorningBriefResponse = zod
                       .string()
                       .nullable()
                       .describe(
-                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and always null on a card.",
+                        "The task it belongs to: the task itself, or the task whose run asked an approval or question. Null when it belongs to none, and null on a card, except a card a task's run paused at its limit on, which stands for the task.",
                       ),
                     conversationId: zod
                       .string()
@@ -2351,6 +2645,81 @@ export const GetMorningBriefResponse = zod
                       .nullable()
                       .describe(
                         "When it was done, for an entry in Done; null otherwise.",
+                      ),
+                    pausedRun: zod
+                      .union([
+                        zod
+                          .object({
+                            id: zod
+                              .string()
+                              .regex(
+                                getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneIdRegExp,
+                              )
+                              .describe(
+                                "The paused run's id, for answerPausedRun.",
+                              ),
+                            reason: zod
+                              .string()
+                              .describe(
+                                "Which limit the run reached: its step limit, or its spending (input token) limit. A client that doesn't know a reason reads it as a limit.",
+                              ),
+                            verdict: zod
+                              .string()
+                              .describe(
+                                "How the run was going, as OpenBot's check of its steps found it: still getting somewhere, done enough to use (`found` holds what it found), or going round in circles (`repeated` says what it kept doing). The entry's title is the heading for it. A client that doesn't know one reads it as progressing.",
+                              ),
+                            steps: zod
+                              .int()
+                              .min(
+                                getMorningBriefResponseBeingHandledItemCurrentOnePausedRunOneStepsMin,
+                              )
+                              .describe(
+                                "The steps it took since it was started or last kept going.",
+                              ),
+                            host: zod
+                              .object({
+                                kind: zod
+                                  .string()
+                                  .describe(
+                                    "What the run was: a scheduled or event-woken check (a Chief of Staff's look among them), a routine, a goal, a task, or a turn of a conversation nobody was watching.",
+                                  ),
+                                title: zod
+                                  .string()
+                                  .nullable()
+                                  .describe(
+                                    "The check's focus, the routine's or the goal's title, or the task's; null when it has none.",
+                                  ),
+                              })
+                              .describe(
+                                "What the paused run was doing it for.",
+                              ),
+                            summary: zod
+                              .string()
+                              .optional()
+                              .describe(
+                                "How far it got, in one line for the person, as its card in a conversation says it. Absent from a server that predates it: read the entry's `detail`.",
+                              ),
+                            found: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What it found, in markdown, when the verdict is found; null otherwise. Absent from a server that predates it.",
+                              ),
+                            repeated: zod
+                              .string()
+                              .nullish()
+                              .describe(
+                                "What it kept doing, when the verdict is looping; null otherwise. Absent from a server that predates it.",
+                              ),
+                          })
+                          .describe(
+                            "A run nobody was watching that paused at its limit and waits on the person to say whether it goes on (answerPausedRun).",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
                       ),
                   })
                   .describe("One entry on a person's Tasks list."),

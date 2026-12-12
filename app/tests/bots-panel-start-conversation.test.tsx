@@ -16,6 +16,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -330,7 +331,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           agent: "",
         });
         const under = chief.locator('[data-slot="bot-row"] ~ div a');
-        expect({ engine, rows: await under.allTextContents() }).toEqual({
+        await expectSettled(async () => ({
+          engine,
+          rows: await under.allTextContents(),
+        })).toEqual({
           engine,
           rows: [
             "New conversation",
@@ -354,11 +358,11 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
 
         await fresh.click();
         await page.locator('[data-page="/"]').waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ...(await where(page)),
           selected: await fresh.getAttribute("data-status"),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/",
           agent: "chief-of-staff",
@@ -396,13 +400,13 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await chief
           .getByText("Weekly priorities")
           .waitFor({ state: "detached" });
-        expect({
+        await expectSettled(async () => ({
           engine,
           ...(await where(page)),
           open: await botLink(page, "Chief of Staff").getAttribute(
             "aria-expanded",
           ),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/channel/c-1",
           agent: "",
@@ -511,7 +515,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       const page = await open(browser);
       try {
         const gears = panel(page).getByRole("link", { name: / settings$/ });
-        expect({ engine, closed: await gears.count() }).toEqual({
+        await expectSettled(async () => ({
+          engine,
+          closed: await gears.count(),
+        })).toEqual({
           engine,
           closed: 0,
         });
@@ -528,7 +535,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           gear.boundingBox(),
           caret.boundingBox(),
         ]);
-        expect({
+        await expectSettled(async () => ({
           engine,
           gears: await gears.count(),
           between:
@@ -538,7 +545,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           sameSize:
             gearBox?.width === caretBox?.width &&
             gearBox?.height === caretBox?.height,
-        }).toEqual({
+        })).toEqual({
           engine,
           gears: 1,
           between: true,
@@ -625,12 +632,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await botItem(page, "General Assistant")
           .getByText("No conversations with this Bot yet.", { exact: true })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           open: await botLink(page, "General Assistant").getAttribute(
             "aria-expanded",
           ),
-        }).toEqual({ engine, open: "true" });
+        })).toEqual({ engine, open: "true" });
       } finally {
         await page.close();
       }
@@ -646,12 +653,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await botItem(page, "Chief of Staff")
           .getByText("Weekly priorities")
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           pluses: await panel(page)
             .locator('[data-slot="bot-row"] a[href^="/channel/new"]')
             .count(),
-        }).toEqual({ engine, pluses: 0 });
+        })).toEqual({ engine, pluses: 0 });
       } finally {
         await page.close();
       }
@@ -701,7 +708,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           .waitFor({ state: "detached" });
         // The gear fades out with the Bot it was on.
         await still(page);
-        expect({
+        await expectSettled(async () => ({
           engine,
           page: (await where(page)).page,
           linksInSentence: await general.locator("p a").count(),
@@ -710,7 +717,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             .evaluateAll((links) =>
               links.map((link) => link.getAttribute("aria-label")),
             ),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/bots",
           linksInSentence: 0,

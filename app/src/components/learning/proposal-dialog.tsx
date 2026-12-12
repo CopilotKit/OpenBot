@@ -43,7 +43,11 @@ function EvidenceList({ evidence }: { evidence: LearningEvidence[] | null }) {
                 {entry.available ? "" : " (no longer available)"}
               </p>
               {entry.messages.map((message) => (
-                <p className="text-pretty" key={message.id}>
+                // Shown as written, line breaks included, as the person's message is in the transcript.
+                <p
+                  className="whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]"
+                  key={message.id}
+                >
                   <span className="text-muted-foreground">
                     {message.role === "user"
                       ? "Person: "

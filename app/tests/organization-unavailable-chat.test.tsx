@@ -225,6 +225,7 @@ async function drawn(page: Page, words: string) {
   await style(page);
   // The innermost element that says them, waited for: a menu can still be opening.
   const holder = page.getByText(words, { exact: true }).first();
+  // clock: a look for something that may not come, so it stops looking after this long.
   if (
     !(await holder.waitFor({ timeout: 5_000 }).then(
       () => true,
@@ -325,7 +326,7 @@ async function send(page: Page, where: "conversation" | "bot", words: string) {
 async function openBotChoices(page: Page, words: string) {
   await page.getByRole("button", { name: "Add filter" }).click();
   const bot = page.getByRole("menuitem", { name: "Bot", exact: true });
-  await bot.waitFor({ timeout: 8_000 });
+  await bot.waitFor();
   await style(page);
   await bot.click();
   const said = page
@@ -443,7 +444,7 @@ describe.concurrent.skipIf(!asked)(
                 look,
               );
               seen.auditFilters = {
-                says: (await said.innerText({ timeout: 5_000 })).trim(),
+                says: (await said.innerText()).trim(),
                 drawn: await drawn(page, MOVING),
                 open: await botChoicesOpen(page),
               };
@@ -694,6 +695,7 @@ describe.concurrent.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await stopped
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -733,6 +735,7 @@ describe.concurrent.skipIf(!asked)(
               await band.waitFor({ timeout: 15_000 });
               const says = (await band.innerText()).trim();
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await band
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -772,6 +775,7 @@ describe.concurrent.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await said
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(

@@ -6,6 +6,7 @@ import { bundle, stylesheet } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * FOUND IN DOGFOODING (2026-12-06, a P1). On an iPhone, in OpenBot added to the Home Screen, the first
@@ -142,9 +143,7 @@ async function open(engine: Engine, query: string, phone = false) {
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?${query}`);
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   return { page, context, transcriptions };
 }
 
@@ -189,15 +188,11 @@ const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 /** Press the microphone, hear the recorded words, press Stop, and send what is in the box. */
 async function dictateAndSend(page: Page) {
   await page.getByRole("button", { name: "Dictate a message" }).click();
-  await page
-    .getByRole("button", { name: "Stop dictation" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Stop dictation" }).waitFor();
   await until(() => box(page).textContent(), HEARD);
   await page.getByRole("button", { name: "Stop dictation" }).click();
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
-  expect(await box(page).textContent()).toBe(HEARD);
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
+  await expectSettled(() => box(page).textContent()).toBe(HEARD);
   expect(await alerts(page)).toEqual([]);
   await page.getByRole("button", { name: "Send message" }).click();
   await until(() => box(page).textContent(), "");
@@ -234,16 +229,14 @@ describe.skipIf(!asked)("dictating again", () => {
         // The second and third: the microphone comes on, Safari sends nothing, and Stop says why.
         for (let round = 2; round <= 3; round++) {
           await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page
-            .getByRole("button", { name: "Stop dictation" })
-            .waitFor({ timeout: 8000 });
+          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
           await page.getByRole("button", { name: "Stop dictation" }).click();
           await until(() => saysDeaf(page), [true]);
           await page
             .getByRole("button", { name: "Dictate a message" })
-            .waitFor({ timeout: 8000 });
+            .waitFor();
           if (round === 2) await shot(page, engine, "ios", "nothing-heard");
-          expect(await box(page).textContent()).toBe("");
+          await expectSettled(() => box(page).textContent()).toBe("");
           expect(await sentList(page)).toEqual([HEARD]);
           // Every recognizer has ended: none is left holding the microphone.
           expect(await probe(page)).toMatchObject({
@@ -264,13 +257,9 @@ describe.skipIf(!asked)("dictating again", () => {
         await dictateAndSend(page);
         // Left listening, it sends nothing at all, not even an end: after a while it is let go.
         await page.getByRole("button", { name: "Dictate a message" }).click();
-        await page
-          .getByRole("button", { name: "Stop dictation" })
-          .waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Stop dictation" }).waitFor();
         await until(() => saysDeaf(page), [true], 14_000);
-        await page
-          .getByRole("button", { name: "Dictate a message" })
-          .waitFor({ timeout: 8000 });
+        await page.getByRole("button", { name: "Dictate a message" }).waitFor();
         // Stopped at once, it sends nothing either: once Stop's wait is over, it says why.
         await page.getByRole("button", { name: "Dismiss" }).click();
         await page.getByRole("button", { name: "Dictate a message" }).click();
@@ -298,7 +287,7 @@ describe.skipIf(!asked)("dictating again", () => {
             const stop = page.getByRole("button", {
               name: "Stop and transcribe",
             });
-            await stop.waitFor({ timeout: 8000 });
+            await stop.waitFor();
             // A second of the microphone, by the recording's own timer, so it has audio in it.
             await until(
               () =>

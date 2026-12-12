@@ -217,7 +217,9 @@
       "extends": "anthropic-api",
       "label": "Claude on Amazon Bedrock",
       "provider": "bedrock",
-      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "hosts": [
+        "^(?:[a-z0-9-]+\\.)?bedrock-runtime(-fips)?\\.[a-z]{2}(?:-[a-z]+)+-\\d+\\.(?:vpce\\.)?amazonaws\\.com(?:\\.cn)?$"
+      ],
       "family": "claude",
       "wire": "bedrock.invoke_anthropic",
       "cache": {
@@ -291,7 +293,9 @@
     "bedrock-other": {
       "label": "Other models on Amazon Bedrock",
       "provider": "bedrock",
-      "hosts": ["^bedrock-runtime(-fips)?\\.[a-z0-9-]+\\.amazonaws\\.com$"],
+      "hosts": [
+        "^(?:[a-z0-9-]+\\.)?bedrock-runtime(-fips)?\\.[a-z]{2}(?:-[a-z]+)+-\\d+\\.(?:vpce\\.)?amazonaws\\.com(?:\\.cn)?$"
+      ],
       "wire": "bedrock.converse",
       "cache": {
         "mode": "explicit_marks",
@@ -467,7 +471,7 @@
     "xai-api": {
       "label": "xAI (Grok)",
       "provider": "xai",
-      "hosts": ["^api\\.x\\.ai$", "^us\\.api\\.x\\.ai$"],
+      "hosts": ["^(?:[a-z0-9-]+\\.)?api\\.x\\.ai$"],
       "sign_in": "xai",
       "wire": "openai.responses",
       "cache": {

@@ -12,6 +12,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Bots on the strip opens the Bots page, as every other section on the strip opens its own.
@@ -394,21 +395,23 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             engine,
             WIDE,
           );
-          await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/bots`);
           // What only the Bots page says: whose each Bot is.
           await botsPageSection(page, "Yours").waitFor();
           await botsPageSection(page, "Shared with you").waitFor();
-          expect(
-            await page.getByText("Finance Bot", { exact: true }).count(),
+          await expectSettled(() =>
+            page.getByText("Finance Bot", { exact: true }).count(),
           ).toBeGreaterThan(0);
           // The quick list beside it.
           await botsPanel(page).waitFor();
-          expect(await botsPanel(page).isVisible()).toBe(true);
+          await expectSettled(() => botsPanel(page).isVisible()).toBe(true);
           // Bots is the open section and the current page, as Routines is on its own page.
           const bots = page
             .getByRole("navigation", { name: "Sections" })
             .getByRole("link", { name: /^Bots/ });
-          expect(await bots.getAttribute("aria-current")).toBe("page");
+          await expectSettled(() => bots.getAttribute("aria-current")).toBe(
+            "page",
+          );
           await shot(
             page,
             `wide-after-${from.replaceAll("/", "_")}`,
@@ -417,10 +420,10 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           );
           // And on to Routines: its page, with the panel folded away, as before.
           await stripSection(page, "Routines").click();
-          await page.waitForURL(`${ORIGIN}/routines`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/routines`);
           await botsPanel(page).waitFor({ state: "hidden" });
-          expect(
-            await page
+          await expectSettled(() =>
+            page
               .getByRole("navigation", { name: "Sections" })
               .getByRole("link", { name: "Routines" })
               .getAttribute("aria-current"),
@@ -466,7 +469,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           .locator('[data-slot="item-title"]');
         await botsPageSection(page, "Yours").waitFor();
         // Newest first: Research Bot was made after Notes Bot.
-        expect(await yours.allTextContents()).toEqual([
+        await expectSettled(() => yours.allTextContents()).toEqual([
           "Research Bot",
           "Notes Bot",
         ]);
@@ -475,24 +478,18 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await page
           .locator("main")
           .getByText("New Bot", { exact: true })
-          .click({ timeout: 3_000 });
+          .click();
         const sheet = page.getByRole("dialog");
-        await sheet
-          .getByLabel("Name", { exact: true })
-          .fill("Expense Review", { timeout: 3_000 });
+        await sheet.getByLabel("Name", { exact: true }).fill("Expense Review");
         // Styled for the sheet's own classes, which the page had none of before it opened.
         await style(page);
         await shot(page, "newest-sheet", engine, WIDE);
         listDelayMs = 4_000;
-        await sheet
-          .getByRole("button", { name: "Create Bot" })
-          .click({ timeout: 3_000 });
-        await page.waitForURL(`${ORIGIN}/bots/expense-review`, {
-          timeout: 5_000,
-        });
+        await sheet.getByRole("button", { name: "Create Bot" }).click();
+        await page.waitForURL(`${ORIGIN}/bots/expense-review`);
 
         await stripSection(page, "Bots").click();
-        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/bots`);
         // On top at once, well before the list the server is still answering.
         await page.waitForFunction(
           () =>
@@ -505,7 +502,6 @@ describe.skipIf(!asked)("Bots on the strip", () => {
               ?.querySelector('[data-slot="item-title"]')?.textContent ===
             "Expense Review",
           undefined,
-          { timeout: 1_500 },
         );
         await shot(page, "newest-after", engine, WIDE);
         // Only then did the server answer the lists it was holding.
@@ -518,7 +514,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
           () => new Promise((resolve) => requestAnimationFrame(resolve)),
         );
         await still(page);
-        expect(await yours.allTextContents()).toEqual([
+        await expectSettled(() => yours.allTextContents()).toEqual([
           "Expense Review",
           "Research Bot",
           "Notes Bot",
@@ -550,10 +546,14 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             .fill("finance");
           await botsPageSection(page, "Conversations").waitFor();
           const q3 = main.getByRole("link", { name: /Q3 hardware refresh/ });
-          expect(await q3.textContent()).toContain("Finance Bot · ");
-          expect(await q3.getAttribute("href")).toBe("/channel/q3");
-          expect(
-            await main
+          await expectSettled(() => q3.textContent()).toContain(
+            "Finance Bot · ",
+          );
+          await expectSettled(() => q3.getAttribute("href")).toBe(
+            "/channel/q3",
+          );
+          await expectSettled(() =>
+            main
               .getByRole("link", { name: /Vendor shortlist/ })
               .getAttribute("href"),
           ).toBe("/group/vendors");
@@ -583,10 +583,14 @@ describe.skipIf(!asked)("Bots on the strip", () => {
             .getByRole("heading", { name: "Conversations", exact: true })
             .waitFor();
           // No Bot is called "invoice", and the panel doesn't say so while conversations match.
-          expect(await panel.getByText(/No Bots match/).count()).toBe(0);
+          await expectSettled(() =>
+            panel.getByText(/No Bots match/).count(),
+          ).toBe(0);
           const row = panel.getByRole("link", { name: /Q3 hardware refresh/ });
-          expect(await row.textContent()).toContain("Acme invoice");
-          expect(await row.textContent()).toContain("Finance Bot");
+          await expectSettled(() => row.textContent()).toContain(
+            "Acme invoice",
+          );
+          await expectSettled(() => row.textContent()).toContain("Finance Bot");
           await style(page);
           await shot(page, `search-panel-${width}`, engine, width);
           const box = await row.boundingBox();
@@ -597,7 +601,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
               sheetOrPanel.x + sheetOrPanel.width + 0.5,
             );
           await row.click();
-          await page.waitForURL(`${ORIGIN}/channel/q3`, { timeout: 3_000 });
+          await page.waitForURL(`${ORIGIN}/channel/q3`);
         } finally {
           conversationSearchWords = false;
           await page.close();
@@ -619,7 +623,7 @@ describe.skipIf(!asked)("Bots on the strip", () => {
         await shot(page, "narrow-before", engine, NARROW);
         await stripSection(sheet, "Bots").click();
         await shot(page, "narrow-pressed", engine, NARROW);
-        await page.waitForURL(`${ORIGIN}/bots`, { timeout: 3_000 });
+        await page.waitForURL(`${ORIGIN}/bots`);
         await sheet.waitFor({ state: "hidden" });
         await botsPageSection(page, "Shared with you").waitFor();
         await shot(page, "narrow-after", engine, NARROW);

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's Proactivity tab, and the screens it opens, hold their layout from a phone to a desktop
@@ -190,7 +191,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?view=${view}`);
   try {
-    await page.getByText(VIEWS[view]).first().waitFor({ timeout: 10_000 });
+    await page.getByText(VIEWS[view]).first().waitFor();
   } catch (error) {
     // Say what the page drew instead, so a failure here is read without opening a browser.
     const drawn = await page.evaluate(() => document.body.innerText);
@@ -362,11 +363,11 @@ describe.skipIf(!asked)("a Bot's Proactivity tab", () => {
               const results = page.getByRole("region", {
                 name: "Test results",
               });
-              expect(
-                await results.locator("[data-would-wake=true]").count(),
+              await expectSettled(() =>
+                results.locator("[data-would-wake=true]").count(),
               ).toBe(2);
-              expect(
-                await results.locator("[data-would-wake=false]").count(),
+              await expectSettled(() =>
+                results.locator("[data-would-wake=false]").count(),
               ).toBe(1);
             }
             // Every list's card starts where its section's title does, and each row's words 16px

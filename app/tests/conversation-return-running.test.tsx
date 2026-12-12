@@ -596,7 +596,7 @@ describe.skipIf(!asked)(
 
             // The command finishes on the computer: its result and the reply come in, each once.
             finishWork();
-            await page.getByText(WORK_REPLY).waitFor({ timeout: 10_000 });
+            await page.getByText(WORK_REPLY).waitFor();
             const until = Date.now() + REPLAY_MS + 5_000;
             while (workJoins.length < 2 && Date.now() < until) await sleep(100);
             await sleep(1_000);

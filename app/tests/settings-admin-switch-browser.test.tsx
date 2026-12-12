@@ -8,6 +8,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Settings and Admin show a Personal / Admin switch, to an admin, and to nobody else.
@@ -292,10 +293,14 @@ describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
         // Wait for the person's role to land: the sidebar's Teams entry shows once it has.
         await sidebar(page).getByRole("link", { name: "Teams" }).waitFor();
 
-        expect(await page.getByRole("tablist").count()).toBe(0);
-        expect(await page.getByRole("tab").count()).toBe(0);
-        expect(await sidebar(page).locator('a[href="/admin"]').count()).toBe(0);
-        expect(await page.getByText("Admin", { exact: true }).count()).toBe(0);
+        await expectSettled(() => page.getByRole("tablist").count()).toBe(0);
+        await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+        await expectSettled(() =>
+          sidebar(page).locator('a[href="/admin"]').count(),
+        ).toBe(0);
+        await expectSettled(() =>
+          page.getByText("Admin", { exact: true }).count(),
+        ).toBe(0);
         const order = await sidebar(page).locator("a[href]").allTextContents();
         expect(order.slice(0, 2).map((text) => text.trim())).toEqual([
           "Back to app",

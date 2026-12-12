@@ -7,6 +7,7 @@ import { botAppPath } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * One Connect on the chat card, in a real browser, for an app nobody has turned on.
@@ -340,8 +341,8 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           // OpenBot's step before a directory app's sign-in, which then goes on to the sign-in.
           expect(seen).toHaveLength(4);
           expect(seen[3].startsWith(`tab to ${ORIGIN}/connecting#`)).toBe(true);
-          expect(
-            await page.getByText("Finish in the tab that opened.").isVisible(),
+          await expectSettled(() =>
+            page.getByText("Finish in the tab that opened.").isVisible(),
           ).toBe(true);
         } finally {
           await page.close();
@@ -356,7 +357,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           const button = drawn.getByRole("button", {
             name: "Connect Fireflies and give it to Personal Assistant",
           });
-          expect(await button.textContent()).toBe(
+          await expectSettled(() => button.textContent()).toBe(
             "Connect and give it to Personal Assistant",
           );
           await button.click();
@@ -387,7 +388,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           const button = drawn.getByRole("button", {
             name: "Reconnect Fireflies",
           });
-          expect(await button.textContent()).toBe("Reconnect");
+          await expectSettled(() => button.textContent()).toBe("Reconnect");
           await button.click();
           // The app's page is still being read: the conversation stays, and the card says so.
           await drawn
@@ -413,7 +414,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
             .waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "reconnect-done", name);
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
         } finally {
           await page.close();
         }
@@ -451,7 +452,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           await style(page);
           await shoot(page, "page-not-on", name);
           // Nobody is asked to turn it on here: the page has no switch for an app that isn't added.
-          expect(await page.getByRole("switch").count()).toBe(0);
+          await expectSettled(() => page.getByRole("switch").count()).toBe(0);
         } finally {
           await page.close();
         }

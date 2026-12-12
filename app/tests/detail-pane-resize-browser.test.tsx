@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The panel beside a conversation (the Computer, an artifact, the canvas) is resized by dragging the line between
@@ -213,9 +214,15 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
           const line = page.getByRole("separator", {
             name: "Resize the panel",
           });
-          expect(await line.getAttribute("aria-orientation")).toBe("vertical");
-          expect(await line.getAttribute("aria-valuenow")).not.toBeNull();
-          expect(await line.getAttribute("aria-controls")).not.toBeNull();
+          await expectSettled(() => line.getAttribute("aria-orientation")).toBe(
+            "vertical",
+          );
+          await expectSettled(() =>
+            line.getAttribute("aria-valuenow"),
+          ).not.toBeNull();
+          await expectSettled(() =>
+            line.getAttribute("aria-controls"),
+          ).not.toBeNull();
 
           // Dragged 240px to the left, over the panel's own content (an artifact's frame, for an artifact). Halfway,
           // with the button still down, both sides have already moved: they reflow as it is dragged, not after.
@@ -295,10 +302,8 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
         try {
           await load(page, "computer", "&closed");
           expect(await widths(page)).toEqual({ main: window.width, pane: 0 });
-          expect(
-            await page
-              .getByRole("separator", { name: "Resize the panel" })
-              .count(),
+          await expectSettled(() =>
+            page.getByRole("separator", { name: "Resize the panel" }).count(),
           ).toBe(0);
         } finally {
           await page.context().close();
@@ -360,10 +365,8 @@ describe.skipIf(!asked)("The panel beside a conversation", () => {
       try {
         await load(page, "artifact");
         await page.getByRole("dialog", { name: "Quarterly report" }).waitFor();
-        expect(
-          await page
-            .getByRole("separator", { name: "Resize the panel" })
-            .count(),
+        await expectSettled(() =>
+          page.getByRole("separator", { name: "Resize the panel" }).count(),
         ).toBe(0);
         // The conversation keeps the whole window under the sheet.
         expect((await widths(page)).main).toBe(PHONE.width);
