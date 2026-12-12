@@ -57,6 +57,7 @@ describe("GitHub API polls in CI", () => {
 `),
     ).toEqual([]);
     expect(
+      // Timed on purpose: an example the poll guard reads; nothing runs it.
       yml(`
           every=3
           for ((look = 1; look <= 15; look++)); do
