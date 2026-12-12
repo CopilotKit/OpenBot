@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
@@ -252,8 +253,8 @@ describe.skipIf(!asked)(
                 spilling: [],
               });
               // Each approval is titled with what it does, by the agent's or the Bot's name.
-              expect(
-                await page
+              await expectSettled(() =>
+                page
                   .getByRole("region", { name: "Waiting for your approval" })
                   .locator(
                     "[data-slot=decision-card] figcaption > div > p:first-child",
