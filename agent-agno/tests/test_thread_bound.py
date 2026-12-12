@@ -217,13 +217,10 @@ def test_a_grok_or_haiku_5_5_run_replays_a_step_below_its_price_cliff(monkeypatc
     from src.conversation import replay_budget
 
     grok = price_cliff(route_policy("xai-api"), "grok-4.3")["above_input_tokens"]
-    haiku = price_cliff(route_policy("anthropic-api"), "claude-haiku-5-5")["above_input_tokens"]
     runs = [
         ("xai/grok-4.3", {}, grok),
         ("openai/grok-4.3", {"OPENAI_BASE_URL": "https://api.x.ai/v1"}, grok),
         ("openai/grok-4.3", {"OPENAI_BASE_URL": f"{GATEWAY}/v1"}, grok),
-        ("anthropic/claude-haiku-5-5", {}, haiku),
-        ("anthropic/claude-haiku-5-5", {"ANTHROPIC_BASE_URL": f"{GATEWAY}/anthropic"}, haiku),
     ]
     for model_id, env, cliff in runs:
         for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
@@ -232,6 +229,15 @@ def test_a_grok_or_haiku_5_5_run_replays_a_step_below_its_price_cliff(monkeypatc
             monkeypatch.setenv(name, value)
         budget = replay_budget(model_id)
         assert budget + WINDOW_RESERVE_TOKENS <= cliff, (model_id, env, budget)
+    # Claude Haiku 5.5 is on a Claude route, which keeps Claude Code's rule: half its compaction
+    # point (367,000 on its 400,000 auto window), past its cliff, as Claude Code compacts it near
+    # 400K too (code.claude.com/docs/en/model-config, read 12 Dec 2026).
+    for env in ({}, {"ANTHROPIC_BASE_URL": f"{GATEWAY}/anthropic"}):
+        for name in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert replay_budget("anthropic/claude-haiku-5-5") == 183_500
 
 
 def test_the_store_keeps_no_finished_run(monkeypatch):
