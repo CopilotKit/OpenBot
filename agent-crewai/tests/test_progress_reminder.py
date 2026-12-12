@@ -5,24 +5,21 @@ stretch, none on a short job, a line from the model starts the count again, and 
 sees it.
 
 Driven as the server drives a long job: each step is a run of its own, whose call is handed back,
-answered, and sent back with the whole thread. Real LiteLLM; only the provider's HTTP answers are
-scripted. Read where it matters: the requests the provider receives, and the AG-UI stream.
+answered, and sent back with the whole thread. Real LiteLLM; only the provider's answers are
+scripted, on aimock. Read where it matters: the requests the provider receives, and the AG-UI stream.
 """
 
 import json
-import socket
 import sys
-import threading
-import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from progress_reminder_contract import scripted_provider  # noqa: E402
 
 TOKEN = "test-token"
 LINE = "Ten records read so far; two are overdue. Carrying on."
@@ -42,102 +39,12 @@ TOOL = {
 }
 
 
-def _sse(chunks):
-    async def stream():
-        for chunk in chunks:
-            yield chunk
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-def _anthropic(body, turn):
-    blocks = []
-    if turn.get("text"):
-        blocks.append({"type": "text", "text": turn["text"]})
-    if turn.get("call"):
-        call_id, args = turn["call"]
-        blocks.append({"type": "tool_use", "id": call_id, "name": TOOL["name"], "input": args})
-    stop = "tool_use" if turn.get("call") else "end_turn"
-    message = {"id": "msg", "type": "message", "role": "assistant", "model": body["model"]}
-    usage = {"input_tokens": 1, "output_tokens": 1}
-    if not body.get("stream"):
-        return JSONResponse(
-            {**message, "content": blocks, "stop_reason": stop, "stop_sequence": None, "usage": usage}
-        )
-    events = [("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage}})]
-    for index, block in enumerate(blocks):
-        if block["type"] == "text":
-            start, delta = {"type": "text", "text": ""}, {"type": "text_delta", "text": block["text"]}
-        else:
-            start = {**block, "input": {}}
-            delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-        events += [
-            ("content_block_start", {"type": "content_block_start", "index": index, "content_block": start}),
-            ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": delta}),
-            ("content_block_stop", {"type": "content_block_stop", "index": index}),
-        ]
-    events += [
-        ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-        ("message_stop", {"type": "message_stop"}),
-    ]
-    return _sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-
-def _openai(body, turn):
-    calls = []
-    if turn.get("call"):
-        call_id, args = turn["call"]
-        calls = [{"id": call_id, "type": "function", "function": {"name": TOOL["name"], "arguments": json.dumps(args)}}]
-    reason = "tool_calls" if calls else "stop"
-    base = {"id": "c", "created": 0, "model": body["model"]}
-    if not body.get("stream"):
-        message = {"role": "assistant", "content": turn.get("text")}
-        if calls:
-            message["tool_calls"] = calls
-        return JSONResponse(
-            {**base, "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": reason}],
-             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
-        )
-    deltas = [{"role": "assistant", "content": turn.get("text") or ""}]
-    if calls:
-        deltas.append({"tool_calls": [{"index": 0, **calls[0]}]})
-    chunks = [{**base, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in deltas]
-    chunks.append({**base, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]})
-    return _sse([f"data: {json.dumps(chunk)}\n\n" for chunk in chunks] + ["data: [DONE]\n\n"])
-
-
 @pytest.fixture
 def provider():
-    """A provider that answers request N with `script(N)`: a line and a call, or the answer."""
-    state = {"script": None, "requests": []}
-    app = FastAPI()
-
-    @app.post("/v1/messages")
-    async def messages(request: Request):
-        body = await request.json()
-        state["requests"].append(body)
-        return _anthropic(body, state["script"](len(state["requests"]) - 1))
-
-    @app.post("/v1/chat/completions")
-    async def completions(request: Request):
-        body = await request.json()
-        state["requests"].append(body)
-        return _openai(body, state["script"](len(state["requests"]) - 1))
-
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", state
-    server.should_exit = True
-    thread.join(timeout=10)
-    listener.close()
+    """The model, on aimock: `run_job` starts it with the job's script (`scripted_provider`), which
+    answers request N with step N + 1 (a line, if the step says one, and a call), then the answer."""
+    with ExitStack() as stack:
+        yield stack, {}
 
 
 def _events(text):
@@ -177,11 +84,9 @@ def _thread_after(events, before):
 def run_job(monkeypatch, provider, model, steps, lines=(), earlier=()):
     """One job, run to its answer the way the server runs it, after the `earlier` messages of the
     thread. Returns each run's raw stream."""
-    base, state = provider
-    state["script"] = lambda index: (
-        {"text": LINE if index + 1 in lines else None, "call": (f"call_{index + 1}", {"id": f"R{index + 1}"})}
-        if index < steps
-        else {"text": ANSWER}
+    stack, state = provider
+    base, state["requests"] = stack.enter_context(
+        scripted_provider(steps, lines, line=LINE, answer=ANSWER)
     )
     provider_name, _, model_name = model.partition("/")
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)

@@ -3,13 +3,14 @@
 Live, Claude Sonnet 5.5 on a 30-step job showed the person "[System: Empty message content
 sanitised to satisfy protocol]" 4 to 9 times, and each progress line twice. Driven here as the
 server drives a job (see test_progress_reminder.py), with real LiteLLM and Agno and only the
-provider's HTTP answers scripted.
+provider's answers scripted, on aimock.
 """
 
 import importlib
 import json
 
 from fastapi.testclient import TestClient
+from harness_contract import received
 from test_progress_reminder import (  # noqa: F401  (`provider` is a fixture)
     LINE,
     TOKEN,
@@ -58,8 +59,10 @@ def test_a_thread_holding_the_placeholder_is_replayed_without_it(monkeypatch, pr
     Replayed as it stands, it teaches the model to say it again. Each such step is a silent step,
     so the reminder still comes after the fifth; the placeholder never counted as a line.
     """
-    base, state = provider
-    state["script"] = lambda index: {"text": "The total overdue is 5,305."}
+    stack, state = provider
+    answer = {"match": {"toolName": TOOL["name"]}, "response": {"content": "The total overdue is 5,305."}}
+    mock, state["requests"] = stack.enter_context(received([answer]))
+    base = mock.url
     messages = [
         {"id": "standing-role:bot", "role": "system", "content": "You are Ledger Bot."},
         {"id": "u1", "role": "user", "content": "Go through the ledger from R1 to the end."},

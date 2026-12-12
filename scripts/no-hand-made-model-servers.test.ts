@@ -86,17 +86,14 @@ export function handMadeServers(): string[] {
  * move onto aimock as it is next changed. Never add to it: a new test uses aimock.
  */
 const BACKLOG = new Set<string>([
-  "agent-adk/tests/test_progress_reminder.py",
   "agent-ag2/tests/test_main.py",
   "agent-ag2/tests/test_responses_api.py",
   "agent-agno/tests/test_main.py",
-  "agent-agno/tests/test_progress_reminder.py",
   "agent-claude-sdk/tests/test_no_claude_left_after_a_run.py",
   "agent-claude-sdk/tests/test_prompt_too_long.py",
   "agent-claude-sdk/tests/test_query_kept_across_steps.py",
   "agent-claude-sdk/tests/test_slash_text_reaches_model.py",
   "agent-crewai/tests/test_main.py",
-  "agent-crewai/tests/test_progress_reminder.py",
   "agent-langgraph-agui/tests/test_model_choice.py",
   "agent-langgraph-agui/tests/test_model_retries.py",
   "agent-langgraph-agui/tests/test_thought_signatures.py",
@@ -110,8 +107,6 @@ const BACKLOG = new Set<string>([
   "agent-openai-agents/tests/test_plan_route.py",
   "agent-pydantic-ai/tests/test_main.py",
   "agent-strands/tests/test_main.py",
-  "shared/harness_contract.py",
-  "shared/progress_reminder_contract.py",
 ]);
 
 /**

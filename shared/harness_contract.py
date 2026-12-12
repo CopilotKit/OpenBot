@@ -23,8 +23,11 @@ import json
 import socket
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+
+from aimock import Aimock, aimock
 
 # One marker per thing the model must be shown. Distinct and unlikely, so a match is never luck.
 STANDING_ROLE = "CONTRACT_STANDING_ROLE_7f3a"
@@ -264,7 +267,7 @@ def check_pass_refresh(app_for, wire: str, *, path: str = "/", token: str = "con
     assert ran[:1] == [RUN_KEY], ran
     assert ran[1:] and set(ran[1:]) == {FRESH_KEY}, ran
     assert bodies, "the model was never answered"
-    text = json.dumps(bodies)
+    text = json.dumps(list(bodies))
     assert REFRESH_KEY not in text and FRESH_KEY not in text and RUN_KEY not in text
 
 
@@ -276,7 +279,7 @@ def check_run_keys(keys: list[str], ran_with_token: int, bodies: list[dict]) -> 
     assert ran_with_token > 0, "the run with a token never reached the model"
     assert set(keys[:ran_with_token]) == {RUN_KEY}, keys
     assert keys[ran_with_token:] and set(keys[ran_with_token:]) == {DEPLOYMENT_KEY}, keys
-    text = json.dumps(bodies)
+    text = json.dumps(list(bodies))
     assert RUN_KEY not in text and "contract-organization" not in text
 
 
@@ -390,183 +393,183 @@ def check_refused_prompt_cache_key(app_for, *, path: str = "/", token: str = "co
     assert second and set(second) == {None}, second
 
 
+# The model's routes on every wire a harness here uses: Anthropic's Messages, OpenAI's Responses and
+# Chat Completions (also Google's, for Gemini), at any prefix a gateway puts in front.
+MODEL_ROUTES = ("/messages", "/responses", "/chat/completions")
+
+
+def sent_body(entry: dict[str, Any]) -> dict[str, Any]:
+    """A request aimock received, as the client sent it.
+
+    aimock's journal keeps the raw body as `requestBody` on Messages and Responses (its `body` there
+    is the request as fixtures match it, without thinking, cache marks or `store`); on Chat
+    Completions `body` is the parsed request as sent.
+    """
+    body = entry.get("requestBody")
+    if body is None:
+        body = entry.get("body")
+    # aimock's journal keeps at most 64 KB of `body`: a bigger one is a marker, never what was sent.
+    assert not (isinstance(body, dict) and body.get("__aimock_truncated")), (
+        f"aimock kept only a marker for the {entry.get('path')} request it was sent: {body}"
+    )
+    return body if isinstance(body, dict) else {}
+
+
+class Received(Sequence):
+    """What the model provider received, read from aimock's journal whenever it is looked at: one
+    `row(entry)` per request on a model route (`MODEL_ROUTES`), oldest first, skipping a row of
+    None. Once aimock stops, it keeps what it last read (`close`).
+
+    Not a list, so nothing can read a stale copy of it: `json.dumps` refuses it (send `list(...)`).
+    """
+
+    def __init__(self, mock: Aimock, row: Callable[[dict[str, Any]], Any] = sent_body):
+        self._mock: Aimock | None = mock
+        self._row = row
+        self._rows: list[Any] = []
+
+    def _read(self) -> list[Any]:
+        if self._mock is not None:
+            rows = []
+            for entry in self._mock.journal():
+                path = str(entry.get("path") or "").split("?")[0]
+                if not path.endswith(MODEL_ROUTES):
+                    continue
+                row = self._row(entry)
+                if row is not None:
+                    rows.append(row)
+            self._rows = rows
+        return self._rows
+
+    def close(self) -> None:
+        self._read()
+        self._mock = None
+
+    def __getitem__(self, key):
+        return self._read()[key]
+
+    def __len__(self) -> int:
+        return len(self._read())
+
+    def __iter__(self):
+        return iter(self._read())
+
+    def __eq__(self, other) -> bool:
+        return self._read() == (list(other) if isinstance(other, Received) else other)
+
+    def __repr__(self) -> str:
+        return repr(self._read())
+
+
+@contextmanager
+def received(fixtures: list[dict[str, Any]], row: Callable[[dict[str, Any]], Any] = sent_body):
+    """aimock serving `fixtures`, strict, and what it received (`Received`). Yields `(mock, rows)`."""
+    with aimock(fixtures) as mock:
+        rows = Received(mock, row)
+        try:
+            yield mock, rows
+        finally:
+            # What it received stays readable once aimock has stopped.
+            rows.close()
+
+
+# What a model that answers "ok" to anything is, in aimock's fixture format.
+ANSWERS_OK: list[dict[str, Any]] = [{"match": {}, "response": {"content": "ok"}}]
+
+# An OpenAI-compatible address that does not know `prompt_cache_key` refuses a call carrying it so.
+UNKNOWN_CACHE_KEY = {
+    "error": {
+        "message": "Unrecognized request argument supplied: prompt_cache_key",
+        "type": "invalid_request_error",
+        "param": "prompt_cache_key",
+    },
+    "status": 400,
+}
+
+
 @contextmanager
 def fake_provider(
     keys: list[str] | None = None,
     gate: PassGate | None = None,
     refuse_cache_key: bool = False,
 ) -> Iterator[tuple[str, list[dict]]]:
-    """An OpenAI- and Anthropic-compatible model on localhost that answers "ok" and records bodies.
+    """A model that answers "ok" to anything, on aimock, which records each request's body.
 
-    Yields `(base_url, bodies)`: every request body in arrival order. Serves Chat Completions,
-    Responses and Messages, streamed and not, since which one a framework uses is its own choice.
-    Given `keys`, also writes down the key each model request presented, as OpenAI's SDK sends it
+    Yields `(base_url, bodies)`: every model request's body as sent, in arrival order. aimock
+    serves Chat Completions, Responses and Messages, streamed and not, at OpenBot's model gateway
+    addresses too (`gateway_environment`), since which one a framework uses is its own choice.
+    Given `keys`, also writes down the key each request presented, as OpenAI's SDK sends it
     (`Authorization: Bearer`) or Anthropic's (`x-api-key`). Given `gate`, the gateway's passes
-    stand in front of it (`PassGate`). With `refuse_cache_key`, an OpenAI call that carries
-    `prompt_cache_key` is refused as an OpenAI-compatible address that does not know it refuses it.
+    stand in front of it (`PassGate`). With `refuse_cache_key`, the first model call is refused as
+    an OpenAI-compatible address that does not know `prompt_cache_key` refuses it (OpenAI's 400 naming
+    the parameter); the check reads from `bodies` that the call it refused carried the key.
     """
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
+    fixtures = ANSWERS_OK
+    if refuse_cache_key:
+        fixtures = [{"match": {"sequenceIndex": 0}, "response": UNKNOWN_CACHE_KEY}, *ANSWERS_OK]
+    with received(fixtures) as (mock, bodies):
+        if keys is None and gate is None:
+            yield mock.url, bodies
+            return
+        with _serving(_gateway(mock.url, keys, gate)) as base:
+            yield base, bodies
 
-    bodies: list[dict] = []
+
+def presented_key(headers) -> str:
+    """The key a model request presented, as OpenAI's SDK sends it or Anthropic's."""
+    bearer = headers.get("authorization", "")
+    return bearer[len("Bearer ") :] if bearer.startswith("Bearer ") else headers.get("x-api-key", "")
+
+
+def _gateway(upstream: str, keys: list[str] | None, gate: PassGate | None):
+    """OpenBot's model gateway's own part, in front of aimock: it writes down the key each request
+    presented, answers `/pass` and refuses a pass that ran out (`PassGate`), and hands every other
+    request to aimock as it came, whose answer goes back as aimock gave it."""
+    from fastapi import FastAPI, Request
+
     app = FastAPI()
 
-    def refusing(body: dict):
-        if not refuse_cache_key or "prompt_cache_key" not in body:
-            return None
-        return JSONResponse(
-            {
-                "error": {
-                    "message": "Unrecognized request argument supplied: prompt_cache_key",
-                    "type": "invalid_request_error",
-                    "param": "prompt_cache_key",
-                    "code": None,
-                }
-            },
-            status_code=400,
-        )
+    @app.api_route("/{route:path}", methods=["GET", "POST"])
+    async def gateway(route: str, request: Request):
+        key = presented_key(request.headers)
+        engine = request.headers.get("x-openbot-agent-token")
+        if gate is not None and request.url.path == "/pass":
+            return await gate.renew(key, engine)
+        if gate is not None and engine is not None:
+            gate.leaked.append(request.url.path)
+        if keys is not None:
+            keys.append(key)
+        refused = gate.refusal(key, request.url.path) if gate is not None else None
+        return refused or await _forward(upstream, request)
 
-    if keys is not None or gate is not None:
+    return app
 
-        @app.middleware("http")
-        async def presented(request: Request, call_next):
-            bearer = request.headers.get("authorization", "")
-            key = (
-                bearer[len("Bearer ") :]
-                if bearer.startswith("Bearer ")
-                else request.headers.get("x-api-key", "")
-            )
-            engine = request.headers.get("x-openbot-agent-token")
-            if gate is not None and request.url.path == "/pass":
-                return await gate.renew(key, engine)
-            if gate is not None and engine is not None:
-                gate.leaked.append(request.url.path)
-            if keys is not None:
-                keys.append(key)
-            refused = gate.refusal(key, request.url.path) if gate is not None else None
-            return refused or await call_next(request)
 
-    def sse(lines):
-        async def stream():
-            for line in lines:
-                yield line
+async def _forward(upstream: str, request):
+    """`request` sent on to `upstream` unchanged, and its answer streamed back as it comes."""
+    import httpx
+    from fastapi.responses import StreamingResponse
 
-        return StreamingResponse(stream(), media_type="text/event-stream")
+    client = httpx.AsyncClient(timeout=None)
+    url = upstream + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "content-length")}
+    sent = client.build_request(request.method, url, headers=headers, content=await request.body())
+    answer = await client.send(sent, stream=True)
 
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        refused = refusing(body)
-        if refused is not None:
-            return refused
-        model = body.get("model", "contract-model")
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": model,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "ok"},
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-                }
-            )
-        chunk = {
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": model,
-            "choices": [
-                {"index": 0, "delta": {"role": "assistant", "content": "ok"}, "finish_reason": None}
-            ],
-        }
-        done = {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-        return sse(
-            [f"data: {json.dumps(chunk)}\n\n", f"data: {json.dumps(done)}\n\n", "data: [DONE]\n\n"]
-        )
+    async def body():
+        try:
+            async for chunk in answer.aiter_bytes():
+                yield chunk
+        finally:
+            await answer.aclose()
+            await client.aclose()
 
-    @app.post("/v1/responses")
-    async def responses(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        refused = refusing(body)
-        if refused is not None:
-            return refused
-        model = body.get("model", "contract-model")
-        item = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "status": "completed",
-            "content": [{"type": "output_text", "text": "ok", "annotations": []}],
-        }
-        response = {
-            "id": "resp",
-            "object": "response",
-            "created_at": 0,
-            "model": model,
-            "status": "completed",
-            "output": [item],
-            "parallel_tool_calls": False,
-            "tool_choice": "auto",
-            "tools": [],
-            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-        }
-        if not body.get("stream"):
-            return JSONResponse(response)
-        events = [
-            {"type": "response.created", "response": {**response, "status": "in_progress", "output": []}},
-            {"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": []}},
-            {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg", "delta": "ok"},
-            {"type": "response.output_item.done", "output_index": 0, "item": item},
-            {"type": "response.completed", "response": response},
-        ]
-        return sse(
-            [
-                f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
-                for index, event in enumerate(events)
-            ]
-        )
-
-    @app.post("/v1/messages")
-    async def messages(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        message = {
-            "id": "msg",
-            "type": "message",
-            "role": "assistant",
-            "model": body.get("model", "claude"),
-            "stop_sequence": None,
-        }
-        if not body.get("stream"):
-            return JSONResponse(
-                {
-                    **message,
-                    "content": [{"type": "text", "text": "ok"}],
-                    "stop_reason": "end_turn",
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
-                }
-            )
-        events = [
-            ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}}),
-            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    with _serving(app) as base:
-        yield base, bodies
+    dropped = ("content-length", "content-encoding", "transfer-encoding", "connection")
+    return StreamingResponse(
+        body(),
+        status_code=answer.status_code,
+        headers={k: v for k, v in answer.headers.items() if k.lower() not in dropped},
+    )
 
 
 # Gemini 3 and later give the first function call of each model step a thought signature, and refuse
@@ -574,14 +577,6 @@ def fake_provider(
 # call comes back without it: https://ai.google.dev/gemini-api/docs/thought-signatures. Google's
 # OpenAI-compatible endpoint carries it as `tool_calls[i].extra_content.google.thought_signature`.
 GEMINI_MODEL = "gemini-3.8-flash"
-# Google's documented values for a call whose signature is not available, which skip the check.
-GEMINI_DUMMY_SIGNATURES = ("skip_thought_signature_validator", "context_engineering_is_the_way_to_go")
-GEMINI_MISSING = (
-    "Function call is missing a thought_signature in functionCall parts. This is required for "
-    "tools to work correctly, and missing thought_signature may lead to degraded model "
-    "performance. Additional data, function call `default_api:{name}` , position {position}. "
-    "Please refer to https://ai.google.dev/gemini-api/docs/thought-signatures for more details."
-)
 LOOK_UP_ORDER = {
     "name": "look_up_order",
     "description": "Look up the status of an order by its number.",
@@ -621,125 +616,84 @@ def tool_call_run(thread_id: str, messages: list[dict], run_id: str = "gemini-ru
     }
 
 
+GEMINI_CALL_ID = "call_gemini_1"
+# The signature Gemini gives the call, as a fixture records a real one (base64, as Google's are).
+GEMINI_SIGNATURE = base64.b64encode(b"gemini-signature-1").decode()
+
+
+def gemini_fixtures() -> list[dict[str, Any]]:
+    """The model's two answers, in aimock's fixture format: with no tool result in the current turn,
+    a call to `look_up_order`, signed `GEMINI_SIGNATURE`; after its result, the answer."""
+    call = {
+        "id": GEMINI_CALL_ID,
+        "name": LOOK_UP_ORDER["name"],
+        "arguments": '{"order": "42"}',
+        "thoughtSignature": GEMINI_SIGNATURE,
+    }
+    return [
+        {"match": {"toolName": LOOK_UP_ORDER["name"], "hasToolResult": False}, "response": {"toolCalls": [call]}},
+        {"match": {"toolName": LOOK_UP_ORDER["name"], "hasToolResult": True}, "response": {"content": "Order 42 has shipped."}},
+    ]
+
+
+def _says_something(message: dict) -> bool:
+    content = message.get("content")
+    if isinstance(content, list):
+        return any(isinstance(part, dict) and (part.get("text") or "").strip() for part in content)
+    return bool((content or "").strip()) if isinstance(content, str) else False
+
+
+def returned_signatures(body: dict) -> list[str | None]:
+    """The signature the first call of each step in the request's current turn carried (None when
+    it carried none): what Gemini checks. The turn begins after the newest user message with words."""
+    messages = body.get("messages") or []
+    start = max(
+        (i for i, m in enumerate(messages) if m.get("role") == "user" and _says_something(m)),
+        default=-1,
+    )
+    returned = []
+    for message in messages[start + 1 :]:
+        calls = message.get("tool_calls") if message.get("role") == "assistant" else None
+        if calls:
+            google = (calls[0].get("extra_content") or {}).get("google") or {}
+            returned.append(google.get("thought_signature"))
+    return returned
+
+
 @contextmanager
 def fake_gemini() -> Iterator[tuple[str, dict]]:
-    """Gemini at its OpenAI-compatible Chat Completions, with its thought-signature rule.
+    """Gemini at its OpenAI-compatible Chat Completions, on aimock, with its thought-signature rule.
 
-    A request with no tool result pending gets a call to `look_up_order`, signed. A request after a
-    tool result is checked as Gemini checks it: the first call of each step in the current turn must
-    carry the signature Gemini gave it, or one of Google's documented dummies; otherwise it is
-    refused with Google's 400. Yields `(base_url, state)`, where `state` holds `issued` (the
-    signature given, by call id), `returned` (the signature each checked step carried) and
-    `refusals`. Served at `/v1/...` and at the gateway's `/api/model-provider/v1/...`. A Responses
-    API call is refused as Google refuses it, 404 with an empty body.
+    aimock serves a Gemini 3 model as Google does: a request with no tool result in its current turn
+    is answered with a call to `look_up_order`, signed (`gemini_fixtures`), streamed in Google's own
+    shape; and a request whose current turn sends a step's first call back without the signature it
+    was given, or one of Google's documented placeholders, is refused with Google's 400
+    (https://ai.google.dev/gemini-api/docs/thought-signatures). Served at `/v1/...` and at the
+    gateway's `/api/model-provider/v1/...`.
+
+    Yields `(base_url, state)`. Once the block ends, `state` holds `issued` (the signature given,
+    by call id, if the call was served), `returned` (the signature each checked step carried),
+    `refusals` (each refused request's path and status), `paths` and `bodies` (every model request).
     """
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
-
-    state: dict[str, Any] = {"issued": {}, "returned": [], "refusals": [], "bodies": []}
-    app = FastAPI()
-
-    def says_something(message: dict) -> bool:
-        content = message.get("content")
-        if isinstance(content, list):
-            return any(isinstance(part, dict) and (part.get("text") or "").strip() for part in content)
-        return bool((content or "").strip()) if isinstance(content, str) else False
-
-    def turn_start(messages: list[dict]) -> int:
-        """The newest user message with words: where Gemini's current turn begins."""
-        return max(
-            (i for i, m in enumerate(messages) if m.get("role") == "user" and says_something(m)),
-            default=-1,
-        )
-
-    def refusal(body: dict) -> str | None:
-        messages = body.get("messages") or []
-        start = turn_start(messages)
-        for index, message in enumerate(messages[start + 1 :], start + 1):
-            calls = message.get("tool_calls") if message.get("role") == "assistant" else None
-            if not calls:
-                continue
-            first = calls[0]
-            google = (first.get("extra_content") or {}).get("google") or {}
-            signature = google.get("thought_signature")
-            state["returned"].append(signature)
-            if signature in GEMINI_DUMMY_SIGNATURES:
-                continue
-            if not signature:
-                return GEMINI_MISSING.format(name=first["function"]["name"], position=index)
-            if signature != state["issued"].get(first.get("id")):
-                return "Thought signature is not valid."
-        return None
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        body = await request.json()
-        state["bodies"].append(body)
-        refused = refusal(body)
-        if refused:
-            state["refusals"].append(refused)
-            error = {"code": 400, "message": refused, "status": "INVALID_ARGUMENT"}
-            return JSONResponse([{"error": error}], status_code=400)
-        messages = body.get("messages") or []
-        model = body.get("model", GEMINI_MODEL)
-        if any(m.get("role") == "tool" for m in messages[turn_start(messages) + 1 :]):
-            message = {"role": "assistant", "content": "Order 42 has shipped."}
-            finish = "stop"
-        else:
-            number = len(state["issued"]) + 1
-            call_id = f"call_gemini_{number}"
-            signature = base64.b64encode(f"gemini-signature-{number}".encode()).decode()
-            state["issued"][call_id] = signature
-            message = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": call_id,
-                        "type": "function",
-                        "function": {"name": "look_up_order", "arguments": '{"order": "42"}'},
-                        "extra_content": {"google": {"thought_signature": signature}},
-                    }
-                ],
-            }
-            finish = "tool_calls"
-        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
-        head = {"id": "gemini", "created": 0, "model": model}
-        if not body.get("stream"):
-            choice = {"index": 0, "finish_reason": finish, "message": message}
-            return JSONResponse({**head, "object": "chat.completion", "choices": [choice], "usage": usage})
-        # Streamed in Google's own shape, as captured from generativelanguage.googleapis.com on
-        # 2026-12-10 (gemini-3.8-flash): the whole answer or the whole call in the first chunk, a
-        # call with no `index`, `usage` on every chunk, and a last chunk that finishes with "stop"
-        # even after a call, carrying the answer's own thought signature when it was words.
-        chunk = {**head, "object": "chat.completion.chunk", "usage": usage}
-        delta = {key: value for key, value in message.items() if value is not None}
-        last: dict[str, Any] = {"role": "assistant"}
-        if "tool_calls" not in delta:
-            signature = base64.b64encode(b"gemini-answer-signature").decode()
-            last["extra_content"] = {"google": {"thought_signature": signature}}
-        chunks = [
-            {**chunk, "choices": [{"delta": delta, "index": 0}]},
-            {**chunk, "choices": [{"delta": last, "finish_reason": "stop", "index": 0}]},
-        ]
-
-        async def stream():
-            for chunk in chunks:
-                yield f"data: {json.dumps(chunk)}\n\n"
-            yield "data: [DONE]\n\n"
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    @app.post("/v1/responses")
-    async def no_responses_api(request: Request):
-        """Google serves no Responses API: 404 with an empty body, as its own host answers."""
-        from fastapi.responses import Response
-
-        state["bodies"].append(await request.json())
-        return Response(status_code=404)
-
-    with _serving(app) as base:
-        yield base, state
+    state: dict[str, Any] = {"issued": {}, "returned": [], "refusals": [], "paths": [], "bodies": []}
+    with received(gemini_fixtures(), row=lambda entry: entry) as (mock, entries):
+        try:
+            yield mock.url, state
+        finally:
+            entries.close()
+            for entry in entries:
+                body = sent_body(entry)
+                route = str(entry.get("path") or "").split("?")[0]
+                status = (entry.get("response") or {}).get("status")
+                state["bodies"].append(body)
+                state["paths"].append(route)
+                if route.endswith("/chat/completions"):
+                    state["returned"] += returned_signatures(body)
+                if status != 200:
+                    state["refusals"].append({"path": route, "status": status})
+                fixture = (entry.get("response") or {}).get("fixture") or {}
+                if status == 200 and (fixture.get("response") or {}).get("toolCalls"):
+                    state["issued"][GEMINI_CALL_ID] = GEMINI_SIGNATURE
 
 
 def check_gemini_handback(
@@ -784,6 +738,9 @@ def check_gemini_handback(
                 second = client.post(path, json=second_run, headers=headers)
     assert second.status_code == 200, second.text
     assert state["refusals"] == [], state["refusals"]
+    # Chat Completions is the only OpenAI API Google serves: a Bot on Gemini never asks another.
+    chat = [route for route in state["paths"] if route.endswith("/chat/completions")]
+    assert chat and chat == state["paths"], state["paths"]
     types = [e["type"] for e in run_events(second.text)]
     assert "RUN_ERROR" not in types and "RUN_FINISHED" in types, second.text
     assert state["returned"], "the handed-back call never reached Gemini as a call"

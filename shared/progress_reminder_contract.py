@@ -6,9 +6,9 @@ stretch, and never where the person can see it. A harness test checks it where i
 request bodies a scripted model provider receives, and the AG-UI events the person's screen is
 drawn from.
 
-`scripted_provider(steps, lines)` is an Anthropic- and OpenAI-compatible model on 127.0.0.1 that
-answers each request with the next step of a job: an optional line for the person, then one call to
-`read_record`, and after the last step a plain answer. It serves Messages, Chat Completions and
+`scripted_provider(steps, lines)` is the model, on aimock (`shared/aimock.py`), answering each
+request with the next step of a job: an optional line for the person, then one call to
+`read_record`, and after the last step a plain answer. aimock serves Messages, Chat Completions and
 Responses, streamed and not, since which one a framework uses is its own choice.
 
 `run_job(post)` drives the job as OpenBot's server does: each step is a run of its own, its call is
@@ -17,13 +17,10 @@ handed back, answered, and the whole thread sent back on the next run.
 
 import json
 import re
-import socket
-import threading
-import time
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
-from harness_contract import run_events
+from harness_contract import received, run_events
 
 QUESTION = "Go through the ledger from R1 to the end, one record at a time. JOB_QUESTION_7f3a"
 LINE = "Ten records read so far, all paid. Moving on. JOB_LINE_7f3a"
@@ -46,162 +43,46 @@ def result_of(step: int) -> str:
     return f"R{step}: paid. JOB_RESULT_{step}_7f3a"
 
 
-@contextmanager
-def scripted_provider(steps: int, lines: set[int] | None = None) -> Iterator[tuple[str, list[dict]]]:
-    """A model that runs a `steps`-step job, saying LINE on the steps in `lines` (1-based).
-
-    Yields `(base_url, bodies)`: every request body in arrival order. Request `i` is answered with
-    step `i + 1`, and once every step is made, with ANSWER.
-    """
-    import uvicorn
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, StreamingResponse
-
-    said = lines or set()
-    bodies: list[dict] = []
-    app = FastAPI()
-
-    def turn() -> tuple[str | None, dict | None]:
-        index = len(bodies) - 1
-        if index >= steps:
-            return ANSWER, None
+def job_fixtures(
+    steps: int, lines: Iterable[int] = (), *, line: str = LINE, answer: str = ANSWER
+) -> list[dict[str, Any]]:
+    """The job in aimock's fixture format: the Nth request that offers `read_record` (0-based) is
+    answered with step N + 1, its `line` first on the steps in `lines` (1-based), then one call to
+    `read_record` for record R(N + 1), as `call_id(N + 1)`; the request after the last step, with
+    `answer`. aimock refuses any other request (strict), so a job that asks the model once more
+    than it should is refused rather than answered."""
+    said = set(lines)
+    fixtures: list[dict[str, Any]] = []
+    for index in range(steps):
         step = index + 1
-        return (LINE if step in said else None), {
-            "id": call_id(step),
-            "name": TOOL["name"],
-            "arguments": json.dumps({"id": f"R{step}"}),
-        }
-
-    def sse(lines_out: list[str]) -> StreamingResponse:
-        async def stream():
-            for line in lines_out:
-                yield line
-
-        return StreamingResponse(stream(), media_type="text/event-stream")
-
-    @app.post("/v1/messages")
-    async def messages(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        text, call = turn()
-        blocks: list[dict] = []
-        if text:
-            blocks.append({"type": "text", "text": text})
-        if call:
-            blocks.append(
-                {"type": "tool_use", "id": call["id"], "name": call["name"], "input": json.loads(call["arguments"])}
-            )
-        stop = "tool_use" if call else "end_turn"
-        message = {"id": "msg", "type": "message", "role": "assistant", "model": body.get("model", "claude"), "stop_sequence": None}
-        if not body.get("stream"):
-            return JSONResponse(
-                {**message, "content": blocks, "stop_reason": stop, "usage": {"input_tokens": 1, "output_tokens": 1}}
-            )
-        events: list[tuple[str, dict]] = [
-            ("message_start", {"type": "message_start", "message": {**message, "content": [], "stop_reason": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
-        ]
-        for index, block in enumerate(blocks):
-            if block["type"] == "text":
-                events += [
-                    ("content_block_start", {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": block["text"]}}),
-                ]
-            else:
-                events += [
-                    ("content_block_start", {"type": "content_block_start", "index": index, "content_block": {**block, "input": {}}}),
-                    ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}),
-                ]
-            events.append(("content_block_stop", {"type": "content_block_stop", "index": index}))
-        events += [
-            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 1}}),
-            ("message_stop", {"type": "message_stop"}),
-        ]
-        return sse([f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events])
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        text, call = turn()
-        model = body.get("model", "job-model")
-        tool_calls = [{"index": 0, "id": call["id"], "type": "function", "function": {"name": call["name"], "arguments": call["arguments"]}}] if call else []
-        finish = "tool_calls" if call else "stop"
-        if not body.get("stream"):
-            message: dict[str, Any] = {"role": "assistant", "content": text}
-            if tool_calls:
-                message["tool_calls"] = [{k: v for k, v in c.items() if k != "index"} for c in tool_calls]
-            return JSONResponse(
-                {
-                    "id": "c", "object": "chat.completion", "created": 0, "model": model,
-                    "choices": [{"index": 0, "finish_reason": finish, "message": message}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-                }
-            )
-        chunk = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": model}
-        out = []
-        if text:
-            out.append({**chunk, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}]})
-        if tool_calls:
-            out.append({**chunk, "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": tool_calls}, "finish_reason": None}]})
-        out.append({**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
-        out.append({**chunk, "choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
-        return sse([f"data: {json.dumps(c)}\n\n" for c in out] + ["data: [DONE]\n\n"])
-
-    @app.post("/v1/responses")
-    async def responses(request: Request):
-        body = await request.json()
-        bodies.append(body)
-        text, call = turn()
-        items: list[dict] = []
-        if text:
-            items.append({"id": "msg", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": text, "annotations": []}]})
-        if call:
-            items.append({"id": f"fc_{call['id']}", "type": "function_call", "status": "completed", "call_id": call["id"], "name": call["name"], "arguments": call["arguments"]})
-        response = {
-            "id": "resp", "object": "response", "created_at": 0, "model": body.get("model", "job-model"),
-            "status": "completed", "output": items, "parallel_tool_calls": False, "tool_choice": "auto",
-            "tools": [], "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-        }
-        if not body.get("stream"):
-            return JSONResponse(response)
-        events: list[dict] = [{"type": "response.created", "response": {**response, "status": "in_progress", "output": []}}]
-        for index, item in enumerate(items):
-            if item["type"] == "message":
-                events += [
-                    {"type": "response.output_item.added", "output_index": index, "item": {**item, "content": []}},
-                    {"type": "response.output_text.delta", "output_index": index, "content_index": 0, "item_id": item["id"], "delta": text},
-                ]
-            else:
-                events += [
-                    {"type": "response.output_item.added", "output_index": index, "item": {**item, "arguments": ""}},
-                    {"type": "response.function_call_arguments.delta", "output_index": index, "item_id": item["id"], "delta": item["arguments"]},
-                    {"type": "response.function_call_arguments.done", "output_index": index, "item_id": item["id"], "arguments": item["arguments"]},
-                ]
-            events.append({"type": "response.output_item.done", "output_index": index, "item": item})
-        events.append({"type": "response.completed", "response": response})
-        return sse(
-            [
-                f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
-                for index, event in enumerate(events)
+        response: dict[str, Any] = {
+            "toolCalls": [
+                {"id": call_id(step), "name": TOOL["name"], "arguments": json.dumps({"id": f"R{step}"})}
             ]
-        )
+        }
+        if step in said:
+            response["content"] = line
+        fixtures.append({"match": {"toolName": TOOL["name"], "sequenceIndex": index}, "response": response})
+    fixtures.append(
+        {"match": {"toolName": TOOL["name"], "sequenceIndex": steps}, "response": {"content": answer}}
+    )
+    return fixtures
 
-    # Bound here and handed to the server, so the port is never free for another process.
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.01)
-    try:
-        yield f"http://127.0.0.1:{port}", bodies
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-        listener.close()
+
+@contextmanager
+def scripted_provider(
+    steps: int, lines: Iterable[int] | None = None, *, line: str = LINE, answer: str = ANSWER
+) -> Iterator[tuple[str, list[dict]]]:
+    """A model that runs a `steps`-step job, saying `line` on the steps in `lines` (1-based), on
+    aimock (`job_fixtures`), on any wire: Messages, Chat Completions and Responses, streamed and
+    not, since which one a framework uses is its own choice.
+
+    Yields `(base_url, bodies)`: every model request's body as the client sent it, in arrival order
+    (`harness_contract.Received`). Request `i` is answered with step `i + 1`, and once every step is
+    made, with `answer`.
+    """
+    with received(job_fixtures(steps, lines or (), line=line, answer=answer)) as (mock, bodies):
+        yield mock.url, bodies
 
 
 def _thread_after(events: list[dict], before: list[dict]) -> list[dict]:

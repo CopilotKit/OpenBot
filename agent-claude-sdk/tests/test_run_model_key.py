@@ -165,7 +165,7 @@ def test_the_way_back_in_keeps_its_secret_out_of_the_log_and_the_gateway(harness
     # Passed on with the run's token, and without the secret.
     assert sent_on and set(_messages_keys(keys, 0)) == {RUN_KEY}
     assert not [headers for headers in sent_on if secret in json.dumps(headers)]
-    assert secret not in json.dumps(bodies)
+    assert secret not in json.dumps(list(bodies))
 
 
 def test_a_model_call_coming_back_in_is_not_read_for_a_run(harness):
@@ -242,7 +242,7 @@ def test_claude_code_calls_the_gateway_with_the_runs_own_key(harness):
     assert without and set(without) == {DEPLOYMENT_KEY}, keys
 
     # Neither the token nor the organization is ever said to the model.
-    text = json.dumps(bodies)
+    text = json.dumps(list(bodies))
     assert RUN_KEY not in text and LATER_KEY not in text and "contract-organization" not in text
 
 
@@ -279,7 +279,7 @@ def test_a_query_whose_pass_runs_out_renews_it_once_and_keeps_it(harness, gate):
     # The renewal carried the engine's own secret (`MANAGED_AGENT_TOKEN`); no model call did.
     assert gate.engines == [TOKEN] and gate.leaked == [], (gate.engines, gate.leaked)
     assert run_model_proxy._by_thread["thread-renewed"].key == FRESH_KEY
-    text = json.dumps(bodies)
+    text = json.dumps(list(bodies))
     assert REFRESH_KEY not in text and FRESH_KEY not in text
 
 
