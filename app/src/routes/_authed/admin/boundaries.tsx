@@ -21,6 +21,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import {
+  boundariesInput,
   forbidRules,
   needsRewrite,
   permitsEverything,
@@ -60,11 +61,8 @@ function BoundariesPage() {
   const queryClient = useQueryClient();
   const stored = useQuery(actionPolicyQueryOptions());
   const savePolicy = useMutation(saveActionPolicyMutationOptions(queryClient));
-  /*
-   * The boundary as last read. A save puts what the server stored into that read (it normalises
-   * what it keeps), and a later read, after another admin's change, replaces it in turn.
-   */
-  const policy = stored.data ?? null;
+  /* What the server stored wins once a save lands: it normalises what it keeps. */
+  const policy = savePolicy.data ?? stored.data ?? null;
 
   const addRule = (
     <PageAddButton link={{ to: "/admin/boundaries/new" }}>
@@ -177,11 +175,12 @@ function BoundariesPage() {
                 checked={trial}
                 disabled={savePolicy.isPending}
                 onCheckedChange={(checked) =>
-                  // The mode alone: the rules stay as they are in force, whoever changed them last.
-                  savePolicy.mutate({
-                    kind: "mode",
-                    mode: checked ? "dry-run" : "enforce",
-                  })
+                  savePolicy.mutate(
+                    boundariesInput({
+                      ...policy,
+                      mode: checked ? "dry-run" : "enforce",
+                    }),
+                  )
                 }
               />
             </ItemActions>

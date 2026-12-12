@@ -90,25 +90,7 @@ beforeEach(() => {
       if (method !== "GET") writes.push({ request: `${method} ${path}`, body });
       const json = (value: unknown) => Response.json(value);
       if (path === "/api/v2/organizations/default/boundaries") {
-        return json(POLICY);
-      }
-      // A rule added after the rules in force, as the server answers: the boundaries with it last.
-      if (path === "/api/v2/organizations/default/boundaries/rules") {
-        return json({
-          ...POLICY,
-          rules: [
-            {
-              id: "rule_added",
-              language: "cel",
-              cedar: null,
-              description: null,
-              english: null,
-              englishFrom: null,
-              conversion: null,
-              ...body,
-            },
-          ],
-        });
+        return json(method === "PUT" ? body : POLICY);
       }
       if (path === DEPLOYMENT_PATH) {
         return deploymentResponse({ builtInBots: true });
@@ -243,9 +225,12 @@ test("a boundary rule is not added by the Enter that confirms a composed charact
   await settle();
   expect(writes).toEqual([
     {
-      request: "POST /api/v2/organizations/default/boundaries/rules",
+      request: "PUT /api/v2/organizations/default/boundaries",
       // Typed in CEL, sent as CEL for OpenBot to move to Cedar, with its name beside it.
-      body: { effect: "forbid", cel: rule, name: "送信しない" },
+      body: {
+        mode: "enforce",
+        rules: [{ effect: "forbid", cel: rule, name: "送信しない" }],
+      },
     },
   ]);
 });
