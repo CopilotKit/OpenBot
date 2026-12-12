@@ -4,11 +4,12 @@ import {
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A finished turn where the Bot gave parts of the work to subtasks, one for each way a subtask can
@@ -205,7 +206,8 @@ const messages: Message[] = [
   }),
 ];
 
-const queryClient = new QueryClient({
+// Watched, so the test's `still(page)` waits for each row's read of its thread (./watched-query-client).
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

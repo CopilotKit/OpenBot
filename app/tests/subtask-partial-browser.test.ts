@@ -281,17 +281,9 @@ describe.if(asked)("every way a subtask can end, in a real browser", () => {
           try {
             await openWork(page);
             // Rows whose result names no model steps count them once their thread is read.
+            // `still` waits for those reads too: the fixture's query client is watched.
+            await still(page);
             const starts = Object.keys(STATUSES);
-            const sorted = (read: Record<string, string>) =>
-              JSON.stringify(Object.entries(read).sort());
-            for (
-              let tries = 0;
-              tries < 40 &&
-              sorted(await page.evaluate(statusesOf, starts)) !==
-                sorted(STATUSES);
-              tries++
-            )
-              await page.waitForTimeout(250);
             // Saved before anything is compared, so a miss can be looked at.
             if (shots) {
               mkdirSync(shots, { recursive: true });
