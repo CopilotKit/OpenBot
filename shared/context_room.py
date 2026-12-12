@@ -46,8 +46,11 @@ SUBAGENT_TOOL = "run_subagent"
 # The tools that read a guide or a skill's instructions: kept whole like an answer (see the TypeScript).
 GUIDE_READS: tuple[str, ...] = (
     "read_ui_guide",
+    "read_guide",
     "read_skill",
+    "copilotkit_load_skill",
     "copilotkit_read_skill_file",
+    "mcp__openbot-settings__how_do_i",
 )
 NEVER_CLEARED: tuple[str, ...] = (
     SEARCH_TOOLS,
