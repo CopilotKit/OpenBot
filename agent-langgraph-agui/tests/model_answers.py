@@ -93,9 +93,10 @@ class Provider:
 
 
 @contextmanager
-def answering(fixtures: list[dict]) -> Iterator[Provider]:
-    """aimock serving `fixtures` (aimock's fixture format), strict."""
-    with aimock(fixtures) as mock:
+def answering(fixtures: list[dict], api_keys: list[str] | None = None) -> Iterator[Provider]:
+    """aimock serving `fixtures` (aimock's fixture format), strict. With `api_keys`, it answers
+    only a request carrying one of them, and refuses any other with 401 (`shared/aimock.py`)."""
+    with aimock(fixtures, api_keys) as mock:
         provider = Provider(mock)
         try:
             yield provider

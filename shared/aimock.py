@@ -48,19 +48,34 @@ def cli() -> Path:
 class Aimock:
     """A running aimock: its address, and what it received."""
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, api_key: str | None = None):
         self.url = url
+        self._api_key = api_key
 
     def journal(self) -> list[dict[str, Any]]:
         """Every request aimock received, oldest first, each with `requestBody`: the body as the
-        client sent it."""
-        with urllib.request.urlopen(f"{self.url}/__aimock/journal", timeout=10) as response:
+        client sent it. (A credential header keeps its name; aimock never keeps its value.)"""
+        request = urllib.request.Request(f"{self.url}/__aimock/journal")
+        if self._api_key:
+            # aimock asks the key it accepts of every request, its journal's too.
+            request.add_header("Authorization", f"Bearer {self._api_key}")
+        with urllib.request.urlopen(request, timeout=10) as response:
             return json.loads(response.read())
 
 
 @contextmanager
-def aimock(fixtures: list[dict[str, Any]]) -> Iterator[Aimock]:
-    """aimock serving `fixtures` (aimock's fixture format), strict, on a free local port."""
+def aimock(
+    fixtures: list[dict[str, Any]], api_keys: list[str] | None = None
+) -> Iterator[Aimock]:
+    """aimock serving `fixtures` (aimock's fixture format), strict, on a free local port.
+
+    With `api_keys`, aimock answers only a request that carries one of them (`Authorization:
+    Bearer`, `x-api-key`, `x-goog-api-key`), and refuses any other with 401, as a provider refuses
+    a wrong key: a test proves the key a client sent by the request being answered."""
+    environment = dict(os.environ)
+    environment.pop("AIMOCK_API_KEYS", None)
+    if api_keys:
+        environment["AIMOCK_API_KEYS"] = ",".join(api_keys)
     node = shutil.which("node") or shutil.which("bun")
     if node is None:
         raise RuntimeError("aimock runs on Node.js (or Bun), and neither is on PATH")
@@ -72,6 +87,7 @@ def aimock(fixtures: list[dict[str, Any]]) -> Iterator[Aimock]:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            env=environment,
         )
         output: list[str] = []
         address: list[str] = []
@@ -91,7 +107,7 @@ def aimock(fixtures: list[dict[str, Any]]) -> Iterator[Aimock]:
         try:
             if not ready.wait(30) or not address:
                 raise RuntimeError("aimock did not start:\n" + "".join(output))
-            yield Aimock(address[0])
+            yield Aimock(address[0], api_keys[0] if api_keys else None)
         finally:
             process.terminate()
             try:

@@ -6,13 +6,18 @@ a node of the sender's choosing, so a thread ending in a call the Bot made earli
 run with the model never asked, and `command.resume` resumes the graph instead of starting it from
 the thread. A run with those props must go exactly as the same run without them.
 
-Through the production endpoint, a real model SDK and the controlled model and callback server in
-`test_tool_protocol`.
+Through the production endpoint, a real model SDK, the model's answers from aimock and OpenBot's
+tool callback in `test_tool_protocol`.
 """
 
 import pytest
 
-from test_tool_protocol import boundary, run_input, run_protocol  # noqa: F401  (fixture)
+from test_tool_protocol import (  # noqa: F401  (fixture)
+    boundary,
+    calls_then_answer,
+    run_input,
+    run_protocol,
+)
 
 SENT_BY_THE_BROWSER = [
     {"nodeName": "answer"},
@@ -44,7 +49,7 @@ def earlier_call_thread():
 
 
 async def outcome(boundary, props):
-    boundary["model"].clear()
+    asked = len(boundary["model"])
     boundary["callback"].clear()
     body = run_input(
         ["deployment_lookup"],
@@ -54,7 +59,7 @@ async def outcome(boundary, props):
     body["forwardedProps"] = {**body["forwardedProps"], **props}
     events = await run_protocol(body, allow_error=True)
     return {
-        "model": len(boundary["model"]),
+        "model": len(boundary["model"]) - asked,
         "callbacks": [call["body"].get("args") for call in boundary["callback"]],
         "ended": events[-1]["type"],
     }
@@ -63,6 +68,9 @@ async def outcome(boundary, props):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("props", SENT_BY_THE_BROWSER)
 async def test_a_run_goes_the_same_whatever_its_sender_adds(boundary, props):
+    # The model, when asked, makes its own call (never the sender's "chosen by the sender"), and
+    # answers in words once that call's result is back.
+    boundary.serve(calls_then_answer(["deployment_lookup"]))
     plain = await outcome(boundary, {})
     added = await outcome(boundary, props)
 

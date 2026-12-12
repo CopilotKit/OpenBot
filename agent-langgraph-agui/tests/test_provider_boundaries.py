@@ -1,73 +1,34 @@
+"""Which provider, address, model and request each model choice reaches, at its HTTP boundary.
+
+Every model answer comes from aimock (`model_answers.py`), strict; what each provider was sent is
+aimock's journal of it: path, headers, and the body exactly as the client sent it. A provider the
+engine reaches at a base URL is pointed at aimock. OpenAI's own API (no base URL) is reached from
+the send of the HTTP client its SDK uses (`httpx2`), path kept, and a test asserts on the URL the
+client addressed. A test whose provider takes a base URL still sends any request addressed to a
+pinned host on to aimock, so one that went to the wrong place is caught there rather than leaving
+the machine.
+"""
+
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
-import httpx2
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from model_answers import answering, any_request, reach_pinned_hosts
 from src import main
 from model_providers import SPEC
 
 _LOOPBACK_SOCKET_GUARD_INSTALLED = False
-
-
-def _openai_response(model, content):
-    return {
-        "id": "chatcmpl-openbot-ci",
-        "object": "chat.completion",
-        "created": 0,
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-    }
-
-
-def _openai_responses_response(model, content):
-    """A non-streamed Responses API answer, in OpenAI's shape."""
-    return {
-        "id": "resp-openbot-ci",
-        "object": "response",
-        "created_at": 0,
-        "model": model,
-        "status": "completed",
-        "output": [
-            {
-                "id": "msg-openbot-ci",
-                "type": "message",
-                "role": "assistant",
-                "status": "completed",
-                "content": [
-                    {"type": "output_text", "text": content, "annotations": []}
-                ],
-            }
-        ],
-        "parallel_tool_calls": False,
-        "tool_choice": "auto",
-        "tools": [],
-        "usage": {
-            "input_tokens": 1,
-            "input_tokens_details": {"cached_tokens": 0},
-            "output_tokens": 1,
-            "output_tokens_details": {"reasoning_tokens": 0},
-            "total_tokens": 2,
-        },
-    }
 
 
 def _install_loopback_socket_guard():
@@ -89,94 +50,35 @@ def _install_loopback_socket_guard():
     _LOOPBACK_SOCKET_GUARD_INSTALLED = True
 
 
-def _google_response(content):
-    return {
-        "candidates": [
-            {
-                "content": {
-                    "parts": [{"text": content}],
-                    "role": "model",
-                },
-                "finishReason": "STOP",
-                "index": 0,
-            }
-        ],
-        "usageMetadata": {
-            "promptTokenCount": 1,
-            "candidatesTokenCount": 1,
-            "totalTokenCount": 2,
-        },
-        "modelVersion": "gemini-3.8-flash",
-    }
-
-
 @pytest.fixture
-def compatible_endpoint():
-    captured = []
+def provider(monkeypatch):
+    """`provider(text, key)`: aimock answering every model request in words, `text`, on whichever
+    wire it comes, and only a request that carries `key`: any other is refused with 401, as a
+    provider refuses a wrong key. Requests addressed to a pinned host (OpenAI's or Anthropic's own
+    API) reach it too, with the URL the client addressed written down (`targeted`)."""
+    with ExitStack() as stack:
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            captured.append({"path": self.path, "body": body})
-            response = json.dumps(
-                _openai_response(body["model"], "compatible proof")
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
+        def serve(text, key):
+            answers = stack.enter_context(answering(any_request(text), api_keys=[key]))
+            reach_pinned_hosts(monkeypatch, answers)
+            return answers
 
-        def log_message(self, *_args):
-            # Requests are asserted through captured, without noisy access logs.
-            return
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1", captured
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+        yield serve
 
 
-@pytest.fixture
-def google_genai_endpoint():
-    captured = []
+def _sent(answers):
+    """What the provider was sent: each request's path and body, exactly as the client sent it."""
+    return [{"path": request["path"], "body": request["body"]} for request in answers.requests]
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            captured.append(
-                {
-                    "path": self.path,
-                    "x_goog_api_key_present": bool(
-                        self.headers.get("x-goog-api-key")
-                    ),
-                    "body": body,
-                }
-            )
-            response = json.dumps(_google_response("google loopback proof")).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
 
-        def log_message(self, *_args):
-            return
+_CREDENTIAL_HEADERS = {"authorization", "x-api-key", "x-goog-api-key"}
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}", captured
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+
+def _credentials(request):
+    """Whether the provider accepted `request`'s key (200: aimock refuses any key but the one it
+    was started with, 401), and the headers the key came in. (aimock's journal keeps a credential
+    header's name, never its value.)"""
+    return request["status"], sorted(_CREDENTIAL_HEADERS & request["headers"].keys())
 
 
 @pytest.fixture(autouse=True)
@@ -206,24 +108,10 @@ def provider_environment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-async def _run_answer_with_httpx2_capture(monkeypatch, response_json, messages=None):
-    captured = []
-
-    async def send(self, request, **kwargs):
-        captured.append(
-            {
-                "url": str(request.url),
-                "headers": dict(request.headers),
-                "body": json.loads(request.content.decode()),
-            }
-        )
-        return httpx2.Response(200, json=response_json, request=request)
-
-    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
-    result = await main.answer(
+async def _answer(messages=None):
+    return await main.answer(
         {"messages": messages or [{"role": "user", "content": "Say hello."}]}
     )
-    return result, captured
 
 
 @pytest.mark.asyncio
@@ -232,32 +120,28 @@ async def _run_answer_with_httpx2_capture(monkeypatch, response_json, messages=N
     [(None, "gpt-6-luna"), ("", "gpt-6-luna"), ("gpt-ci", "gpt-ci")],
 )
 async def test_openai_key_without_compatible_endpoint_uses_sdk_default_boundary(
-    monkeypatch, model, request_model,
+    monkeypatch, provider, model, request_model,
 ):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openbot-ci")
     if model is not None:
         monkeypatch.setenv("BOT_MODEL", model)
     monkeypatch.setenv("OPENAI_BASE_URL", "")
+    openai = provider("openai proof", "sk-openbot-ci")
 
     # The spec file's default (gpt-6-luna) takes tools only on the Responses API, so it goes there.
     responses = main.requires_responses_api(request_model)
-    result, captured = await _run_answer_with_httpx2_capture(
-        monkeypatch,
-        _openai_responses_response(request_model, "openai proof")
-        if responses
-        else _openai_response(request_model, "openai proof"),
-    )
+    result = await _answer()
 
     assert result["messages"][0].text == "openai proof"
     assert os.environ.get("OPENAI_BASE_URL") is None
-    assert len(captured) == 1
-    assert captured[0]["headers"]["authorization"] == "Bearer sk-openbot-ci"
+    [sent] = openai.requests
+    assert _credentials(sent) == (200, ["authorization"])
     if responses:
-        assert captured[0]["url"] == "https://api.openai.com/v1/responses"
-        assert captured[0]["body"]["model"] == request_model
+        assert openai.targeted == ["https://api.openai.com/v1/responses"]
+        assert sent["body"]["model"] == request_model
         return
-    assert captured[0]["url"] == "https://api.openai.com/v1/chat/completions"
-    assert captured[0]["body"] == {
+    assert openai.targeted == ["https://api.openai.com/v1/chat/completions"]
+    assert sent["body"] == {
         "messages": [{"content": "Say hello.", "role": "user"}],
         "model": request_model,
         "stream": False,
@@ -266,7 +150,7 @@ async def test_openai_key_without_compatible_endpoint_uses_sdk_default_boundary(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("provider", "model", "request_model"),
+    ("bot_provider", "model", "request_model"),
     [
         ("openai", "gpt-compatible", "gpt-compatible"),
         ("openai", "qwen2.5:1.5b", "qwen2.5:1.5b"),
@@ -280,21 +164,22 @@ async def test_openai_key_without_compatible_endpoint_uses_sdk_default_boundary(
     ],
 )
 async def test_compatible_model_id_reaches_real_http_boundary(
-    monkeypatch, compatible_endpoint, provider, model, request_model
+    monkeypatch, provider, bot_provider, model, request_model
 ):
-    base_url, captured = compatible_endpoint
+    compatible = provider("compatible proof", "sk-compatible-ci")
+    base_url = compatible.url + "/v1"
     monkeypatch.setenv("OPENAI_API_KEY", "sk-compatible-ci")
-    monkeypatch.setenv("BOT_PROVIDER", provider)
+    monkeypatch.setenv("BOT_PROVIDER", bot_provider)
     monkeypatch.setenv("BOT_MODEL", model)
     monkeypatch.setenv("OPENAI_BASE_URL", f"  {base_url}  ")
 
-    result = await main.answer(
-        {"messages": [{"role": "user", "content": "Say hello."}]}
-    )
+    result = await _answer()
 
     assert result["messages"][0].content == "compatible proof"
     assert os.environ["OPENAI_BASE_URL"] == base_url
-    assert captured == [
+    assert compatible.targeted == [], "the configured base URL, never a provider's own"
+    assert [_credentials(sent) for sent in compatible.requests] == [(200, ["authorization"])]
+    assert _sent(compatible) == [
         {
             "path": "/v1/chat/completions",
             "body": {
@@ -307,28 +192,28 @@ async def test_compatible_model_id_reaches_real_http_boundary(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", [None, "", "   "])
+@pytest.mark.parametrize("bot_provider", [None, "", "   "])
 @pytest.mark.parametrize("model", ["claude-compatible:latest", "qwen2.5:1.5b"])
 async def test_blank_provider_keeps_opaque_model_at_compatible_endpoint(
-    monkeypatch, compatible_endpoint, provider, model
+    monkeypatch, provider, bot_provider, model
 ):
     _install_loopback_socket_guard()
-    base_url, captured = compatible_endpoint
-    if provider is not None:
-        monkeypatch.setenv("BOT_PROVIDER", provider)
+    compatible = provider("compatible proof", "synthetic-compatible-key")
+    if bot_provider is not None:
+        monkeypatch.setenv("BOT_PROVIDER", bot_provider)
     monkeypatch.setenv("BOT_MODEL", model)
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-compatible-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
-    # A Claude-like compatible model must not route through another available provider.
+    monkeypatch.setenv("OPENAI_BASE_URL", compatible.url + "/v1")
+    # A Claude-like compatible model must not route through another available provider: Anthropic
+    # is configured at the same aimock, where a request to it would show on `/v1/messages`.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-anthropic-key")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", base_url.removesuffix("/v1"))
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", compatible.url)
 
-    result = await main.answer(
-        {"messages": [{"role": "user", "content": "Say hello."}]}
-    )
+    result = await _answer()
 
     assert result["messages"][0].content == "compatible proof"
-    assert captured == [
+    assert compatible.targeted == []
+    assert _sent(compatible) == [
         {
             "path": "/v1/chat/completions",
             "body": {
@@ -342,7 +227,7 @@ async def test_blank_provider_keeps_opaque_model_at_compatible_endpoint(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("provider", "model", "request_model"),
+    ("bot_provider", "model", "request_model"),
     [
         ("anthropic", None, "claude-sonnet-5-5"),
         ("anthropic", "", "claude-sonnet-5-5"),
@@ -352,46 +237,35 @@ async def test_blank_provider_keeps_opaque_model_at_compatible_endpoint(
     ],
 )
 async def test_anthropic_selection_reaches_anthropic_boundary_without_openai_key(
-    monkeypatch, provider, model, request_model
+    monkeypatch, provider, bot_provider, model, request_model
 ):
+    anthropic = provider("anthropic proof", "sk-ant-openbot-ci")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-openbot-ci")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:4311")
-    monkeypatch.setenv("BOT_PROVIDER", provider)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", anthropic.url)
+    monkeypatch.setenv("BOT_PROVIDER", bot_provider)
     if model is not None:
         monkeypatch.setenv("BOT_MODEL", model)
 
-    result, captured = await _run_answer_with_httpx2_capture(
-        monkeypatch,
-        {
-            "id": "msg-openbot-ci",
-            "type": "message",
-            "role": "assistant",
-            "model": request_model,
-            "content": [{"type": "text", "text": "anthropic proof"}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        },
-    )
+    result = await _answer()
 
     assert result["messages"][0].content == "anthropic proof"
     assert "OPENAI_API_KEY" not in os.environ
-    assert captured[0]["url"] == "http://127.0.0.1:4311/v1/messages"
-    # Anthropic 2.3 uses Bearer authentication; older SDKs send x-api-key.
-    headers = captured[0]["headers"]
-    assert (
-        headers.get("x-api-key") == "sk-ant-openbot-ci"
-        or headers.get("authorization") == "Bearer sk-ant-openbot-ci"
-    )
+    # At the configured base URL, never Anthropic's own API, on its Messages route.
+    assert anthropic.targeted == []
+    [sent] = anthropic.requests
+    assert sent["path"] == "/v1/messages"
+    # Anthropic 2.3 uses Bearer authentication; older SDKs send x-api-key. Either way, the key.
+    headers = sent["headers"]
+    assert _credentials(sent) in [(200, ["authorization"]), (200, ["x-api-key"])]
     # What Anthropic needs is a version it serves, and a request valid under that version, not the
     # SDK's default: langchain-anthropic 1.7.11 sends 2023-06-01 on purpose where the SDK defaults
     # to 2026-10-21. Both are current (platform.claude.com/docs/en/api/versioning), and every model
     # answers on either. 2026-10-21 refuses temperature, top_p and top_k with a 400, so the harness
     # sends none of them, and the request is valid whichever version the client picks.
     assert headers["anthropic-version"] in {"2023-06-01", "2026-10-21"}
-    assert not {"temperature", "top_p", "top_k"} & captured[0]["body"].keys()
-    assert captured[0]["body"]["model"] == request_model
-    assert captured[0]["body"]["messages"] == [
+    assert not {"temperature", "top_p", "top_k"} & sent["body"].keys()
+    assert sent["body"]["model"] == request_model
+    assert sent["body"]["messages"] == [
         {"role": "user", "content": "Say hello."}
     ]
 
@@ -409,8 +283,9 @@ async def test_anthropic_selection_reaches_anthropic_boundary_without_openai_key
     ],
 )
 async def test_spec_model_reaches_anthropic_request(
-    monkeypatch, spec_source, configured_model, request_model
+    monkeypatch, provider, spec_source, configured_model, request_model
 ):
+    anthropic = provider("spec model proof", "sk-ant-openbot-ci")
     if spec_source == "bot":
         monkeypatch.setitem(
             SPEC["bots"],
@@ -428,26 +303,15 @@ async def test_spec_model_reaches_anthropic_request(
         # A provider-qualified model still selects its provider independently of BOT_PROVIDER.
         monkeypatch.setenv("BOT_PROVIDER", "openai")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-openbot-ci")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:4311")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", anthropic.url)
 
-    result, captured = await _run_answer_with_httpx2_capture(
-        monkeypatch,
-        {
-            "id": "msg-openbot-ci",
-            "type": "message",
-            "role": "assistant",
-            "model": request_model,
-            "content": [{"type": "text", "text": "spec model proof"}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        },
-    )
+    result = await _answer()
 
     assert result["messages"][0].content == "spec model proof"
-    assert len(captured) == 1
-    assert captured[0]["url"] == "http://127.0.0.1:4311/v1/messages"
-    assert captured[0]["body"]["model"] == request_model
+    assert anthropic.targeted == []
+    assert [(sent["path"], sent["body"]["model"]) for sent in anthropic.requests] == [
+        ("/v1/messages", request_model)
+    ]
 
 
 # A conversation as the server sends it after somebody picked a skill: the coworker's standing role
@@ -471,35 +335,25 @@ _SKILL_AS_CONVERSATION = (
 
 @pytest.mark.asyncio
 async def test_anthropic_answers_a_conversation_in_which_a_skill_was_picked(
-    monkeypatch,
+    monkeypatch, provider
 ):
     # Anthropic takes one system prompt, and langchain-anthropic refuses a system message that
     # does not follow the others: "Received multiple non-consecutive system messages."
+    anthropic = provider("anthropic proof", "sk-ant-openbot-ci")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-openbot-ci")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:4311")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", anthropic.url)
     monkeypatch.setenv("BOT_PROVIDER", "anthropic")
 
-    result, captured = await _run_answer_with_httpx2_capture(
-        monkeypatch,
-        {
-            "id": "msg-openbot-ci",
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-sonnet-4-5",
-            "content": [{"type": "text", "text": "anthropic proof"}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        },
-        _HISTORY_WITH_A_SKILL,
-    )
+    result = await _answer(_HISTORY_WITH_A_SKILL)
 
     assert result["messages"][0].content == "anthropic proof"
+    [sent] = anthropic.requests
+    assert sent["path"] == "/v1/messages"
     # One system prompt, marked as the end of the instructions for Anthropic's prompt cache.
-    assert captured[0]["body"]["system"] == [
+    assert sent["body"]["system"] == [
         {"type": "text", "text": "You are Ada, Analyst.", "cache_control": {"type": "ephemeral"}}
     ]
-    assert captured[0]["body"]["messages"] == [
+    assert sent["body"]["messages"] == [
         {"role": "user", "content": "Summarise the Q3 filing."},
         {"role": "assistant", "content": "Revenue rose 4%."},
         # `langchain-anthropic` joins consecutive user turns into one, a block each.
@@ -515,22 +369,21 @@ async def test_anthropic_answers_a_conversation_in_which_a_skill_was_picked(
 
 @pytest.mark.asyncio
 async def test_openai_keeps_a_skill_turn_beside_the_message_it_was_picked_for(
-    monkeypatch,
+    monkeypatch, provider
 ):
+    openai = provider("openai proof", "sk-openbot-ci")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openbot-ci")
     # A model OpenAI serves on Chat Completions, whose `messages` this test reads.
     monkeypatch.setenv("BOT_MODEL", "gpt-5.2")
 
-    result, captured = await _run_answer_with_httpx2_capture(
-        monkeypatch,
-        _openai_response("gpt-5.2", "openai proof"),
-        _HISTORY_WITH_A_SKILL,
-    )
+    result = await _answer(_HISTORY_WITH_A_SKILL)
 
     assert result["messages"][0].content == "openai proof"
+    assert openai.targeted == ["https://api.openai.com/v1/chat/completions"]
+    [sent] = openai.requests
     assert [
         (message["role"], message["content"])
-        for message in captured[0]["body"]["messages"]
+        for message in sent["body"]["messages"]
     ] == [
         ("system", "You are Ada, Analyst."),
         ("user", "Summarise the Q3 filing."),
@@ -542,7 +395,7 @@ async def test_openai_keeps_a_skill_turn_beside_the_message_it_was_picked_for(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("provider", "model"),
+    ("bot_provider", "model"),
     [
         ("google", None),
         ("google", ""),
@@ -553,25 +406,23 @@ async def test_openai_keeps_a_skill_turn_beside_the_message_it_was_picked_for(
     ],
 )
 async def test_google_provider_reaches_google_genai_boundary(
-    monkeypatch, google_genai_endpoint, provider, model
+    monkeypatch, provider, bot_provider, model
 ):
     _install_loopback_socket_guard()
-    base_url, captured = google_genai_endpoint
+    google = provider("google loopback proof", "synthetic-google")
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
-    monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", f"  {base_url}  ")
-    monkeypatch.setenv("BOT_PROVIDER", provider)
+    monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", f"  {google.url}  ")
+    monkeypatch.setenv("BOT_PROVIDER", bot_provider)
     if model is not None:
         monkeypatch.setenv("BOT_MODEL", model)
 
-    result = await main.answer(
-        {"messages": [{"role": "user", "content": "Say hello."}]}
-    )
+    result = await _answer()
 
     assert result["messages"][0].text == "google loopback proof"
-    assert captured == [
+    assert [_credentials(request) for request in google.requests] == [(200, ["x-goog-api-key"])]
+    assert _sent(google) == [
         {
             "path": "/v1beta/models/gemini-3.8-flash:generateContent",
-            "x_goog_api_key_present": True,
             "body": {
                 "contents": [
                     {
@@ -589,33 +440,32 @@ async def test_google_provider_reaches_google_genai_boundary(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", [None, "google", "google_genai"])
+@pytest.mark.parametrize("bot_provider", [None, "google", "google_genai"])
 async def test_google_spec_model_reaches_google_request(
-    monkeypatch, google_genai_endpoint, provider
+    monkeypatch, provider, bot_provider
 ):
     _install_loopback_socket_guard()
-    base_url, captured = google_genai_endpoint
+    google = provider("google loopback proof", "synthetic-google")
     monkeypatch.setenv("GOOGLE_API_KEY", "synthetic-google")
-    monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", base_url)
-    if provider is None:
+    monkeypatch.setenv("GOOGLE_GENERATIVE_AI_BASE_URL", google.url)
+    if bot_provider is None:
         monkeypatch.setitem(
             SPEC["bots"],
             "agent-langgraph-agui",
             {"provider": "google", "model": "gemini-spec-model"},
         )
     else:
-        monkeypatch.setenv("BOT_PROVIDER", provider)
+        monkeypatch.setenv("BOT_PROVIDER", bot_provider)
         monkeypatch.setitem(
             SPEC["providers"]["google"], "default_model", "gemini-spec-model"
         )
 
-    result = await main.answer(
-        {"messages": [{"role": "user", "content": "Say hello."}]}
-    )
+    result = await _answer()
 
     assert result["messages"][0].text == "google loopback proof"
-    assert len(captured) == 1
-    assert captured[0]["path"] == "/v1beta/models/gemini-spec-model:generateContent"
+    assert [request["path"] for request in google.requests] == [
+        "/v1beta/models/gemini-spec-model:generateContent"
+    ]
 
 
 def _write_synthetic_chatgpt_store(path: Path):
