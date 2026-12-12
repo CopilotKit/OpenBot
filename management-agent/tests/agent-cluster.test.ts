@@ -14,6 +14,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
@@ -61,13 +62,16 @@ let spawn: Mock<typeof Bun.spawn>;
 const apis: FakeKubeApi[] = [];
 beforeAll(() => {
   pki = makePki("4f6e2d1c-0b9a-4c8d-8e7f-6a5b4c3d2e1f", ["127.0.0.1"]);
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   spawn = spyOn(Bun, "spawn");
 });
 afterEach(() => {
+  spawn.mockRestore();
   for (const api of apis.splice(0)) api.stop();
 });
 afterAll(() => {
-  spawn.mockRestore();
   rmSync(pki.directory, { recursive: true, force: true });
 });
 
