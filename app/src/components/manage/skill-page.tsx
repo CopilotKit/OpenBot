@@ -39,11 +39,13 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
+import type { SkillChange } from "@/lib/api/generated/model";
+import { type SkillFormValues, skillChange } from "@/lib/skills/form";
 import {
+  changeSkillMutationOptions,
   removeSkillMutationOptions,
-  saveSkillMutationOptions,
 } from "@/lib/skills/mutations";
-import { skillListQueryOptions } from "@/lib/skills/queries";
+import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 
 /**
  * One skill, on a screen of its own: the one way to open a skill someone wrote. Skills in the main
@@ -59,8 +61,8 @@ import { skillListQueryOptions } from "@/lib/skills/queries";
  * tool's page (`plugin-tool-page.tsx`), then Delete. In the team edition's Skills a person puts
  * their own skill on their own Bots only (`SkillAgents`), and a workspace skill is read-only.
  *
- * Editing saves the same way creating does: `replaceSkill` writes under the slug and leaves the
- * owner alone, so the command is fixed here (`slugLocked`).
+ * Editing sends only what the person changed since the form opened (`EditSkillForm`), and leaves the
+ * owner alone. The slug is the skill's address, so the command is fixed here (`slugLocked`).
  */
 export function SkillPage({
   slug,
@@ -89,7 +91,7 @@ export function SkillPage({
     ...setPluginGrantMutationOptions(queryClient),
     onError: (thrown: Error) => setError(thrown),
   });
-  const saveSkill = useMutation(saveSkillMutationOptions(queryClient));
+  const changeSkill = useMutation(changeSkillMutationOptions(queryClient));
   const removeSkill = useMutation(removeSkillMutationOptions(queryClient));
 
   const here =
@@ -150,38 +152,29 @@ export function SkillPage({
         description={`Changes apply the next time someone uses ${skill.title}. Bots that have it keep it.`}
         title="Edit skill"
       >
-        <SkillFields
-          defaultValues={{
-            slug: skill.slug,
-            title: skill.title,
-            summary: skill.summary ?? "",
-            instructions: skill.instructions,
-            // A skill written before this field existed opens with nothing ticked.
-            tools: skill.tools ?? [],
-          }}
-          error={saveSkill.error}
-          onSubmit={async (values) => {
-            await saveSkill.mutateAsync({
-              ...values,
-              global: skill.ownerUserId === null,
-            });
-            toast.add({ title: "Skill saved", type: "success" });
+        <EditSkillForm
+          error={changeSkill.error}
+          skill={skill}
+          onSave={async (change, whole) => {
+            // Nothing changed is not a save: back to the overview, as Cancel goes.
+            if (Object.keys(change).length > 0) {
+              await changeSkill.mutateAsync({
+                change,
+                whole: { ...whole, global: skill.ownerUserId === null },
+              });
+              toast.add({ title: "Skill saved", type: "success" });
+            }
             // Replaced, so Back from the overview doesn't open the form again.
             await navigate({ ...here, replace: true });
           }}
-          sections={{
-            cancel: (
-              <Button
-                render={(props) => <Link {...props} {...here} replace />}
-                variant="outline"
-              >
-                Cancel
-              </Button>
-            ),
-            flush: true,
-          }}
-          slugLocked
-          submitLabel="Save changes"
+          cancel={
+            <Button
+              render={(props) => <Link {...props} {...here} replace />}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+          }
         />
       </PageShell>
     );
@@ -370,5 +363,45 @@ export function SkillPage({
         </>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * Edit skill's form, over the skill as it was when the form opened.
+ *
+ * Taken once, when the form opened: a refetch landing while it is open neither resets what the person
+ * typed nor becomes what a save is compared with. Another tab, a teammate or a Bot may change the
+ * skill meanwhile; a save here sends only what the person changed since it opened (`skillChange`), so
+ * a new title here never writes this form's old instructions or tools back over theirs.
+ */
+function EditSkillForm({
+  skill,
+  error,
+  onSave,
+  cancel,
+}: {
+  skill: Skill;
+  error: Error | null;
+  /** `change` is what the person changed; `whole` is the form, for a server without `updateSkill`. */
+  onSave: (change: SkillChange, whole: SkillFormValues) => Promise<void>;
+  cancel: React.ReactNode;
+}) {
+  const [opened] = useState<SkillFormValues>(() => ({
+    slug: skill.slug,
+    title: skill.title,
+    summary: skill.summary ?? "",
+    instructions: skill.instructions,
+    // A skill written before this field existed opens with nothing ticked.
+    tools: skill.tools ?? [],
+  }));
+  return (
+    <SkillFields
+      defaultValues={opened}
+      error={error}
+      onSubmit={(values) => onSave(skillChange(opened, values), values)}
+      sections={{ cancel, flush: true }}
+      slugLocked
+      submitLabel="Save changes"
+    />
   );
 }

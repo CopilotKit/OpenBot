@@ -6,7 +6,16 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
 ## Cutting one
 
 1. Before cutting, [check the notes against the code](#check-the-notes-against-the-code).
-2. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`, with
+2. Run the behaviour check, on your own machine with your own key:
+   `bun scripts/behaviour-check.ts --env-file .env`, adding `--model <id>` for each model the
+   release adds or makes the default. It runs a small fixed set of real tasks (reading every source,
+   keeping retries and tools out of the answer, Sam's four rules for chat or artifact, and known
+   misses) on the real model with the working rules every Bot is sent, grades each with plain checks
+   and a second model, and prints pass or fail per task. A fail is a fault to fix, or to name in the
+   notes, before you cut. It refuses to run in CI and nothing schedules it:
+   [no check calls a model provider](#no-check-calls-a-model-provider). A new fault found in a
+   release goes in as a task.
+3. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`, with
    `dry_run` first: it shows the version and the notes without opening anything. The notes are
    written by the release, from the pull requests it ships (see
    [Where the notes come from](#where-the-notes-come-from)). Nothing is generated from commit
@@ -14,14 +23,14 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-3. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
+4. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
    It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
    checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
    on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
    workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
    merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
    request it opens, `gh pr merge <number> --auto --squash`, and wait.
-4. Review the pull request it opens. It updates `package.json`, writes the notes into
+5. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
@@ -32,7 +41,7 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    passes the moment they are there; if they take longer than it waits, Release freeze runs it again
    once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
    included.
-5. It merges itself once every required check passes. That is the publish. Auto-merge does not
+6. It merges itself once every required check passes. That is the publish. Auto-merge does not
    wait for the smoke journey on the pull request's checklist: run it while the images are being
    published. After a stable release, the publish workflow opens a PR that puts
    `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
