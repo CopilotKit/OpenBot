@@ -156,6 +156,41 @@ test("a mail link meant for a new tab opens in the mail app", () => {
   expect(left).toEqual({ browser: ["mailto:support@open.bot"], guard: [] });
 });
 
+/**
+ * PostHog, Nov 25 to Dec 12 2026: "Command plugin:shell|open not allowed by ACL", 186 times. Tauri's
+ * link scripts asked the system to open a link and dropped the answer: the refusal was a promise
+ * nobody handled, and the link did nothing. The shim waits for the answer and tells the page.
+ */
+for (const [href, said] of [
+  [
+    "mailto:support@open.bot",
+    "Command plugin:opener|open_url not allowed by ACL",
+  ],
+  ["http://127.0.0.1:3011/settings", "Failed to open URL"],
+] as const)
+  test(`a link the system won't open (${href.split(":")[0]}) is said to the page, never left unhandled`, async () => {
+    windowOn("http://127.0.0.1:3010/channel/c1", "MacIntel", false);
+    const page = window as Page;
+    // Tauri hands the page a refusal as a string, never an Error.
+    page.__TAURI_INTERNALS__ = { invoke: () => Promise.reject(said) };
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const told: unknown[] = [];
+    window.addEventListener("openbot:link-not-opened", (event) => {
+      told.push((event as CustomEvent).detail);
+      event.preventDefault();
+    });
+    try {
+      expect(click(link(href, "_blank"))).toBe(true);
+      await new Promise((settled) => setTimeout(settled, 10));
+      expect(told).toEqual([{ url: href, said }]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
 test("on this computer's OpenBot, another address on this computer in a new tab opens in the browser", () => {
   // The window's guard keeps every address on this computer in the window, so the shim hands it
   // to the browser itself, as the opener plugin's script did before.

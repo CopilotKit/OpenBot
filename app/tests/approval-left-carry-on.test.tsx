@@ -63,6 +63,8 @@ const send = {
 
 const LEFT_DONE =
   "Done: send direct message on Slack. OpenBot couldn't carry on the conversation after that, so nothing else was done. Send a message to continue.";
+const LEFT_DECLINED =
+  "Done: send direct message on Slack. The model declined to answer this message. OpenBot tried again, and it declined again. Its safety checks flagged it under the provider's usage policy, which can happen to ordinary work. Edit or remove your last message and try again, or start a new conversation.";
 const LEFT_ANSWER = "Sent.";
 const CARRIED_ON = "I sent Ana the decisions, and I'm on to the next meeting.";
 
@@ -70,7 +72,9 @@ const CARRIED_ON = "I sent Ana the decisions, and I'm on to the next meeting.";
 let status: "pending" | "approved" | "consumed" | "completed";
 let decidedAt: string | null;
 /** What came of it when the server could not carry the conversation on after it. */
-let left: { done: boolean; message: string; answer: string } | undefined;
+let left:
+  | { done: boolean; message: string; answer: string; kind?: string }
+  | undefined;
 /** The thread's history as the platform's read returns it now. */
 let stored: Message[];
 /** Every run this page asked the runtime for. */
@@ -322,6 +326,48 @@ test("a decision the server could not carry the conversation on from ends the tu
   );
   await act(() => Bun.sleep(200));
   expect(runs).toHaveLength(1);
+}, 30_000);
+
+/*
+ * THE KIND IS THE SERVER'S, NOT GUESSED FROM A RUN THIS PAGE MAY NEVER HEAR. Found on the real stack
+ * in Chromium: the model refused the run that carried the turn on after "Allow once", this page never
+ * heard that run's error, and the server's sentence was said as a failure. Here the carried run is
+ * never heard at all (the join brings nothing), as there.
+ */
+test("a decision the model declined to carry on from is said as the model declining, from the server's kind", async () => {
+  const view = mounting();
+  await allowed(view);
+  status = "completed";
+  left = {
+    done: true,
+    message: LEFT_DECLINED,
+    answer: LEFT_ANSWER,
+    kind: "declined",
+  };
+  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  const stopped = await view.findByRole("group", {
+    name: "How the turn ended",
+  });
+  await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
+  expect(stopped.getAttribute("data-ending")).toBe("declined");
+  expect(within(stopped).getAllByRole("alert")).toHaveLength(1);
+  expect(
+    view.getAllByRole("group", { name: "How the turn ended" }),
+  ).toHaveLength(1);
+}, 30_000);
+
+/** From a server that doesn't say why (no `kind`), and with no run heard, it is a failure. */
+test("a decision left without a kind, from an older server, is said as a failure in the server's words", async () => {
+  const view = mounting();
+  await allowed(view);
+  status = "completed";
+  left = { done: true, message: LEFT_DONE, answer: LEFT_ANSWER };
+  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  const stopped = await view.findByRole("group", {
+    name: "How the turn ended",
+  });
+  expect(stopped.getAttribute("data-ending")).toBe("failed");
+  expect(within(stopped).getByRole("alert").textContent).toBe(LEFT_DONE);
 }, 30_000);
 
 test("a decision the server carried the conversation on from shows no stopped notice", async () => {

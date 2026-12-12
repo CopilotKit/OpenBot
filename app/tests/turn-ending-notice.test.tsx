@@ -319,6 +319,11 @@ function run(input: RunAgentInput): Response {
  * (`lastSeenEventId`, kept-agents.ts). A reload starts from nothing.
  */
 let delivered = 0;
+/**
+ * Holds a join's answer back until it settles; null answers at once. On the real stack a fresh page's
+ * join answered after the Stop button was already up, with the stored history on screen (NX-23).
+ */
+let joinHeld: Promise<void> | null = null;
 
 /**
  * A join: what the page has not had of the thread's finished runs, then the run going now as it goes
@@ -386,6 +391,7 @@ beforeAll(() => {
         });
       if (url.pathname.endsWith("/connect")) {
         const body = (await request().json()) as { threadId?: string };
+        if (body.threadId === channel.threadId && joinHeld) await joinHeld;
         return body.threadId === channel.threadId ? connect() : sse([]);
       }
       if (url.pathname.endsWith("/run")) {
@@ -518,6 +524,7 @@ async function fresh() {
   lastRunId = null;
   live = null;
   delivered = 0;
+  joinHeld = null;
   endUnheard = false;
   stops = [];
 }
@@ -779,6 +786,70 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       const { turnsGoingAway } = await import(
         "@/lib/channels/turns-finished-away"
       );
+      await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
+        timeout: 20_000,
+      });
+    } finally {
+      quietRunPeriod.ms = period;
+    }
+  }, 40_000);
+
+/*
+ * STOP PRESSED BEFORE A RELOADED PAGE'S JOIN HAS ANSWERED. Found on the real stack in Chromium
+ * (NX-23): after a reload, the Stop button was up while the join was still on its way and the stored
+ * history stood in for the agent's messages, which were empty. Stop read the turn it stopped from the
+ * agent, found none, and the stop was never said. The page's own trace showed it: the ask on screen,
+ * none in the agent, at the moment Stop was pressed.
+ */
+for (const kind of Object.keys(BOTS) as BotKind[])
+  test(`with ${kind}, Stop pressed after a reload, before the join has answered, says it was stopped once`, async () => {
+    const { quietRunPeriod } = await import("@/lib/copilot/quiet-run");
+    const { turnsGoingAway } = await import(
+      "@/lib/channels/turns-finished-away"
+    );
+    const period = quietRunPeriod.ms;
+    quietRunPeriod.ms = 200;
+    try {
+      bot = kind;
+      endings = ["waits"];
+      const first = open();
+      await send(first, ASK);
+      first.unmount();
+      let answerJoin = () => {};
+      joinHeld = new Promise((resolve) => {
+        answerJoin = resolve;
+      });
+      // The server says the conversation's turn is going, as it does for a turn still running.
+      const going = {
+        ...channel,
+        work: [
+          {
+            kind: "turn",
+            key: "turn-going",
+            botId: "ending-bot",
+            botName: "Daily update",
+            since: "2026-12-12T09:13:00.000Z",
+          },
+        ],
+      } as unknown as AgentChannel;
+      const view = open(going);
+      // The stored history is up and Stop is offered; the join has not answered.
+      await view.findAllByText(ASK, {}, { timeout: 5000 });
+      endUnheard = true;
+      const user = userEvent.setup({ document: view.container.ownerDocument });
+      await user.click(
+        await view.findByRole(
+          "button",
+          { name: "Stop the Bot" },
+          { timeout: 10_000 },
+        ),
+      );
+      answerJoin();
+      live?.end();
+      // The server lets the turn go once its run has ended.
+      view.rerender(conversation(channel));
+      says(await endedOnce(view), "stopped", "status");
+      expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
       await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
         timeout: 20_000,
       });

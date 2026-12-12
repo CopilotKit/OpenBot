@@ -67,6 +67,7 @@ import {
   type LeftCall,
   leftAnswers,
   leftInConversation,
+  leftEndingKind,
   leftStoppedOn,
   useCarryingOnAfterApproval,
   withLeftAnswers,
@@ -4165,7 +4166,17 @@ export function ChannelChat({
      * Said under the turn once it is over: the person stopped it (`stoppedTurn`). Not Send now's
      * stop, which makes way for the queued message: the turn goes on in it.
      */
-    if (!stop?.forNext) setStoppedByPerson(lastAsk(agentRef.current.messages));
+    /*
+     * The turn the person sees, read from the transcript on screen as `stoppedTurn` reads it. FOUND
+     * ON THE REAL STACK IN CHROMIUM (NX-23): after a reload, Stop was up while the join had not yet
+     * answered and the stored history stood in for the agent's messages, which were empty. Read from
+     * the agent, the stop named no turn and was never said (the page's trace showed the ask on screen
+     * and none in the agent when Stop was pressed).
+     */
+    if (!stop?.forNext)
+      setStoppedByPerson(
+        lastAsk(shown.messages) ?? lastAsk(agentRef.current.messages),
+      );
     // The stopped run may hold the conversation on the server for a moment yet (`askFreeFirst`).
     askFreeFirst.current = true;
     copilotkit.stopAgent({ agent });
@@ -4414,10 +4425,20 @@ export function ChannelChat({
     message: TURN_STOPPED,
     ending: "stopped",
   };
+  /*
+   * Its kind as the server says it (`left.kind`). FOUND ON THE REAL STACK IN CHROMIUM: read only from
+   * the run that carried the turn on, a refusal this page never heard was said as a failure. From a
+   * server that doesn't say, still from that run.
+   */
   const leftEnding: TurnEnding | null = left
     ? {
         message: left.message,
-        ending: lastHeard?.ending === "declined" ? "declined" : "failed",
+        ending:
+          left.kind !== undefined
+            ? leftEndingKind(left.kind)
+            : lastHeard?.ending === "declined"
+              ? "declined"
+              : "failed",
       }
     : null;
   const said: TurnEnding | null =
