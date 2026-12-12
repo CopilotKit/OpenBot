@@ -69,6 +69,9 @@ def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
     assert bedrock["wire"] == "bedrock.invoke_anthropic"
     assert bedrock["cache"]["marks"]["automatic_top_level"] is False
     assert bedrock["betas_in"] == "body.anthropic_beta"
+    assert bedrock["betas_accepted"]["advanced-tool-use-2025-11-20"] == "tool-search-tool-2025-10-19"
+    assert "interleaved-thinking-2025-05-14" not in bedrock["betas_accepted"]
+    assert "betas_accepted" not in anthropic
 
 
 def test_the_family_behind_an_address():

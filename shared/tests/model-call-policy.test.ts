@@ -79,6 +79,16 @@ describe("what every route says, once its extends are merged", () => {
     expect(bedrock.cache.marks?.automatic_top_level).toBe(false);
     expect(bedrock.betas_in).toBe("body.anthropic_beta");
     expect(bedrock.always_send_max_tokens).toBe(true);
+    // Bedrock takes tool search under its own name, and only the betas it lists.
+    expect(bedrock.betas_accepted?.["advanced-tool-use-2025-11-20"]).toBe(
+      "tool-search-tool-2025-10-19",
+    );
+    expect(bedrock.betas_accepted?.["interleaved-thinking-2025-05-14"]).toBeUndefined();
+    expect(anthropic.betas_accepted).toBeUndefined();
+  });
+
+  test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
+    expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {

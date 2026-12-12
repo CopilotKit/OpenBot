@@ -192,6 +192,12 @@ export type RoutePolicy = {
   readonly step_budget: { readonly default_max_output_tokens: number | null };
   /** Where a beta flag goes, where it is not the `anthropic-beta` header. */
   readonly betas_in?: string;
+  /**
+   * The betas this route takes: key = the beta a caller sent, value = what the provider takes for
+   * it. A beta not listed is dropped rather than sent, where a route has this map.
+   */
+  readonly betas_accepted?: Readonly<Record<string, string>>;
+  readonly betas_accepted_verified?: boolean;
   readonly always_send_max_tokens?: boolean;
   readonly sources: readonly string[];
 };
@@ -353,6 +359,13 @@ function readPolicy(): {
       if (row.cache.mode === "explicit_marks" && !isObject(row.cache.marks))
         fail(`${where}.cache.marks must say where the marks go: the mode is explicit_marks.`);
     }
+    const betas = row.betas_accepted;
+    if (
+      betas !== undefined &&
+      (!isObject(betas) ||
+        !Object.values(betas).every((taken) => typeof taken === "string" && taken))
+    )
+      fail(`${where}.betas_accepted must map each beta to the beta the route takes.`);
     requirePerModel(row, "cache.min_cacheable_tokens", where);
     requirePerModel(row, "price_cliffs", where);
     const hosts = row.hosts;

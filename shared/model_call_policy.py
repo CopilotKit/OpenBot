@@ -186,6 +186,12 @@ def _load() -> tuple[dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]
                 raise _fail(
                     f"{where}.cache.marks must say where the marks go: the mode is explicit_marks."
                 )
+        betas = row.get("betas_accepted", _MISSING)
+        if betas is not _MISSING and (
+            not isinstance(betas, dict)
+            or not all(isinstance(taken, str) and taken for taken in betas.values())
+        ):
+            raise _fail(f"{where}.betas_accepted must map each beta to the beta the route takes.")
         _require_per_model(row, "cache.min_cacheable_tokens", where)
         _require_per_model(row, "price_cliffs", where)
         hosts = row.get("hosts")
