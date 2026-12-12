@@ -12,8 +12,10 @@
  * `shared/aimock.py`; TypeScript tests import it.
  *
  * This holds it: no test file, and no shared test contract, serves a model provider's route (a
- * Messages, Responses, Chat Completions, Gemini or Bedrock path) from a server of its own. The
- * files that did before this guard are listed, each to move onto aimock; the list only shrinks.
+ * Messages, Responses, Chat Completions, Gemini or Bedrock path) from a server of its own, or
+ * builds a model's answer in a provider's wire shape (a server that answers any path, or a patched
+ * transport, does that without naming a route). The files that did before this guard are listed,
+ * each to move onto aimock; the list only shrinks.
  * The CI-wide guard against real provider keys and hosts is scripts/no-live-model-providers.test.ts.
  */
 
@@ -75,18 +77,41 @@ function testCode(): string[] {
     );
 }
 
+/**
+ * A model's answer built by hand in a provider's wire shape, which a stand-in serves whatever path
+ * it was asked on (an `http.server` handler, a patched HTTP transport): OpenAI's Chat Completions
+ * (`"object": "chat.completion"`, `"chat.completion.chunk"`) and Responses (`"object": "response"`),
+ * Anthropic's Messages (`"type": "message"` with a `"stop_reason"`), Gemini's `"candidates"`. Each
+ * entry holds when all of its rules match the file.
+ */
+export const WIRE_SHAPES: RegExp[][] = [
+  [/["']?object["']?\s*[:=]\s*["'](?:chat\.completion(?:\.chunk)?|response)["']/],
+  [/["']?type["']?\s*[:=]\s*["']message["']/, /["']?stop_reason["']?\s*[:=]/],
+  [/["']?candidates["']?\s*[:=]\s*\[/],
+];
+
+export function answersInWireShape(text: string): boolean {
+  return WIRE_SHAPES.some((rules) => rules.every((rule) => rule.test(text)));
+}
+
 export function handMadeServers(): string[] {
-  return testCode().filter((file) =>
-    HAND_MADE_SERVER.test(readFileSync(join(ROOT, file), "utf8")),
-  );
+  return testCode().filter((file) => {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    return HAND_MADE_SERVER.test(text) || answersInWireShape(text);
+  });
 }
 
 /**
  * The test code that served a provider's route itself when this guard came in (2026-12-11), each to
- * move onto aimock as it is next changed. Never add to it: a new test uses aimock.
+ * move onto aimock as it is next changed, and what the wire-shape rule found when it came in
+ * (2026-12-12). Never add to it: a new test uses aimock.
  */
 const BACKLOG = new Set<string>([
+  "agent-adk/tests/test_conversation_contract.py",
+  "agent-adk/tests/test_main.py",
   "agent-adk/tests/test_progress_reminder.py",
+  "agent-ag2/tests/test_progress_reminder.py",
+  "agent-antigravity/tests/test_conversation_contract.py",
   "agent-agno/tests/test_main.py",
   "agent-agno/tests/test_progress_reminder.py",
   "agent-claude-sdk/tests/test_no_claude_left_after_a_run.py",
@@ -97,8 +122,16 @@ const BACKLOG = new Set<string>([
   "agent-crewai/tests/test_progress_reminder.py",
   "agent-langgraph-agui/tests/test_model_choice.py",
   "agent-langgraph-agui/tests/test_model_retries.py",
+  "agent-langgraph-agui/tests/test_progress_reminder.py",
+  "agent-langgraph-agui/tests/test_progress_updates.py",
+  "agent-langgraph-agui/tests/test_prompt_cache.py",
+  "agent-langgraph-agui/tests/test_provider_boundaries.py",
   "agent-langgraph-agui/tests/test_thought_signatures.py",
+  "agent-langgraph-agui/tests/test_tool_protocol.py",
   "agent-langgraph-ts/test/fake-provider.ts",
+  "agent-langgraph-ts/test/refusal.test.ts",
+  "agent-langroid/tests/test_progress_reminder.py",
+  "agent-langroid/tests/test_tools.py",
   "agent-mastra/src/mastra/index.test.ts",
   "agent-microsoft/tests/test_gemini.py",
   "agent-microsoft/tests/test_main.py",
@@ -106,6 +139,7 @@ const BACKLOG = new Set<string>([
   "agent-pydantic-ai/tests/test_main.py",
   "shared/harness_contract.py",
   "shared/progress_reminder_contract.py",
+  "tests/learning_harness_contract.py",
 ]);
 
 describe("no test serves a model provider's route itself", () => {
@@ -157,6 +191,32 @@ describe("no test serves a model provider's route itself", () => {
       '  base_url = f"{mock.url}/v1"',
     ]) {
       expect(HAND_MADE_SERVER.test(line)).toBe(false);
+    }
+  });
+
+  test("the rules catch a stand-in that answers in a provider's wire shape on any path", () => {
+    for (const text of [
+      '    base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": model}',
+      '    return {"id": "c", "object": "chat.completion", "choices": choices}',
+      '  const body = { id: "resp_1", object: "response", output, usage };',
+      '{"type": "message", "role": "assistant", "content": content, "stop_reason": "end_turn"}',
+      '  message = {"id": "msg", "type": "message"}\n  done = {"stop_reason": None}',
+      '    return {"candidates": [{"content": {"parts": [{"text": "hi"}]}}]}',
+      "  res.end(JSON.stringify({ candidates: [{ content }] }));",
+    ]) {
+      expect(answersInWireShape(text)).toBe(true);
+    }
+    // An aimock fixture, a test reading aimock's journal, and an assertion on what a client got
+    // are not answers built by hand.
+    for (const text of [
+      '    {"match": {"userMessage": "Say hello"}, "response": {"content": "Hello"}}',
+      '    body = entry.get("requestBody") or entry.get("body") or {}',
+      '    assert body["object"] == "response"',
+      '    assert event["type"] == "message"',
+      '  expect(item.type).toBe("message");',
+      '    {"type": "message", "role": "user", "content": "Where is order A-1001?"}',
+    ]) {
+      expect(answersInWireShape(text)).toBe(false);
     }
   });
 });
