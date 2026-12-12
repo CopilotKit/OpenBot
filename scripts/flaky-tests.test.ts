@@ -6,7 +6,7 @@ import {
   test,
   setDefaultTimeout,
 } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -449,6 +449,45 @@ describe("the token stays out of the test steps", () => {
         expect({ id, tokens }).toEqual({ id, tokens: [] });
       }
     }
+  });
+
+  test("every workflow: a job that runs tests under scripts/flaky-tests.ts writes the list before its first test step", () => {
+    // Regression, 12 December: the nightly shuffled run (.github/workflows/shuffled-tests.yml) ran
+    // the suite as CI's shards do, but without the flaky-tests-quarantine step, so every shard said
+    // "no list of them was written" and a test set aside failed it. The check above reads ci.yml
+    // only; this one reads every workflow, so a new one that runs tests cannot leave the list out.
+    // The list is written by the shared action, or by a step that writes the same file itself.
+    const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
+    const writesList = (step: { uses?: string; run?: string }) =>
+      /\/\.github\/actions\/flaky-tests-quarantine(@|$)/.test(
+        step.uses ?? "",
+      ) || /flaky-tests\.ts quarantine "?\$list"?/.test(step.run ?? "");
+    // Jobs that ran without the list before this check, each left to its own workflow's owner to
+    // give it the list or say here why every failure must count. Nothing new joins this list.
+    const KNOWN_WITHOUT_LIST = [
+      "date-bomb.yml: tests",
+      "publish-release.yml: release-tests",
+    ];
+    const workflows = join(ROOT, ".github/workflows");
+    const missing: string[] = [];
+    for (const file of readdirSync(workflows).filter((name) =>
+      /\.ya?ml$/.test(name),
+    )) {
+      const workflow = Bun.YAML.parse(
+        readFileSync(join(workflows, file), "utf8"),
+      ) as {
+        jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
+      };
+      for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        const first = steps.findIndex((step) => runsTests.test(step.run ?? ""));
+        if (first < 0) continue;
+        const list = steps.findIndex(writesList);
+        if (list < 0 || list > first) missing.push(`${file}: ${id}`);
+      }
+    }
+    // Equal, not contained: one given the list since leaves this list in the same change.
+    expect(missing.sort()).toEqual(KNOWN_WITHOUT_LIST);
   });
 });
 
