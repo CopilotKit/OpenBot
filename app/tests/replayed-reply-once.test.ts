@@ -30,6 +30,8 @@ const ANSWER = "Slow-step report: the command gave 1.";
 const FIRST = "Slow-step report: ";
 const REST = "the command gave 1.";
 
+/** Bun's own, which its server answers with: happy-dom puts its own in the global scope. */
+const NativeResponse = globalThis.Response;
 let server: ReturnType<typeof Bun.serve>;
 /** What the next join replays. */
 let replay: unknown[] = [];
@@ -53,18 +55,18 @@ beforeAll(() => {
     fetch(request) {
       const path = new URL(request.url).pathname;
       if (path.endsWith("/info"))
-        return Response.json({
+        return NativeResponse.json({
           version: "fixture",
           agents: { [BOT]: { description: "Fixture", capabilities: {} } },
           mode: "sse",
           telemetryDisabled: true,
         });
       if (path.endsWith("/connect"))
-        return new Response(
+        return new NativeResponse(
           replay.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
           { headers: { "content-type": "text/event-stream" } },
         );
-      return new Response("not here", { status: 404 });
+      return new NativeResponse("not here", { status: 404 });
     },
   });
 });
