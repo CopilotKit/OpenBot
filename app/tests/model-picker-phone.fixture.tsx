@@ -28,6 +28,15 @@ const atStart = new URLSearchParams(location.search).get("at") === "start";
 const several =
   new URLSearchParams(location.search).get("providers") === "several";
 
+/*
+ * `?providers=every`: one AI connection for every way in, as a tester had them connected: a ChatGPT
+ * plan, a Claude plan (the default), a Google Gemini API key, a Grok sign-in, Amazon Bedrock and an
+ * OpenAI-compatible address. Three of them have no mark (shared/ai-provider-brands.ts), and the
+ * rail drew their buttons empty.
+ */
+const every =
+  new URLSearchParams(location.search).get("providers") === "every";
+
 function connection(
   overrides: Partial<CatalogueConnection> &
     Pick<CatalogueConnection, "id" | "provider" | "default" | "models">,
@@ -99,7 +108,66 @@ const GEMINI = connection({
   models: [],
 });
 
-const catalogue: ModelCatalogue = several
+const EVERY: CatalogueConnection[] = [
+  { ...CLAUDE, isDefault: true },
+  { ...CHATGPT, isDefault: false },
+  connection({
+    id: "google",
+    provider: "google",
+    login: "endpoint",
+    source: "google",
+    default: "gemini-3.8-flash",
+    models: [
+      { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", vendor: "google" },
+      { id: "gemini-3.8-pro", label: "Gemini 3.8 Pro", vendor: "google" },
+    ],
+  }),
+  connection({
+    id: "xai",
+    provider: "xai",
+    login: "oauth",
+    source: "xai",
+    default: "grok-4.7",
+    models: [
+      { id: "grok-4.7", label: "Grok 4.7", vendor: "xai" },
+      { id: "grok-4.3", label: "Grok 4.3", vendor: "xai" },
+    ],
+  }),
+  connection({
+    id: "bedrock",
+    provider: "bedrock",
+    login: "endpoint",
+    source: "gateway",
+    default: "global.anthropic.claude-sonnet-5-5",
+    models: [
+      {
+        id: "global.anthropic.claude-sonnet-5-5",
+        label: "Claude Sonnet 5.5",
+        vendor: "anthropic",
+      },
+    ],
+  }),
+  connection({
+    id: "openai-compatible",
+    provider: "openai-compatible",
+    login: "endpoint",
+    source: "gateway",
+    default: "qwen3:32b",
+    models: [{ id: "qwen3:32b", label: "qwen3:32b" }],
+  }),
+];
+
+const catalogue: ModelCatalogue = every
+  ? {
+      provider: "anthropic",
+      source: "claude",
+      exposure: "all",
+      default: OPUS.id,
+      choosable: true,
+      models: CLAUDE.models,
+      connections: EVERY,
+    }
+  : several
   ? {
       provider: "openai",
       source: "chatgpt",
@@ -137,7 +205,7 @@ const catalogue: ModelCatalogue = several
 
 function Composer() {
   const [pick, setPick] = useState<ModelPick>(
-    several
+    several || every
       ? { model: OPUS.id, effort: "high", connection: CLAUDE.id }
       : { model: "gpt-6.1-terra", effort: null },
   );
