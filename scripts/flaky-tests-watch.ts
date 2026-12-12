@@ -464,6 +464,7 @@ export class GitHub {
       throw new Spent(reserveText(this.graphqlQuota as Quota));
     }
     this.requests += 1;
+    // not a download: it carries writes, sent once, so an issue is never edited or commented twice.
     const response = await fetch(`${this.api}/graphql`, {
       method: "POST",
       headers: {
