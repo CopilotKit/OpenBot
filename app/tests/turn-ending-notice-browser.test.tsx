@@ -492,9 +492,9 @@ describe.skipIf(!asked)("how a turn ended, said once under it", () => {
               });
               await notices.first().waitFor({ timeout: 15_000 });
               await expectSettled(() => notices.count()).toBe(1);
-              expect(
-                await notices.first().getAttribute("data-ending"),
-              ).toBe(ending === "left" ? "declined" : ending);
+              expect(await notices.first().getAttribute("data-ending")).toBe(
+                ending === "left" ? "declined" : ending,
+              );
               await expectSettled(() =>
                 notices.first().getByRole(said.role).count(),
               ).toBe(1);
