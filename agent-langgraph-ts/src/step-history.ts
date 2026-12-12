@@ -63,6 +63,7 @@ import { cachesPrompt, withCachedInstructions } from "./prompt-cache.ts";
 import { reasoningOf } from "./reasoning.ts";
 import { CONTINUE } from "./retry.ts";
 import { type Carry, counted, type RunContext } from "./run-context.ts";
+import { bindThinking, needsThinkingBinding } from "./thinking-binding.ts";
 import { signatureOf, signedSteps } from "./thought-signatures.ts";
 
 /** Where each run's room started, by the room it holds, for what the run hands back. */
@@ -205,6 +206,14 @@ export async function stepMessages(
         new HumanMessage({ content: CONTINUE }),
       ]
     : shaped;
+  // Claude's thinking binding control only where this engine edits what it sends: a harder stage
+  // cut or summarized earlier messages, or old results are cleared here where Anthropic's own
+  // clearing isn't taken. Otherwise the request is append-only and goes with none (thinking-binding.ts).
+  const edited = run.room.stage > 0 || !clearsOnServer(run.model);
+  bindThinking(
+    run.model,
+    needsThinkingBinding(run.model, edited, run.threadId),
+  );
   return { room, messages: asked };
 }
 

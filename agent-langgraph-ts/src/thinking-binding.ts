@@ -9,16 +9,25 @@
  * anyway, depending on the model, and on Amazon Bedrock refused for every account that first used
  * Claude there from 31 August 2026.
  *
- * WHY THIS ENGINE ISN'T YET APPEND-ONLY, which is what Anthropic recommends first: a tool found by
- * search changes `tools`, and the harder stages of making room (context-room.ts) cut old results in
- * what is sent. Each such change would make the thinking after it invalid. So this engine sets the
- * documented control instead, `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with
- * the beta `thinking-binding-controls-2026-08-01`: a block whose prefix changed is dropped and the
- * request goes on, never refused. The rest stay, and so does the cache up to the first change. When
- * every request is append-only (frozen tool lists, held boundaries) this can go.
+ * APPEND-ONLY, AS ANTHROPIC RECOMMENDS: "Send each assistant turn back exactly as the API returned
+ * it", "Build `system` and `tools` once for each conversation", "Put every update in a new message at
+ * the end, and leave it there". This engine's requests are: the tool list is frozen per conversation
+ * (found tools are called through `call_found_tool`), Anthropic's own clearing edits only what
+ * Claude reads, never what is sent, and each step's reasoning goes back as Claude gave it
+ * (reasoning.ts). test/append-only.test.ts holds the recorded conversation to that. So a request is
+ * sent with no control at all.
  *
+ * THE CONTROL ONLY WHERE THIS ENGINE ITSELF EDITS WHAT IT SENT, and as Anthropic says to recover:
+ * `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the beta
+ * `thinking-binding-controls-2026-08-01`, so a block whose prefix changed is dropped rather than the
+ * request refused.
+ *  - A harder stage of making room (context-room.ts) cuts or summarizes earlier messages in what is
+ *    sent, and clearing done here (where Anthropic's own isn't taken) rewrites old results.
+ *  - After a 400 that names a block "bound to a different conversation", for that conversation's
+ *    later requests ("After a 400 error, send "drop_block" on that conversation's later requests to
+ *    recover"), remembered for the most recent conversations.
  * A proxy in front of Claude that refuses the beta or the field is remembered for the life of the
- * process, as one that refuses context editing is, and asked as before.
+ * process and asked as before.
  */
 import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
@@ -53,6 +62,13 @@ export function preservesThinking(model: string): boolean {
 /** The addresses that refused the binding control, kept for the life of the process. */
 const bindingRefused = new Set<string>();
 
+/** The models on a route whose thinking is bound to the history before it (models.ts). */
+const bindable = new WeakSet<BaseChatModel>();
+
+/** Conversations whose thinking was refused as bound elsewhere: they recover with the control. */
+const recovering = new Set<string>();
+const MOST_RECOVERING = 1_000;
+
 function addressOf(model: ChatAnthropic): string {
   return model.apiUrl?.trim() || "https://api.anthropic.com";
 }
@@ -60,29 +76,69 @@ function addressOf(model: ChatAnthropic): string {
 type Thinking = { type?: string; block_binding?: unknown };
 
 /**
- * A Claude model with preserved thinking, asked to drop a thinking block whose prefix changed rather
- * than refuse the request: the control on its thinking (whatever else that says, `display`
- * included) and the beta beside any others, unless its address has refused them. Thinking that is
- * off takes no control: Anthropic refuses it there.
+ * A Claude model on a route whose thinking is bound to the history before it (the provider table's
+ * `history_before_must_be_unchanged`), with preserved thinking: one a request may be sent the
+ * control for, where this engine edits what it sends. Sent with none otherwise.
  */
 export function withThinkingBinding(model: ChatAnthropic): ChatAnthropic {
-  if (!preservesThinking(model.model)) return model;
-  if (bindingRefused.has(addressOf(model))) return model;
-  const thinking = model.thinking as Thinking | undefined;
-  if (thinking?.type !== "adaptive") return model;
-  model.thinking = {
-    ...thinking,
-    block_binding: BLOCK_BINDING,
-  } as unknown as ChatAnthropic["thinking"];
-  if (!(model.betas ?? []).includes(THINKING_BINDING_BETA))
-    model.betas = [...(model.betas ?? []), THINKING_BINDING_BETA];
+  if (preservesThinking(model.model)) bindable.add(model);
   return model;
 }
 
-/** Whether a run's model is asked with the binding control. */
+/**
+ * Whether this request needs the control: the model can take it, and this engine edited what it
+ * sends (`edited`), or the conversation is recovering from a block refused as bound elsewhere.
+ */
+export function needsThinkingBinding(
+  model: BaseChatModel,
+  edited: boolean,
+  threadId: string | undefined,
+): boolean {
+  if (!(model instanceof ChatAnthropic) || !bindable.has(model)) return false;
+  if (bindingRefused.has(addressOf(model))) return false;
+  if ((model.thinking as Thinking | undefined)?.type !== "adaptive")
+    return false;
+  return edited || (!!threadId && recovering.has(threadId));
+}
+
+/** The control on this model's next request, or off it. Thinking that is off takes none. */
+export function bindThinking(model: BaseChatModel, on: boolean): void {
+  if (!(model instanceof ChatAnthropic)) return;
+  const { block_binding: _was, ...thinking } = (model.thinking ??
+    {}) as Thinking;
+  model.thinking = (on
+    ? { ...thinking, block_binding: BLOCK_BINDING }
+    : thinking) as unknown as ChatAnthropic["thinking"];
+  const betas = (model.betas ?? []).filter(
+    (beta) => beta !== THINKING_BINDING_BETA,
+  );
+  model.betas = on ? [...betas, THINKING_BINDING_BETA] : betas;
+}
+
+/** Whether a run's model is being asked with the binding control. */
 export function bindsThinking(model: BaseChatModel): boolean {
   if (!(model instanceof ChatAnthropic)) return false;
   return (model.thinking as Thinking | undefined)?.block_binding !== undefined;
+}
+
+/** A 400 naming a thinking block bound to a different conversation (its prefix changed). */
+export function boundElsewhere(error: unknown): boolean {
+  return links(error).some((link) => {
+    const status = statusOf(link);
+    const words = `${providerWords(link)} ${String(link.message ?? "")}`;
+    return status === 400 && /bound to a different conversation/i.test(words);
+  });
+}
+
+/** The conversation recovers with the control on its later requests, as Anthropic says to. */
+export function recoverThinking(threadId: string | undefined): void {
+  if (!threadId) return;
+  recovering.delete(threadId);
+  recovering.add(threadId);
+  if (recovering.size > MOST_RECOVERING) {
+    const oldest = recovering.values().next().value;
+    if (oldest !== undefined) recovering.delete(oldest);
+  }
 }
 
 /** A proxy in front of Claude that does not take the beta or the field: a 4xx naming either. */
@@ -104,10 +160,5 @@ export function refusesThinkingBinding(error: unknown): boolean {
 export function stopThinkingBinding(model: BaseChatModel): void {
   if (!(model instanceof ChatAnthropic)) return;
   bindingRefused.add(addressOf(model));
-  const { block_binding: _dropped, ...thinking } = (model.thinking ??
-    {}) as Thinking;
-  model.thinking = thinking as unknown as ChatAnthropic["thinking"];
-  model.betas = (model.betas ?? []).filter(
-    (beta) => beta !== THINKING_BINDING_BETA,
-  );
+  bindThinking(model, false);
 }
