@@ -293,6 +293,85 @@ _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
 MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
 
+# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
+# that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
+ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "cut_once")
+DEFAULT_ROOM_RULE = "clear"
+
+
+def _require_positive(value: Any, where: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+        raise _fail(f"{where} must be a number above zero.")
+
+
+def _require_share(value: Any, where: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise _fail(f"{where} must be a share above 0, at most 1.")
+
+
+def _load_room_rules() -> dict[str, dict[str, Any]]:
+    """Every rule a route may name (`room_rules`), each checked, as `readRoomRules` checks them."""
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    raw = json.loads(path.read_text(encoding="utf-8")).get("room_rules")
+    if not isinstance(raw, dict):
+        raise _fail("room_rules must be an object.")
+    rules: dict[str, dict[str, Any]] = {}
+    for name, rule in raw.items():
+        if name.startswith("_"):
+            continue
+        where = f"room_rules.{name}"
+        if not isinstance(rule, dict):
+            raise _fail(f"{where} must be an object.")
+        _require_one_of(rule, "kind", where, ROOM_RULE_KINDS)
+        if not isinstance(rule.get("sources"), list):
+            raise _fail(f"{where}.sources must be a list.")
+        if rule["kind"] == "cut_once":
+            cut = rule.get("result_cut")
+            if not isinstance(cut, dict):
+                raise _fail(f"{where}.result_cut must be an object.")
+            _require_one_of(cut, "mode", f"{where}.result_cut", ("tokens",))
+            for key in ("limit", "allowance", "bytes_per_token"):
+                _require_positive(cut.get(key), f"{where}.result_cut.{key}")
+            if not isinstance(cut.get("marker"), str) or "{n}" not in cut["marker"]:
+                raise _fail(f"{where}.result_cut.marker must say where the count goes ({{n}}).")
+            _require_share(rule.get("compact_at_share"), f"{where}.compact_at_share")
+            _require_share(rule.get("hard_cap_share"), f"{where}.hard_cap_share")
+            if rule["compact_at_share"] > rule["hard_cap_share"]:
+                raise _fail(f"{where}.compact_at_share must not pass hard_cap_share.")
+            _require_one_of(rule, "compaction", where, ("openai_compaction_trigger",))
+            _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
+            _require_positive(
+                rule.get("fallback_window_tokens"), f"{where}.fallback_window_tokens"
+            )
+            if not isinstance(rule.get("read_back"), bool):
+                raise _fail(f"{where}.read_back must be true or false.")
+            _require_per_model(rule, "windows", where)
+            for index, entry in enumerate(rule["windows"]):
+                _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
+        rules[name] = {**rule, "name": name}
+    if rules.get(DEFAULT_ROOM_RULE, {}).get("kind") != "clear":
+        raise _fail(f"room_rules.{DEFAULT_ROOM_RULE} must be a rule of kind clear.")
+    for route_id, row in MODEL_CALL_ROUTES.items():
+        name = (row.get("context") or {}).get("room_rule")
+        if name is not None and name not in rules:
+            raise _fail(f"routes.{route_id}.context.room_rule names no rule in room_rules: {name}.")
+    return rules
+
+
+MODEL_ROOM_RULES = _load_room_rules()
+
+
+def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
+    """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
+    name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
+    return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
+
+
+def rule_window(rule: dict[str, Any], model: str | None) -> int:
+    """The window a `cut_once` rule counts in for this model (`ruleWindow`)."""
+    entry = _first_for(rule["windows"], model)
+    return int(entry["tokens"]) if entry else int(rule["fallback_window_tokens"])
+
 
 def route_policy(route_id: str) -> dict[str, Any]:
     """One route's policy, its `extends` merged in."""

@@ -28,8 +28,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
-from context_window import WINDOW_RESERVE_TOKENS
-from model_call_policy import CONTEXT_ROOM
+from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
+from model_call_policy import CONTEXT_ROOM, room_rule_of, rule_window
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -164,6 +164,42 @@ class RoomRule:
     # Whether a helper's, another Bot's or the person's answer given in the turn under way is kept
     # whole whatever the count. False only on a harder try after a refusal (see the TypeScript).
     keeps_turn_answers: bool = True
+    # The kind of rule the route keeps its history by: "clear" or "cut_once" (`roomRuleFor`).
+    kind: str = "clear"
+    # Where the rule is "cut_once": how each result is cut once, as it arrives (`cut_result`).
+    cut: dict[str, Any] | None = None
+    # Where the rule is "cut_once": where the provider's own compaction runs, and the window.
+    compact_at: float | None = None
+    window: float | None = None
+
+
+def room_rule_for(
+    route: dict[str, Any] | None = None,
+    model: str | None = None,
+    window: Any = None,
+    price_cliff_tokens: Any = None,
+    native: Literal["clearing", "compaction"] | None = None,
+    table: dict[str, Any] | None = None,
+) -> RoomRule:
+    """The one place a route's rule is picked, for every engine (`roomRuleFor` in the TypeScript,
+    which says why): "clear" past the trigger of `context_window.py`, as before; "cut_once" on the
+    OpenAI routes, Codex's rule."""
+    policy = room_rule_of(route)
+    if policy["kind"] != "cut_once":
+        return room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
+    listed = context_window_of(window)
+    tokens = rule_window(policy, model)
+    if listed is not None:
+        tokens = min(tokens, listed)
+    cap = math.floor(tokens * policy["hard_cap_share"])
+    return replace(
+        room_rule(cap, table),
+        recall=policy["read_back"],
+        kind="cut_once",
+        cut=policy["result_cut"],
+        compact_at=math.floor(tokens * policy["compact_at_share"]),
+        window=tokens,
+    )
 
 
 # How much of a request old steps may take as their calls and notes, in tokens, before the oldest

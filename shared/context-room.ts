@@ -48,11 +48,19 @@
  * result back.
  */
 
-import { WINDOW_RESERVE_TOKENS } from "./context-window";
+import {
+  clearTriggerFor,
+  contextWindowOf,
+  WINDOW_RESERVE_TOKENS,
+} from "./context-window";
 import {
   CONTEXT_ROOM,
   type ContextRoom,
+  type ResultCut,
+  type RoomRuleKind,
   type RoutePolicy,
+  roomRuleOf,
+  ruleWindow,
 } from "./model-call-policy";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { SUBAGENT_TOOL } from "./subagent";
@@ -299,7 +307,73 @@ export type RoomRule = {
    * refused the turn as too long. Absent: true.
    */
   readonly keepsTurnAnswers?: boolean;
+  /**
+   * The kind of rule the route keeps its history by (`room_rules` in the provider table). Absent:
+   * `clear`, the rule above.
+   */
+  readonly kind?: RoomRuleKind;
+  /**
+   * Where the rule is `cut_once`: how every result is cut once, as it arrives, and sent cut on every
+   * request after, byte for byte ({@link cutResult}).
+   */
+  readonly cut?: ResultCut;
+  /**
+   * Where the rule is `cut_once`: the count past which the provider's own compaction runs (the
+   * model gateway sends it). The room itself clears only past `trigger`, the hard cap, as a last
+   * resort where nothing compacted.
+   */
+  readonly compactAt?: number;
+  /** Where the rule is `cut_once`: the window it counts in. */
+  readonly window?: number;
 };
+
+/** What a route's rule is asked with: the route, the run's model and what is known of its window. */
+export type RoomQuestion = {
+  readonly route?: Pick<RoutePolicy, "context">;
+  readonly model?: string;
+  /** The model's window, as its listing or the shared table gives it (`contextWindowFor`). */
+  readonly window?: unknown;
+  /** Where the model's price rises for the whole request (`priceCliffTokens`). */
+  readonly priceCliffTokens?: number;
+  /** Where the provider makes room itself (`stepsAside`). */
+  readonly native?: NativeRoom;
+  readonly table?: ContextRoom;
+};
+
+/**
+ * THE ONE PLACE A ROUTE'S RULE IS PICKED, for every engine: the rule its row in the provider table
+ * names (`context.room_rule`, `room_rules` in shared/model-call-policy.json).
+ * - `clear` (every route that names none): the room above, past the trigger of
+ *   shared/context-window.ts ({@link clearTriggerFor}), exactly as before.
+ * - `cut_once` (the OpenAI routes, Codex's own rule): every result cut once as it arrives
+ *   ({@link cutResult}); nothing cleared below the hard cap (95% of the rule's window), where the
+ *   room clears only as a last resort; the provider's compaction at 90% (`compactAt`), sent by the
+ *   model gateway; no read-back tools (`recall` false).
+ */
+export function roomRuleFor(question: RoomQuestion): RoomRule {
+  const table = question.table ?? CONTEXT_ROOM;
+  const policy = roomRuleOf(question.route);
+  if (policy.kind !== "cut_once")
+    return roomRule(
+      clearTriggerFor(question.window, question.priceCliffTokens),
+      table,
+      question.native,
+    );
+  const listed = contextWindowOf(question.window);
+  const window = Math.min(
+    ruleWindow(policy, question.model),
+    listed ?? Number.POSITIVE_INFINITY,
+  );
+  const cap = Math.floor(window * policy.hard_cap_share);
+  return {
+    ...roomRule(cap, table),
+    recall: policy.read_back,
+    kind: "cut_once",
+    cut: policy.result_cut,
+    compactAt: Math.floor(window * policy.compact_at_share),
+    window,
+  };
+}
 
 /**
  * How much of a request old steps may take as their calls and notes, in tokens, before the oldest

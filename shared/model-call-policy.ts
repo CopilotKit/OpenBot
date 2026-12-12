@@ -197,6 +197,8 @@ export type RoutePolicy = {
   readonly reasoning: ReasoningPolicy;
   readonly tools: ToolsPolicy;
   readonly context: {
+    /** The rule in `room_rules` this route keeps a long run's history by; absent: `clear`. */
+    readonly room_rule?: string;
     readonly native_clearing: NativeClearing | null;
     readonly native_compaction: NativeCompaction | null;
   };
@@ -315,6 +317,55 @@ export type ContextRoom = {
   /** Characters per token, only where a provider reported no usage to count by. */
   readonly chars_per_token_fallback: number;
 };
+
+/** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
+export const ROOM_RULE_KINDS = ["clear", "cut_once"] as const;
+export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
+
+/** The rule a route names where it names none. */
+export const DEFAULT_ROOM_RULE = "clear";
+
+/** How a result is cut once, as it arrives: Codex's `truncation_policy`, start and end kept. */
+export type ResultCut = {
+  readonly mode: "tokens";
+  /** The budget, in tokens, before the allowance. */
+  readonly limit: number;
+  /** What the budget is multiplied by (Codex's 20% for serialization). */
+  readonly allowance: number;
+  /** Bytes of UTF-8 a token, as the cut counts them. */
+  readonly bytes_per_token: number;
+  /** The words left in the middle; `{n}` is how many tokens were taken out. */
+  readonly marker: string;
+};
+
+/** A rule a route keeps a long run's history by. */
+export type RoomRulePolicy =
+  | {
+      readonly kind: "clear";
+      readonly sources: readonly string[];
+    }
+  | {
+      readonly kind: "cut_once";
+      readonly result_cut: ResultCut;
+      /** The share of the window where the provider's own compaction runs. */
+      readonly compact_at_share: number;
+      /** The share of the window no request may pass: the room clears there as a last resort. */
+      readonly hard_cap_share: number;
+      /** How the compaction is asked for. */
+      readonly compaction: "openai_compaction_trigger";
+      /** The person's messages a compaction keeps, newest first, in tokens. */
+      readonly keep_user_tokens: number;
+      /** Whether the Bot is offered tools that read a cleared or cut result back. */
+      readonly read_back: boolean;
+      /** The window the rule counts in, by model, first match wins. */
+      readonly windows: PerModel<{ readonly tokens: number }>;
+      /** The window of a model `windows` doesn't name. */
+      readonly fallback_window_tokens: number;
+      readonly sources: readonly string[];
+    };
+
+/** A rule with the name a route gives it. */
+export type NamedRoomRule = RoomRulePolicy & { readonly name: string };
 
 /**
  * How many input tokens one family of models takes (`windows.models` in the file), matched on the
@@ -568,6 +619,15 @@ function readPolicy(): {
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 
+  const roomRules = readRoomRules(file.room_rules);
+  for (const id of ROUTE_IDS) {
+    const name = routes[id].context.room_rule;
+    if (name !== undefined && !roomRules.has(name))
+      fail(
+        `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
+      );
+  }
+
   const rawWindows = file.windows;
   if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
     fail("windows.models must be a list.");
@@ -598,7 +658,64 @@ function readPolicy(): {
     families,
     room: room as unknown as ContextRoom,
     windows,
+    roomRules,
   };
+}
+
+function requireShare(value: unknown, where: string): void {
+  if (typeof value !== "number" || !(value > 0 && value <= 1))
+    fail(`${where} must be a share above 0, at most 1.`);
+}
+
+function requirePositive(value: unknown, where: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || !(value > 0))
+    fail(`${where} must be a number above zero.`);
+}
+
+/** Every rule a route may name (`room_rules`), each checked; `clear` must be one. */
+function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
+  if (!isObject(raw)) fail("room_rules must be an object.");
+  const rules = new Map<string, NamedRoomRule>();
+  for (const [name, rule] of Object.entries(raw)) {
+    if (name.startsWith("_")) continue;
+    const where = `room_rules.${name}`;
+    if (!isObject(rule)) fail(`${where} must be an object.`);
+    const kind = requireOneOf(rule, "kind", where, ROOM_RULE_KINDS);
+    if (!Array.isArray(rule.sources)) fail(`${where}.sources must be a list.`);
+    if (kind === "cut_once") {
+      const cut = rule.result_cut;
+      if (!isObject(cut)) fail(`${where}.result_cut must be an object.`);
+      requireOneOf(cut, "mode", `${where}.result_cut`, ["tokens"] as const);
+      for (const key of ["limit", "allowance", "bytes_per_token"] as const)
+        requirePositive(cut[key], `${where}.result_cut.${key}`);
+      if (typeof cut.marker !== "string" || !cut.marker.includes("{n}"))
+        fail(`${where}.result_cut.marker must say where the count goes ({n}).`);
+      requireShare(rule.compact_at_share, `${where}.compact_at_share`);
+      requireShare(rule.hard_cap_share, `${where}.hard_cap_share`);
+      if ((rule.compact_at_share as number) > (rule.hard_cap_share as number))
+        fail(`${where}.compact_at_share must not pass hard_cap_share.`);
+      requireOneOf(rule, "compaction", where, [
+        "openai_compaction_trigger",
+      ] as const);
+      requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
+      requirePositive(
+        rule.fallback_window_tokens,
+        `${where}.fallback_window_tokens`,
+      );
+      if (typeof rule.read_back !== "boolean")
+        fail(`${where}.read_back must be true or false.`);
+      requirePerModel(rule, "windows", where);
+      for (const [index, entry] of (rule.windows as Json[]).entries())
+        requirePositive(
+          (entry as JsonObject).tokens,
+          `${where}.windows[${index}].tokens`,
+        );
+    }
+    rules.set(name, { ...(rule as unknown as RoomRulePolicy), name });
+  }
+  if (rules.get(DEFAULT_ROOM_RULE)?.kind !== "clear")
+    fail(`room_rules.${DEFAULT_ROOM_RULE} must be a rule of kind clear.`);
+  return rules;
 }
 
 const {
@@ -606,7 +723,36 @@ const {
   families: FAMILIES,
   room: ROOM,
   windows: WINDOWS,
+  roomRules: ROOM_RULES,
 } = readPolicy();
+
+/** Every rule a route may keep a long run's history by, by name. */
+export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
+
+/**
+ * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where the
+ * route names none or there is no route. The one place a route's rule is picked: every engine asks
+ * here, through `roomRuleFor` in shared/context-room.ts.
+ */
+export function roomRuleOf(
+  route: Pick<RoutePolicy, "context"> | undefined,
+): NamedRoomRule {
+  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
+  if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
+  return rule;
+}
+
+/**
+ * The window a `cut_once` rule counts in for this model: its own table (Codex's windows, not the
+ * API's), else its fallback.
+ */
+export function ruleWindow(
+  rule: Extract<RoomRulePolicy, { kind: "cut_once" }>,
+  model: string | undefined,
+): number {
+  return firstFor(rule.windows, model)?.tokens ?? rule.fallback_window_tokens;
+}
 
 /** Every model window in the table, in the order it is matched. */
 export const MODEL_WINDOWS: readonly ModelWindow[] = WINDOWS;

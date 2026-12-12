@@ -187,6 +187,47 @@
       "chars_per_token_fallback: 3.0, used only where a provider gave no usage, of the request as sent (its JSON). The tool results of 20 office-task runs on 11 Dec 2026 measured 3.4 at the median and 3.06 at the 25th percentile; at 3.4 a stock agent that reported no usage went past the 150,000 step ceiling (152,800) in the run-shape replay, so the fallback sits below the 25th percentile: undercounting overshoots, overcounting only clears a little early"
     ]
   },
+  "room_rules": {
+    "_readme": "How a route keeps a long run's history, by name: each route names one in context.room_rule, and a route that names none takes 'clear'. Every engine reads the rule through roomRuleFor/room_rule_for (shared/context-room.ts, context_room.py), so a route's balance of speed and cache is decided here once, per provider, following that provider's own harness. 'clear' is context_room above, from the trigger in shared/context-window.ts. 'cut_once' is Codex's (OpenAI's own harness): each tool result cut once as it arrives and never again, history only growing until the provider's own compaction near the window's edge, no read-back tools.",
+    "clear": {
+      "kind": "clear",
+      "sources": [
+        "context_room above, with the trigger of shared/context-window.ts (clearTriggerFor)"
+      ]
+    },
+    "codex": {
+      "kind": "cut_once",
+      "result_cut": {
+        "mode": "tokens",
+        "limit": 10000,
+        "allowance": 1.2,
+        "bytes_per_token": 4,
+        "marker": "…{n} tokens truncated…"
+      },
+      "compact_at_share": 0.9,
+      "hard_cap_share": 0.95,
+      "compaction": "openai_compaction_trigger",
+      "keep_user_tokens": 64000,
+      "read_back": false,
+      "windows": [
+        { "model": "(^|[./:])gpt-6\\.[12]-(sol|terra)(-|$)", "tokens": 500000 },
+        {
+          "model": "(^|[./:])gpt-(6(\\.[0-9]+)?|5\\.[4-9])(-|$)",
+          "tokens": 272000
+        }
+      ],
+      "fallback_window_tokens": 272000,
+      "sources": [
+        "result_cut: openai/codex codex-rs/models-manager/models.json:711-714, gpt-6.1-sol 'truncation_policy': {'mode': 'tokens', 'limit': 10000}, the same on every gpt-6.x and gpt-5.6 entry; applied once as the result is recorded, with a 20% allowance (core/src/context_manager/history.rs:915-925; utils/output-truncation/src/lib.rs:48-52 'policy * 1.2'); 4 bytes a token (utils/string/src/truncate.rs:6); start and end kept half and half (truncate.rs:149-152); marker '…{removed_tokens} tokens truncated…' (truncate.rs:38). Re-read on main 2026-12-12",
+        "compact_at_share and hard_cap_share: codex-rs/protocol/src/openai_models.rs:496-500 and :609-620, compaction at 90% of the context window; :410-412 and core/src/session/context_window.rs:86-89, a hard cap at 95% (read 2026-12-12)",
+        "windows: Codex's own windows, not the API's: models.json gpt-6.1-sol, gpt-6.2-sol and gpt-6.1-terra 'context_window': 500000; gpt-6.3-astra, gpt-6.2-astra, gpt-6-astra, gpt-6-sol, gpt-6-luna and gpt-5.6-* 272000; an unknown model 272000 (codex-rs/models-manager/src/model_info.rs:131, model_info_from_slug) (read 2026-12-12)",
+        "compaction: Codex's remote compaction v2 for the OpenAI provider (with an API key or a ChatGPT sign-in, codex-rs/model-provider/src/capabilities.rs:48-54): the normal /responses request, same instructions, tools and history, plus one {'type': 'compaction_trigger'} input item (core/src/compact_remote_v2_attempt.rs:276-278), answered with exactly one compaction item (compact_remote_v2.rs:571-575); not context_management.compact_threshold and not /responses/compact. developers.openai.com/api/docs/guides/compaction: 'append {\"type\": \"compaction_trigger\"} as the last input item'; the compaction item 'carries forward key prior state and reasoning'; 'ZDR-friendly when you set store=false'; the explicit trigger's item 'doesn't carry earlier additional_tools declarations' (read 2026-12-12)",
+        "keep_user_tokens: after a compaction, the instructions rebuilt, the person's messages newest first up to 64,000 tokens, back in their order, and the compaction item last (compact_remote_v2.rs:101, :776; compact.rs:94-124, :697-706); the model's own calls, results, words and reasoning dropped (compact_remote_v2.rs:672-721) (read 2026-12-12)",
+        "read_back: Codex has no tool that reads a cut result back; the model calls the tool again (codex-context.md, 12 Dec 2026)",
+        "prompt_cache_key: the same key before, during and after a compaction (core/tests/suite/compact_remote.rs:728-739, 'compaction must preserve the session cache key') (read 2026-12-12)"
+      ]
+    }
+  },
   "sampling": {
     "_readme": "Which sampling settings (temperature, top_p, top_k) a model takes, by family, and on a route that takes none whatever the model. A setting a model refuses fails the whole call with a 400, so the gateway and every engine leave out what this says the model will not take (samplingToDrop / sampling_to_drop). A family not listed here takes all three. Read against the model id lowercased, the same way families are matched, so a router's namespace and a Bedrock profile name their model too; unless_effort is read from the request body itself, at each of effort_fields.",
     "params": ["temperature", "top_p", "top_k"],
@@ -278,6 +319,7 @@
         "off_step": "tool_choice_none"
       },
       "context": {
+        "room_rule": "codex",
         "native_clearing": null,
         "native_compaction": {
           "kind": "openai_context_management",
