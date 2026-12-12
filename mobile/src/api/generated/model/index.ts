@@ -359,6 +359,7 @@ export * from "./componentCheck";
 export * from "./componentCheckRequest";
 export * from "./componentConflictResponse";
 export * from "./componentDraft";
+export * from "./componentDraftChange";
 export * from "./componentDraftInput";
 export * from "./componentKindParameter";
 export * from "./componentListViewParameter";
