@@ -21,17 +21,27 @@
  *
  * A Claude plan runs through the same bundled CLI as an Anthropic key, so the key's rows cover it.
  *
- * Keys come from the environment (or --env-file), one per provider: ANTHROPIC_API_KEY,
- * OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY. A provider with no key is reported as skipped,
- * not failed. Keys are never printed: every detail is scrubbed of them.
+ * NO CHECK CALLS A MODEL PROVIDER. By default this is a replay: every model the lock verifies, on
+ * each engine that verifies it, against aimock serving the providers' answers recorded once outside
+ * CI (scripts/model-replay.ts). The harness is given aimock's address as its provider address and a
+ * key no provider accepts; aimock is strict, so a request nobody recorded fails the run. That is
+ * what pull requests and main run (.github/workflows/model-lock.yml), with no key.
+ *
+ * `--live` is the old check, for a person refreshing the lock on their own machine, and refuses
+ * to run in CI: steps 1 and 2 above against the real providers. Keys come from the environment (or
+ * --env-file), one per provider: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, XAI_API_KEY. A
+ * provider with no key is reported as skipped, not failed. Keys are never printed: every detail is
+ * scrubbed of them. After a `--live` run and `lock`, `bun scripts/model-replay.ts record` records
+ * the answers the replay serves.
  *
  * What passed on the `source` image becomes the model lock (shared/model-lock.ts): the models
  * the picker may offer for each harness. `lock` writes it from the results; `guard` fails when a
  * model the lock verifies no longer answers, for a pull request that changes a harness's client.
  *
- *   bun scripts/model-compat.ts [--env-file .env] [--harness agent-claude-sdk,...]
+ *   bun scripts/model-compat.ts [--harness agent-claude-sdk,...]
  *     [--provider anthropic,...] [--model <regex>] [--tags latest,source] [--concurrency 6]
- *     [--out results.json] [--exit-zero]
+ *     [--out results.json] [--exit-zero] [--replay scripts/fixtures/model-replay]
+ *   bun scripts/model-compat.ts --live [--env-file .env] ...   (never in CI)
  *   bun scripts/model-compat.ts report --summary <file> [--issue <file>] results/*.json
  *   bun scripts/model-compat.ts lock [--lock shared/model-lock.json] [--date YYYY-MM-DD]
  *     [--lifecycle lifecycle.json] results/*.json
@@ -57,6 +67,13 @@ import type {
   ModelLock,
 } from "../shared/model-lock";
 import { fetchWithRetry } from "./fetch-retry";
+import {
+  inCi,
+  PROMPT,
+  REPLAY_DIR,
+  replayEnv,
+  startReplay,
+} from "./model-replay";
 
 const ROOT = join(import.meta.dir, "..");
 const REGISTRY = "ghcr.io/copilotkit/openbot-";
@@ -64,7 +81,6 @@ const SOURCE = "source";
 const MODELS_DEV = "https://models.dev/api.json";
 const CODEX_CATALOGUE =
   "https://raw.githubusercontent.com/openai/codex/main/codex-rs/models-manager/models.json";
-const PROMPT = "Reply with the single word OK.";
 /** One tool the prompt has no use for, so the request takes the client's tool path. */
 const PROBE_TOOL = {
   name: "look_up_order",
@@ -733,6 +749,10 @@ type Options = {
   concurrency: number;
   out?: string;
   exitZero: boolean;
+  /** Ask the providers with real keys: a person refreshing the lock, never CI. */
+  live: boolean;
+  /** The recorded answers a replay serves (scripts/model-replay.ts). */
+  replay: string;
 };
 
 function parseOptions(argv: string[]): Options {
@@ -740,6 +760,8 @@ function parseOptions(argv: string[]): Options {
     tags: ["latest", SOURCE],
     concurrency: 6,
     exitZero: false,
+    live: false,
+    replay: REPLAY_DIR,
   };
   const list = (value: string | undefined) =>
     (value ?? "")
@@ -762,6 +784,8 @@ function parseOptions(argv: string[]): Options {
       options.concurrency = Math.max(1, Number(value()) || 1);
     else if (flag === "--out") options.out = value();
     else if (flag === "--exit-zero") options.exitZero = true;
+    else if (flag === "--live") options.live = true;
+    else if (flag === "--replay") options.replay = value();
     else throw new Error(`Unknown option ${flag}`);
   }
   return options;
@@ -994,15 +1018,12 @@ let serial = 0;
 /** Starts the harness on one provider and model, sends one run, and stops it. */
 async function runOne(
   row: Extract<MatrixRow, { kind: "run" }>,
-  key: string,
+  providerEnv: Record<string, string>,
   scrub: (text: string) => string,
 ): Promise<Outcome> {
   const harness = row.harness;
   const name = `model-compat-${process.pid}-${++serial}`;
-  const env = {
-    ...provider(row.provider).harnessEnv(key, harness),
-    BOT_MODEL: row.model,
-  };
+  const env = { ...providerEnv, BOT_MODEL: row.model };
   const token = randomBytes(12).toString("hex");
   // Each value goes to Docker through the environment and is named here, so no key is in argv.
   const started = await exec(
@@ -1015,6 +1036,9 @@ async function runOne(
       name,
       "-p",
       `127.0.0.1::${harness.port}`,
+      // A replay's aimock listens on the host; Docker Desktop names it already, Linux needs this.
+      "--add-host",
+      "host.docker.internal:host-gateway",
       "-e",
       "MANAGED_AGENT_TOKEN",
       ...Object.keys(env).flatMap((variable) => ["-e", variable]),
@@ -1145,7 +1169,16 @@ async function pool<T>(
 
 async function check(argv: string[]): Promise<number> {
   const options = parseOptions(argv);
-  const keys = readKeys(options.envFile);
+  if (options.live && inCi()) {
+    console.error(
+      '--live asks the model providers with real keys, and never runs in CI: no check calls a model provider. A pull request and main replay the recorded answers (scripts/model-replay.ts). See docs/releasing.md, "Model lock".',
+    );
+    return 2;
+  }
+  // A replay reads no key: every provider is aimock, and the harness is given a key none accepts.
+  const keys = options.live
+    ? readKeys(options.envFile)
+    : new Map<ProviderId, string>();
   const scrub = scrubber(keys);
 
   const harnesses = readProbed(options.harnesses);
@@ -1159,12 +1192,36 @@ async function check(argv: string[]): Promise<number> {
       .flatMap(providersFor)
       .filter((id) => !options.providers || options.providers.includes(id)),
   );
-  const capabilities = await fetchJson(MODELS_DEV);
+  const listings = new Map<string, Listing>();
+  const lock = JSON.parse(
+    readFileSync(join(ROOT, "shared/model-lock.json"), "utf8"),
+  ) as ModelLock;
+  // A replay runs every model the lock verifies, each on the engines that verify it, against
+  // aimock serving the providers' recorded answers.
+  const replay = options.live ? undefined : await startReplay(options.replay);
+  const replayBase = replay
+    ? `http://host.docker.internal:${new URL(replay.url).port}`
+    : "";
+  if (replay)
+    for (const id of wanted)
+      listings.set(id, {
+        models: [
+          ...new Set(
+            Object.values(lock.engines).flatMap(
+              (engine) => engine.providers[id]?.verified ?? [],
+            ),
+          ),
+        ]
+          .sort()
+          .filter((model) => !options.model || options.model.test(model)),
+      });
+  const capabilities = options.live
+    ? await fetchJson(MODELS_DEV)
+    : { ok: false as const, error: "replay" };
   const known = capabilities.ok
     ? parseCapabilities(capabilities.body)
     : new Map();
-  const listings = new Map<string, Listing>();
-  for (const id of wanted) {
+  for (const id of options.live ? wanted : []) {
     const key = keys.get(id);
     if (!key) continue;
     const row = provider(id);
@@ -1188,9 +1245,20 @@ async function check(argv: string[]): Promise<number> {
     harnesses,
     tags: options.tags,
     listings,
-  }).filter(
-    (row) => !options.providers || options.providers.includes(row.provider),
-  );
+  })
+    .filter(
+      (row) => !options.providers || options.providers.includes(row.provider),
+    )
+    // On a replay, only what the lock verifies for that engine: it is what the guard holds.
+    .filter(
+      (row) =>
+        !replay ||
+        row.kind !== "run" ||
+        (
+          lock.engines[row.harness.image ?? ""]?.providers[row.provider]
+            ?.verified ?? []
+        ).includes(row.model),
+    );
 
   const results: Result[] = [];
   const label = (id: string) => provider(id).label;
@@ -1297,7 +1365,17 @@ async function check(argv: string[]): Promise<number> {
   let done = 0;
   await pool(runs, options.concurrency, async (row) => {
     const image = imageOf(row.harness, row.tag);
-    const ask = () => runOne(row, keys.get(row.provider) ?? "", scrub);
+    const ask = () =>
+      runOne(
+        row,
+        replay
+          ? replayEnv(row.provider, row.harness.credential, replayBase)
+          : provider(row.provider).harnessEnv(
+              keys.get(row.provider) ?? "",
+              row.harness,
+            ),
+        scrub,
+      );
     /*
      * A failure is asked once more before it counts. A provider's refusal says the same thing
      * twice; a run that timed out once does not (gemini-4-carbon through Antigravity's source
@@ -1328,6 +1406,7 @@ async function check(argv: string[]): Promise<number> {
       `[${done}/${runs.length}] ${row.harness.image}:${row.tag} ${row.provider} ${row.model}: ${outcome.status}`,
     );
   });
+  await replay?.stop();
 
   if (options.out)
     writeFileSync(

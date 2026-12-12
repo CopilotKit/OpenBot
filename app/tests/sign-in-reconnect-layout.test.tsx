@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Reconnect on apps that sign in, in a real browser: one press reaches the sign-in, and the screen
@@ -239,6 +240,7 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
               .getByRole("button", { name: "Reconnect Gmail" })
               .click();
             // The sign-in is being asked for: the conversation stays, and the card says so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await drawn
               .getByRole("button", { name: "Opening sign-in…" })
               .waitFor({ timeout: 5_000 })
@@ -246,8 +248,8 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await style(page);
             await shoot(page, "card-opening", name);
             expect(new URL(page.url()).pathname).toBe("/");
-            expect(
-              await drawn
+            await expectSettled(() =>
+              drawn
                 .getByRole("button", { name: "Opening sign-in…" })
                 .isDisabled(),
             ).toBe(true);
@@ -280,11 +282,14 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await tile.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "tiles", name);
-            expect(await tile.textContent()).toContain("Reconnect");
+            await expectSettled(() => tile.textContent()).toContain(
+              "Reconnect",
+            );
             expect(await sideways(page)).toBe(false);
 
             await tile.click();
             // On Notion's page, its sign-in asked for on arrival and saying so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .getByRole("button", { name: "Connecting…" })
               .waitFor({ timeout: 5_000 })
@@ -313,10 +318,8 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await style(page);
             await shoot(page, "app-page", name);
             expect(await sideways(page)).toBe(false);
-            await reconnect.click({ timeout: 5_000 });
-            await page
-              .getByRole("button", { name: "Connecting…" })
-              .waitFor({ timeout: 5_000 });
+            await reconnect.click();
+            await page.getByRole("button", { name: "Connecting…" }).waitFor();
             await style(page);
             await shoot(page, "app-page-connecting", name);
             expect(await appEvents(page, "notion")).toEqual([

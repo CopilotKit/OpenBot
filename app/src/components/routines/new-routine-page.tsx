@@ -48,6 +48,7 @@ import {
   GOAL_EVENT_SOURCES_BEFORE,
   useGoalEventSources,
 } from "@/lib/deployment/queries";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
 import {
   proactiveAllowedQueryOptions,
@@ -419,7 +420,7 @@ export function NewRoutinePage({
         ref={formRef}
         onSubmit={(event) => {
           event.preventDefault();
-          form.handleSubmit();
+          void submitForm(form);
         }}
       >
         {/*

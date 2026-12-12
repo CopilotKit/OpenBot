@@ -84,7 +84,12 @@ let originalFetch: typeof fetch;
 let gateway: ReturnType<typeof Bun.serve>;
 let script: Script = async () => {};
 let joins = 0;
-let history: () => Response | Promise<Response>;
+/**
+ * The store's answer to a read of the history. `read` is which read of the test this is, counted as
+ * it is asked: an answer that depends on it reads it here, never `historyReads` after a delay, by
+ * when a read asked after this one has counted itself too.
+ */
+let history: (read: number) => Response | Promise<Response>;
 /** How many times the stored history was read in the current test. */
 let historyReads = 0;
 /** Whether the gateway has sent `replay_complete` in the current test. */
@@ -244,7 +249,7 @@ beforeAll(() => {
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
         historyReads += 1;
-        return history();
+        return history(historyReads);
       }
       throw new Error(`Unexpected fixture request: ${url.pathname}`);
     },
@@ -789,7 +794,23 @@ test("a message sent while the replay runs is drawn at once, with Thinking, and 
   expect(
     view.container.querySelector("[aria-label^='Remove queued message']"),
   ).toBeNull();
-}, 10_000);
+
+  /*
+   * The turn it started ends in this test, not in the next. Its run goes on when the conversation
+   * closes, as a person's does (src/lib/copilot/kept-agents.ts), and ended in whichever test came
+   * next: that test's open conversation read its history again for a turn it never had, and a
+   * store answering later reads with a failure said "Couldn't load earlier messages".
+   */
+  await waitFor(
+    () =>
+      expect(
+        view
+          .queryAllByRole("status")
+          .some((status) => status.textContent?.trim() === "Thinking"),
+      ).toBe(false),
+    { timeout: 8000 },
+  );
+}, 15_000);
 
 /** Longer than the join's deadline (`JOIN_DEADLINE_MS`, 1500 ms), which ends the join part way. */
 const SLOW_REPLAY_MS = 2500;
@@ -813,6 +834,7 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
   });
   // Looked at every 20 ms from the stored copy until well after the read that replaces it.
   const from = Date.now();
+  // Clock-bound on purpose: a hold, proving the stored copy stays up, unchanged, through the slow replay and the read after it.
   while (Date.now() - from < 4500) {
     expect(shown(view.container, PLAIN_USER)).toBe(1);
     expect(shown(view.container, PLAIN_REPLY)).toBe(1);
@@ -831,9 +853,9 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
  */
 test("a read after a slow replay that fails keeps the stored copy, and says nothing failed", async () => {
   script = replaying(plainReplay(), SLOW_REPLAY_MS);
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
-    return historyReads === 1
+    return read === 1
       ? NativeResponse.json({ messages: plainStored() })
       : NativeResponse.json({ error: "unavailable" }, { status: 503 });
   };
@@ -859,10 +881,10 @@ test("a read after a slow replay that fails keeps the stored copy, and says noth
  */
 test("an empty stored history leaves the conversation loading until the replay ends", async () => {
   script = replaying(plainReplay());
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
     return NativeResponse.json({
-      messages: historyReads === 1 ? [] : plainStored(),
+      messages: read === 1 ? [] : plainStored(),
     });
   };
   roster();
@@ -910,10 +932,10 @@ test("a reply the early read held only part of is not cut short to that part", a
   const PART = "The cycle is on";
   // The replay's copy lost its first piece, so it does not start with the store's.
   const PIECES = "cycle is on track and nothing is blocked.";
-  history = async () => {
+  history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
     return NativeResponse.json({
-      messages: plainStored(historyReads === 1 ? PART : PLAIN_REPLY),
+      messages: plainStored(read === 1 ? PART : PLAIN_REPLY),
     });
   };
   script = replaying(plainReplay(PIECES));

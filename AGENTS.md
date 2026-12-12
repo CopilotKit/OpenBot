@@ -6,10 +6,11 @@
 or `release-policy.json`. OpenBot is live: anything a released app uses keeps working for 12 months,
 and a migration never breaks a running server.
 
-**A change to the API spec, or to the routes and words of the app's screens, merges only once the
-server serves it.** CI's `server serves this commit` check fails on the pull request until the
-server change that serves it is paired with it. Steps: [CONTRIBUTING.md, "Changes the server must
-serve"](CONTRIBUTING.md#changes-the-server-must-serve).
+**Server first.** A change that needs the server lands in three steps, in this order: (a) a pull
+request with the API description only (the spec and its generated clients, no app code that calls
+it); (b) the server change that serves it; (c) the app code that calls it. Never app code before the
+server serves it: the required `server compatibility` check holds it until the server does. Steps:
+[CONTRIBUTING.md, "Changes the server must serve"](CONTRIBUTING.md#changes-the-server-must-serve).
 
 Before you plan a screen or a feature for OpenBot Mobile, the web app or OpenBot Desktop, read
 [docs/app-guidelines.md](docs/app-guidelines.md): the one color scheme every app keeps to, what

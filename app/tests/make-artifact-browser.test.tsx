@@ -13,6 +13,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Make this an artifact" under an answer a Bot drew, in a real browser.
@@ -697,25 +698,33 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
             await shoot(page, name("1-drawn"));
 
             // Each drawn answer has the action, the newest in sight; nothing else has one.
-            await actionIn(page, "budget-surface").waitFor({ timeout: 5_000 });
-            expect(await actionIn(page, "budget-surface").count()).toBe(1);
-            expect(await actionIn(page, "packing-surface").count()).toBe(1);
-            expect(await actionIn(page, "sintra-answer").count()).toBe(0);
-            expect(await actionIn(page, "budget-said").count()).toBe(0);
-            expect(
-              await page
+            await actionIn(page, "budget-surface").waitFor();
+            await expectSettled(() =>
+              actionIn(page, "budget-surface").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              actionIn(page, "packing-surface").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              actionIn(page, "sintra-answer").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              actionIn(page, "budget-said").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
                 .locator('[data-message-id]:has([data-slot="artifact-card"])')
                 .locator('[data-testid="make-artifact"]')
                 .count(),
             ).toBe(0);
-            expect(
-              await page.locator('[data-testid="make-artifact"]').count(),
+            await expectSettled(() =>
+              page.locator('[data-testid="make-artifact"]').count(),
             ).toBe(2);
             const action = actionIn(page, "budget-surface");
-            expect(await action.getAttribute("aria-label")).toBe(
+            await expectSettled(() => action.getAttribute("aria-label")).toBe(
               "Make this an artifact",
             );
-            expect(await action.isVisible()).toBe(true);
+            await expectSettled(() => action.isVisible()).toBe(true);
 
             // Pressed: the person's ask goes to the Bot, naming the budget by its title.
             await action.click();
@@ -725,7 +734,7 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
               })
               .waitFor({ timeout: 15_000 });
             await page.getByText(MADE_SAID).waitFor({ timeout: 15_000 });
-            await page.getByText(ASK).waitFor({ timeout: 5_000 });
+            await page.getByText(ASK).waitFor();
             await shoot(page, name("2-made"));
             expect(scene.runs).toHaveLength(2);
             expect(scene.runs[1]?.messages.at(-1)).toMatchObject({
@@ -733,8 +742,8 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
               content: ASK,
             });
             // The artifact's card is not a drawn answer: still only the two actions.
-            expect(
-              await page.locator('[data-testid="make-artifact"]').count(),
+            await expectSettled(() =>
+              page.locator('[data-testid="make-artifact"]').count(),
             ).toBe(2);
             expect(
               await page.evaluate(
@@ -855,7 +864,7 @@ describe.skipIf(!asked)(
               .waitFor({ timeout: 15_000 });
             await shoot(page, name("1-made"));
             // Still the artifact's own address, for Copy link and a link pasted somewhere else.
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toBe(
               `${ARTIFACTS_HOST}/${BUDGET_ID}`,
             );
 
@@ -865,7 +874,6 @@ describe.skipIf(!asked)(
               .click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("2-card-opened"));
 
@@ -878,7 +886,6 @@ describe.skipIf(!asked)(
             await link.click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("3-link-opened"));
             expect(new URL(page.url()).pathname).toBe(

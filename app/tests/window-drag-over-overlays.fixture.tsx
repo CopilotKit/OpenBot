@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import {
@@ -21,6 +21,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A shell with a Bot's table on its page, and one of the views the app lays over the whole window,
@@ -48,7 +49,7 @@ const REPLY = [
   "| West | 7 | $22,400 | Katherine Johnson |",
 ].join("\n");
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

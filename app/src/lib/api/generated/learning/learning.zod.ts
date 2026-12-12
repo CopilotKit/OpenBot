@@ -177,7 +177,7 @@ export const GetLearningSettingsResponse = zod.object({
 });
 
 /**
- * Change the settings sent and keep the rest. bots replaces every Bot's own space at once. At least one is required. Only an administrator may change them. Recorded on the audit trail.
+ * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
 
@@ -214,6 +214,16 @@ export const updateLearningSettingsBodyBotsOneContainerIdRegExp = new RegExp(
   "^[a-z0-9]+(?:-[a-z0-9]+)*$",
 );
 export const updateLearningSettingsBodyBotsOneRevisionMax = 128;
+
+export const updateLearningSettingsBodyBotChangesOneContainerIdMax = 64;
+
+export const updateLearningSettingsBodyBotChangesOneContainerIdRegExp =
+  new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsBodyBotChangesOneRevisionMax = 128;
+
+export const updateLearningSettingsBodyBotsToDefaultItemMax = 200;
+
+export const updateLearningSettingsBodyBotsToDefaultMax = 1000;
 
 export const UpdateLearningSettingsBody = zod.object({
   enabled: zod.boolean().optional(),
@@ -270,7 +280,51 @@ export const UpdateLearningSettingsBody = zod.object({
       ]),
     )
     .optional()
-    .describe("Replaces every Bot's own space."),
+    .describe(
+      "Replaces every Bot's own space. To change some Bots and keep the others as they are, send botChanges and botsToDefault instead.",
+    ),
+  botChanges: zod
+    .record(
+      zod.string(),
+      zod.union([
+        zod
+          .object({
+            containerId: zod
+              .string()
+              .min(1)
+              .max(updateLearningSettingsBodyBotChangesOneContainerIdMax)
+              .regex(updateLearningSettingsBodyBotChangesOneContainerIdRegExp)
+              .describe(
+                "A Learning space's id in the backend (its container).",
+              ),
+            revision: zod
+              .string()
+              .min(1)
+              .max(updateLearningSettingsBodyBotChangesOneRevisionMax)
+              .optional()
+              .describe(
+                "A published revision to hold the space's skills at. Absent follows the latest.",
+              ),
+          })
+          .describe(
+            "A Learning space, by its id in the organization's backend.",
+          ),
+        zod.null(),
+      ]),
+    )
+    .optional()
+    .describe(
+      "The Bots whose own space changes, by Bot id: a space of its own, or null to keep it out of Learning. Every Bot not named keeps what it has, so a change made since this one was read is not undone. Applied after bots when both are sent.",
+    ),
+  botsToDefault: zod
+    .array(
+      zod.string().min(1).max(updateLearningSettingsBodyBotsToDefaultItemMax),
+    )
+    .max(updateLearningSettingsBodyBotsToDefaultMax)
+    .optional()
+    .describe(
+      "The Bots that go back to learning into the default space, by Bot id. Every Bot not named keeps what it has. A Bot named here may not also be in botChanges.",
+    ),
   personalReview: zod.enum(["admins", "people"]).optional(),
 });
 

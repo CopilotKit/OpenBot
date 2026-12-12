@@ -29,9 +29,9 @@ describe("artifacts first", () => {
     expect(said).toStartWith("<artifacts>");
     expect(said).toContain("decide where an answer goes");
     expect(said).toContain("artifact_create");
-    // A quick request is answered here, in text or drawn; "keep this" makes it an artifact.
+    // A quick question is answered here, in text or drawn; "keep this" makes it an artifact.
     expect(said).toContain(
-      "answer a quick request here in the conversation: one view they take in at a glance",
+      "answer a quick question here in the conversation: one view they take in at a glance",
     );
     expect(said).toContain(
       "draw it whenever a component or interface from your tools fits it",
@@ -44,8 +44,13 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "when they ask for a document or a website, or mention sharing it",
     );
+    // Writing they ask for is a document, however detailed the ask: a launch plan with three
+    // launches, owners and goals fits one table, and went into the chat.
     expect(said).toContain(
-      "by default for larger or more complex work: an answer that needs several views or sections, or an analysis across many figures",
+      "writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask, even when it fits in one table",
+    );
+    expect(said).toContain(
+      "by default too for larger or more complex work: an answer that needs several views or sections, or an analysis across many figures",
     );
     expect(said).toContain("that holds for an interface too");
     // Unclear: ask, with the two choices.

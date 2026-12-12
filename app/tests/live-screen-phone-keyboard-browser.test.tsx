@@ -10,8 +10,11 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -289,12 +292,16 @@ async function phone(engine: string, fields: boolean) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const bot = await computer(engine, fields);
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. Closing again after that `finally` does nothing.
+  atTestEnd(() => bot.close());
   const context: BrowserContext = await browser.newContext({
     viewport: PHONE,
     deviceScaleFactor: 3,
     hasTouch: true,
     isMobile: engine === "chromium",
   });
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.routeWebSocket(/\/screen$/, (socket) => bot.serve(socket));
@@ -353,16 +360,15 @@ async function phone(engine: string, fields: boolean) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  expect(
-    await settles(
-      async () => (await canvas.getAttribute("data-connected")) === "true",
-    ),
-  ).toBe(true);
-  expect(
-    await settles(async () =>
+  await waitUntil(
+    async () => (await canvas.getAttribute("data-connected")) === "true",
+    "the screen connected",
+  );
+  await waitUntil(
+    () =>
       page.evaluate(() => (document.querySelector("canvas")?.width ?? 0) > 300),
-    ),
-  ).toBe(true);
+    "the screen drawn wider than 300 pixels",
+  );
   return {
     page,
     bot,
@@ -373,26 +379,13 @@ async function phone(engine: string, fields: boolean) {
   };
 }
 
-async function settles(
-  check: () => boolean | Promise<boolean>,
-  timeout = 10_000,
-): Promise<boolean> {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    if (await check()) return true;
-    await Bun.sleep(50);
-  }
-  return check();
-}
-
 /** Where on the phone an element of the Bot's page is drawn, in the phone's own pixels. */
 async function onPhone(page: Page, remote: Page, selector: string) {
-  const box = await remote.locator(selector).boundingBox();
+  const box = await steadyBox(remote.locator(selector));
   if (!box) throw new Error(`no ${selector}`);
-  const screen = await page
-    .getByRole("dialog", { name: "The Bot's screen" })
-    .locator("canvas")
-    .boundingBox();
+  const screen = await steadyBox(
+    page.getByRole("dialog", { name: "The Bot's screen" }).locator("canvas"),
+  );
   if (!screen) throw new Error("no screen");
   const across = screen.width / PAGE.width;
   const down = screen.height / PAGE.height;
@@ -481,54 +474,55 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
         const user = await onPhone(page, bot.remote, "#user");
         await page.touchscreen.tap(user.centre.x, user.centre.y);
         expect(over(await focusedField(page), user)).toBe(true);
-        expect(
-          await settles(() =>
+        await waitUntil(
+          () =>
             bot.remote.evaluate(() => document.activeElement?.id === "user"),
-          ),
-        ).toBe(true);
+          "the username field focused on the Bot's page",
+        );
 
         // Typed as a phone's keyboard types: text, with no key.
         await page.keyboard.insertText("atai@copilotkit.aix");
         // And Backspace, which a phone's keyboard does send.
         await page.keyboard.press("Backspace");
-        expect(
-          await settles(
-            async () =>
-              (await bot.remote.inputValue("#user")) === "atai@copilotkit.ai",
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () =>
+            (await bot.remote.inputValue("#user")) === "atai@copilotkit.ai",
+          "the username typed on the Bot's page, its last character deleted",
+        );
         await shot(page, "typing", engine);
 
         // Tab moves the focus on the Bot's page, and the keyboard's field follows it, still holding the keyboard.
         await page.keyboard.press("Tab");
         const pass = await onPhone(page, bot.remote, "#pass");
-        expect(
-          await settles(async () => over(await focusedField(page), pass)),
-        ).toBe(true);
+        await waitUntil(
+          async () => over(await focusedField(page), pass),
+          "the phone's focused field over the password field",
+        );
 
         // A password pasted from the phone's clipboard.
         const copied = "correct horse battery staple";
         await paste(page, copied);
-        expect(
-          await settles(
-            async () => (await bot.remote.inputValue("#pass")) === copied,
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () => (await bot.remote.inputValue("#pass")) === copied,
+          "the pasted password on the Bot's page",
+        );
         // Once, as text: never the fill the keyboard's field holds for Backspace.
-        expect(await bot.remote.inputValue("#user")).toBe("atai@copilotkit.ai");
+        await expectSettled(() => bot.remote.inputValue("#user")).toBe(
+          "atai@copilotkit.ai",
+        );
 
         // Enter sends the form; the focus leaves the field, and the keyboard goes with it.
         await page.keyboard.press("Enter");
-        expect(
-          await settles(
-            async () =>
-              (await bot.remote.textContent("#done")) ===
-              "Signed in as atai@copilotkit.ai",
-          ),
-        ).toBe(true);
-        expect(
-          await settles(async () => (await focusedField(page)) === null),
-        ).toBe(true);
+        await waitUntil(
+          async () =>
+            (await bot.remote.textContent("#done")) ===
+            "Signed in as atai@copilotkit.ai",
+          "the Bot's page signed in",
+        );
+        await waitUntil(
+          async () => (await focusedField(page)) === null,
+          "no text field focused on the phone",
+        );
         await shot(page, "signed-in", engine);
 
         // No key ever went to this page's own shortcuts or to the browser twice: each character once.
@@ -554,11 +548,10 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
         expect(await focusedField(page)).not.toBeNull();
         await page.keyboard.insertText("atai");
         await page.keyboard.press("Backspace");
-        expect(
-          await settles(
-            async () => (await bot.remote.inputValue("#user")) === "ata",
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () => (await bot.remote.inputValue("#user")) === "ata",
+          "the username typed on the Bot's page, its last character deleted",
+        );
       } finally {
         await close();
       }

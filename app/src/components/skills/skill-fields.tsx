@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { type SkillFormValues, skillFormSchema } from "@/lib/skills/form";
 import { cn } from "@/lib/utils";
+import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
 
 const TOOLS_HINT =
@@ -235,7 +236,7 @@ export function SkillFields({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        form.handleSubmit();
+        void submitForm(form);
       }}
     >
       {sections ? (
