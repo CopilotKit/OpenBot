@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
+import { waitUntil } from "../../tests/support/wait-until";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (9 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -64,18 +65,17 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "ignore",
   });
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      const answer = await fetch(`http://127.0.0.1:${appPort}/api/ready`);
-      if (answer.ok) break;
-    } catch {
-      // Not listening yet.
-    }
-    if (Date.now() > deadline)
-      throw new Error("The dev server never answered.");
-    await Bun.sleep(200);
-  }
+  await waitUntil(
+    async () => {
+      try {
+        return (await fetch(`http://127.0.0.1:${appPort}/api/ready`)).ok;
+      } catch {
+        return false; // Not listening yet.
+      }
+    },
+    "the dev server to answer",
+    { every: 200 },
+  );
 }, 90_000);
 
 afterAll(async () => {
