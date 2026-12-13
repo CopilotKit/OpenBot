@@ -25,6 +25,10 @@ export {
   type ComputerHolding,
   computerGuidance,
 } from "./bot-prompt/computer";
+export {
+  CONTEXT_GATHERING_GUIDANCE,
+  gathersOnce,
+} from "./bot-prompt/context-gathering";
 export { DATES_AND_STATE_GUIDANCE } from "./bot-prompt/dates-and-state";
 export { delegatingGuidance } from "./bot-prompt/delegating";
 export { DOCUMENT_GUIDANCE } from "./bot-prompt/documents";

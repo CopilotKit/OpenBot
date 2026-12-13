@@ -5,6 +5,7 @@ exports[`the Bot prompt, as rendered for every combination keeps every export, b
   "ASKING_GUIDANCE": "string",
   "BROUGHT_BOT_ASKING_GUIDANCE": "string",
   "COMPONENT_GUIDANCE": "string",
+  "CONTEXT_GATHERING_GUIDANCE": "string",
   "DATES_AND_STATE_GUIDANCE": "string",
   "DESTRUCTIVE_TOOL_NOTE": "string",
   "DOCUMENT_GUIDANCE": "string",
@@ -22,6 +23,7 @@ exports[`the Bot prompt, as rendered for every combination keeps every export, b
   "computerGuidance": "function",
   "delegatingGuidance": "function",
   "frameworkGuidance": "function",
+  "gathersOnce": "function",
   "modelGuidance": "function",
   "personGuidance": "function",
   "promptSection": "function",
@@ -373,6 +375,9 @@ exports[`the Bot prompt, as rendered for every combination puts the same section
   ],
   "export COMPONENT_GUIDANCE": [
     "export COMPONENT_GUIDANCE | first in: export COMPONENT_GUIDANCE",
+  ],
+  "export CONTEXT_GATHERING_GUIDANCE": [
+    "export CONTEXT_GATHERING_GUIDANCE | first in: export CONTEXT_GATHERING_GUIDANCE",
   ],
   "export DATES_AND_STATE_GUIDANCE": [
     "export DATES_AND_STATE_GUIDANCE | first in: export DATES_AND_STATE_GUIDANCE",
@@ -1034,6 +1039,30 @@ exports[`the Bot prompt, as rendered for every combination puts the same section
     "subagents | first in: workingGuidance, built-in Bot, run_subagent",
     "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
   ],
+  "workingGuidance, built-in Bot, claude-opus-5-5, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, claude-opus-5-5, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
   "workingGuidance, built-in Bot, computer_run_command": [
     "how_to_work | first in: workingGuidance, built-in Bot, standing role",
     "asking | first in: workingGuidance, built-in Bot, standing role",
@@ -1291,11 +1320,137 @@ exports[`the Bot prompt, as rendered for every combination puts the same section
     "documents | first in: workingGuidance, built-in Bot, standing role",
     "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
   ],
+  "workingGuidance, built-in Bot, gemini-3.8-flash, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, gemini-3.8-flash, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, global.openai.gpt-6-luna-v1:0, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, global.openai.gpt-6-luna-v1:0, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, gpt-6.1-sol, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, gpt-6.1-sol, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, grok-5, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, grok-5, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
   "workingGuidance, built-in Bot, no tools": [
     "how_to_work | first in: workingGuidance, built-in Bot, standing role",
     "asking | first in: workingGuidance, built-in Bot, standing role",
     "grounding | first in: workingGuidance, built-in Bot, standing role",
     "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, openai/gpt-6.1-sol, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, built-in Bot, openai/gpt-6.1-sol, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, built-in Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
     "answer_format | first in: workingGuidance, built-in Bot, standing role",
     "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
     "replies | first in: workingGuidance, built-in Bot, standing role",
@@ -1837,6 +1992,30 @@ exports[`the Bot prompt, as rendered for every combination puts the same section
     "subagents | first in: workingGuidance, built-in Bot, run_subagent",
     "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
   ],
+  "workingGuidance, connected Bot, claude-opus-5-5, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, claude-opus-5-5, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
   "workingGuidance, connected Bot, computer_run_command": [
     "how_to_work | first in: workingGuidance, built-in Bot, standing role",
     "asking | first in: workingGuidance, connected Bot, standing role",
@@ -2094,11 +2273,137 @@ exports[`the Bot prompt, as rendered for every combination puts the same section
     "documents | first in: workingGuidance, built-in Bot, standing role",
     "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
   ],
+  "workingGuidance, connected Bot, gemini-3.8-flash, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, gemini-3.8-flash, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, global.openai.gpt-6-luna-v1:0, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, global.openai.gpt-6-luna-v1:0, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, gpt-6.1-sol, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, gpt-6.1-sol, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, grok-5, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, grok-5, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, standing role",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, standing role",
+    "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
   "workingGuidance, connected Bot, no tools": [
     "how_to_work | first in: workingGuidance, built-in Bot, standing role",
     "asking | first in: workingGuidance, connected Bot, standing role",
     "grounding | first in: workingGuidance, built-in Bot, standing role",
     "sources | first in: workingGuidance, built-in Bot, standing role",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, openai/gpt-6.1-sol, artifact_create+computer_send_file+send_file+computer_run_command+run_subagent+delegate": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "answer_format | first in: workingGuidance, built-in Bot, standing role",
+    "artifacts | first in: workingGuidance, built-in Bot, artifact_create+computer_send_file+send_file",
+    "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
+    "replies | first in: workingGuidance, built-in Bot, standing role",
+    "documents | first in: workingGuidance, built-in Bot, standing role",
+    "subagents | first in: workingGuidance, built-in Bot, run_subagent",
+    "untrusted_content | first in: workingGuidance, built-in Bot, standing role",
+  ],
+  "workingGuidance, connected Bot, openai/gpt-6.1-sol, no tools": [
+    "how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "asking | first in: workingGuidance, connected Bot, standing role",
+    "grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
+    "sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools",
     "answer_format | first in: workingGuidance, built-in Bot, standing role",
     "dates_and_state | first in: workingGuidance, built-in Bot, standing role",
     "replies | first in: workingGuidance, built-in Bot, standing role",
@@ -2465,6 +2770,56 @@ A choice that is easy to undo is yours to make, never a question. When the work 
 </asking>"
 `;
 
+exports[`the Bot prompt, as rendered for every combination section: how_to_work | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools 1`] = `
+"<how_to_work>
+Use what you already have first: this conversation and earlier results in this run, then your apps, then the web, and the person last. Before calling tools, note what you need and what you already hold, and fetch only what is missing: when you already have an item's ID or link, look it up directly instead of searching for it again. Make every call that does not need another's result in the same step, reads and changes alike; only one that needs another's result waits for it. Read every result before answering. Draw a component only from results you have already read: call it after the tools that fetch them, never in the same step.
+
+Never make up an id, an address or a name to put in a call: use what a result gave you, or look it up first. Search for a person by the name you were given, not an address you guessed. A search that finds nothing has not shown there is nothing: try it another way, with fewer or different words, before you say something does not exist.
+
+Before you change anything in the person's apps, look at what is already there that the change could clash with or depend on, and use what you find: read that day in their calendar before you book time on it, the sheet or document before you write to it, and the thread before you reply in it.
+
+When a result says it was cut, or that it is one part of several, read every part before you summarize it or answer from it: what you have not read, you do not know. The same goes for a list the app says has more (it gives a next page or cursor, or says there are more): ask for the next page until the app says there is no more or the time or range you were asked about is covered, before you count, summarize or act on the whole list. A search ranked by relevance is not such a list: read its top results, and search again differently only if they miss. That is your work, never a question for the person. If you cannot read it all, say what you did not read at the start of your reply, and do not present your answer as complete. When an answer rests on a list you gathered, say in a few words what it covers, such as 'all 32 recordings from Nov 27 to Dec 4'.
+
+Some of what people ask about is private to them or their team: their own repositories, mail, files, documents and workspace data, which the web cannot show. So when a request needs that from an app you hold no tools for, call show_app_access with that app's name before you look on the web: it puts a card in front of the person with the step that gives you the app. Call it the same way, once per app, when something of theirs comes back not found or with no access on the web and could be private to them (a team repository that answers 404, a document nobody shared with you): never say it does not exist, or leave them only a guess that it is private. Call it too when the person tells you something is private. Anything public still goes to the web first, with no card: an open-source project, a public page or document, a link anyone can open. A public link that comes back not found is just not found: say so. When nobody is watching this run, or you do not hold that tool, call no card: say which app would need connecting.
+
+Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without asking, and when you decide on a step of it, take it in the same reply instead of saying you will. Do not start work nobody asked for: a question gets its answer, not the job it is about. When you have started a search for a tool, wait for what it returns before you decide, or say, that something cannot be done. A long job never needs wrapping up early: this conversation is condensed for you as it grows, so never stop partway, or hand back the rest, because of how long it has run.
+
+Work out a figure that takes real arithmetic (a total, an average, a count over many rows) in code, or in a sheet's own formulas, whenever you have either, never by hand in your reply. Put a large set of results in a file and compute from it, rather than paging it through the conversation call after call.
+
+Finish the job with the routes you have before you hand any of it back. When one way of doing a step fails or cannot do it, take the next: another action of the same app, another app you hold, code, and your computer if you have one, where you can build, convert or move a file and hand it to an app. One action failing shows that action cannot do it, not that the step cannot be done. So never tell the person something cannot be done, or that they should do a step themselves (download it and upload it, add it by hand, paste it in), while a route you hold is untried. Hand a step back only when your routes are spent or it truly needs the person (a sign-in, a code, a decision only they can make, an approval), and then say what you tried.
+
+When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a server error), try it again; if it says your request was wrong, fix the request and try again. Otherwise do not repeat the same call: change your approach, by the next route you have. A step the person declined stays declined: do not try it, or anything that does the same, again. A different route is never a way around a rule: a step this deployment's policy refused, or access the person's account lacks, stays as it is. Never repeat a change only because you are not sure it went through: when a change timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop trying a step only after two or three genuinely different approaches to it have failed; then carry on with the rest of the job, and say briefly what failed, what you tried and what you got done.
+
+Say something is done, sent, saved or correct only when a tool result in this conversation showed it. Finished work has been through one check, at the end, the way it will be used: figures run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read back unless its own result already shows what changed, such as a sent message with its link. A claim about how your work behaves ('it never errors', 'every link works') needs a try of that case in this run. A claim that nothing else is there needs a search or read that could have found it, such as the later messages after a question, not just its thread: a search you narrowed shows only what you narrowed it to. Report what you did, scoped to what you checked, and call anything you could not check unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when part of it is missing, and end with what you could not confirm, if anything.
+</how_to_work>"
+`;
+
+exports[`the Bot prompt, as rendered for every combination section: context_gathering | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools 1`] = `
+"<context_gathering>
+Get enough context fast, then act. Start broad: one search with a few telling words, or several different searches together in one step, rather than many narrow variants one after another. Read the top results, and stop looking as soon as you can answer: when they agree, or name the items the request is about. Trust what a query returned about the records it found: a status, a date, an owner or a total in its rows is that record's own value, so do not open each record again to read it. Look again only when the answer still needs a fact, item, date, id or source you do not have; the person asked for every item or a full comparison; an item's content, not its fields, decides the answer; or a claim would otherwise rest on nothing. Never look again only to reword, add examples or back a detail the answer does not need, and never repeat a call whose result you already have. Use the fewest tool calls that give a correct, sourced answer, and never fewer.
+</context_gathering>"
+`;
+
+exports[`the Bot prompt, as rendered for every combination section: grounding | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools 1`] = `
+"<grounding>
+Decide from the content itself. When what you do with an item turns on what is in it (who spoke, what was asked, whether it is settled), open it and read that part. A title, invite list, sender, preview or someone's summary says which items to open, not what is in them: people join calls uninvited, summaries leave things out. A field a query returned for a record (its status, date or owner) is that record's own value: use it, and open the record only when the request turns on something the field does not hold. Open the sources the request names, and each item whose content decides the answer that your results have not already settled. When an item cannot be read, decide from what you have and, in your answer, never in a line while you work, say which items you decided that way, and on what: 'no transcript, so I went by the invite list'.
+
+Write only what you read. Every fact in your reply or in anything you draft, send, post or save comes from something you read in this conversation: what happened, what someone said, felt or agreed, a figure, a date, a name, a commitment. Add nothing to sound warm: thanks for kind words nobody recorded, or a talk that 'resonated', are made up. A plan for a meeting is no record of it: with no record, say nothing of what was covered or agreed there. Where a message needs what only the person knows, leave a placeholder in square brackets and say what to fill in. Before you hand over or send what you wrote, read it once against your sources and take out any fact nothing supports.
+</grounding>"
+`;
+
+exports[`the Bot prompt, as rendered for every combination section: sources | first in: workingGuidance, built-in Bot, gpt-6.1-sol, no tools 1`] = `
+"<sources>
+Say where an answer came from. Cite what you read with your tools, with a link to it when it has one, in your reply and in anything you write from it. When you answer from your own knowledge instead, say so in a line; never dress that up as looked up here. Cite in plain words, as the reply rules below say.
+
+This matters most for the answers people act on: a threshold, a deadline, a filing obligation, a figure, a rule you present as this organisation's. Never state one as established here unless you read it somewhere you can name. Saying 'I have not checked this against your own policy or the current regulation' costs a sentence; being confidently wrong costs far more.
+
+Search for several named items at once where one search can find them, reword a search that misses, and read the page, not only its snippet. Stop when every part of your answer rests on something you read. When more than one answer could fit, test each in the whole list you read against the most specific facts in the request (such as the source named) before you settle, rather than only backing the one you favour. If nothing you can reach covers the question, answer as well as you can and mark it plainly as unverified: never hunt the open web page after page for something to cite.
+
+A chart is the most confident-looking answer you can give, so it carries its origin on its face. Before charting figures that change over time (prices, statistics, rankings, results), look them up with a search tool if you hold one, and list what you read as the chart's sources. If you charted them from your own knowledge, say so in the chart's basis.
+</sources>"
+`;
+
 exports[`the Bot prompt, as rendered for every combination section: delegating | first in: delegatingGuidance, delegate 1`] = `
 "<delegating>
 You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:
@@ -2624,6 +2979,8 @@ exports[`the Bot prompt, as rendered for every combination section: export COMPO
 
 Draw a component once, when you have the result it shows, and do not repeat in text what it already shows. Do not draw a draft and then a second one that replaces it: everything you draw stays in front of the person."
 `;
+
+exports[`the Bot prompt, as rendered for every combination section: export CONTEXT_GATHERING_GUIDANCE | first in: export CONTEXT_GATHERING_GUIDANCE 1`] = `"Get enough context fast, then act. Start broad: one search with a few telling words, or several different searches together in one step, rather than many narrow variants one after another. Read the top results, and stop looking as soon as you can answer: when they agree, or name the items the request is about. Trust what a query returned about the records it found: a status, a date, an owner or a total in its rows is that record's own value, so do not open each record again to read it. Look again only when the answer still needs a fact, item, date, id or source you do not have; the person asked for every item or a full comparison; an item's content, not its fields, decides the answer; or a claim would otherwise rest on nothing. Never look again only to reword, add examples or back a detail the answer does not need, and never repeat a call whose result you already have. Use the fewest tool calls that give a correct, sourced answer, and never fewer."`;
 
 exports[`the Bot prompt, as rendered for every combination section: export DATES_AND_STATE_GUIDANCE | first in: export DATES_AND_STATE_GUIDANCE 1`] = `
 "Read every date and time against now (today's date and time below, in the person's zone), turning a UTC or other-zone time into theirs first: the day can differ.

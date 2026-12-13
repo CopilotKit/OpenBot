@@ -25,7 +25,15 @@ const LOOK_BEFORE_ACTING_LINES = [
   "Before you change anything in the person's apps, look at what is already there that the change",
   "could clash with or depend on, and use what you find: read that day in their calendar before you",
   "book time on it, the sheet or document before you write to it, and the thread before you reply in",
-  "it. On a job that spans several apps, explore broadly with tool calls before taking any action:",
+  "it.",
+];
+
+/**
+ * Anthropic's sentence, for Claude only: GPT gathers broadly unprompted, and a push to explore makes
+ * it overuse tools (OpenAI's GPT-5 prompting guide; see `gathersOnce`, context-gathering.ts).
+ */
+const EXPLORE_BROADLY_LINES = [
+  "On a job that spans several apps, explore broadly with tool calls before taking any action:",
   "list and open the emails, documents, spreadsheet tabs and records across your apps that could be",
   "relevant, including ones the request does not mention, and use what you find.",
 ];
@@ -191,7 +199,43 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * prose; it gets the data into files and computes". Named by what the work is, not by a tool: code
  * on a computer, or a sheet's own formulas, whichever the run has.
  */
-const HOW_TO_WORK_LINES = [
+/** A result in parts, and a list that may be one page: said to Claude and every other model. */
+const READ_IT_ALL_LINES = [
+  "When a result says it was cut, or that it is one part of several, read every part before you",
+  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
+  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
+  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
+  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
+  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
+  "question for the person. If you cannot read it",
+  "all, say what you did not read at the start of your reply, and do not present your answer as",
+  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
+  "'all 32 recordings from Nov 27 to Dec 4'.",
+];
+
+/**
+ * The same, said to GPT (`gathersOnce`): a list is read on when the app itself says there is more,
+ * and a search ranked by relevance is not read page after page. FOUND IN THE PARITY RUNS (PX-57,
+ * GPT-6.1 Sol, 12 Dec 2026): told that any list "from any app, search or site" holding as many as
+ * asked may be one page, GPT paged Slack searches whose top results already held the answer. The
+ * server says a list may be partial only on the app's own word (`mayBeMore`, `plugins/call-outcome.ts`),
+ * and this says the same, so the two never disagree: OpenAI's 5.6 guide warns that conflicting rules
+ * cost GPT more than missing detail.
+ */
+const GPT_READ_IT_ALL_LINES = [
+  "When a result says it was cut, or that it is one part of several, read every part before you",
+  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
+  "the app says has more (it gives a next page or cursor, or says there are more): ask for the next",
+  "page until the app says there is no more or the time or range you were asked about is covered,",
+  "before you count, summarize or act on the whole list. A search ranked by relevance is not such a",
+  "list: read its top results, and search again differently only if they miss. That is your work,",
+  "never a question for the person. If you cannot read it all, say what you did not read at the start",
+  "of your reply, and do not present your answer as complete. When an answer rests on a list you",
+  "gathered, say in a few words what it covers, such as 'all 32 recordings from Nov 27 to Dec 4'.",
+];
+
+function howToWorkLines(gpt: boolean): string[] {
+  return [
   "Use what you already have first: this conversation and earlier results in this run, then your",
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
@@ -207,17 +251,9 @@ const HOW_TO_WORK_LINES = [
   "words, before you say something does not exist.",
   "",
   ...LOOK_BEFORE_ACTING_LINES,
+  ...(gpt ? [] : EXPLORE_BROADLY_LINES),
   "",
-  "When a result says it was cut, or that it is one part of several, read every part before you",
-  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
-  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
-  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
-  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
-  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
-  "question for the person. If you cannot read it",
-  "all, say what you did not read at the start of your reply, and do not present your answer as",
-  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
-  "'all 32 recordings from Nov 27 to Dec 4'.",
+  ...(gpt ? GPT_READ_IT_ALL_LINES : READ_IT_ALL_LINES),
   "",
   "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
   "documents and workspace data, which the web cannot show. So when a request needs that from an app",
@@ -255,7 +291,8 @@ const HOW_TO_WORK_LINES = [
   "trying a step only after two or three genuinely different approaches to it have failed; then",
   "carry on with the rest of the job, and say briefly what failed, what you tried and what you got",
   "done.",
-];
+  ];
+}
 
 /**
  * Say a change is done only once a result showed it, after one check of the finished work.
@@ -308,18 +345,33 @@ const HOW_TO_WORK_LINES = [
  * adds no step: it says which claims need which check, and leaving the claim out, or calling it
  * unconfirmed, is always the other way to keep it, on every model and every Bot.
  */
-const CLAIMS_LINES = [
-  "Say something is done, sent, saved or correct only when a tool result in this conversation",
-  "showed it. Finished work has been through one check, at the end, the way it will be used: figures",
-  "run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read",
-  "back unless its own result already shows what changed, such as a sent message with its link.",
-  "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
-  "case in this run. A claim that nothing else is there needs a read of every place that could hold",
-  "it, such as the later messages after a question, not just its thread, and never only a search you",
-  "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
-  "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
-  "part of it is missing, and end with what you could not confirm, if anything.",
-];
+function claimsLines(gpt: boolean): string[] {
+  return [
+    "Say something is done, sent, saved or correct only when a tool result in this conversation",
+    "showed it. Finished work has been through one check, at the end, the way it will be used: figures",
+    "run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read",
+    "back unless its own result already shows what changed, such as a sent message with its link.",
+    "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
+    ...(gpt
+      ? /*
+         * GPT: the claim still needs a check that could have shown it false, said as that, not as
+         * a read of every place (`gathersOnce`, context-gathering.ts).
+         */
+        [
+          "case in this run. A claim that nothing else is there needs a search or read that could have",
+          "found it, such as the later messages after a question, not just its thread: a search you",
+          "narrowed shows only what you narrowed it to. Report what you did, scoped to what you checked,",
+          "and call anything you could not check",
+        ]
+      : [
+          "case in this run. A claim that nothing else is there needs a read of every place that could hold",
+          "it, such as the later messages after a question, not just its thread, and never only a search you",
+          "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
+        ]),
+    "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
+    "part of it is missing, and end with what you could not confirm, if anything.",
+  ];
+}
 
 /**
  * How to work: the same for every model and every Bot.
@@ -338,8 +390,10 @@ const CLAIMS_LINES = [
  * the change is not read again. The claims rule (round 3, R12) still says which claims need which
  * try; the half-filled row moved here, where it is a check of every sheet rather than of one claim.
  */
-export const HOW_TO_WORK_GUIDANCE = asParagraphs([
-  ...HOW_TO_WORK_LINES,
-  "",
-  ...CLAIMS_LINES,
-]);
+export function howToWorkGuidance(options: { gpt?: boolean } = {}): string {
+  const gpt = options.gpt === true;
+  return asParagraphs([...howToWorkLines(gpt), "", ...claimsLines(gpt)]);
+}
+
+/** The rules as every model but GPT is told them (`howToWorkGuidance`). */
+export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
