@@ -19,9 +19,10 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * it makes the answer clearer or more useful. The rest is how to make one worth using.
  *
  * THE CANVAS, WHERE THE SCREEN HAS ONE. The conversation screen offers a `"canvas"` target
- * (`components/channels/canvas.tsx`), which the generative UI guide lists with its own description.
- * One sentence points an analysis with several views there, so this and the target's description
- * never disagree; where no canvas is offered, the sentence before it stands.
+ * (`components/channels/canvas.tsx`), which the generative UI guide lists with its own description
+ * (`CANVAS_DESCRIPTION`, beside this guidance in `@openbot/shared/native-ui-guidance`). One sentence
+ * says the canvas is used only when the person asks for it or the Bot's instructions say to, so this
+ * and the target's description never disagree; an answer otherwise is drawn in the chat.
  *
  * HERE, OR AN ARTIFACT. Whether an answer is given in the conversation at all is the artifact rules'
  * call (`ARTIFACT_LINES` in `shared/bot-prompt.ts`), and this defers to them in one sentence. Without
