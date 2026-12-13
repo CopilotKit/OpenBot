@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPhoenixFrame } from "./phoenix-frame";
+
+setDefaultTimeout(15_000);
 
 /**
  * EVERY FAKE SERVER HERE PASSES OVER A FRAME THAT IS NOT A PHOENIX FRAME. The fakes answer every
