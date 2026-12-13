@@ -1,5 +1,13 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { appName, catalogueName, vendorName } from "./app-name";
 import { approvalWords, appToolName, connectorName } from "./tool-name";
@@ -204,11 +212,25 @@ function* sources(directory: string): Generator<string> {
   for (const name of names) {
     if (["node_modules", "dist", "generated", "tests", "gen"].includes(name))
       continue;
+    // scripts/key-read-lint.test.ts can remove its probe before stat or read.
+    if (/^lint-probe-\d+-\d+\.ts$/.test(name)) continue;
     const path = join(directory, name);
     if (statSync(path).isDirectory()) yield* sources(path);
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) yield path;
   }
 }
+
+test("the naming scan skips temporary key-read lint probes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "app-name-"));
+  try {
+    const source = join(dir, "lint-probe-utils.ts");
+    writeFileSync(source, "");
+    writeFileSync(join(dir, "lint-probe-123-0.ts"), "");
+    expect([...sources(dir)]).toEqual([source]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("only the one naming rule keeps a list of app names", () => {
   const offenders = ROOTS.flatMap((root) => [
