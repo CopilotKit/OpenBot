@@ -118,6 +118,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
   },
+  "picker-at-once-browser.test.tsx": {
+    most: 2,
+    why: "proves the model picker is NOT drawn from another person's kept list, or after Sign out, while the catalogue is held",
+  },
   "queued-send-busy-browser.test.tsx": {
     most: 4,
     why: "lets a held conversation refuse a queued message, then proves it goes once, and that one removed never goes",
