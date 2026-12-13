@@ -1,5 +1,5 @@
 {
-  "_readme": "Real calls OpenBot makes (the addresses connections are saved with, the model ids providers and routers list), and the route each must take. Read by shared/tests/model-call-policy.test.ts and agent-langgraph-agui/tests/test_model_call_policy.py, so the TypeScript and Python readers answer every case the same. min_cacheable_tokens and price_cliff_tokens are checked where given. 'sampling' holds the sampling settings real requests carry (Agno sends temperature 0.7 on every call), the model and API version they go to, and what each reader must say the model takes and which settings it must leave out. 'usage' holds the usage objects providers send, each built from the provider's own published example or a real answer (named under 'source'), with the route (and, where given, the shape it came in and the model) and the disjoint counts each reader must read from it (usageCounts / usage_counts): a cache read the provider left out is 0 where the route says so, null where it says unknown or where no usage came.",
+  "_readme": "Real calls OpenBot makes (the addresses connections are saved with, the model ids providers and routers list), and the route each must take. Read by shared/tests/model-call-policy.test.ts and agent-langgraph-agui/tests/test_model_call_policy.py, so the TypeScript and Python readers answer every case the same. min_cacheable_tokens, max_cacheable_tokens (null: no ceiling) and price_cliff_tokens are checked where given. 'sampling' holds the sampling settings real requests carry (Agno sends temperature 0.7 on every call), the model and API version they go to, and what each reader must say the model takes and which settings it must leave out. 'usage' holds the usage objects providers send, each built from the provider's own published example or a real answer (named under 'source'), with the route (and, where given, the shape it came in and the model) and the disjoint counts each reader must read from it (usageCounts / usage_counts): a cache read the provider left out is 0 where the route says so, null where it says unknown or where no usage came.",
   "cases": [
     {
       "name": "OpenAI API key, default address",
@@ -108,12 +108,52 @@
       "model": "us.xai.grok-4.7",
       "route": "bedrock-other",
       "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Kimi K3 on Bedrock: implicit on Converse, no mark",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "global.moonshotai.kimi-k3",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Qwen3 32B on Bedrock: a cachePoint refused, no card says otherwise",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "qwen.qwen3-32b-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": false,
       "family_cache": "none"
     },
     {
-      "name": "Mistral on Bedrock",
+      "name": "Nova Pro on Bedrock caches at most 20,000 tokens",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": true,
+      "max_cacheable_tokens": 20000,
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "gpt-oss on Bedrock names no ceiling",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "openai.gpt-oss-120b-1:0",
+      "route": "bedrock-other",
+      "max_cacheable_tokens": null
+    },
+    {
+      "name": "Mistral Large 3 on Bedrock: implicit by its card, no mark",
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
       "model": "mistral.mistral-large-3-675b-instruct",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Another Mistral on Bedrock: a cachePoint refused",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "mistral.magistral-small-2509",
       "route": "bedrock-other",
       "marks_apply": false,
       "family_cache": "none"
@@ -236,7 +276,7 @@
       "name": "Claude behind OpenRouter",
       "base_url": "https://openrouter.ai/api/v1",
       "model": "anthropic/claude-sonnet-5.5",
-      "route": "compat-claude",
+      "route": "openrouter-claude",
       "min_cacheable_tokens": 512
     },
     {
@@ -255,11 +295,30 @@
       "name": "Gemini behind OpenRouter",
       "base_url": "https://openrouter.ai/api/v1",
       "model": "google/gemini-3.8-flash",
-      "route": "compat-gemini"
+      "route": "openrouter-gemini",
+      "min_cacheable_tokens": 4096
     },
     {
       "name": "GPT behind OpenRouter",
       "base_url": "https://openrouter.ai/api/v1",
+      "model": "openai/gpt-6.1-sol",
+      "route": "openrouter"
+    },
+    {
+      "name": "Grok behind OpenRouter keeps OpenRouter's row: Grok has no row of its own behind a router",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "x-ai/grok-4.7",
+      "route": "openrouter"
+    },
+    {
+      "name": "An OpenRouter connection saved with no address",
+      "provider": "openrouter",
+      "model": "openai/gpt-6.1-sol",
+      "route": "openrouter"
+    },
+    {
+      "name": "A host that only starts like OpenRouter's is not OpenRouter",
+      "base_url": "https://openrouter.ai.example.com/api/v1",
       "model": "openai/gpt-6.1-sol",
       "route": "openai-compatible"
     },
@@ -267,6 +326,82 @@
       "name": "DeepSeek",
       "base_url": "https://api.deepseek.com/v1",
       "model": "deepseek-v4",
+      "route": "deepseek",
+      "min_cacheable_tokens": 0
+    },
+    {
+      "name": "DeepSeek's reasoner, at the address with no /v1",
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-reasoner",
+      "route": "deepseek"
+    },
+    {
+      "name": "Groq, gpt-oss",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "route": "groq"
+    },
+    {
+      "name": "Groq, Kimi K2",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "moonshotai/kimi-k2-instruct-0905",
+      "route": "groq"
+    },
+    {
+      "name": "Azure OpenAI, a deployment under a name of its own",
+      "base_url": "https://contoso.openai.azure.com/openai/v1",
+      "model": "support-bot-prod",
+      "route": "azure-openai",
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "Azure OpenAI, GPT-5.6 deployment",
+      "base_url": "https://contoso-eastus2.openai.azure.com/openai/v1/",
+      "model": "gpt-5.6-sol",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Microsoft Foundry address, a GPT deployment",
+      "base_url": "https://contoso.services.ai.azure.com/openai/v1",
+      "model": "gpt-5.5",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Microsoft Foundry address, DeepSeek served by Azure",
+      "base_url": "https://contoso.services.ai.azure.com/openai/v1",
+      "model": "DeepSeek-V3.2",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Claude on Microsoft Foundry keeps Claude's marks",
+      "base_url": "https://contoso.services.ai.azure.com/anthropic",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "route": "compat-claude",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "A host that only looks like Azure's is not Azure",
+      "base_url": "https://contoso.openai.azure.com.example.net/openai/v1",
+      "model": "gpt-5.5",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Together stays on the generic row",
+      "base_url": "https://api.together.xyz/v1",
+      "model": "moonshotai/Kimi-K2-Instruct",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Mistral stays on the generic row",
+      "base_url": "https://api.mistral.ai/v1",
+      "model": "mistral-large-latest",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "vLLM on this machine stays on the generic row",
+      "base_url": "http://127.0.0.1:8000/v1",
+      "model": "Qwen/Qwen3-32B",
       "route": "openai-compatible"
     },
     {
@@ -284,6 +419,11 @@
     {
       "name": "A connection with no model named",
       "base_url": "https://openrouter.ai/api/v1",
+      "route": "openrouter"
+    },
+    {
+      "name": "A router no row names, no model named",
+      "base_url": "https://llm.example.com/v1",
       "route": "openai-compatible"
     },
     { "name": "Nothing set at all", "route": "openai-api" }

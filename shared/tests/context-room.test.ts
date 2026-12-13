@@ -937,6 +937,7 @@ describe("the provider's own room", () => {
       "claude-plan",
       "bedrock-claude",
       "compat-claude",
+      "openrouter-claude",
     ] as const) {
       const route = routePolicy(id);
       for (const trigger of [37_000, 100_000, 367_000])
