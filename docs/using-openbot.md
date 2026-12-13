@@ -497,6 +497,21 @@ I added last week". The Bot shows the change on a card, before and after.
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
 
+## Where you're signed in
+
+Settings → **Where you're signed in**, in the team edition, lists every browser and device signed in
+to your account: the one you're on first, marked **This device**, then the others with when each was
+last active.
+
+- To sign one out, press **Sign out** beside it, then **Sign out** again in the dialog. It's signed
+  out right away, and whoever uses it has to sign in again.
+- To sign out of all of them but this one, press **Sign out of all other devices** under the list.
+- To sign out of the device you're on, use **Sign out** in the menu under your picture.
+
+A Bot can tell you how, but never signs a device out for you: signing out cuts off a sign-in, so you
+do it on the screen. In OpenBot Desktop connected to an OpenBot elsewhere, the page opens it in your
+browser.
+
 ## Delete your account
 
 Settings → General → **Delete account**, at the bottom, in the team edition. It deletes your account
