@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -652,6 +653,7 @@ beforeAll(async () => {
         socket.data.open = false;
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name] = JSON.parse(
           String(message),
         ) as Frame;
