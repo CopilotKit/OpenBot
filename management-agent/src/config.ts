@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   CLOUDS,
+  CommandKey,
   HEARTBEAT_INTERVAL_SECONDS,
   MaintenanceWindow,
 } from "../../shared/management-contract";
@@ -50,8 +51,23 @@ export const AgentConfig = z
     /** Absent or null: the certificate is mounted from the customer's Secret, as before enrollment. */
     enrollment: EnrollmentConfig.nullable().optional(),
     cloud: z.enum(CLOUDS),
-    /** Base64 of the raw 32-byte Ed25519 key the management service signs commands with. */
-    commandPublicKey: z.base64(),
+    /**
+     * Base64 of the raw 32-byte Ed25519 key the management service signs commands with: trusted as
+     * a set of one, under its own id. Absent when `commandPublicKeys` names the keys.
+     */
+    commandPublicKey: z.base64().optional(),
+    /**
+     * The command keys the agent trusts, each with its id (`commandKeyId`). With `commandPublicKey`,
+     * both are trusted. Keys the service stages in a signed desired state are added to these, and
+     * ids it revokes are removed from them, in the agent's state (command-keys.ts).
+     */
+    commandPublicKeys: z.array(CommandKey).min(1).max(8).optional(),
+    /**
+     * Whether a command or desired state that names no signing key (from a service before key ids)
+     * is accepted when a trusted key verifies it. Absent: true, as every agent before key ids
+     * accepted them. Set false once the service names its key in all it signs.
+     */
+    acceptUnkeyedSignatures: z.boolean().optional(),
     /** The customer's own weekly window. Upgrades run only inside it and inside the service's. */
     window: MaintenanceWindow.nullable(),
     agentNamespace: name,
@@ -123,7 +139,16 @@ export const AgentConfig = z
   .refine((config) => config.installId !== null || config.enrollment, {
     message: "installId is required unless enrollment is set",
     path: ["installId"],
-  });
+  })
+  .refine(
+    (config) =>
+      config.commandPublicKey !== undefined ||
+      config.commandPublicKeys !== undefined,
+    {
+      message: "commandPublicKey or commandPublicKeys is required",
+      path: ["commandPublicKey"],
+    },
+  );
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
 /**
