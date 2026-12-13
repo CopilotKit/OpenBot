@@ -189,6 +189,10 @@ describe("every caller declares its cost", () => {
         ),
         why: "the history of earlier runs (ci-changes.test.ts)",
       },
+      "settle: Wait for main's batch": {
+        rest: 0,
+        why: "never on a pull request; on main's push it cancels its own run, one request, when main moved on",
+      },
       "changes: $/.github/actions/flaky-tests-list": {
         rest: rest("flaky-tests list per run"),
         why: "the tests set aside, once a run (flaky-tests.test.ts)",

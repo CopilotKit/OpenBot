@@ -91,7 +91,10 @@ request merges, by editing its description before the release is prepared.
   failed on. A changed test that asks for WebKit still runs there, in `tests (changed files)`.
 - **It merges when its own run passes.** Once it is approved and CI's `verify` passes, a maintainer
   merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
-  released, signed or published from a commit whose CI there is not green. You don't need to update
+  released, signed or published from a commit whose CI there is not green. The real-browser tests on
+  `main` run in batches, at most once every 20 minutes, on the newest commit: a commit's run that
+  waits for the batch stops if a newer commit lands first, and that newer run tests both. A red
+  batch names every commit in it. You don't need to update
   your branch from `main` for it to merge, unless it changes the database (below).
 - **A change to the database must be up to date with `main`.** A pull request that changes
   `compatibility.database` in `release-policy.json` also changes the one line of

@@ -87,6 +87,129 @@ describe("a publish, signing, release or deploy goes only from a green commit", 
   });
 });
 
+describe("a commit whose run stood down for a batch never ships on its own; its batch's commit does", () => {
+  // main-green's own fixture, its CI run stood down (cancelled) as a batch's older commit does
+  // (scripts/ci-settle.ts, mainBatch), with the time the API gives it, and main's later push runs.
+  const list = runs("main-green").map((run) =>
+    run.path.endsWith("ci.yml") && run.event === "push"
+      ? { ...run, conclusion: "cancelled", created_at: "2026-12-11T00:03:10Z" }
+      : run,
+  );
+  const stoodDown = list.find(
+    (run) => run.path.endsWith("ci.yml") && run.event === "push",
+  ) as Run;
+  const later = (minutes: number, change: Partial<Run>): Run => ({
+    ...stoodDown,
+    id: stoodDown.id + minutes,
+    head_sha: `${minutes}`.padStart(40, "a"),
+    created_at: new Date(
+      Date.parse(stoodDown.created_at ?? "") + minutes * 60_000,
+    ).toISOString(),
+    html_url: `https://github.com/CopilotKit/OpenBot/actions/runs/${stoodDown.id + minutes}`,
+    status: "completed",
+    conclusion: "success",
+    ...change,
+  });
+
+  test("the fixture's run has the time it was created", () => {
+    expect(stoodDown.created_at).toBeTruthy();
+  });
+
+  // Codex's review of this change: a later commit in the batch can fix or revert a break in this
+  // one, so the batch's pass says nothing about this commit's own tree.
+  test("the batch run passed: not green, naming the batch's commit to ship", () => {
+    const batch = later(3, {});
+    const result = verdict(
+      shaOf(list),
+      list,
+      () => [],
+      () => [batch],
+    );
+    expect(result).toMatchObject({ state: "red", batch: "passed" });
+    expect(result.why).toContain(batch.head_sha);
+    expect(result.why).toContain(batch.html_url);
+  });
+
+  test("a newer commit that stood down too is the same batch: the run after it decides", () => {
+    const result = verdict(
+      shaOf(list),
+      list,
+      () => [],
+      () => [later(2, { conclusion: "cancelled" }), later(5, {})],
+    );
+    expect(result).toMatchObject({ state: "red", batch: "passed" });
+    expect(result.why).toContain(later(5, {}).html_url);
+  });
+
+  test("the batch run still going, or not started: not green either, with nothing to wait for", () => {
+    expect(
+      verdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(3, { status: "in_progress", conclusion: null })],
+      ),
+    ).toMatchObject({ state: "red", batch: "running" });
+    expect(
+      verdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [],
+      ),
+    ).toMatchObject({ state: "red", batch: "running" });
+  });
+
+  test("the batch run failed: red", () => {
+    expect(
+      verdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(3, { conclusion: "failure" })],
+      ),
+    ).toMatchObject({ state: "red", batch: "failed" });
+  });
+
+  test("an earlier run never covers it", () => {
+    expect(
+      verdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(-3, {})],
+      ),
+    ).toMatchObject({ state: "red", batch: "running" });
+  });
+
+  test("a release cut goes on while the batch runs or once it passed, and stops once it failed", () => {
+    expect(
+      cutVerdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(3, {})],
+      ).go,
+    ).toBe(true);
+    expect(
+      cutVerdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(3, { status: "in_progress", conclusion: null })],
+      ).go,
+    ).toBe(true);
+    expect(
+      cutVerdict(
+        shaOf(list),
+        list,
+        () => [],
+        () => [later(3, { conclusion: "failure" })],
+      ).go,
+    ).toBe(false);
+  });
+});
+
 describe("a release cut waits for nothing, and refuses a commit already red", () => {
   const running = (list: Run[]) =>
     list.map((run) =>

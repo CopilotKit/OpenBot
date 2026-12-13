@@ -6,7 +6,8 @@ on:
     # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
-  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
+  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
+  # real-browser jobs run in batches, at most once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
   push:
@@ -32,7 +33,8 @@ permissions:
   contents: read
 
 # The newest run on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# for the release (a run whose browser jobs wait for a batch stands down by cancelling itself, in
+# `settle`, never by this group): publishing a release relies on main's CI having passed on a commit whose tree
 # differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
 # a push landing while another commit's run was in progress replaced the pending run of the commit
 # before it, and that commit never got a result.
@@ -124,6 +126,9 @@ jobs:
       # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
       # liveDraft): the jobs a draft leaves out read it.
       draft: ${{ steps.decide.outputs.draft }}
+      # On main, when this push's batch may start its real-browser jobs, in seconds since the epoch,
+      # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
+      settle_until: ${{ steps.decide.outputs.settle_until }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
@@ -173,6 +178,81 @@ jobs:
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): at most once in 20 minutes, on the newest commit. A
+  # push to main less than 20 minutes after the last run that went ahead waits until 20 minutes
+  # after it. If main moves on while it waits (read over git, not the API), this run stands down: it
+  # cancels itself, and the newer commit's run tests this one's change with the rest of the batch.
+  # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts), and
+  # nothing ships from it: what ships is the batch's own commit, once its run passed
+  # (scripts/main-green.ts).
+  #
+  # Every other check starts at once, as before. A pull request, a push with no reason to wait, the
+  # release's call and a run by hand skip this job and wait for nothing: `changes` worked out the
+  # time.
+  settle:
+    name: settle
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
+    # Depot's 2 cores: it sleeps.
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 25 # at most 20 minutes of waiting
+    permissions:
+      # To cancel this run when main moved on, and at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      # The rate-limit policy for the one request a run that stands down makes, and the retry for
+      # its reads of main's tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+      - name: Wait for main's batch
+        env:
+          UNTIL: ${{ needs.changes.outputs.settle_until }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
+          # Never past main's 20 minutes, whatever the clock says.
+          most=1200
+          secs=$(( UNTIL - $(date +%s) ))
+          if (( secs > most )); then secs=$most; fi
+          if (( secs < 0 )); then secs=0; fi
+          echo "Main's browser jobs ran less than 20 minutes ago: this run waits $secs seconds, and stands down if main moves on first."
+          end=$(( $(date +%s) + secs ))
+          while :; do
+            tip="$(bash scripts/retry.sh git ls-remote "https://github.com/$REPOSITORY" refs/heads/main 2>/dev/null | cut -f1)" || tip=""
+            if [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$SHA" ]; then
+              echo "Main moved on to $tip, whose run tests this commit's change with the rest of the batch: this run stands down."
+              echo "Stood down: main moved on to \`$tip\`, whose run tests this commit's change in its batch." >> "$GITHUB_STEP_SUMMARY"
+              if ! bash scripts/gh.sh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" > /dev/null; then
+                echo "::warning::Could not cancel this run, so its browser jobs go ahead."
+                exit 0
+              fi
+              # The cancel ends this job; if it has not in two minutes, the run goes ahead.
+              sleep 120
+              echo "::warning::This run was still going two minutes after it cancelled itself, so its browser jobs go ahead."
+              exit 0
+            fi
+            now=$(date +%s)
+            if (( now >= end )); then break; fi
+            left=$(( end - now ))
+            sleep $(( left < 30 ? left : 30 ))
+          done
+          echo "Main is still at this commit: its browser jobs go ahead."
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -558,8 +638,8 @@ jobs:
   # for.
   app-browser:
     name: app (real browser)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     # Depot's 8 cores, by its label (.github/runner-sizes.json): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -810,7 +890,7 @@ jobs:
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
     name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
-    needs: changes
+    needs: [changes, settle]
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
@@ -834,7 +914,7 @@ jobs:
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
     # engines every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -944,8 +1024,8 @@ jobs:
   # files now (setupLayout.browser.harness.ts holds what they share), run side by side.
   app-browser-desktop:
     name: app (real browser, desktop setup window)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -1016,8 +1096,8 @@ jobs:
   # covers the file.
   app-browser-soak:
     name: app (real browser, memory soak)
-    needs: changes
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle]
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
     # Depot's 4 cores: one test in one browser, 4.9 minutes there as on 16; 5.2 on 2, and this is a
     # run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
@@ -1784,7 +1864,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs: [changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
