@@ -14,11 +14,22 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType, ReactNode } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotSetupFieldPage } from "@/components/bot-profile/setup-fields";
+import {
+  ItemFeedback,
+  useItemFeedback,
+} from "@/components/suggestions/item-feedback";
+import { ActionChips } from "@/components/what-if/action-chips";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
@@ -32,9 +43,10 @@ import { BOTS_PATH, botPath } from "./bots-api";
  * character being built is confirmed. That press still arrives as a keydown with `key === "Enter"`.
  * Chromium marks it `isComposing`, and WebKit sends it after `compositionend` with the key code 229.
  * The chat composer already skips it: `prompt-area` checks `isComposing` on every Enter it handles.
- * Three text fields in the app acted on it instead, each with a text field's text still unconfirmed:
- * a coworker's name saved in place, the New Bot sheet moving on to its next step, and a
- * boundary rule saved into the policy in force.
+ * These fields in the app acted on it instead, each with a text field's text still unconfirmed:
+ * a coworker's name saved in place, the New Bot sheet moving on to its next step, a boundary rule
+ * saved into the policy in force, a thumbs-down sent with its words half typed, and a tool picked
+ * from a half-typed search.
  *
  * THE HARNESS IS THIS REPOSITORY'S: `GlobalRegistrator` in `beforeAll`/`afterAll`, `cleanup` in
  * `afterEach`, queries off `render()`'s own return, and a `QueryClient` with `retry: false`. Each
@@ -248,4 +260,88 @@ test("a boundary rule is not added by the Enter that confirms a composed charact
       body: { effect: "forbid", cel: rule, name: "送信しない" },
     },
   ]);
+});
+
+test("a thumbs-down is not sent by the Enter that confirms a composed character", async () => {
+  function Feedback() {
+    const give = useItemFeedback();
+    return (
+      <ItemFeedback
+        give={give}
+        suggestion={{ id: "item", botId: PROFILE.id, feedback: null }}
+      />
+    );
+  }
+  const view = draw(<Feedback />);
+
+  fireEvent.click(await view.findByRole("button", { name: "Not useful" }));
+  const field = await view.findByLabelText("In your own words");
+  await type(field, "不要");
+
+  await confirmComposedCharacter(field);
+  await settle();
+  expect(writes).toEqual([]);
+
+  // An ordinary Enter still sends, once.
+  await act(async () => {
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+  });
+  await settle();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.body).toMatchObject({ ownWords: "不要" });
+});
+
+test("a tool is not picked by the Enter that confirms a composed character", async () => {
+  const chosen: string[] = [];
+  const view = draw(
+    <ActionChips
+      action={{
+        bot: "",
+        person: "",
+        group: "",
+        initiator: "person",
+        surface: "app",
+        app: "notes",
+        tool: "",
+        intent: "",
+        host: "",
+        label: "",
+        command: "",
+        file: "",
+      }}
+      onChange={(next) => chosen.push(next.tool)}
+      vocabulary={{
+        bots: [],
+        people: [],
+        groups: [],
+        apps: [
+          {
+            id: "notes",
+            name: "Notes",
+            tools: [{ name: "送信", effect: "write", destructive: false }],
+          },
+        ],
+      }}
+    />,
+  );
+
+  const user = userEvent.setup({ document });
+  const chip = await waitFor(() => {
+    const found = view.container.querySelector(
+      '[data-what-if-chip="tool"] button',
+    );
+    if (!found) throw new Error("no tool chip yet");
+    return found;
+  });
+  await user.click(chip);
+  const search = await view.findByRole("combobox", { name: "Search tools" });
+
+  await confirmComposedCharacter(search);
+  expect(chosen).toEqual([]);
+
+  // An ordinary Enter still picks the highlighted tool.
+  await act(async () => {
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 13 });
+  });
+  expect(chosen).toEqual(["送信"]);
 });
