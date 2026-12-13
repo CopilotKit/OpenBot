@@ -2865,7 +2865,7 @@ describe("the rules name the jobs the workflows run", () => {
         string,
         {
           strategy?: {
-            matrix?: { engine?: string[]; shard?: number[] };
+            matrix?: { engine?: string; shard?: number[] };
             "fail-fast"?: boolean;
           };
           name?: string;
