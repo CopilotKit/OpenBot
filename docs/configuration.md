@@ -408,12 +408,22 @@ and the engines all read it, so a change to how one provider works is made once.
 the provider page it was read from.
 
 One row per route: the OpenAI API, a ChatGPT plan, the Anthropic API, a Claude plan, Claude and
-other models on Amazon Bedrock, the Gemini API, xAI, and any other OpenAI-compatible address. A
+other models on Amazon Bedrock, the Gemini API, xAI, Azure OpenAI in Microsoft Foundry, OpenRouter
+(with its own rows for Claude and Gemini behind it), DeepSeek, Groq, and any other
+OpenAI-compatible address (Together, Fireworks, Mistral and servers of your own among them). A
 route is picked by the sign-in a call uses, then by its address, then, at an address no row names
 (a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
-behind OpenRouter or LiteLLM gets the cache marks those models need, and anything else is called
-the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
-mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
+behind LiteLLM gets the cache marks those models need, and anything else is called the OpenAI way.
+An address a row names that serves other makers' models too (`shared_address`: Foundry, OpenRouter)
+gives a family with no row of its own there its family's row, so Claude on Foundry keeps Claude's
+marks. The table marks which hints such an endpoint may refuse (a cache key, a cache mark), so a
+caller can drop one an endpoint refuses rather than fail a message over it. A row may also name a
+body field that carries the same per-conversation value as the key (`session_body_field`,
+OpenRouter's `session_id`), fields never sent (`never_send`: Azure's models before GPT-5.6 refuse
+`prompt_cache_options` and `prompt_cache_breakpoint`), what must stay the same through a
+conversation (`fixed_per_conversation`), the most a cache mark can hold (`max_cacheable_tokens`,
+20,000 on Amazon Nova), and dated changes to what its cache costs (`cache_charges`). A minimum the
+provider doesn't publish is written `null` with `verified: false`, never 0.
 
 Each row also says how its provider says a model declined (`refusals`): in an answer (Anthropic's
 `stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops, Bedrock's guardrails) or
@@ -436,6 +446,20 @@ tomorrow is covered today, and a Claude model id it can't read is taken to refus
 leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Python) names the
 settings a request carries that its model refuses, so the caller leaves them out rather than fail
 the call. A family the table says nothing about takes all three.
+
+Each row also says how its provider counts the tokens a call used (`usage`): where the input, the
+cache's reads and the cache's writes are in the provider's own answer, whether the input count
+includes the cache (OpenAI's and Gemini's do, Anthropic's and Bedrock Converse's don't), and what a
+cache-read count left out of the answer means. `zero` means nothing was read: Gemini leaves a zero
+count out, and routers drop the details on a miss, so such a call is counted as the miss it was.
+`unknown` means the provider may not count at all (a vLLM server without its
+`--enable-prompt-tokens-details` flag), so the call stays "not reported". An answer with no usage at
+all is never read as zero. `reports_cache: false` marks a provider that can't measure what it caches,
+and the cache share reports that route as unmeasured rather than counting it as missing its target.
+`usage_shapes` holds where each answer shape keeps its counts, for an answer on a route's other API
+and for an AG-UI run's `usage` entries. `usageCounts` (`usage_counts` in Python) reads one answer's
+counts the same way everywhere, disjoint: the input neither read from nor written to a cache, the
+reads, the writes, the output and its reasoning.
 
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers

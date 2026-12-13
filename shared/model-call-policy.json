@@ -1,5 +1,5 @@
 {
-  "_readme": "How each model provider caches, carries reasoning, loads tools, clears and compacts, and what each call may cost: one row per route, read by the model gateway, the built-in agent and every engine, in TypeScript (shared/model-call-policy.ts) and Python (shared/model_call_policy.py), or straight as JSON. A fix for how one provider works lands here once. A route is chosen by routeFor/route_for: a sign-in first, then the address (hosts), then, at an address no row names, the family of the model behind it, so Claude or Gemini behind a router gets the marks its family needs. Every fact here was read from the provider's own docs on 2026-12-11; the source is beside it under 'sources'. A fact not verified is written 'verified': false, and code that reads it treats it as unknown. Snake_case because every language reads it. See docs/configuration.md, 'The model-call policy'.",
+  "_readme": "How each model provider caches, carries reasoning, loads tools, clears and compacts, counts the tokens it used (usage: where its cache counts are, and whether a missing one means nothing was read), and what each call may cost: one row per route, read by the model gateway, the built-in agent and every engine, in TypeScript (shared/model-call-policy.ts) and Python (shared/model_call_policy.py), or straight as JSON. A fix for how one provider works lands here once. A route is chosen by routeFor/route_for: a sign-in first, then the address (hosts), then, at an address no row names, the family of the model behind it, so Claude or Gemini behind a router gets the marks its family needs; at an address a row names that serves other makers' models too ('shared_address': Foundry, a router), a family with no row of its own there takes its family's row. Every fact here was read from the provider's own docs on 2026-12-11; the source is beside it under 'sources'. A fact not verified is written 'verified': false, and code that reads it treats it as unknown. Snake_case because every language reads it. See docs/configuration.md, 'The model-call policy'.",
   "version": 1,
   "families": {
     "_readme": "The model family behind an address, by the model's id, lowercased. Matched against the whole id, so a router's namespace (openrouter 'anthropic/claude-sonnet-5.5'), a Bedrock profile ('global.anthropic.claude-opus-5-5-v1:0') and a Vertex path ('publishers/google/models/gemini-3.8-flash') all name their family. First match wins.",
@@ -315,6 +315,76 @@
       }
     }
   },
+  "usage_shapes": {
+    "_readme": "Where each answer shape keeps its token counts, relative to the usage object it sends (Anthropic's and the Responses API's `usage`, Chat Completions' `usage`, Gemini's `usageMetadata`, Converse's `usage`, an AG-UI `TokenUsage` entry). A route's own `usage` section names the provider's own fields for the shape on its wire; an answer that comes back on another shape (a route's other API, such as Chat Completions on OpenAI's own address, or the model gateway's own translation of a Gemini or Converse answer into Chat Completions) is read by these, with the route's own rule for a missing cached count. `output_parts` are added together (Gemini counts thoughts apart from the answer); `reasoning` is the part of the output that was reasoning, where the shape has one. Read by usageCounts/usage_counts (shared/model-call-policy.ts, model_call_policy.py). Every path here was read on 2026-12-12.",
+    "anthropic": {
+      "input": "input_tokens",
+      "input_includes_cached": false,
+      "cache_read": ["cache_read_input_tokens"],
+      "cache_write": ["cache_creation_input_tokens"],
+      "output_parts": ["output_tokens"],
+      "reasoning": null,
+      "sources": [
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': input_tokens is 'Number of input tokens that were not read from or used to create a cache'; total_input_tokens = cache_read_input_tokens + cache_creation_input_tokens + input_tokens (read 2026-12-12)"
+      ]
+    },
+    "openai_chat": {
+      "input": "prompt_tokens",
+      "input_includes_cached": true,
+      "cache_read": ["prompt_tokens_details.cached_tokens"],
+      "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+      "output_parts": ["completion_tokens"],
+      "reasoning": "completion_tokens_details.reasoning_tokens",
+      "sources": [
+        "developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create: usage.prompt_tokens_details.cached_tokens and .cache_write_tokens, parts of prompt_tokens; completion_tokens_details.reasoning_tokens, part of completion_tokens (read 2026-12-12)"
+      ]
+    },
+    "openai_responses": {
+      "input": "input_tokens",
+      "input_includes_cached": true,
+      "cache_read": ["input_tokens_details.cached_tokens"],
+      "cache_write": ["input_tokens_details.cache_write_tokens"],
+      "output_parts": ["output_tokens"],
+      "reasoning": "output_tokens_details.reasoning_tokens",
+      "sources": [
+        "developers.openai.com/api/docs/guides/prompt-caching: usage.input_tokens_details.cached_tokens and .cache_write_tokens on the Responses API; docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: 'input_tokens includes tokens read from and written to cache' (read 2026-12-12)"
+      ]
+    },
+    "gemini": {
+      "input": "promptTokenCount",
+      "input_includes_cached": true,
+      "cache_read": ["cachedContentTokenCount"],
+      "cache_write": [],
+      "output_parts": ["candidatesTokenCount", "thoughtsTokenCount"],
+      "reasoning": "thoughtsTokenCount",
+      "sources": [
+        "aistudio.google.com/api-reference/generate-content, UsageMetadata: promptTokenCount 'is still the total effective prompt size meaning this includes the number of tokens in the cached content'; cachedContentTokenCount (read 2026-12-12)",
+        "github.com/google-gemini/gemini-cli integration-tests/hooks-system.telemetry.responses, a recorded answer: promptTokenCount 12779, candidatesTokenCount 24, thoughtsTokenCount 71, totalTokenCount 12874 (= prompt + candidates + thoughts), cachedContentTokenCount 12204: thoughts are counted apart from the answer (read 2026-12-12)"
+      ]
+    },
+    "converse": {
+      "input": "inputTokens",
+      "input_includes_cached": false,
+      "cache_read": ["cacheReadInputTokens"],
+      "cache_write": ["cacheWriteInputTokens"],
+      "output_parts": ["outputTokens"],
+      "reasoning": null,
+      "sources": [
+        "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: 'the inputTokens field represents only the non-cached input tokens ... total input tokens = inputTokens + cacheReadInputTokens + cacheWriteInputTokens'; docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html: cacheReadInputTokens and cacheWriteInputTokens optional (read 2026-12-12)"
+      ]
+    },
+    "agui": {
+      "input": "inputTokens",
+      "input_includes_cached": true,
+      "cache_read": ["cachedInputTokens"],
+      "cache_write": ["cacheWriteInputTokens"],
+      "output_parts": ["outputTokens"],
+      "reasoning": "reasoningTokens",
+      "sources": [
+        "docs.ag-ui.com/spec/draft/events/lifecycle: 'inputTokens is every prompt token the call was charged for: cached or not'; cachedInputTokens, cacheWriteInputTokens and reasoningTokens 'are parts of those totals, never additions to them'; 'The two cache counts are disjoint'; 'An absent count means the provider did not report it'. docs.ag-ui.com/sdk/js/core/events: RUN_FINISHED and RUN_ERROR usage[] TokenUsage (read 2026-12-12)"
+      ]
+    }
+  },
   "routes": {
     "openai-api": {
       "label": "OpenAI API",
@@ -332,6 +402,19 @@
         "long_lifetime_seconds": 43200,
         "lifetime_field": "prompt_cache_options.ttl",
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }]
+      },
+      "usage": {
+        "shape": "openai_responses",
+        "input": "input_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["input_tokens_details.cached_tokens"],
+        "cache_write": ["input_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "developers.openai.com/api/docs/guides/prompt-caching: Responses usage.input_tokens_details.cached_tokens and cache_write_tokens, Chat Completions usage.prompt_tokens_details.cached_tokens and cache_write_tokens; writes billed on GPT-5.6 and later (read 2026-12-12)",
+          "absent_cache_read zero: OpenAI's own Agents SDK reads a missing or None cached count as 0 (github.com/openai/openai-agents-python src/agents/usage.py, `getattr(details, \"cached_tokens\", 0) or 0`), as the AI SDK's OpenAI provider does (read 2026-12-12)"
+        ]
       },
       "reasoning": {
         "carry": "encrypted_item",
@@ -489,6 +572,19 @@
           { "model": ".*", "tokens": 1024 }
         ]
       },
+      "usage": {
+        "shape": "anthropic",
+        "input": "input_tokens",
+        "input_includes_cached": false,
+        "cache_read": ["cache_read_input_tokens"],
+        "cache_write": ["cache_creation_input_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "platform.claude.com/docs/en/build-with-claude/prompt-caching, 'Tracking cache performance': cache_read_input_tokens 'retrieved from the cache', cache_creation_input_tokens 'written to the cache', input_tokens 'not read from or used to create a cache'; 'if cache_creation_input_tokens and cache_read_input_tokens are both 0, the prompt was not cached' (read 2026-12-12)",
+          "absent_cache_read zero: Claude Code's prompt_cache hit_ratio is 'Cache read tokens as a fraction of all input tokens ... The denominator counts cache reads, cache writes, and uncached input', computed 'from the cache token counts in the API's responses, so it works on every provider' (code.claude.com/docs/en/statusline, read 2026-12-12); the AI SDK's Anthropic provider reads a missing count as 0"
+        ]
+      },
       "reasoning": {
         "carry": "signed_block",
         "field": "signature",
@@ -620,6 +716,11 @@
           { "model": ".*", "tokens": 1024 }
         ]
       },
+      "usage": {
+        "sources": [
+          "InvokeModel answers in Anthropic's own shape: cache_creation_input_tokens, cache_read_input_tokens and cache_creation.{ephemeral_5m_input_tokens, ephemeral_1h_input_tokens} (docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-extended-thinking.html, read 2026-12-11 and 2026-12-12), so the Anthropic API row's reading holds; the AI SDK's Bedrock provider reads a missing cacheReadInputTokens as 0 (@ai-sdk/amazon-bedrock 4.0.225 dist convertBedrockUsage, read 2026-12-12)"
+        ]
+      },
       "betas_in": "body.anthropic_beta",
       "betas_accepted": {
         "advanced-tool-use-2025-11-20": "tool-search-tool-2025-10-19",
@@ -710,14 +811,32 @@
         "marks": {
           "max": 4,
           "field": "cachePoint",
-          "places": ["tools", "system", "previous_step", "moving_end"],
+          "places": ["system", "previous_step", "moving_end"],
           "automatic_top_level": false,
           "only_models": "(^|[./])(amazon\\.)?nova-"
         },
         "instructions_placement": "system",
         "lifetime_seconds": 300,
         "long_lifetime_seconds": null,
-        "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }]
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }],
+        "max_cacheable_tokens": [
+          { "model": "(^|[./])(amazon\\.)?nova-", "tokens": 20000 }
+        ]
+      },
+      "usage": {
+        "shape": "converse",
+        "input": "inputTokens",
+        "input_includes_cached": false,
+        "cache_read": ["cacheReadInputTokens"],
+        "cache_write": ["cacheWriteInputTokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html: 'The cacheReadInputTokens and cacheWriteInputTokens values tell you how many tokens were read from the cache and how many tokens were written'; inputTokens 'represents only the non-cached input tokens' (read 2026-12-12)",
+          "absent_cache_read zero: TokenUsage's cache counts are optional (docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html) and left out where nothing was cached; the AI SDK's Bedrock provider reads a missing one as 0 (@ai-sdk/amazon-bedrock 4.0.225 dist convertBedrockUsage, read 2026-12-12). Families that refuse a cachePoint (model_families cache none) cache nothing, so 0 is the truth for them",
+          "reports_cache true, for Nova's explicit cachePoint reads and writes. NOT MEASURED: Nova's implicit reuse. 'Implicit cache reuse on Amazon Nova models isn't reported in the cache usage fields and isn't billed as cache reads' (prompt-caching.html, read 2026-12-12): a Nova call that reused a prefix implicitly reads as a miss here, and its share counts explicit hits only",
+          "model_families OpenAI GPT 5.6+ and 6.x: absent_cache_read unknown. AWS documents their cached count on the Responses API alone ('input_tokens includes tokens read from and written to cache'), says Converse takes no explicit caching for them, and doesn't say whether Converse's TokenUsage carries their implicit cache reads, so a missing count is not reported, not a miss"
+        ]
       },
       "reasoning": {
         "carry": "signed_block_where_returned",
@@ -768,16 +887,49 @@
           "model": "(^|[./])(openai\\.)?gpt-",
           "family": "OpenAI GPT 5.6+ and 6.x",
           "cache": "automatic",
+          "note": "Implicit only on Converse: explicit prompt_cache_breakpoint exists on Responses, Chat Completions and InvokeModel, and AWS says Converse takes none for these models, so no mark is ever sent here.",
           "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "live",
+          "usage": { "absent_cache_read": "unknown" }
+        },
+        {
+          "model": "(^|[./])xai\\.grok-",
+          "family": "xAI Grok",
+          "cache": "automatic",
+          "note": "Implicit only: AWS's Grok 4.7 card lists Explicit Prompt Caching under Not Supported.",
+          "reasoning": "signed",
           "reasoning_needed_back": false,
           "tool_choice": ["auto", "any", "tool"],
           "checked": "live"
         },
         {
-          "model": "(^|[./])xai\\.grok-",
-          "family": "xAI Grok",
-          "cache": "none",
-          "reasoning": "signed",
+          "model": "(^|[./])minimax\\.minimax-m2\\.1(-|$|:)",
+          "family": "MiniMax",
+          "cache": "automatic",
+          "note": "Implicit only: AWS's MiniMax M2.1 card lists Implicit Prompt Caching and no explicit caching; a cachePoint stays refused (the 11 Dec probe).",
+          "reasoning": "unsigned",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "docs"
+        },
+        {
+          "model": "(^|[./])moonshotai\\.kimi-k3",
+          "family": "Mistral, DeepSeek, Qwen, Kimi, GLM, Nemotron",
+          "cache": "automatic",
+          "note": "Implicit on Converse: AWS's Kimi K3 and K3.1 cards say explicit caching works on Responses, Chat Completions and InvokeModel and 'Converse doesn't support explicit caching for this model'.",
+          "reasoning": "none",
+          "reasoning_needed_back": false,
+          "tool_choice": ["auto", "any", "tool"],
+          "checked": "docs"
+        },
+        {
+          "model": "(^|[./])mistral\\.mistral-large-3",
+          "family": "Mistral, DeepSeek, Qwen, Kimi, GLM, Nemotron",
+          "cache": "automatic",
+          "note": "Implicit only: AWS's Mistral Large 3 card says 'Implicit Prompt Caching supported: Yes' and names no explicit caching.",
+          "reasoning": "none",
           "reasoning_needed_back": false,
           "tool_choice": ["auto", "any", "tool"],
           "checked": "live"
@@ -841,7 +993,9 @@
         "docs.aws.amazon.com/general/latest/gr/bedrock.html: input plus max_tokens is reserved when a call starts; Converse defaults maxTokens to the model's maximum (read 2026-12-11)",
         "docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html: reasoning sent back with its signature, unmodified (read 2026-12-11)",
         "step_budget is a ceiling, sent as the smaller of it and the model's own output limit: Converse refuses a maxTokens above the model's limit with a 400 naming it (Nova Lite/Pro 1 10,000; Llama 3.3/4 and Mistral Large 8,192; Nova 2 Lite, gpt-oss and Qwen3 take 32,000; probed live in us-east-1, 11 Dec 2026)",
-        "price_cliffs: docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html: 'Long-context rates apply to the full request when input exceeds 272,000 tokens', OpenAI's own cliff; the Grok 4.7 card lists one price, no cliff (read 2026-12-12)"
+        "price_cliffs: docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html: 'Long-context rates apply to the full request when input exceeds 272,000 tokens', OpenAI's own cliff; the Grok 4.7 card lists one price, no cliff (read 2026-12-12)",
+        "Nova's marks: docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html and the Nova Pro and Nova 2 Lite cards: 'Fields that accept prompt cache checkpoints: system and messages' (not tools), 1K minimum, 4 checkpoints, 5 minutes only; '* Amazon Nova models support a maximum of 20K tokens for prompt caching' (max_cacheable_tokens: no mark past 20,000 tokens of prefix, where it would cache nothing); 'For models that support only the 5-minute TTL, omit the ttl field. Including the field for these models can result in a ValidationException' (long_lifetime_seconds null: a cachePoint here never carries a ttl); 'Implicit cache reuse on Amazon Nova models isn't reported in the cache usage fields and isn't billed as cache reads' (read 2026-12-12)",
+        "model_families, each AWS model card read again on 2026-12-12 (docs.aws.amazon.com/bedrock/latest/userguide/model-card-<model>.html): only Nova documents a Converse cachePoint. Kimi K3 and K3.1 ('Explicit Prompt Caching (Responses, Chat Completions, and InvokeModel APIs; not supported with Converse)'), GPT-6.1 Sol ('The native cachePoint field isn't supported for explicit caching with this model'), GPT-5.6 Sol ('Explicit Prompt Caching (Responses API only)'; the caching guide adds Chat Completions and InvokeModel, both say not Converse), GLM 5.3 and 5.4 (Responses and Chat Completions only) take explicit marks only off Converse; Grok 4.7 lists Explicit Prompt Caching as Not Supported. Implicit caching is listed for Kimi K3/K3.1, Mistral Large 3, MiniMax M2.1, Grok 4.6 and 4.7, GPT-5.6/6.1 (so 'automatic'). The gpt-oss, Qwen, DeepSeek, other Mistral, Kimi K2.5, MiniMax M2 and M2.5, GLM 4.7 and 5, Nemotron, Llama and Palmyra cards say nothing of caching, so the 11 Dec live probe stands for them (a cachePoint refused 403). aws.amazon.com/blogs/machine-learning/use-prompt-caching-with-open-weight-models-on-amazon-bedrock (16 Nov 2026): explicit caching for open-weight models shown on Chat Completions only (prompt_cache_options, prompt_cache_breakpoint), Converse never mentioned"
       ]
     },
     "gemini-api": {
@@ -860,10 +1014,41 @@
         "long_lifetime_seconds": null,
         "explicit_cache": null,
         "uncached_tail_tokens": [
+          { "model": "(^|[./:])gemini-4-", "tokens": 2050 },
           { "model": "gemini-3\\.8-flash", "tokens": 2200 }
+        ],
+        "fixed_per_conversation": [
+          "thinking_level",
+          "tools",
+          "system_instruction",
+          "generation_config",
+          "response_format"
         ],
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
       },
+      "usage": {
+        "shape": "gemini",
+        "input": "promptTokenCount",
+        "input_includes_cached": true,
+        "cache_read": ["cachedContentTokenCount"],
+        "cache_write": [],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "aistudio.google.com/api-reference/generate-content, UsageMetadata: cachedContentTokenCount; promptTokenCount 'includes the number of tokens in the cached content' (read 2026-12-12). Gemini CLI reads cachedContentTokenCount and creates no explicit caches (github.com/google-gemini/gemini-cli, read 2026-12-12)",
+          "absent_cache_read zero: Gemini's JSON leaves a zero count out (proto3), so a call that read nothing comes back with no cachedContentTokenCount at all (OpenBot's recorded cold gemini-3.8-flash call of 12 Dec 2026: promptTokenCount 7664, no cached field; Vertex's own sample answer shows none either, docs.cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-use). The AI SDK's Google provider reads it as 0 (@ai-sdk/google 3.0.111 dist convertGoogleGenerativeAIUsage, `cachedContentTokenCount ?? 0`, read 2026-12-12). Counted as NULL until now, Cloud's Gemini share read 89.6% on the calls that reported against a true 59.6%",
+          "cache_write: none. Google publishes no cache-write count in UsageMetadata; Gemini 4's write charge from 2027-01-12 (aistudio.google.com/docs/caching, read 2026-12-12) names none either",
+          "Google's OpenAI-compatible layer at the same host answers in Chat Completions' shape and never documents a cached count (aistudio.google.com/docs/openai, read 2026-12-12); on Cloud 158 of 436 of its calls left it out: read by usage_shapes.openai_chat with this row's zero"
+        ]
+      },
+      "cache_charges": [
+        {
+          "model": "(^|[./:])gemini-4-",
+          "from": "2027-01-12",
+          "write_multiplier": 1.25,
+          "min_lifetime_seconds": 300
+        }
+      ],
       "reasoning": {
         "carry": "thought_signature",
         "field": "thoughtSignature",
@@ -939,6 +1124,9 @@
         "aistudio.google.com/docs/tool-retrieval.md: native tool retrieval exists only on the Interactions API; 'The generateContent method doesn't support it', so found tools come back through call_found_tool on this wire (read 2026-12-11)",
         "explicit_cache off: 'Implicit caching doesn't apply when a request uses an explicit cache'; explicit caching is not supported for Gemini 4 (aistudio.google.com/docs/caching.md, read 2026-12-11)",
         "uncached_tail_tokens and thinking_levels: measured live on 11 Dec 2026 (gemini-3.8-flash leaves about the last 2.2K tokens of each request uncached; levels each model accepted)",
+        "uncached_tail_tokens, Gemini 4 at 2,050 (docs): aistudio.google.com/docs/caching: 'Gemini 4 always processes the last 2,050 tokens of each request at the standard input rate', and 'Gemini caches the full previous request only when the new turn adds at least 2,050 tokens'; model thoughts count toward the 2,050 (read 2026-12-12). gemini-3.8-flash stays at the 2,200 measured on 11 Dec 2026: Google publishes no tail for it",
+        "fixed_per_conversation: what must stay the same from call to call of one conversation or the cache starts over, beside the thinking level the transport pins (reasoning.pin_per_conversation). aistudio.google.com/docs/caching, 'six avoidable request changes': changing thinking_level mid-session (invalidates the whole prefix), mutating or reordering tools, timestamps or IDs in system_instruction, reordering JSON keys, omitting tools, system_instruction or generation_config on a follow-up; and its debug checklist: a changed structured output (response schema) breaks the prefix; serialized order is configuration, tools, system_instruction, history (read 2026-12-12)",
+        "cache_charges: aistudio.google.com/docs/caching: from 2027-01-12, Gemini 4 only, cache writes billed at 1.25x base input, reads keep 95% off, cached entries get 'a default minimum 5-minute TTL'; Gemini 3 and earlier and Batch unchanged (read 2026-12-12). A dated note for the cost side, as price_cliffs is: nothing changes how a call is sent",
         "tools.off_step keep_and_refuse: the caching docs put tools at the start of the cached prefix and say nothing of whether tool_config's function-calling mode NONE keeps a cache hit, and mode NONE is reported advisory (UNEXPECTED_TOOL_CALL finishes, discuss.ai.google.dev); so a step with tools off keeps tools and tool_config as the step before and refuses any call (read 2026-12-12)",
         "price_cliffs: aistudio.google.com/docs/pricing: Gemini 3.1 Pro Preview (and -customtools) input '$2.00, prompts <= 200k tokens', '$4.00, prompts > 200k tokens', the rate set by the prompt's size; Gemini 4, 3.8, 3.6 and 3.5 Flash-Lite have one rate (read 2026-12-12)"
       ]
@@ -958,7 +1146,23 @@
         "instructions_placement": "first_system_message",
         "lifetime_seconds": null,
         "long_lifetime_seconds": null,
-        "min_cacheable_tokens": [{ "model": ".*", "tokens": 0 }]
+        "min_cacheable_tokens": [
+          { "model": ".*", "tokens": null, "verified": false }
+        ]
+      },
+      "usage": {
+        "shape": "openai_responses",
+        "input": "input_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["input_tokens_details.cached_tokens"],
+        "cache_write": [],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing: Responses '\"usage\": { \"input_tokens\": 125, \"input_tokens_details\": { \"cached_tokens\": 98 } }', Chat Completions '\"usage\": { \"prompt_tokens\": 125, \"prompt_tokens_details\": { \"cached_tokens\": 98 } }' (read 2026-12-12)",
+          "cache_write: none. xAI's docs name no cache-write count or charge (read 2026-12-12)",
+          "absent_cache_read zero: the AI SDK's xAI provider reads a missing cached_tokens as 0 on both APIs (@ai-sdk/xai 3.0.156 and 5.0.62, read 2026-12-12)"
+        ]
       },
       "reasoning": {
         "carry": "encrypted_item",
@@ -1018,7 +1222,8 @@
         "docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning: carry reasoning.encrypted_content; lost reasoning returns 200 and worse results (read 2026-12-11)",
         "docs.x.ai/developers/pricing: long-context rates for every token of a request once its prompt reaches 200k on grok-4.x (read 2026-12-11; docs.grok.com/docs/models read again 2026-12-12: 'Above the threshold, the higher rate applies to all tokens in the request', 200k on every text model)",
         "docs.grok.com: xAI lists Chat Completions as deprecated in favour of the Responses API; called stateless (store false) with the history kept here (read 2026-12-11)",
-        "docs.grok.com/developers/advanced-api-usage/websocket-mode: wss://api.x.ai/v1/responses takes previous_response_id with only the new items, answers previous_response_not_found on a miss, closes after 59 minutes, and runs one response at a time per connection (no named lanes) (read 2026-12-11); not yet probed live"
+        "docs.grok.com/developers/advanced-api-usage/websocket-mode: wss://api.x.ai/v1/responses takes previous_response_id with only the new items, answers previous_response_not_found on a miss, closes after 59 minutes, and runs one response at a time per connection (no named lanes) (read 2026-12-11); not yet probed live",
+        "min_cacheable_tokens unknown (verified false), not 0: docs.grok.com/developers/advanced-api-usage/prompt-caching and its how-it-works, maximizing-cache-hits and usage-and-pricing pages publish no minimum prefix, and no lifetime ('Cache entries can be evicted at any time due to server load or restarts') (read 2026-12-12)"
       ]
     },
     "openai-compatible": {
@@ -1036,6 +1241,25 @@
         "lifetime_seconds": null,
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 0 }]
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": [
+          "prompt_tokens_details.cached_tokens",
+          "prompt_cache_hit_tokens",
+          "cached_tokens"
+        ],
+        "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "unknown",
+        "reports_cache": true,
+        "sources": [
+          "cache_read, in order: OpenAI's prompt_tokens_details.cached_tokens, which Azure OpenAI (learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching, updated 2026-11-06), Groq (console.groq.com/docs/prompt-caching), Mistral, Fireworks, llama.cpp's server and Ollama all send; then DeepSeek's prompt_cache_hit_tokens (api-docs.deepseek.com/guides/kv_cache: 'Same as prompt_cache_hit_tokens'); then Together's top-level usage.cached_tokens 'for some models' (docs.together.ai/docs/inference/chat/prompt-caching). All read 2026-12-12",
+          "cache_write: prompt_tokens_details.cache_write_tokens, Azure's on GPT-5.6 and later Standard deployments ('\"cached_tokens\": 1408, \"cache_write_tokens\": 0') and OpenRouter's (openrouter.ai/docs/guides/guides/usage-accounting) (read 2026-12-12)",
+          "absent_cache_read unknown, NOT the leaders' zero, for a stated reason: the AI SDK's openai-compatible provider reads a missing cached_tokens as 0 (@ai-sdk/openai-compatible 3.0.105 convert-openai-compatible-chat-usage.ts), but an address no row names may be a server that never counts: vLLM sends prompt_tokens_details only with --enable-prompt-tokens-details, off by default (docs.vllm.ai/en/latest/cli/serve), LM Studio counts cached tokens on /v1/responses only (lmstudio.ai changelog 0.3.39), Ollama leaves the field out where it has no count (github.com/ollama/ollama openai/openai.go). Read as 0, such a server would read as a 0% cache forever; read as unknown, its calls are counted apart, unmeasured. Rows for named providers say their own (all read 2026-12-12)",
+          "reports_cache true: most servers here count; one that doesn't sends no count, which reads as unknown above"
+        ]
       },
       "reasoning": {
         "carry": "where_returned",
@@ -1091,8 +1315,10 @@
       "sources": [
         "openrouter.ai/docs/features/prompt-caching: sticky routing by body session_id, then the x-session-id header, then prompt_cache_key (read 2026-12-11)",
         "docs.fireworks.ai/guides/prompt-caching: the x-session-affinity header or prompt_cache_key or user routes to the same replica (read 2026-12-11)",
-        "api-docs.deepseek.com/guides/kv_cache: automatic prefix caching (read 2026-12-11)",
-        "key_refusable: a strict endpoint may refuse a field it does not know; the hint is dropped once and remembered per connection, never failing a message"
+        "api-docs.deepseek.com/guides/kv_cache: automatic prefix caching (read 2026-12-11); DeepSeek's own address has its own row (deepseek) since 2026-12-12",
+        "key_refusable: a strict endpoint may refuse a field it does not know; the hint is dropped once and remembered per connection, never failing a message",
+        "Kept on this row, by their own docs (read 2026-12-12): Together (docs.together.ai/docs/inference/chat/prompt-caching: automatic on serverless and dedicated, prompt_cache_key routes and on dedicated is a stickiness key, about an hour best effort, broken by timestamps or names in the system prompt, edits, tool changes or order, reasoning changes and JSON key order; usage prompt_tokens_details.cached_tokens, some models a top-level usage.cached_tokens, no write charge); Fireworks (docs.fireworks.ai/guides/prompt-caching: on by default for all models, x-session-affinity header or prompt_cache_key or user routes, minutes to hours); Mistral (docs.mistral.ai/inference/conversations/advanced/prompt-caching: prompt_cache_key raises the chance of a hit, 64-token blocks, cached_tokens 0 or omitted on a miss); local servers: vLLM (docs.vllm.ai automatic prefix caching; cache_salt isolates rather than routes, so it is never sent; cached_tokens only with --enable-prompt-tokens-details), llama.cpp server (cache_prompt on by default; id_slot pins a slot, not sent; usage prompt_tokens_details.cached_tokens and timings.cache_n), Ollama (models stay loaded 5 minutes by default; openai/openai.go maps prompt_eval_cached_count to prompt_tokens_details.cached_tokens), LM Studio (cached_tokens only on /v1/responses, changelog 0.3.39). None publishes a routing hint beyond prompt_cache_key and x-session-affinity, which this row sends, the key dropped once and remembered where an endpoint refuses it (vLLM's 422)",
+        "Azure OpenAI, OpenRouter, DeepSeek's and Groq's own addresses have rows of their own (azure-openai, openrouter, deepseek, groq) since 2026-12-12"
       ]
     },
     "compat-claude": {
@@ -1124,10 +1350,23 @@
           { "model": ".*", "tokens": 1024 }
         ]
       },
+      "usage": {
+        "cache_write": [
+          "prompt_tokens_details.cache_write_tokens",
+          "cache_creation_input_tokens"
+        ],
+        "absent_cache_read": "zero",
+        "sources": [
+          "cache_write, in order: OpenRouter's prompt_tokens_details.cache_write_tokens (openrouter.ai/docs/cookbook/administration/usage-accounting), then LiteLLM's top-level cache_creation_input_tokens, which it returns beside OpenAI's fields for an Anthropic model: 'ANTHROPIC_ONLY: cache_creation_input_tokens are the number of tokens that were written to cache' (docs.litellm.ai/docs/completion/prompt_caching) (read 2026-12-12)",
+          "Routers answer Claude in OpenAI's fields: OpenRouter returns usage on every answer, prompt_tokens_details.cached_tokens (0 in its own examples) and cache_write_tokens for models with explicit caching ('usage: {include: true}' is deprecated and has no effect, openrouter.ai/docs/guides/guides/usage-accounting); LiteLLM maps Anthropic's cache_read_input_tokens to prompt_tokens_details.cached_tokens and keeps its own read count at 0 where none came (github.com/BerriAI/litellm litellm/types/utils.py Usage) (read 2026-12-12)",
+          "absent_cache_read zero: Claude always counts its cache (the Anthropic API row), so a router that drops the details on a miss has dropped a zero"
+        ]
+      },
       "sources": [
         "openrouter.ai/docs/features/prompt-caching: Anthropic caching is opt-in, up to four explicit cache_control breakpoints on content blocks (read 2026-12-11)",
         "docs.litellm.ai/docs/completion/prompt_caching: cache_control on OpenAI-format messages for Claude (read 2026-12-11)",
-        "code.claude.com/docs/en/prompt-caching: a gateway that refuses cache_control gets the marker moved; one that strips it silently bills every turn uncached (read 2026-12-11)"
+        "code.claude.com/docs/en/prompt-caching: a gateway that refuses cache_control gets the marker moved; one that strips it silently bills every turn uncached (read 2026-12-11)",
+        "automatic_top_level false on this row, which covers any router: OpenRouter now documents a single top-level cache_control for Anthropic beside per-block marks, 'a limit of four explicit breakpoints' (openrouter.ai/docs/guides/best-practices/prompt-caching, read 2026-12-12), but LiteLLM and other routers don't, and the four explicit marks are Claude's own way (platform.claude.com/docs/en/build-with-claude/prompt-caching: a second breakpoint near the previous write keeps a step past the 20-block lookback reading the cache), so they stay. OpenRouter's own address has its own Claude row (openrouter-claude)"
       ]
     },
     "compat-gemini": {
@@ -1151,8 +1390,227 @@
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [{ "model": ".*", "tokens": 4096 }]
       },
+      "usage": {
+        "absent_cache_read": "zero",
+        "sources": [
+          "Routers answer Gemini in OpenAI's fields: OpenRouter returns usage on every answer with prompt_tokens_details.cached_tokens (openrouter.ai/docs/guides/guides/usage-accounting, read 2026-12-12)",
+          "absent_cache_read zero: Gemini leaves a zero cached count out (the gemini-api row), so an answer that carries usage but no cached count read nothing; Google's own compatible layer left it out on 158 of 436 Cloud calls (read 2026-12-12)"
+        ]
+      },
       "sources": [
         "openrouter.ai/docs/features/prompt-caching: Gemini on OpenRouter needs explicit cache_control breakpoints; only the last one is used; writes live 5 minutes (read 2026-12-11)"
+      ]
+    },
+    "azure-openai": {
+      "extends": "openai-compatible",
+      "label": "Azure OpenAI in Microsoft Foundry",
+      "provider": "azure",
+      "hosts": [
+        "^[a-z0-9-]+\\.openai\\.azure\\.com$",
+        "^[a-z0-9-]+\\.services\\.ai\\.azure\\.com$"
+      ],
+      "shared_address": true,
+      "wire": "openai.chat",
+      "cache": {
+        "mode": "automatic",
+        "key_field": "prompt_cache_key",
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": null,
+        "never_send": ["prompt_cache_options", "prompt_cache_breakpoint"],
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": 300,
+        "long_lifetime_seconds": 86400,
+        "fixed_per_conversation": ["tools", "response_format", "image_detail"],
+        "min_cacheable_tokens": [{ "model": ".*", "tokens": 1024 }]
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["prompt_tokens_details.cached_tokens"],
+        "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (updated 2026-11-06): 'Cache hits show up as cached_tokens under prompt_tokens_details'; 'On GPT-5.6 models and later model families, Standard pay-as-you-go deployments report cache reads in cached_tokens and cache writes in cache_write_tokens', example usage {\"prompt_tokens\": 1566, \"prompt_tokens_details\": {\"audio_tokens\": null, \"cached_tokens\": 1408, \"cache_write_tokens\": 0}}; 'A single character difference in the first 1,024 tokens results in a cache miss, which is characterized by a cached_tokens value of 0', so a count left out of a usage block is a miss (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (updated 2026-11-06, read 2026-12-12): automatic, on by default for every Azure OpenAI model GPT-4o or newer; 'A minimum of 1,024 tokens in length' and 'The first 1,024 tokens in the prompt must be identical'",
+        "never_send: the same page: 'Models before the GPT-5.6 family don't support prompt_cache_options or prompt_cache_breakpoint. Requests that include these parameters return a 400 error. Continue to use automatic prompt caching with these models.' A deployment is named by its owner (model is the deployment's name), so which model sits behind a call can't be read from it, and OpenBot sends no explicit marks: on GPT-5.6+ the default implicit mode 'places a breakpoint on the latest message', which is the moving end OpenBot would mark. So neither field is ever sent here",
+        "key_field: 'On models before GPT-5.6, set the prompt_cache_key parameter and reuse the same key for requests that share long, common prompt prefixes ... You don't need a specific API version to use prompt_cache_key'; above about 15 requests a minute for one prefix and key some requests miss. The page names no use for it on GPT-5.6+, where breakpoints place the cache, and no refusal of it, so it is sent on every call, as OpenAI's own row does",
+        "lifetime_seconds 300 and long_lifetime_seconds 86400: in-memory retention 'typically clears caches within 5 to 10 minutes of inactivity and always removes them within one hour'; extended retention 'up to a maximum of 24 hours' on the models it lists (gpt-5.5 by default); on GPT-5.6+ prompt_cache_options.ttl is 30m by default or 12h on Responses and Decisions, a minimum lifetime. OpenBot asks for neither retention field",
+        "fixed_per_conversation: 'Tool use: Both the messages array and tool definitions' and 'Structured output schema is appended as a prefix to the system message' are cached; for images 'The detail parameter must be set the same across requests'",
+        "hosts: learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle (updated 2026-06-05): 'base_url accepts both https://YOUR-RESOURCE-NAME.openai.azure.com/openai/v1/ and https://YOUR-RESOURCE-NAME.services.ai.azure.com/openai/v1/ formats' (read 2026-12-12). shared_address: the same Foundry address serves other makers' models (DeepSeek, Grok, Claude on Anthropic's own API under /anthropic), so a model whose family has its own row behind an OpenAI-compatible address (Claude) keeps that row's marks here",
+        "wire openai.chat: what the gateway forwards an engine's or a connected Bot's call on, and what an engine sends here (shared/openai-api.ts follows the model's own rule on a route whose wire is Chat Completions). The built-in Bots' runtime picks the Responses API itself on *.openai.azure.com; the gateway's cache policy acts on either wire the same way"
+      ]
+    },
+    "openrouter": {
+      "extends": "openai-compatible",
+      "label": "OpenRouter",
+      "provider": "openrouter",
+      "hosts": ["^openrouter\\.ai$"],
+      "shared_address": true,
+      "cache": {
+        "mode": "automatic",
+        "key_field": "prompt_cache_key",
+        "key_refusable": false,
+        "session_headers": ["x-session-id"],
+        "session_body_field": "session_id",
+        "marks": null,
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": null,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [
+          { "model": ".*", "tokens": null, "verified": false }
+        ]
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["prompt_tokens_details.cached_tokens"],
+        "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "openrouter.ai/docs/guides/best-practices/prompt-caching: example usage {\"prompt_tokens\": 10339, \"prompt_tokens_details\": {\"cached_tokens\": 10318, \"cache_write_tokens\": 0}}; cache_write_tokens appear 'only for models with explicit caching and cache write pricing' (read 2026-12-12)",
+          "openrouter.ai/docs/guides/guides/usage-accounting: usage: {include: true} 'are deprecated and have no effect', full usage is always returned (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "openrouter.ai/docs/guides/best-practices/prompt-caching (read 2026-12-12): sticky routing sends a conversation to the provider that holds its cache: 'Include session_id as a top-level field in your request body. If both are provided, the body value takes precedence'; 'Set the x-session-id HTTP header'; 'If neither is set, OpenRouter falls back to the OpenAI-style prompt_cache_key request field as the sticky routing key'; 'The session_id must be at most 256 characters'; 'Sticky sessions expire after 60 minutes of inactivity'. So all three carry the same per-thread value (session_body_field, session_headers, key_field)",
+        "Automatic behind it for OpenAI (min 1,024), Grok, Moonshot, Groq (Kimi K2), DeepSeek, Z.AI and Gemini 2.5+ implicit; cache_control required for Anthropic (openrouter-claude) and Gemini explicit, where 'OpenRouter will use only the last breakpoint for Gemini caching across normal message content' (openrouter-gemini); min_cacheable_tokens is each provider's own, so unknown here (read 2026-12-12)",
+        "shared_address: a router serves every maker's models; Claude and Gemini behind it have rows of their own at this address (openrouter-claude, openrouter-gemini), any other family keeps this one"
+      ]
+    },
+    "openrouter-claude": {
+      "extends": "compat-claude",
+      "label": "Claude on OpenRouter",
+      "provider": "openrouter",
+      "hosts": ["^openrouter\\.ai$"],
+      "cache": {
+        "key_refusable": false,
+        "session_headers": ["x-session-id"],
+        "session_body_field": "session_id",
+        "marks": { "automatic_top_level": true }
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["prompt_tokens_details.cached_tokens"],
+        "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "openrouter.ai/docs/guides/best-practices/prompt-caching: usage prompt_tokens_details.cached_tokens and cache_write_tokens; Anthropic writes are billed (1.25x for 5 minutes, 2x for 1 hour), so cache_write_tokens is read (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "openrouter.ai/docs/guides/best-practices/prompt-caching (read 2026-12-12): Anthropic takes a single top-level cache_control or 'cache_control directly on individual content blocks'; 'There is a limit of four explicit breakpoints'. The four explicit marks of compat-claude stay (Claude's own way); automatic_top_level true records that OpenRouter takes a caller's top-level mark, which the gateway counts as the moving end",
+        "Sticky routing as the openrouter row: session_id in the body, x-session-id, prompt_cache_key, one value"
+      ]
+    },
+    "openrouter-gemini": {
+      "extends": "compat-gemini",
+      "label": "Gemini on OpenRouter",
+      "provider": "openrouter",
+      "hosts": ["^openrouter\\.ai$"],
+      "cache": {
+        "key_refusable": false,
+        "session_headers": ["x-session-id"],
+        "session_body_field": "session_id"
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["prompt_tokens_details.cached_tokens"],
+        "cache_write": ["prompt_tokens_details.cache_write_tokens"],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "openrouter.ai/docs/guides/best-practices/prompt-caching: usage prompt_tokens_details.cached_tokens and cache_write_tokens (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "openrouter.ai/docs/guides/best-practices/prompt-caching (read 2026-12-12): 'OpenRouter will use only the last breakpoint for Gemini caching across normal message content', so compat-gemini's one moving-end mark stays",
+        "Sticky routing as the openrouter row: session_id in the body, x-session-id, prompt_cache_key, one value"
+      ]
+    },
+    "deepseek": {
+      "extends": "openai-compatible",
+      "label": "DeepSeek",
+      "provider": "deepseek",
+      "hosts": ["^api\\.deepseek\\.com$"],
+      "cache": {
+        "mode": "automatic",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": null,
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": null,
+        "long_lifetime_seconds": null,
+        "min_cacheable_tokens": [
+          { "model": ".*", "tokens": null, "verified": false }
+        ]
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": [
+          "prompt_tokens_details.cached_tokens",
+          "prompt_cache_hit_tokens"
+        ],
+        "cache_write": [],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "api-docs.deepseek.com/api/create-chat-completion: usage.prompt_cache_hit_tokens and usage.prompt_cache_miss_tokens (prompt_tokens = hit + miss), and prompt_tokens_details.cached_tokens 'Same as prompt_cache_hit_tokens'; example {\"prompt_tokens\": 7, \"prompt_tokens_details\": {\"cached_tokens\": 0}, \"prompt_cache_hit_tokens\": 0, \"prompt_cache_miss_tokens\": 7}; no cache-write field (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "api-docs.deepseek.com/guides/kv_cache (read 2026-12-12): context caching on disk is 'enabled by default for all users'; a hit needs a request that 'fully matches a cache prefix unit' (A+B stored, A+C misses); the cache is cleared 'usually within a few hours to a few days' of last use (lifetime_seconds null: no number). The current guide names no minimum: the 64-token unit is only in the 2024-08-02 news post, and the guide says Sliding Window Attention changed how prefixes are stored (min_cacheable_tokens unknown)",
+        "key_field null, no session headers: the guide and the API reference name no routing hint, so no prompt_cache_key and no header is sent here; the cache is DeepSeek's own, on disk, whatever machine answers"
+      ]
+    },
+    "groq": {
+      "extends": "openai-compatible",
+      "label": "Groq",
+      "provider": "groq",
+      "hosts": ["^api\\.groq\\.com$"],
+      "cache": {
+        "mode": "automatic",
+        "key_field": null,
+        "key_refusable": false,
+        "session_headers": [],
+        "marks": null,
+        "instructions_placement": "first_system_message",
+        "lifetime_seconds": 7200,
+        "long_lifetime_seconds": null,
+        "fixed_per_conversation": ["tools", "tool_choice", "images"],
+        "min_cacheable_tokens": [
+          { "model": ".*", "tokens": null, "verified": false }
+        ]
+      },
+      "usage": {
+        "shape": "openai_chat",
+        "input": "prompt_tokens",
+        "input_includes_cached": true,
+        "cache_read": ["prompt_tokens_details.cached_tokens"],
+        "cache_write": [],
+        "absent_cache_read": "zero",
+        "reports_cache": true,
+        "sources": [
+          "console.groq.com/docs/prompt-caching: usage.prompt_tokens_details.cached_tokens, example {\"prompt_tokens\": 4641, \"prompt_tokens_details\": {\"cached_tokens\": 4608}}; cached reads 50% off, no write fee (read 2026-12-12)"
+        ]
+      },
+      "sources": [
+        "console.groq.com/docs/prompt-caching (read 2026-12-12): automatic, and it 'cannot be manually disabled' (openai/gpt-oss-20b, gpt-oss-120b, gpt-oss-safeguard-20b); minimum '128 to 1024 tokens depending on the specific model', not said which (min_cacheable_tokens unknown); a cache 'expires after 2 hours without use'; broken by any change to the prefix and by changes to tool_choice, tool use or image use (fixed_per_conversation); no routing hint, so no key and no header is sent"
       ]
     }
   }

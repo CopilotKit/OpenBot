@@ -183,10 +183,9 @@ test("on an xAI key at xAI's own address, the engine picks xAI's row and its Res
     OPENAI_BASE_URL: "https://openrouter.ai/api/v1",
     OPENAI_API_KEY: "k",
   };
-  assert.equal(
-    openAIRouteOf({}, routed, "x-ai/grok-4.7").id,
-    "openai-compatible",
-  );
+  const behindRouter = openAIRouteOf({}, routed, "x-ai/grok-4.7");
+  assert.equal(behindRouter.id, "openrouter");
+  assert.equal(behindRouter.wire, "openai.chat");
   // So does the gateway when the server names no row (a server from before it).
   assert.equal(
     openAIRouteOf(
