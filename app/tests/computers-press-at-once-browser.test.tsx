@@ -127,6 +127,18 @@ const row = (page: Page, title: string) =>
 const folder = (page: Page, name: string) =>
   page.locator("div.rounded-md").filter({ hasText: name }).last();
 
+/**
+ * A folder's Revoke asks first: the press opens the confirm and sends nothing. Answers the confirm,
+ * styled for its own classes, which weren't on the page when it was first styled.
+ */
+async function askToRevoke(page: Page, name: string) {
+  await folder(page, name).getByRole("button", { name: "Revoke" }).click();
+  const asked = page.getByRole("dialog");
+  await asked.getByRole("button", { name: "Revoke" }).waitFor();
+  await style(page);
+  return asked;
+}
+
 describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
   for (const engine of engines) {
     test(`Stop browser says the browser stopped when the server does, in ${engine}`, async () => {
@@ -233,12 +245,15 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
       try {
         const write = deferred();
         state.write = () => write.promise;
-        await folder(page, "Invoices 2026")
-          .getByRole("button", { name: "Revoke" })
-          .click();
-        await folder(page, "Receipts")
-          .getByRole("button", { name: "Revoke" })
-          .click();
+        // Each Revoke asks first. Confirmed, it goes on when the confirm is closed while it is out,
+        // so a second folder can be revoked beside it.
+        for (const name of ["Invoices 2026", "Receipts"]) {
+          const asked = await askToRevoke(page, name);
+          await asked.getByRole("button", { name: "Revoke" }).click();
+          await asked.getByRole("button", { name: "Revoking…" }).waitFor();
+          await asked.getByRole("button", { name: "Cancel" }).click();
+          await asked.waitFor({ state: "detached" });
+        }
         // Both out, each on its own folder, neither pressable again.
         // clock: a look for something that may not come, so it stops looking after this long.
         await page
@@ -286,12 +301,20 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           status: 409,
           detail: "OpenBot Desktop is reading that folder right now.",
         };
-        await folder(page, "Invoices 2026")
-          .getByRole("button", { name: "Revoke" })
-          .click();
-        await page
+        const asked = await askToRevoke(page, "Invoices 2026");
+        await asked.getByRole("button", { name: "Revoke" }).click();
+        // Said in the confirm, which stays open, and only there.
+        await asked
           .getByText("OpenBot Desktop is reading that folder right now.")
           .waitFor();
+        await expectSettled(() =>
+          page
+            .getByText("OpenBot Desktop is reading that folder right now.")
+            .count(),
+        ).toBe(1);
+        // Closed, the folder is still there and can be revoked again.
+        await asked.getByRole("button", { name: "Cancel" }).click();
+        await asked.waitFor({ state: "detached" });
         await expectSettled(() =>
           folder(page, "Invoices 2026")
             .getByRole("button", { name: "Revoke" })
@@ -318,18 +341,16 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
             (button) => button.textContent?.trim() === "Stop browser",
           );
           stop?.setAttribute("data-press", "stop");
-          const invoices = [...document.querySelectorAll("div.rounded-md")]
-            .filter((box) => box.textContent?.includes("Invoices 2026"))
-            .pop();
-          invoices
-            ?.querySelector("button")
-            ?.setAttribute("data-press", "revoke");
         });
         const stop = await pressToVisible(
           page,
           "[data-press=stop]",
           `[...document.querySelectorAll("[data-slot=item]")].some((row) => row.textContent.includes("Sam Lee's computer") && row.textContent.includes("No browser running"))`,
         );
+        // A folder's Revoke asks first: timed from the confirm's own Revoke.
+        await (await askToRevoke(page, "Invoices 2026"))
+          .getByRole("button", { name: "Revoke" })
+          .evaluate((button) => button.setAttribute("data-press", "revoke"));
         const revoke = await pressToVisible(
           page,
           "[data-press=revoke]",
@@ -358,9 +379,13 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
             await row(page, SAM)
               .getByRole("button", { name: "Stop browser" })
               .click();
-            await folder(page, "Invoices 2026")
-              .getByRole("button", { name: "Revoke" })
-              .click();
+            const asked = await askToRevoke(page, "Invoices 2026");
+            await shoot(page, `computers-revoke-asks-${name}`);
+            await asked.getByRole("button", { name: "Revoke" }).click();
+            await asked.getByRole("button", { name: "Revoking…" }).waitFor();
+            // Closed while the revoke is out, so the shot shows the folder's own row waiting.
+            await asked.getByRole("button", { name: "Cancel" }).click();
+            await asked.waitFor({ state: "detached" });
             await folder(page, "Invoices 2026").scrollIntoViewIfNeeded();
             await shoot(page, `computers-pending-${name}`);
             write.release();

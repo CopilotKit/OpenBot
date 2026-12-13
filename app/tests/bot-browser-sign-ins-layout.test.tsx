@@ -235,7 +235,14 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
               expect(button.y).toBeGreaterThanOrEqual(box.y - 1);
             }
 
+            // Sign out asks first, and the confirm lays out in the column too.
             await hubspot.click();
+            const asked = page.getByRole("dialog");
+            await asked.getByRole("button", { name: "Sign out" }).waitFor();
+            await style(page);
+            await shoot(page, "sign-out-asks", name);
+            expect(await sideways(page)).toBe(false);
+            await asked.getByRole("button", { name: "Sign out" }).click();
             await page
               .locator('[data-site="https://app-na2.hubspot.com"]')
               .waitFor({ state: "detached" });
@@ -248,7 +255,7 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
           }
         }, 90_000);
 
-        test(`a refused Sign out is said on its row, in ${name}`, async () => {
+        test(`a refused Sign out is said in its confirm, which stays open, in ${name}`, async () => {
           const page = await open(engine, theme, width, "refused");
           try {
             const hubspot = page.getByRole("button", {
@@ -257,13 +264,19 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
             await hubspot.waitFor({ timeout: 15_000 });
             await style(page);
             await hubspot.click();
-            const row = page.locator(
-              '[data-site="https://app-na2.hubspot.com"]',
-            );
-            await row.getByRole("alert").waitFor();
+            const asked = page.getByRole("dialog");
+            await asked.getByRole("button", { name: "Sign out" }).waitFor();
+            // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+            await style(page);
+            await asked.getByRole("button", { name: "Sign out" }).click();
+            await asked.getByRole("alert").waitFor();
             await style(page);
             await shoot(page, "refused", name);
-            await expectSettled(() => row.getByText(REFUSED).count()).toBe(1);
+            // Said once, in the confirm, and the site is still listed behind it.
+            await expectSettled(() => page.getByText(REFUSED).count()).toBe(1);
+            await expectSettled(() =>
+              page.locator('[data-site="https://app-na2.hubspot.com"]').count(),
+            ).toBe(1);
             expect(await sideways(page)).toBe(false);
           } finally {
             await page.close();

@@ -14,6 +14,14 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
+    # What `server serves this commit` reads. It runs on a pull request only, so under a call
+    # (Publish release's push) it is skipped and nothing need be passed: optional, declared because
+    # a called workflow gets only the secrets its caller passes (scripts/reusable-calls.test.ts).
+    secrets:
+      SERVER_CHECK_APP_PRIVATE_KEY:
+        required: false
+      SERVER_CHECK_REPOSITORY:
+        required: false
   # By hand, to run everything on a branch, as a push to main does. A ruleset never counts a
   # dispatched run's `verify`: a bot's pull request gets its checks by being pushed and opened with
   # the CI App's token (scripts/bot-prs.test.ts).
@@ -54,10 +62,13 @@ concurrency:
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
 # its larger runners were saturated, so jobs waited longer for a machine than they took to run
-# (measured 3-10 December 2026). The heavy checks take 16 cores (`depot-ubuntu-24.04-16`, as the
-# 16-core larger runners had), the light ones 4 (`-4`, as GitHub's standard runner has), and the
-# few-second jobs every run waits on, `changes` before the checks and `tests` and `verify` after
-# them, 2 (`depot-ubuntu-24.04-4`). Pull requests from forks stay on GitHub's free standard runners.
+# (measured 3-10 December 2026). Depot bills cores times minutes, so each job takes the smallest
+# runner that does not make the run meaningfully slower, measured (trial runs 49018466007 and 49018662815, 12 December 2026, against
+# main's push runs): Depot's 2 cores (`depot-ubuntu-24.04`) for the light checks, 4 for `changes`,
+# which every job waits on, the build and the memory soak, and 8 for the browser jobs and the test
+# shards. A job on more than 4 cores is listed, with what was measured, in
+# .github/runner-sizes.json (scripts/runner-class.test.ts). Pull requests from forks stay on
+# GitHub's free standard runners.
 # Every run, a release's included, takes these labels: no repository variable picks another runner
 # (scripts/ci-runners.test.ts, scripts/runner-class.test.ts).
 jobs:
@@ -71,7 +82,8 @@ jobs:
   # release writes it, so a pull request leaves its change out of every decision.
   changes:
     name: changes
-    # Depot's 4 cores, as GitHub's standard runner had: it reads the API for a few seconds, and every other job waits on it.
+    # Depot's 4 cores: it reads the API for a few seconds, and every other job waits on it. On 2 it
+    # took 74 seconds where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 5 # usually under half a minute
     permissions:
@@ -103,6 +115,9 @@ jobs:
       tests: ${{ steps.decide.outputs.tests }}
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
+      # The cross-browser list's engines, as JSON (scripts/ci-changes.ts, browserEngines): Chromium
+      # alone on a pull request without a `webkit`, `full-ci` or `release` label, both otherwise.
+      browser_engines: ${{ steps.decide.outputs.browser_engines }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
@@ -169,9 +184,8 @@ jobs:
     name: format, lint, types
     needs: changes
     if: needs.changes.outputs.static == 'true'
-    # 4 Depot cores, as GitHub's standard runner has: about a minute on 16 cores and the same on 4
-    # (scripts/ci-runners.test.ts), so 16 cores buy nothing here.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: 0.8 minutes there, 0.5 on 4 (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -246,8 +260,8 @@ jobs:
     name: API spec
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.release_policy == 'true'
-    # 4 Depot cores: about 1.7 minutes on 4 or 16, so 16 cores buy nothing (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: 2.3 minutes there, 1.9 on 4, under the run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 10 # usually about a minute
     permissions:
       contents: read
@@ -477,8 +491,9 @@ jobs:
     name: native types
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
+    # (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -545,9 +560,9 @@ jobs:
     name: app (real browser)
     needs: changes
     if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
-    # Depot's 16 cores, by its label (scripts/runner-class.test.ts): never a self-hosted pool, and no
+    # Depot's 8 cores, by its label (.github/runner-sizes.json): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
-    runs-on: &pool-linux "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-16' }}"
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 20 # usually about 4 minutes
     permissions:
       contents: read
@@ -800,8 +815,15 @@ jobs:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
       fail-fast: false
+      # Every leg at once: 16 with both engines, the most a pull request may hold (its engines are
+      # known only once the run starts: scripts/runner-class.test.ts).
+      max-parallel: 16
       matrix:
-        engine: [Chromium, WebKit]
+        # Both engines on main, in the release's checks and by hand. A pull request runs Chromium
+        # alone, with the WebKit smoke below, unless it is labelled `webkit`, `full-ci` or `release`
+        # (scripts/ci-changes.ts, browserEngines). Its changed tests that ask for WebKit still run
+        # in WebKit, in `tests (changed files)`.
+        engine: ${{ fromJSON(needs.changes.outputs.browser_engines) }}
         # WEBKIT_SHARDS (scripts/ci-changes.ts). Eight: with six, a shard's files took 2 to 3
         # minutes, and up to 4 on a busy day, past the 3 a pull request's browser job is held to;
         # eight bring each shard down to about its longest file. A shard's own setup is under a
@@ -810,9 +832,10 @@ jobs:
         # run past its budget.
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
-    # app_browser_webkit). A merge group and main run it every time.
+    # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
+    # engines every time.
     if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: *pool-linux
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
     permissions:
@@ -821,7 +844,6 @@ jobs:
       actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
-      TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '1' || '4' }}
       # A browser test's default time, on every runner (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
@@ -845,9 +867,13 @@ jobs:
         with:
           list: ${{ needs.changes.outputs.flaky_tests }}
       # Found from the tree (scripts/browser-files.ts): every app test that chooses its engines.
+      # One file per two of the runner's cores, as scripts/ci-run-tests.ts's browserParallel: eight
+      # on 16 cores, two on a fork's 4. A fixed eight on 8 cores ran a browser page per core and
+      # timed a template-library test out twice in a row.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-webkit)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-webkit"; exit 1; }
+          TEST_WORKERS=$(( $(nproc) / 2 ))
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
@@ -880,6 +906,29 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
+      # The WebKit smoke, on a pull request whose list runs in Chromium alone: what only WebKit shows.
+      # Its renderer's memory opening a very long turn (long-turn-reopen; #3756 found it over 2 GiB
+      # in WebKit alone), and the sign-in code's copy read back from WebKit's clipboard, as above.
+      # Once, on the first Chromium shard, which ends well before the memory soak, the run's
+      # longest job, so the run takes no longer.
+      - if: matrix.engine == 'Chromium' && matrix.shard == 1 && !contains(needs.changes.outputs.browser_engines, 'WebKit')
+        name: WebKit smoke
+        run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun scripts/flaky-tests.ts run -- \
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/long-turn-reopen.test.tsx
+          bun scripts/flaky-tests.ts run -- \
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -897,7 +946,7 @@ jobs:
     name: app (real browser, desktop setup window)
     needs: changes
     if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: *pool-linux
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
       contents: read
@@ -907,10 +956,6 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # A browser test's default time (scripts/browser-test-timeout.ts).
       TEST_TIMEOUT_MS: '15000'
-      # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`:
-      # eight of a file's tests at a time (two on a fork's 4 cores). One after another, each file
-      # took over three minutes.
-      TEST_CONCURRENCY: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -931,9 +976,13 @@ jobs:
       # Found from the tree, as in the jobs above, so scripts/ci-changes.ts can tell this job covers
       # the file and a change to it does not run it a second time in `tests (changed files)`. Paths
       # from desktop/. Under scripts/flaky-tests.ts, as the lists above.
+      # Three files, each with a hundred tests or so, their groups marked `describe.concurrent`: one
+      # of a file's tests at a time per two of the runner's cores (eight on 16, two on a fork's 4).
+      # One after another, each file took over three minutes.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-desktop)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::scripts/browser-files.ts found no files for app-browser-desktop"; exit 1; }
+          TEST_CONCURRENCY=$(( $(nproc) / 2 ))
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
@@ -969,7 +1018,9 @@ jobs:
     name: app (real browser, memory soak)
     needs: changes
     if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: *pool-linux
+    # Depot's 4 cores: one test in one browser, 4.9 minutes there as on 16; 5.2 on 2, and this is a
+    # run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 20 # usually about 5 minutes
     permissions:
       contents: read
@@ -1024,7 +1075,7 @@ jobs:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.suite == 'true'
-    runs-on: *pool-linux
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 15 # usually about 2 minutes
     permissions:
       contents: read
@@ -1093,8 +1144,8 @@ jobs:
   # add up to less than the floor (scripts/test-floor.ts).
   test-total:
     name: tests
-    # Depot's 4 cores, as GitHub's standard runner had: it adds up the shards' counts in seconds.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: it adds up the shards' counts in seconds.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -1156,9 +1207,9 @@ jobs:
     name: tests (changed files)
     needs: changes
     if: needs.changes.outputs.partial == 'true'
-    # Depot's 16 cores, as a shard: the suite's files run side by side, a worker per core, and a
+    # Depot's 8 cores, as a shard: the suite's files run side by side, a worker per core, and a
     # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
-    runs-on: *pool-linux
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # pulls Playwright's image when a browser test changed, then runs a few files
     permissions:
       contents: read
@@ -1206,7 +1257,7 @@ jobs:
     name: startup (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
-    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-16') || 'macos-latest' }}
+    runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025') || 'macos-latest' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1260,8 +1311,9 @@ jobs:
     name: typescript langgraph engine
     needs: changes
     if: needs.changes.outputs.langgraph_ts == 'true'
-    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
+    # (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1297,9 +1349,9 @@ jobs:
     name: python harness (${{ matrix.harness }})
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    # 4 Depot cores: about a minute a harness on 4 or 16, and fourteen of them a run, so 16 cores
+    # Depot's 2 cores: 0.1 to 0.3 minutes longer a harness than on 4 (trial runs 49018466007 and 49018662815, 12 December 2026), and fourteen of them a run, so more cores
     # each buy nothing (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 15 # usually under 3 minutes for the slowest harness
     permissions:
       contents: read
@@ -1369,8 +1421,9 @@ jobs:
     name: compose config
     needs: changes
     if: needs.changes.outputs.python_harness == 'true'
-    # 4 Depot cores: under a minute on 4 or 16 (scripts/ci-runners.test.ts).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
+    # (trial runs 49018466007 and 49018662815, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1421,7 +1474,8 @@ jobs:
     name: build
     needs: changes
     if: needs.changes.outputs.build == 'true'
-    runs-on: *pool-linux
+    # Depot's 4 cores: 0.5 minutes there, 0.4 on 16 (trial run 49018466007, 12 December 2026).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 10 # usually under a minute
     permissions:
       contents: read
@@ -1463,7 +1517,7 @@ jobs:
   # the one the builds below fan out over.
   component-list:
     name: component list
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5 # usually seconds
     permissions:
       contents: read
@@ -1514,7 +1568,7 @@ jobs:
   component-dockerfiles:
     name: component dockerfile (${{ matrix.image }})
     needs: component-list
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 30 # seconds from main's cache; a cold build of the largest image takes longer
     permissions:
       contents: read
@@ -1571,8 +1625,8 @@ jobs:
   server:
     name: server serves this commit
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    # Depot's 4 cores, as GitHub's standard runner had: it starts the check elsewhere and waits.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    # Depot's 2 cores: it starts the check elsewhere and waits.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 30 # seconds when the spec and the app's source are unchanged; minutes when not
     permissions:
       contents: read
@@ -1683,7 +1737,7 @@ jobs:
   # required-checks step's on main.
   budget:
     name: budget (cost of a push)
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 5 # usually under a minute
     permissions:
       contents: read
@@ -1722,10 +1776,10 @@ jobs:
   # a decision that failed skips nothing.
   verify:
     name: verify
-    # Depot's 4 cores, as GitHub's standard runner had: it reads the other jobs' results in seconds. On a busy pool a
+    # Depot's 2 cores: it reads the other jobs' results in seconds. On a busy pool a
     # cancelled run's verify, which runs always(), queued for a runner and held the run's
     # concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     # Usually seconds. A pull request that changes a workflow, right behind a release, waits up to 10
     # minutes for the release's tag (below).
     timeout-minutes: 15

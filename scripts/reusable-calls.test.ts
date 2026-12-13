@@ -16,7 +16,22 @@
  *   ("The GITHUB_TOKEN permissions passed from the caller workflow can be only downgraded (not
  *   elevated) by the called workflow",
  *   https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
- *   and the same for the calls it makes in turn.
+ *   and the same for the calls it makes in turn;
+ * - every secret it declares `required` is passed, unless the call passes `secrets: inherit`, and
+ *   every secret the call passes is one it declares.
+ *
+ * And every workflow here that can be called reads only the secrets it declares under
+ * `on.workflow_call.secrets` (GITHUB_TOKEN aside, which every job has).
+ *
+ * WHY (12 Dec 2026). Release signing called Desktop macOS signing and Desktop Windows signing with
+ * no `secrets:` at all. Their signing jobs run in the macos-signing environment, whose secrets they
+ * read, and every one came out empty: "The caller workflow must still pass the secret. ... If the
+ * caller workflow doesn't pass an environment secret, the secret resolves to an empty string in the
+ * reusable workflow. The workflow run doesn't show an error"
+ * (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). 1.2.19's signing
+ * at the cut failed at its secrets preflight, and the release was signed from its tag instead. A
+ * called workflow that declares what it reads, `required: true` where it cannot run without it,
+ * makes GitHub refuse a call that leaves one out, and this test refuses it before it merges.
  */
 import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -31,10 +46,17 @@ const WORKFLOWS = ".github/workflows";
 const SHARED = "CopilotKit/OpenBot";
 
 type Permissions = Record<string, string> | string | undefined;
+type Secrets = "inherit" | Record<string, unknown> | undefined;
 type Job = {
   uses?: string;
   with?: Record<string, unknown>;
+  secrets?: Secrets;
   permissions?: Permissions;
+};
+type Declared = Record<string, { required?: boolean } | null>;
+type CallTrigger = {
+  inputs?: Record<string, { required?: boolean; default?: unknown }>;
+  secrets?: Declared;
 };
 type Workflow = {
   on?: unknown;
@@ -77,6 +99,54 @@ function levels(value: Permissions): Record<string, number> | undefined {
   );
 }
 
+/** Every job has it, declared or not; GitHub refuses a declaration of it. */
+const ALWAYS = new Set(["GITHUB_TOKEN"]);
+
+/**
+ * The secrets a workflow reads, by name: `secrets.NAME` or `secrets['NAME']` in any value outside
+ * its `on:` block (an `if:` without `${{ }}` included). Comments are not values, so a name in one
+ * is not a read.
+ */
+function secretsRead(parsed: Record<string, unknown>): string[] {
+  const names = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      for (const match of value.matchAll(
+        /\bsecrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_-]*)|\[\s*['"]([^'"]+)['"]\s*\])/g,
+      ))
+        names.add((match[1] ?? match[2]) as string);
+    } else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object")
+      Object.values(value).forEach(walk);
+  };
+  for (const [key, value] of Object.entries(parsed))
+    if (key !== "on") walk(value);
+  return [...names].filter((name) => !ALWAYS.has(name)).sort();
+}
+
+/** What a call's `secrets:` gets wrong against what the called workflow declares. */
+function secretProblems(
+  where: string,
+  uses: string,
+  passed: Secrets,
+  declared: Declared,
+): string[] {
+  if (passed === "inherit") return [];
+  const found: string[] = [];
+  const given = passed ?? {};
+  for (const name of Object.keys(given))
+    if (!(name in declared))
+      found.push(
+        `${where}: passes secret ${name}, which ${uses} does not declare`,
+      );
+  for (const [name, secret] of Object.entries(declared))
+    if (secret?.required && !(name in given))
+      found.push(
+        `${where}: does not pass secret ${name}, which ${uses} requires (pass it by name, or \`secrets: inherit\`)`,
+      );
+  return found;
+}
+
 const cache = new Map<string, string>();
 
 /** The called file's text at its ref: this tree, or this repository's git objects. */
@@ -106,6 +176,22 @@ const files = readdirSync(join(ROOT, WORKFLOWS))
 const workflow = (name: string) =>
   Bun.YAML.parse(readFileSync(join(ROOT, WORKFLOWS, name), "utf8")) as Workflow;
 
+/** A workflow's `on.workflow_call`, or an empty one when it has none (or a bare `workflow_call:`). */
+function callTrigger(parsed: Workflow): CallTrigger {
+  const on = parsed.on;
+  if (!on || typeof on !== "object" || Array.isArray(on)) return {};
+  return ((on as Record<string, unknown>).workflow_call ?? {}) as CallTrigger;
+}
+
+const callable = files.filter((file) => {
+  const on = workflow(file).on;
+  return typeof on === "string"
+    ? on === "workflow_call"
+    : Array.isArray(on)
+      ? on.includes("workflow_call")
+      : !!on && typeof on === "object" && "workflow_call" in on;
+});
+
 const calls = files.flatMap((file) =>
   Object.entries(workflow(file).jobs ?? {})
     .filter(([, job]) => job.uses?.includes(".github/workflows/"))
@@ -118,6 +204,7 @@ async function problems(
   uses: string,
   given: Record<string, unknown>,
   grant: Record<string, number>,
+  passedSecrets: Secrets,
   depth = 0,
 ): Promise<string[]> {
   if (depth > 10) return [`${where}: calls nested past GitHub's ten levels`];
@@ -132,13 +219,11 @@ async function problems(
         : Object.keys(on ?? {});
   if (!triggers.includes("workflow_call"))
     return [`${where}: ${uses} is not callable (no workflow_call)`];
-  const declared =
-    (
-      on as Record<
-        string,
-        { inputs?: Record<string, { required?: boolean; default?: unknown }> }
-      >
-    ).workflow_call?.inputs ?? {};
+  const trigger = callTrigger(called);
+  found.push(
+    ...secretProblems(where, uses, passedSecrets, trigger.secrets ?? {}),
+  );
+  const declared = trigger.inputs ?? {};
   for (const name of Object.keys(given))
     if (!(name in declared))
       found.push(
@@ -179,6 +264,7 @@ async function problems(
           ref,
           job.with ?? {},
           nested,
+          job.secrets,
           depth + 1,
         )),
       );
@@ -202,7 +288,91 @@ describe("every call of a reusable workflow is one GitHub starts", () => {
     const grant = levels(job.permissions) ?? levels(caller.permissions);
     expect(grant, `${name} grants nothing explicitly`).toBeDefined();
     expect(
-      await problems(name, job.uses as string, job.with ?? {}, grant ?? {}),
+      await problems(
+        name,
+        job.uses as string,
+        job.with ?? {},
+        grant ?? {},
+        job.secrets,
+      ),
     ).toEqual([]);
+  });
+});
+
+describe("a workflow that can be called reads only the secrets it declares", () => {
+  test("the callable workflows are found, the signing ones among them", () => {
+    expect(callable).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "desktop-macos-signing.yml",
+        "desktop-signing.yml",
+      ]),
+    );
+  });
+
+  // A secret read but not declared is empty under a call that passes names, with no error: GitHub
+  // hands a called workflow only the secrets its call passes.
+  test.each(callable)("%s", (file) => {
+    const parsed = workflow(file);
+    const declared = callTrigger(parsed).secrets ?? {};
+    const undeclared = secretsRead(parsed as Record<string, unknown>).filter(
+      (name) => !(name in declared),
+    );
+    expect(
+      undeclared,
+      `${file} reads these secrets without declaring them under on.workflow_call.secrets`,
+    ).toEqual([]);
+  });
+
+  // The rule itself, on 1.2.19's own call: Release signing's `mac` passed nothing, and Desktop
+  // macOS signing's signing job read the macos-signing environment's secrets.
+  test("the rule refuses 1.2.19's call and lets its fix through", () => {
+    const called = Bun.YAML.parse(`
+on:
+  workflow_call:
+    secrets:
+      APPLE_CERTIFICATE:
+        required: true
+      OPTIONAL_ONE:
+        required: false
+jobs:
+  sign:
+    environment: macos-signing
+    if: secrets.OPTIONAL_ONE != ''
+    # secrets.IN_A_COMMENT is not a read
+    steps:
+      - env:
+          APPLE_CERTIFICATE: \${{ secrets.APPLE_CERTIFICATE }}
+          LEGACY: \${{ secrets['LEGACY_NAME'] }}
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: true
+`) as Workflow;
+    expect(secretsRead(called as Record<string, unknown>)).toEqual([
+      "APPLE_CERTIFICATE",
+      "LEGACY_NAME",
+      "OPTIONAL_ONE",
+    ]);
+    const declared = callTrigger(called).secrets ?? {};
+    expect(secretProblems("mac", "signing.yml", undefined, declared)).toEqual([
+      "mac: does not pass secret APPLE_CERTIFICATE, which signing.yml requires (pass it by name, or `secrets: inherit`)",
+    ]);
+    expect(
+      secretProblems(
+        "mac",
+        "signing.yml",
+        // As written in the call: `${{ secrets.APPLE_CERTIFICATE }}`. Only the name is checked.
+        { APPLE_CERTIFICATE: "secrets.APPLE_CERTIFICATE" },
+        declared,
+      ),
+    ).toEqual([]);
+    expect(secretProblems("mac", "signing.yml", "inherit", declared)).toEqual(
+      [],
+    );
+    expect(
+      secretProblems("mac", "signing.yml", { STRAY: "x" }, declared),
+    ).toEqual([
+      "mac: passes secret STRAY, which signing.yml does not declare",
+      "mac: does not pass secret APPLE_CERTIFICATE, which signing.yml requires (pass it by name, or `secrets: inherit`)",
+    ]);
   });
 });

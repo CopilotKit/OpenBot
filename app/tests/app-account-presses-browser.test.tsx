@@ -314,7 +314,14 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           await page.getByRole("button", { name: "Disconnect" }).waitFor();
           await harness.ready(page);
           await harness.shot(page, "disconnect-before", engine, theme);
+          // Disconnect asks first; the confirm's own Disconnect sends it.
           await page.getByRole("button", { name: "Disconnect" }).click();
+          const asked = page.getByRole("dialog");
+          await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+          // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+          await harness.ready(page);
+          await harness.shot(page, "disconnect-asks", engine, theme);
+          await asked.getByRole("button", { name: "Disconnect" }).click();
           // Until the server answers, the account is still connected.
           await wait(300);
           await expectSettled(() =>
@@ -370,7 +377,14 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
         });
         try {
           await page.getByRole("button", { name: "Disconnect" }).waitFor();
-          await mark(page, "Disconnect", null, "disconnect");
+          // Timed from the confirm's Disconnect: the row's only asks.
+          await page.getByRole("button", { name: "Disconnect" }).click();
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Disconnect" })
+            .evaluate((button) =>
+              button.setAttribute("data-press", "disconnect"),
+            );
           const shown = await pressedUntil(
             page,
             DISCONNECT,

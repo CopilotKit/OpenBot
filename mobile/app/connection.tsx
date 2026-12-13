@@ -1,12 +1,11 @@
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { Button } from "heroui-native/button";
 import { Description } from "heroui-native/description";
 import { Input } from "heroui-native/input";
 import { Label } from "heroui-native/label";
 import { TextField } from "heroui-native/text-field";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Linking, View } from "react-native";
 import {
   ApiError,
   everyPage,
@@ -57,8 +56,8 @@ import {
   returnSentence,
   startingValues,
 } from "../src/connect-app";
-import { BROWSER_OPTIONS } from "../src/link-company";
 import { confirmed, PHONE_CONNECT } from "../src/phone-connect";
+import { openSignIn } from "../src/sign-in-browser";
 import { useAction } from "../src/use-action";
 import { webLink } from "../src/web-link";
 
@@ -404,11 +403,7 @@ export default function ConnectionScreen() {
       );
       connecting.current = true;
       try {
-        await WebBrowser.openAuthSessionAsync(
-          authorizationUrl,
-          RETURN_ADDRESS,
-          BROWSER_OPTIONS,
-        );
+        await openSignIn(authorizationUrl, RETURN_ADDRESS);
       } finally {
         connecting.current = false;
       }
@@ -463,8 +458,11 @@ export default function ConnectionScreen() {
                 {guideLink ? (
                   <Button
                     variant="ghost"
+                    // The person's own browser, where they're signed in to the app's site already, as the AI key
+                    // page opens (src/connect-ai.tsx): not an in-app Safari view, which on iOS keeps none of Safari's
+                    // sign-ins (src/sign-in-browser.ts).
                     onPress={() =>
-                      void WebBrowser.openBrowserAsync(guideLink.href)
+                      void Linking.openURL(guideLink.href).catch(() => {})
                     }
                   >
                     {`Get a key from ${title}`}

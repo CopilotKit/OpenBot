@@ -7,6 +7,7 @@ import {
   IconBrain,
   IconBuilding,
   IconChartBar,
+  IconDevices,
   IconDownload,
   IconKey,
   IconLayoutGrid,
@@ -35,6 +36,7 @@ import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import { SESSIONS_PATH, SESSIONS_TITLE } from "@/lib/sessions/paths";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +63,8 @@ type SettingsSidebarItem = {
   exact?: boolean;
   /** Shown only in the personal edition. */
   personalOnly?: boolean;
+  /** Shown only where OpenBot signs people in, which is never the personal edition. */
+  signIn?: boolean;
   icon: React.ComponentType<{ className?: string }>;
   linkOptions: LinkOptions;
   title: string;
@@ -149,6 +153,18 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     linkOptions: { to: "/settings/import" },
   },
   {
+    /*
+     * Every browser and device signed in to your account, and signing the others out. Where
+     * GitHub, Linear and ChatGPT keep it: with the account's sign-in and keys, so just before API
+     * keys. Not in the personal edition, which signs nobody in.
+     */
+    group: "you",
+    title: SESSIONS_TITLE,
+    icon: IconDevices,
+    signIn: true,
+    linkOptions: { to: SESSIONS_PATH },
+  },
+  {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
     group: "you",
     title: "API keys",
@@ -210,7 +226,8 @@ export function settingsSidebarItems(
   return SETTINGS_SIDEBAR_ITEMS.filter(
     (item) =>
       (!item.personalOnly || edition === "personal") &&
-      (!item.organization || edition === "team"),
+      (!item.organization || edition === "team") &&
+      (!item.signIn || edition === "team"),
   );
 }
 

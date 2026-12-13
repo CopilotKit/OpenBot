@@ -22,7 +22,9 @@ import type {
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
   UpdateWindowsAllowlistRequest,
+  UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
+  WindowsComputerSettings,
 } from "../model";
 
 export const getGetDeploymentResponseMock = (): Deployment => ({
@@ -46,6 +48,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   runStateByReference: true,
   runHistoryByReference: true,
   managedWindowsComputers: false,
+  windowsComputerSelfService: false,
   attachmentLimits: {
     imageBytes: 104857600,
     documentBytes: 104857600,
@@ -167,6 +170,20 @@ export const getUpdateWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
   apps: ["notepad.exe"],
   available: true,
 });
+
+export const getGetWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: false,
+    selfServiceDefault: false,
+    available: true,
+  });
+
+export const getUpdateWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: true,
+    selfServiceDefault: false,
+    available: true,
+  });
 
 export const getGetModelUsageResponseMock = (): ModelUsage => ({
   days: 30,
@@ -576,6 +593,71 @@ export const getUpdateWindowsAllowlistMockHandler = (
   );
 };
 
+export const getGetWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetWindowsComputerSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateWindowsComputerSettingsRequest
+          >
+        >[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string },
+    UpdateWindowsComputerSettingsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateWindowsComputerSettingsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateWindowsComputerSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetModelUsageMockHandler = (
   overrideResponse?:
     | ModelUsage
@@ -785,6 +867,8 @@ export const getOrganizationSettingsMock = () => [
   getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
+  getGetWindowsComputerSettingsMockHandler(),
+  getUpdateWindowsComputerSettingsMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),

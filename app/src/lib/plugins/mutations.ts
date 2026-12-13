@@ -706,6 +706,15 @@ async function forgetEndedConnection(
    * connected, with Connect, the moment the server has answered rather than once the list is read.
    */
   await queryClient.cancelQueries({ queryKey: pluginKeys.connections() });
+  /*
+   * Kept as old as the last read of the list: this is the disconnect's own word, not a read, and
+   * `useConnectionEnding` holds the connection's reads off until the list is newer than the
+   * disconnect. Stamped now, it looked newer whenever the server took a millisecond to answer, and
+   * the page read the ended connection again.
+   */
+  const listedAt = queryClient.getQueryState(
+    pluginKeys.connections(),
+  )?.dataUpdatedAt;
   queryClient.setQueryData<PluginConnections>(
     pluginKeys.connections(),
     (list) =>
@@ -715,6 +724,7 @@ async function forgetEndedConnection(
           (row) => row.holder === "deployment" || row.serverId !== serverId,
         ),
       },
+    listedAt ? { updatedAt: listedAt } : undefined,
   );
   inBackground(
     queryClient.invalidateQueries({

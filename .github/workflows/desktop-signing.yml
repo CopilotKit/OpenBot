@@ -40,6 +40,15 @@ on:
         type: boolean
         default: false
         required: false
+    # The updater signature's key, a macos-signing environment secret. The Windows signature itself
+    # signs in to Azure Key Vault with the run's OIDC token and reads no secret. A called workflow
+    # gets only the secrets its caller passes, and one not passed is an empty string with no error;
+    # `required` makes GitHub refuse a call that leaves one out (scripts/reusable-calls.test.ts).
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: true
   # A label permits validation before this workflow exists on main. New pushes
   # run only the checks: remove/reapply the label to request signing a new head.
   pull_request:

@@ -40,6 +40,8 @@ import {
   TESTED_CHECKOUT_STEP,
   testedCheckout,
   WEBKIT_SHARDS,
+  WEBKIT_LABELS,
+  browserEngines,
 } from "./ci-changes";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4,299 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -512,6 +514,8 @@ const PR: PullRequest = {
   head: "c3",
   base: "main",
 };
+/** The same pull request labelled `webkit`: its cross-browser list runs in both engines. */
+const WEBKIT_PR: PullRequest = { ...PR, labels: ["webkit"] };
 
 /**
  * A pull request's history: `c3` pushed, `c2` and `c1` its earlier pushes, `m0` the main commit it
@@ -750,7 +754,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -888,9 +892,25 @@ describe("a pull request push", () => {
       ),
     );
     for (const missing of [...checks, undefined]) {
-      const result = decide(
+      // Without a WebKit label, the list runs in Chromium alone, so only its shards must pass.
+      const chromiumOnly = decide(
         "ci",
         PR,
+        deps({
+          passed: {
+            c2: ALL_CI.filter((check) => check !== missing),
+            c1: ALL_CI,
+          },
+          changes: { c1: ["app/src/main.tsx"] },
+        }),
+      );
+      expect({ missing, run: chromiumOnly.run.app_browser_webkit }).toEqual({
+        missing,
+        run: missing?.includes("Chromium") ?? false,
+      });
+      const result = decide(
+        "ci",
+        WEBKIT_PR,
         deps({
           passed: {
             c2: ALL_CI.filter((check) => check !== missing),
@@ -1011,7 +1031,7 @@ describe("a pull request push", () => {
       [{ run, if: "matrix.shard == 1" }, false, source],
     ] as const) {
       const base = deps({ passed: { c2: ALL_CI }, changes: {} });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -1057,7 +1077,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         // The whole PR still includes the older edit; current passing baselines must supersede it.
         diff: (from, to) =>
@@ -1069,6 +1089,17 @@ describe("a pull request push", () => {
       expect(result.run.app_browser_webkit).toBe(false);
       expect(result.browserTests).toEqual(recovered ? [] : [file]);
       expect(result.webkitTests).toEqual(recovered ? [] : [file]);
+      // Without the label, the list never ran it in WebKit on this pull request: its own change
+      // is owed there, in `tests (changed files)`, however the list's Chromium shards did.
+      const unlabelled = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+      });
+      expect(unlabelled.run.app_browser_webkit).toBe(false);
+      expect(unlabelled.webkitTests).toEqual([file]);
     }
   });
 
@@ -1097,7 +1128,7 @@ describe("a pull request push", () => {
     const file = "app/tests/with-shared-engines.test.tsx";
     const result = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: {
           c2: ALL_CI.filter(
@@ -1321,10 +1352,64 @@ describe("a pull request push", () => {
     expect(decision.run.app_browser_webkit).toBe(false);
   });
 
-  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+  test("without a WebKit label, a changed WebKit test runs in WebKit on its own, not the whole list", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
     const decision = decide(
       "ci",
       PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["core/src/routes/bots.ts", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toContain(file);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("without a WebKit label, a changed WebKit test the Chromium-only list runs still runs in WebKit", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["app/src/main.tsx", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("the cross-browser list's engines: Chromium alone on a pull request, both with a WebKit label and off pull requests", () => {
+    expect(browserEngines(PR)).toEqual(["Chromium"]);
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
+    for (const label of WEBKIT_LABELS)
+      expect(browserEngines({ ...PR, labels: [label] })).toEqual([
+        "Chromium",
+        "WebKit",
+      ]);
+    expect(browserEngines({ ...PR, labels: ["documentation"] })).toEqual([
+      "Chromium",
+    ]);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      WEBKIT_PR,
       deps({
         passed: { c2: ALL_CI },
         changes: {
@@ -2729,11 +2814,15 @@ function jobNames(workflow: string): string[] {
     for (const [key, listed] of dimensions) {
       // The image matrix is dynamic; its source is the published-image list.
       const values: unknown = listed;
+      // The cross-browser list's engines come from `changes`: both, at most.
       const choices =
         typeof values === "string" &&
         values.includes("needs.component-list.outputs.components")
           ? PUBLISHED_IMAGES
-          : (values as unknown[]);
+          : typeof values === "string" &&
+              values.includes("needs.changes.outputs.browser_engines")
+            ? browserEngines(undefined)
+            : (values as unknown[]);
       total *= choices.length;
       expanded = expanded.flatMap((value) =>
         choices.map((choice) =>
@@ -2776,7 +2865,7 @@ describe("the rules name the jobs the workflows run", () => {
         string,
         {
           strategy?: {
-            matrix?: { engine?: string[]; shard?: number[] };
+            matrix?: { engine?: string; shard?: number[] };
             "fail-fast"?: boolean;
           };
           name?: string;
@@ -2786,7 +2875,11 @@ describe("the rules name the jobs the workflows run", () => {
       >;
     };
     const job = ci.jobs["app-browser-webkit"];
-    expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
+    // Its engines come from `changes` (browserEngines): both, but on a pull request without a
+    // WebKit label.
+    expect(job.strategy?.matrix?.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
     expect(job.strategy?.matrix?.shard).toEqual(
       Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
     );
@@ -3021,11 +3114,11 @@ describe("the rules name the jobs the workflows run", () => {
     expect(only.run.partial).toBe(true);
     expect(only.browserTests).toEqual([added]);
     expect(only.webkitTests).toEqual([added]);
-    // With app code too, the full jobs run, and the cross-browser matrix runs the new file in both
-    // engines: nothing is left to run again in `tests (changed files)`.
+    // With app code too, the full jobs run, and with a WebKit label the cross-browser matrix runs
+    // the new file in both engines: nothing is left to run again in `tests (changed files)`.
     const withCode = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: { m0: ALL_CI },
         changes: {
@@ -3038,6 +3131,39 @@ describe("the rules name the jobs the workflows run", () => {
     expect(withCode.run.app_browser_webkit).toBe(true);
     expect(withCode.browserTests).toEqual([]);
     expect(withCode.webkitTests).toEqual([]);
+    // Without one, the matrix runs it in Chromium, and `tests (changed files)` in WebKit too.
+    const unlabelled = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(unlabelled.run.app_browser_webkit).toBe(true);
+    expect(unlabelled.webkitTests).toEqual([added]);
+    // A file every job reads (a stylesheet) runs everything, in the matrix's engines alone: without
+    // a WebKit label, the new file still runs in WebKit in `tests (changed files)`.
+    const everything = (pr: PullRequest) =>
+      decide(
+        "ci",
+        pr,
+        deps({
+          passed: { m0: ALL_CI },
+          changes: {
+            m0: ["app/src/theme.css", added],
+            main: ["app/src/theme.css", added],
+          },
+          files,
+        }),
+      );
+    expect(everything(PR).run.app_browser_webkit).toBe(true);
+    expect(everything(PR).webkitTests).toEqual([added]);
+    expect(everything(WEBKIT_PR).webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
@@ -3152,7 +3278,7 @@ describe("the rules name the jobs the workflows run", () => {
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
     // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
     // every outside pull request that touched the app. There it runs two at a time with more time
-    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    // per test; on the larger runners it runs one file per two cores and 30 minutes.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
@@ -3173,7 +3299,9 @@ describe("the rules name the jobs the workflows run", () => {
     // scripts/runner-class.test.ts's).
     expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
     expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
-    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
+    // One file per two of the runner's cores, whatever its size, as browserParallel
+    // (scripts/ci-run-tests.ts): a fixed eight on 8 cores timed tests out.
+    expect(job?.env?.TEST_WORKERS).toBeUndefined();
     // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
     // (scripts/browser-test-timeout.ts).
     expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");
@@ -3183,6 +3311,7 @@ describe("the rules name the jobs the workflows run", () => {
     const list = (job?.steps ?? [])
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain("TEST_WORKERS=$(( $(nproc) / 2 ))");
     expect(list).toContain(
       'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );

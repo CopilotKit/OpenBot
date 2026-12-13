@@ -228,6 +228,31 @@ describe("the release note check", () => {
     }
   });
 
+  test("lets the release's own pull request through when the CI App opened it, as v1.2.19's was", () => {
+    // Create release PR opens the release PR with the CI App's token since 1.2.18, so its required
+    // checks start by themselves; v1.2.19's (#3897) was the first, and this check failed it.
+    const release1219: PullRequestFacts = {
+      ...RELEASE_2648,
+      author: "copilotkit-ci[bot]",
+      headRef: "release/publish/v1.2.19",
+      body: "## Release v1.2.19\n\nMerging this publishes the image, tags the commit and creates the GitHub Release.",
+    };
+    expect(releaseSystemPullRequest(release1219)).toBe(true);
+    expect(releaseNoteProblems(release1219)).toEqual([]);
+    for (const headRef of ["merge-back/v1.3.0", "main-images/v1.2.19"]) {
+      expect(releaseNoteProblems({ ...release1219, headRef })).toEqual([]);
+    }
+    // The CI App from any other branch, or a fork, is held to the rule like anyone.
+    for (const pr of [
+      { ...release1219, headRef: "fix/changelog" },
+      { ...release1219, headRepository: "someone/OpenBot" },
+    ]) {
+      expect(releaseNoteProblems(pr).join("\n")).toContain(
+        "CHANGELOG.md is written by the release",
+      );
+    }
+  });
+
   test("a person can't pass as the release: not by its branch, its title or a fork", () => {
     for (const pr of [
       // A person's pull request from a branch named like the release's.

@@ -1,12 +1,14 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.18",
+  "version": "v1.2.21",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0277_shared_tool_catalog",
+        "0275_work_items_announce_pending",
         "0263_proactive_item_news",
         "0262_chief_of_staff_why",
         "0241_bot_browser_sign_ins_backfill",
@@ -35,13 +37,16 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0263_proactive_item_news",
+      "to": "0277_shared_tool_catalog",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.20",
+      "v1.2.19",
+      "v1.2.18",
       "v1.2.17",
       "v1.2.16",
       "v1.2.15",

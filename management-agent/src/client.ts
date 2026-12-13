@@ -6,6 +6,10 @@ import {
   AGENT_CHART_HEADER,
   BOUND_COMMANDS_HEADER,
   BOUND_COMMANDS_VERSION,
+  CERTIFICATE_RENEWAL_PATH,
+  CertificateIssued,
+  COMMAND_KEYS_HEADER,
+  COMMAND_KEYS_VERSION,
   type CommandResult,
   commandResultPath,
   HEARTBEAT_PATH,
@@ -55,9 +59,14 @@ async function boundedText(response: Response, limit: number) {
 export class ManagementClient {
   constructor(
     private readonly baseUrl: string,
-    private readonly credentials: Credentials,
+    private credentials: Credentials,
     private readonly timeoutMs = 20_000,
   ) {}
+
+  /** Every call from now on goes with these: a renewed certificate (certificate-renewal.ts). */
+  useCredentials(credentials: Credentials) {
+    this.credentials = credentials;
+  }
 
   private async post(
     path: string,
@@ -95,11 +104,21 @@ export class ManagementClient {
     const response = await this.post(HEARTBEAT_PATH, heartbeat, {
       // This agent reads commands bound to its install, and refuses one bound to another.
       [BOUND_COMMANDS_HEADER]: BOUND_COMMANDS_VERSION,
+      // This agent trusts command keys by id, and stages and revokes them as the service says.
+      [COMMAND_KEYS_HEADER]: COMMAND_KEYS_VERSION,
       ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
       ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
     });
     return HeartbeatReplyWire.parse(
       JSON.parse(await boundedText(response, MAX_REPLY_BODY_BYTES)),
+    );
+  }
+
+  /** A certificate for the key in `csrPem`, renewed with the current one (CertificateRenewal). */
+  async renewCertificate(csrPem: string) {
+    const response = await this.post(CERTIFICATE_RENEWAL_PATH, { csrPem });
+    return CertificateIssued.parse(
+      JSON.parse(await boundedText(response, MAX_ERROR_BODY_BYTES * 32)),
     );
   }
 

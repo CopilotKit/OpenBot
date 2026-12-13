@@ -11,6 +11,11 @@ import {
   readMessage,
   watchEvents,
 } from "../src/conversation-events";
+import {
+  onShownConversation,
+  showConversation,
+  shownConversation,
+} from "../src/on-screen";
 import { createOrganizationChoice } from "../src/organization";
 
 describe("reading a message", () => {
@@ -124,7 +129,13 @@ class FakeSocket implements EventsSocket {
   close() {
     this.closed = true;
   }
-  send(message: object) {
+  /** What the app told the server on it. */
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
+  /** The server says `message` on it. */
+  hear(message: object) {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
 }
@@ -136,6 +147,7 @@ function harness(
   options: {
     organizationId?: string;
     address?: () => Promise<{ path: string; organizationId: string } | null>;
+    onScreen?: EventsDeps["onScreen"];
   } = {},
 ) {
   const sockets: FakeSocket[] = [];
@@ -181,6 +193,7 @@ function harness(
         wait.cancelled = true;
       };
     },
+    ...(options.onScreen ? { onScreen: options.onScreen } : {}),
   };
   const watch = watchEvents(handlers, deps);
   return {
@@ -224,10 +237,10 @@ describe("the socket", () => {
     await settle();
     const socket = h.sockets[0] as FakeSocket;
     socket.onopen?.();
-    socket.send({ channelId: "c1", memberIds: ["ada"] });
-    socket.send({ changed: ["approvals"], organizationId: "org-a" });
-    socket.send({ changed: ["bots"], botId: "ada" });
-    socket.send({ resync: true });
+    socket.hear({ channelId: "c1", memberIds: ["ada"] });
+    socket.hear({ changed: ["approvals"], organizationId: "org-a" });
+    socket.hear({ changed: ["bots"], botId: "ada" });
+    socket.hear({ resync: true });
     expect(h.heard).toEqual([
       "opened",
       "activity:c1",
@@ -242,8 +255,8 @@ describe("the socket", () => {
     const h = harness();
     await settle();
     const socket = h.sockets[0] as FakeSocket;
-    socket.send({ channelId: "c1", organizationId: "org-b" });
-    socket.send({ changed: ["needsYou"], organizationId: "org-b" });
+    socket.hear({ channelId: "c1", organizationId: "org-b" });
+    socket.hear({ changed: ["needsYou"], organizationId: "org-b" });
     expect(h.heard).toEqual([]);
     h.watch.stop();
   });
@@ -391,5 +404,62 @@ describe("working in another organization", () => {
     expect(await choice.gone("org-a", "token-1")).toBe(true);
     expect(await choice.current("token-1")).toBe("org-b");
     expect(moves).toEqual(["org-b"]);
+  });
+});
+
+describe("what is on screen, told to the server", () => {
+  /** The phone's own record of the conversation on screen (src/on-screen.ts), as live-updates.ts hands it. */
+  const onScreen: EventsDeps["onScreen"] = {
+    conversations: () => {
+      const shown = shownConversation();
+      return shown ? [shown] : [];
+    },
+    onChange: onShownConversation,
+  };
+  const views = (socket: FakeSocket) =>
+    socket.sent.map((data) => JSON.parse(data));
+
+  test("as the socket opens, and each time the conversation on screen changes, never the same twice", async () => {
+    const leaveFirst = showConversation("c1");
+    const h = harness({ onScreen });
+    await settle();
+    const socket = h.sockets[0] as FakeSocket;
+    // Nothing before it opens: there is nobody to tell.
+    expect(socket.sent).toEqual([]);
+    socket.onopen?.();
+    expect(views(socket)).toEqual([
+      { type: "conversationView", conversationIds: ["c1"], visible: true },
+    ]);
+    // Back to the list, then into another conversation.
+    leaveFirst();
+    const leaveSecond = showConversation("c2");
+    showConversation("c2");
+    expect(views(socket).slice(1)).toEqual([
+      { type: "conversationView", conversationIds: [], visible: true },
+      { type: "conversationView", conversationIds: ["c2"], visible: true },
+    ]);
+    leaveSecond();
+    h.watch.stop();
+    // Stopped: no longer told.
+    showConversation("c3")();
+    expect(socket.sent).toHaveLength(4);
+  });
+
+  test("the app in the background closes the socket; back in front, the new socket is told again", async () => {
+    const leave = showConversation("c1");
+    const h = harness({ onScreen });
+    await settle();
+    (h.sockets[0] as FakeSocket).onopen?.();
+    h.setFront(false);
+    expect((h.sockets[0] as FakeSocket).closed).toBe(true);
+    h.setFront(true);
+    await settle();
+    const again = h.sockets[1] as FakeSocket;
+    again.onopen?.();
+    expect(views(again)).toEqual([
+      { type: "conversationView", conversationIds: ["c1"], visible: true },
+    ]);
+    leave();
+    h.watch.stop();
   });
 });

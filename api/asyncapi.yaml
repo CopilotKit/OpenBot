@@ -101,9 +101,12 @@ channels:
       Activity, the routines, a Bot's computer, the artifacts shared with
       them, the components, what a Bot holds, how Bots reach them, and their
       memory. One socket per signed-in
-      person and tab. The server only ever sends; anything a client sends is
-      ignored. Nothing is replayed: on opening the socket, and again on a
-      resync message, a client reads its conversations afresh over REST, and
+      person and tab. A client tells the server one thing on it: which
+      conversations it shows and whether the person can see them
+      (conversationView), so a Bot's run counts as watched only while its own
+      conversation is on screen. Anything else a client sends is ignored.
+      Nothing is replayed: on opening the socket, and again on a resync
+      message, a client reads its conversations afresh over REST, and
       whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
@@ -149,6 +152,8 @@ channels:
         $ref: "#/components/messages/DataChanged"
       artifactActivity:
         $ref: "#/components/messages/ArtifactActivity"
+      conversationView:
+        $ref: "#/components/messages/ConversationView"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -632,6 +637,20 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
       - $ref: "#/channels/conversationEvents/messages/artifactActivity"
+  receiveConversationView:
+    action: receive
+    title: Hear which conversations a person has on screen
+    summary: >-
+      The conversations the app shows, and whether the person can see them,
+      sent as the socket opens and again whenever either changes.
+    security:
+      - $ref: "#/components/securitySchemes/webSession"
+      - $ref: "#/components/securitySchemes/apiKey"
+      - $ref: "#/components/securitySchemes/conversationsRead"
+    channel:
+      $ref: "#/channels/conversationEvents"
+    messages:
+      - $ref: "#/channels/conversationEvents/messages/conversationView"
   sendArtifactEvents:
     action: send
     title: Tell an artifact's open viewers that its access changed
@@ -1043,6 +1062,14 @@ components:
         conversations afresh.
       payload:
         $ref: "#/components/schemas/ConversationResync"
+    ConversationView:
+      name: conversationView
+      title: Conversation view
+      summary: >-
+        The conversations this app shows now, and whether the person can see
+        them. Sent by the client.
+      payload:
+        $ref: "#/components/schemas/ConversationView"
     ScreenHello:
       name: screenHello
       title: Hello
@@ -1707,6 +1734,50 @@ components:
         resync:
           type: boolean
           const: true
+    ConversationView:
+      type: object
+      description: >-
+        What this app has on screen, told by the client on the socket it
+        holds: once as the socket opens, and again whenever the conversations
+        it shows or their visibility change. The server keeps the newest one
+        for the socket until the socket closes. A run the person started
+        counts as watched only while one of their sockets shows the run's
+        conversation and the person can see it, or did within about a
+        minute: a reload, a glance at another tab, or a phone locked for a
+        moment is not leaving. A run nobody watches is held to the limits of
+        one, and ends with what it found rather than waiting on a person.
+        A socket that never sends one, an app from before this message,
+        counts as watching every conversation of the person's, as every socket
+        did before. A message the server can't read is ignored, and the
+        socket keeps the last one it read.
+      required:
+        - type
+        - conversationIds
+        - visible
+      properties:
+        type:
+          type: string
+          const: conversationView
+        conversationIds:
+          type: array
+          maxItems: 20
+          description: >-
+            The conversations the app shows now (a conversation's id, as
+            listConversations answers it), or none when it shows no
+            conversation: Home, a settings page, a Bot's page with no chat.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        visible:
+          type: boolean
+          description: >-
+            Whether the person can see the app now. In a browser and in OpenBot
+            Desktop, the page's visibility (the Page Visibility API's
+            document.visibilityState is visible): false for a tab in the
+            background or a minimized window. On a phone, the app in front:
+            false while it is in the background. An app shown but hidden
+            counts as not watching.
     ScreenHello:
       type: object
       required:
@@ -1909,16 +1980,20 @@ components:
                         What the field takes, so the viewer shows the keyboard
                         for it. multiline is a text area or an editable region.
                         frame is a frame from another site, whose fields can't
-                        be read: the focus is somewhere inside it. A kind the
-                        viewer doesn't know is text.
+                        be read: the focus is somewhere inside it, on a field or
+                        on anything else (a captcha), so a tap there is no
+                        reason to show the keyboard. A kind the viewer doesn't
+                        know is text.
         editable:
           type: array
           maxItems: 100
           description: >-
             Every text field a person can type into that is in view, at most
             100: input fields that take text, text areas and editable regions,
-            not those disabled or read-only, and every frame from another site,
-            which may hold one. Each box is the part in view.
+            not those disabled or read-only. Never a frame from another site,
+            whose fields can't be read and which may hold a captcha instead, so
+            a viewer shows the keyboard on a tap only where there is a field.
+            Each box is the part in view.
           items:
             $ref: "#/components/schemas/ScreenFieldBox"
     ScreenFieldsWanted:
@@ -2714,11 +2789,14 @@ components:
             - replaced
             - disconnected
             - shutting_down
+            - asleep
           description: >-
             replaced: a newer link from the same computer took over.
             disconnected: the computer was disconnected from OpenBot, so its
             credential no longer works. shutting_down: OpenBot is stopping;
-            dial again.
+            dial again. asleep: OpenBot put the machine it made for this
+            computer to sleep, and closes the link with code 4002; dial again.
+            A computer dials again on any other reason too.
     LinkSeat:
       type: object
       description: Who a request or a stream is for, the person and their Bot, so the computer can refuse any other.

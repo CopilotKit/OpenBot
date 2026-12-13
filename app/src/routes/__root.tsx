@@ -14,6 +14,7 @@ import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
 import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
+import { useSaveOnPhone } from "@/lib/save-on-phone";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
 import "@fontsource-variable/inter/wght.css";
@@ -132,6 +133,8 @@ function RootComponent() {
   useDesktopOpenRequests();
   // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
   useDesktopDownloads();
+  // On an iPhone or iPad, a Download goes to the share sheet, never over the app. See `lib/save-on-phone.ts`.
+  useSaveOnPhone();
   // And that a link it couldn't open didn't open. See `lib/desktop/link-not-opened.ts`.
   useDesktopLinkNotOpened();
   // The phone app's native shell is told where the page is. See `lib/native-shell/route-reports.ts`.
