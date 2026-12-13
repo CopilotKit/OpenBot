@@ -1282,14 +1282,17 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    * Code stays in the main conversation when latency matters. The server enforces the numbers; this
    * is what the Bot is told about them.
    */
-  test("subagents: few, short and once: at most six, never one per row, a short brief, the answer cut, large only with a reason", () => {
+  test("subagents: few, short and once: at most six, never one per row, a short brief, the final answer whole, large only with a reason", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("a task has at most six");
     expect(said).toContain("is never one subagent per item");
     expect(said).toContain("in one pass");
     expect(said).toContain("not a retelling of this conversation");
     expect(said).toContain("with the ids, links and quotes you need first");
-    expect(said).toContain("its answer is cut at its limit");
+    // Its final message comes back whole (candidate 5, PX-56): never "cut" (Claude Code's way).
+    expect(said).toContain("message comes back to you whole");
+    expect(said).not.toContain("is cut at");
+    expect(said).not.toContain("budget of steps");
     expect(said).toContain("say why in its large");
     // Nothing invites a whole long list out to subagents any more.
     expect(said).not.toContain("however long the list");

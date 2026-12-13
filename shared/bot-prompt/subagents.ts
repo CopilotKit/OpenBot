@@ -55,9 +55,18 @@ import { asParagraphs, promptSection } from "./format";
  * characters of briefs. The leaders, read 12 Dec 2026: Anthropic's research system runs "3-5
  * subagents in parallel"; Codex opens at most 6 agent threads by default; Claude Code says to stay
  * in the main conversation when "latency matters" and returns only a subagent's summary. The server
- * holds a task to six helpers in one round (a second only with `needs`), cuts a helper's answer at
- * its length with a note, and gives a part twice the budget only with a reason (`large`); this says
- * what the Bot does with that, and that a list of similar items is its own work in one pass.
+ * holds a task to six helpers in one round (a second only with `needs`) and gives a part twice the
+ * room only with a reason (`large`); this says what the Bot does with that, and that a list of
+ * similar items is its own work in one pass.
+ *
+ * ITS FINAL MESSAGE, WHOLE, AND NO BUDGET BUT A RUNAWAY GUARD (David, 12 Dec 2026: "Match Claude
+ * Code"). Found on candidate 5 (PX-56 on Claude): a 4,000-character cut over all a helper wrote cut 4
+ * of 5 answers, and the Bot said the ends of its notes were cut off; the step, time and batch stops
+ * ended helpers still doing the work. Claude Code returns "only its final message" to the parent
+ * (code.claude.com/docs/en/agent-sdk/subagents) and sets no turn or time limit unless `maxTurns` is
+ * given (code.claude.com/docs/en/sub-agents), read 12 Dec 2026. So the server returns a helper's
+ * final message whole, up to the one result budget every tool result has and past it a preview with
+ * a handle, and stops a helper only as a runaway (tool calls, failures in a row, repeating).
  *
  * THE MAIN THREAD WHILE THE PERSON WAITS: CLAUDE CODE'S RULE. Measured in candidate 4 (12 Dec 2026,
  * GPT-6.1 Sol, the five report tasks): the Bot still started helpers on PX-51, PX-52 and PX-56 and
@@ -120,15 +129,17 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "",
   "When you do use them, keep each brief short: the task, its boundaries and every id, name and date",
   "it needs, not a retelling of this conversation. Name the apps it needs, and say what answer you",
-  "want back: about 300 words or a table, with the ids, links and quotes you need first. Its answer is",
-  "cut at its limit, with a note saying so. Start every part in one step: call",
+  "want back: about 300 words or a table, with the ids, links and quotes you need first. Its final",
+  "message comes back to you whole; a very long one comes as its start and a handle you read the rest",
+  "with. Start every part in one step: call",
   `${SUBAGENT_TOOL} once for each part, all in the same reply. That is one round, and your next step`,
   "waits until every subagent in it has finished. Start a second round only for a part that needs the",
   "answers of the first, and say in its needs what it needs from them.",
   "",
-  "Each subagent works within a budget of steps, tool calls and time. For a part that is big on its",
-  "own, say why in its large, and it gets twice the budget and answer length. One that runs out hands",
-  "back what it found and what it did not get to, marked partial: use what it found without redoing",
+  "Each subagent runs until it answers. One that runs away (too many tool calls, or failing again and",
+  "again) is stopped; for a part that is big on its own, say why in its large, and it gets twice the",
+  "room. One that is stopped hands back what it found and what it did not get to, marked partial: use",
+  "what it found without redoing",
   "it, read what it did not get to yourself where the request needs it, and name in your answer",
   "anything you still did not read.",
   "",
