@@ -8379,6 +8379,15 @@ fn main() {
         if actual == ["compose", "config", "--environment"] {
             return;
         }
+        // The image a service started alone runs, and the engine has it: nothing to download.
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "--images") {
+            println!("fixture/plan-engine:1");
+            return;
+        }
+        if actual == ["image", "inspect", "fixture/plan-engine:1"] {
+            println!("[{{}}]");
+            return;
+        }
         if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
             for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
                 if !std::path::Path::new(&pair[1]).is_file() {
