@@ -2,6 +2,7 @@ import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { legs, readBudgets, watchedBudgets } from "./ci-budget";
+import { browserEngines, WEBKIT_SHARDS } from "./ci-changes";
 import { WATCHED } from "./ci-sweep";
 import { type Budgets, EXPRESSION, jobKey, wildcard } from "./ci-watch";
 
@@ -101,6 +102,16 @@ describe("a job's matrix legs", () => {
  * sweep failed main.
  */
 const MOST_LEGS: Record<string, () => number> = {
+  // The cross-browser list: every shard in each engine a labelled pull request runs.
+  "ci.yml/app-browser-webkit": () =>
+    browserEngines({
+      labels: ["webkit"],
+      headRef: "a-branch",
+      headRepository: "CopilotKit/OpenBot",
+      repository: "CopilotKit/OpenBot",
+      head: "c1",
+      base: "b1",
+    }).length * WEBKIT_SHARDS,
   // ci.yml's component list hands the matrix .github/published-images.json, whole.
   "ci.yml/component-dockerfiles": () =>
     (

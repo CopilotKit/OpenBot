@@ -1262,10 +1262,12 @@ function defined(
 /**
  * Whether a job's name, as written (`tests (shard ${{ matrix.shard }} of 3)`), can come out as this
  * budget's key (`tests (shard N of N)`, `component dockerfile (*)`): each expression any text, its
- * shard numbers as jobKey writes them.
+ * shard numbers as jobKey writes them. A key that is the name's own wildcard covers it too: a leg of a
+ * matrix known only once the run starts is held to that budget (`legWildcard`).
  */
 export function covers(template: string, key: string): boolean {
   if (key === "*") return true;
+  if (key.endsWith(" (*)") && legWildcard(template) === key) return true;
   const written = template
     .replace(/\$\{\{[\s\S]*?\}\}/g, "\u0000")
     .replace(/shard \S+? of [^\s)]+/g, "shard N of N");

@@ -84,6 +84,11 @@ request merges, by editing its description before the release is prepared.
   check run only the test files that import what you changed (or name it), when that is quicker
   than running them all; a change to installs, configuration, stylesheets or CI itself runs
   everything.
+- **Its real-browser tests run in Chromium.** WebKit runs them on every push to `main` and on a pull
+  request labelled `webkit`, `full-ci` or `release`; `webkit` runs the whole cross-browser list in
+  both engines even where the change reaches only a few of its files. Without a label, when the
+  cross-browser list runs, a short WebKit smoke runs beside it: the two tests that only WebKit has
+  failed on. A changed test that asks for WebKit still runs there, in `tests (changed files)`.
 - **It merges when its own run passes.** Once it is approved and CI's `verify` passes, a maintainer
   merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
   released, signed or published from a commit whose CI there is not green. You don't need to update

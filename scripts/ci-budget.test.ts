@@ -142,20 +142,20 @@ describe("what a push to a pull request costs, priced from its files", () => {
 
   test("a pull request that adds a browser engine to CI's matrix fails on its cost", () => {
     // This repository's own workflows, with a third engine in the browser shards: one more leg per
-    // shard (WEBKIT_SHARDS), each at the slowest job's 8 minutes since a Firefox leg has no budget of
+    // shard (WEBKIT_SHARDS), each at the 4 minutes of `app (*)` since a Firefox leg has no budget of
     // its own, past the runner-minute budget.
     const tree = mkdtempSync(join(tmpdir(), "ci-budget-leg-"));
     try {
       cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
       const ci = join(tree, "ci.yml");
       const text = readFileSync(ci, "utf8");
-      expect(text).toContain("engine: [Chromium, WebKit]");
+      // Its engines come from `changes`, at most the two its cap allows (scripts/ci-changes.ts,
+      // browserEngines); a third written into the matrix is a leg per shard more.
+      const engines = `engine: ${EXPRESSION} fromJSON(needs.changes.outputs.browser_engines) }}`;
+      expect(text).toContain(engines);
       writeFileSync(
         ci,
-        text.replace(
-          "engine: [Chromium, WebKit]",
-          "engine: [Chromium, WebKit, Firefox]",
-        ),
+        text.replace(engines, "engine: [Chromium, WebKit, Firefox]"),
       );
       const file = readBudgets(ROOT);
       const before = project(
@@ -163,7 +163,7 @@ describe("what a push to a pull request costs, priced from its files", () => {
       );
       const after = project(pullRequestJobs(tree, REPOSITORY, file));
       expect(after["runner minutes"].most).toBe(
-        before["runner minutes"].most + WEBKIT_SHARDS * 8,
+        before["runner minutes"].most + WEBKIT_SHARDS * 4,
       );
       expect(
         check(tree, REPOSITORY, file).filter((p) =>
@@ -533,5 +533,8 @@ describe("a budget changed with the job it holds", () => {
     expect(covers(shard, "tests (shard N of N)")).toBe(true);
     expect(covers(shard, "tests")).toBe(false);
     expect(covers(shard, "tests (changed files)")).toBe(false);
+    const leg = `app (real browser, ${EXPRESSION} matrix.engine }}) (shard ${EXPRESSION} matrix.shard }} of 8)`;
+    expect(covers(leg, "app (*)")).toBe(true);
+    expect(covers(leg, "tests (*)")).toBe(false);
   });
 });
