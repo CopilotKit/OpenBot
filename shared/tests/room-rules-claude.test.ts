@@ -30,6 +30,7 @@ describe("Claude Code's rule on every Claude route", () => {
     "claude-plan",
     "bedrock-claude",
     "compat-claude",
+    "openrouter-claude",
   ];
 
   test("the kind is general: a share of the window and another compaction read the same way", () => {

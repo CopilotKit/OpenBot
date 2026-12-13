@@ -26,6 +26,7 @@ from model_call_policy import (
     family_of,
     maker_of,
     marks_apply,
+    max_cacheable_tokens,
     min_cacheable_tokens,
     model_family,
     price_cliff,
@@ -118,6 +119,8 @@ def test_the_route_a_real_call_takes(case):
             min_cacheable_tokens(route, case.get("model"))
             == case["min_cacheable_tokens"]
         )
+    if "max_cacheable_tokens" in case:
+        assert max_cacheable_tokens(route, case.get("model")) == case["max_cacheable_tokens"]
     if "price_cliff_tokens" in case:
         cliff = price_cliff(route, case.get("model"))
         assert (
@@ -159,8 +162,40 @@ def test_a_step_with_tools_off_keeps_the_tool_list_on_every_route():
         "openai-compatible",
         "compat-claude",
         "compat-gemini",
+        "azure-openai",
+        "openrouter",
+        "openrouter-claude",
+        "openrouter-gemini",
+        "deepseek",
+        "groq",
     ):
         assert MODEL_CALL_ROUTES[route_id]["tools"]["off_step"] == "keep_and_refuse"
+
+
+def test_each_providers_own_row_by_its_own_published_rules():
+    """The same facts the TypeScript reader is held to (shared/tests/model-call-policy.test.ts)."""
+    for route_id in ("openrouter", "openrouter-claude", "openrouter-gemini"):
+        cache = MODEL_CALL_ROUTES[route_id]["cache"]
+        assert cache["session_body_field"] == "session_id", route_id
+        assert cache["session_headers"] == ["x-session-id"], route_id
+        assert cache["key_field"] == "prompt_cache_key", route_id
+    claude = MODEL_CALL_ROUTES["openrouter-claude"]["cache"]["marks"]
+    assert claude["places"] == ["tools", "system", "previous_step", "moving_end"]
+    assert {**claude, "automatic_top_level": False} == MODEL_CALL_ROUTES["compat-claude"]["cache"]["marks"]
+    assert MODEL_CALL_ROUTES["openrouter-gemini"]["cache"]["marks"]["places"] == ["moving_end"]
+    azure = MODEL_CALL_ROUTES["azure-openai"]["cache"]
+    assert azure["never_send"] == ["prompt_cache_options", "prompt_cache_breakpoint"]
+    assert azure["marks"] is None
+    for route_id in ("deepseek", "groq"):
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["key_field"] is None
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["session_headers"] == []
+    for route_id in ("xai-api", "deepseek", "groq", "openrouter"):
+        assert MODEL_CALL_ROUTES[route_id]["cache"]["min_cacheable_tokens"] == [
+            {"model": ".*", "tokens": None, "verified": False}
+        ]
+        assert min_cacheable_tokens(MODEL_CALL_ROUTES[route_id], "any") == 0
+    assert "tools" not in MODEL_CALL_ROUTES["bedrock-other"]["cache"]["marks"]["places"]
+    assert max_cacheable_tokens(MODEL_CALL_ROUTES["bedrock-other"], "amazon.nova-pro-v1:0") == 20000
 
 
 def test_claude_on_bedrock_is_the_anthropic_row_except_where_bedrock_differs():
@@ -275,6 +310,24 @@ def test_the_file_as_it_is_loads(tmp_path):
             ),
             "sampling.routes.chatgpt-pro names no route",
         ),
+        (
+            lambda p: p["routes"]["xai-api"]["cache"].update(
+                {"min_cacheable_tokens": [{"model": ".*", "tokens": None}]}
+            ),
+            "routes.xai-api.cache.min_cacheable_tokens[0].tokens is null, so it must say verified false",
+        ),
+        (
+            lambda p: p["routes"]["deepseek"]["cache"].update({"session_body_field": "session_id"}),
+            "routes.deepseek.cache.session_body_field carries the key's value",
+        ),
+        (
+            lambda p: p["routes"]["openrouter"].update({"shared_address": "yes"}),
+            "routes.openrouter.shared_address must be true or false",
+        ),
+        (
+            lambda p: p["routes"]["gemini-api"]["cache_charges"][0].update({"from": "January"}),
+            "routes.gemini-api.cache_charges[0].from must be a date",
+        ),
     ],
     ids=[
         "unknown route",
@@ -288,6 +341,10 @@ def test_the_file_as_it_is_loads(tmp_path):
         "sampling for no family",
         "api version not a date",
         "sampling route unknown",
+        "a minimum left unknown without saying so",
+        "a body session field with no key",
+        "a shared address that is no boolean",
+        "a cache charge with no date",
     ],
 )
 def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(

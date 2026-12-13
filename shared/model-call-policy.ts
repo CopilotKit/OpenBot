@@ -90,6 +90,16 @@ export type CachePolicy = {
   readonly key_refusable: boolean;
   /** Headers that carry the same per-thread value for routing to the machine that holds the cache. */
   readonly session_headers: readonly string[];
+  /**
+   * A body field that carries the same per-thread value as the key, where the provider routes by one
+   * of its own ahead of the key (OpenRouter's `session_id`, read before `x-session-id` and the key).
+   */
+  readonly session_body_field?: string | null;
+  /**
+   * Request fields never sent on this route, whoever would add them: Azure's models before GPT-5.6
+   * answer 400 to `prompt_cache_options` and `prompt_cache_breakpoint`.
+   */
+  readonly never_send?: readonly string[];
   readonly marks: CacheMarks | null;
   readonly instructions_placement: string;
   /** How long an entry lives unread, in seconds; null where the provider names no number. */
@@ -109,7 +119,36 @@ export type CachePolicy = {
   } | null;
   /** Tokens at the end of each request a provider leaves uncached even on a hit, per model. */
   readonly uncached_tail_tokens?: PerModel<{ readonly tokens: number }>;
-  readonly min_cacheable_tokens: PerModel<{ readonly tokens: number }>;
+  /**
+   * What must stay the same from call to call of one conversation, or the provider's cache starts
+   * over (Gemini's thinking level, tools, system instruction, generation config and response format;
+   * Groq's tools, tool choice and images). Facts for every caller to keep; the gateway pins only what
+   * it can pin without changing what a call asks for (`reasoning.pin_per_conversation`).
+   */
+  readonly fixed_per_conversation?: readonly string[];
+  /**
+   * The fewest tokens a prefix must hold before this route caches it, per model. `tokens: null` with
+   * `verified: false` where the provider publishes none: read as unknown ({@link minCacheableTokens}).
+   */
+  readonly min_cacheable_tokens: PerModel<{
+    readonly tokens: number | null;
+    readonly verified?: boolean;
+  }>;
+  /** The most tokens of prefix a mark can cache, per model (Nova: 20,000); none past it is placed. */
+  readonly max_cacheable_tokens?: PerModel<{ readonly tokens: number }>;
+};
+
+/**
+ * A dated change to what a route's cache costs, for the cost side as `price_cliffs` is: from `from`
+ * (YYYY-MM-DD), writes for the matching models cost `write_multiplier` times base input, and an
+ * entry is kept at least `min_lifetime_seconds` (Gemini 4 from 2027-01-12). Nothing about how a
+ * call is sent changes with it.
+ */
+export type CacheCharge = {
+  readonly model: string;
+  readonly from: string;
+  readonly write_multiplier: number;
+  readonly min_lifetime_seconds?: number;
 };
 
 export type ReasoningPolicy = {
@@ -190,6 +229,12 @@ export type RoutePolicy = {
   readonly hosts: readonly string[];
   /** The model family a route at a shared address is for. */
   readonly family?: string;
+  /**
+   * Whether this address also serves other makers' models (Microsoft Foundry, a router): a model whose
+   * family has its own row behind an OpenAI-compatible address, and none at this address, takes that
+   * family row here too ({@link routeFor}), so Claude on Foundry keeps Claude's marks.
+   */
+  readonly shared_address?: boolean;
   /** The sign-in this route serves. */
   readonly sign_in?: string;
   readonly wire: Wire;
@@ -209,6 +254,8 @@ export type RoutePolicy = {
     readonly default_on: boolean;
   } | null;
   readonly price_cliffs: readonly PriceCliff[];
+  /** Dated changes to what the route's cache costs ({@link CacheCharge}). */
+  readonly cache_charges?: readonly CacheCharge[];
   readonly step_budget: { readonly default_max_output_tokens: number | null };
   /** Where a beta flag goes, where it is not the `anthropic-beta` header. */
   readonly betas_in?: string;
@@ -275,6 +322,8 @@ export type ModelFamily = {
   readonly family: string;
   /** A cache point it takes, caching it does by itself, or none (a mark is refused). */
   readonly cache: "cachePoint" | "automatic" | "none";
+  /** What its card says beside that, where it matters (explicit caching only off Converse). */
+  readonly note?: string;
   readonly reasoning: "signed" | "unsigned" | "none";
   /** Whether its reasoning must be sent back for the next step to work. */
   readonly reasoning_needed_back: boolean;
@@ -295,6 +344,12 @@ export const ROUTE_IDS = [
   "openai-compatible",
   "compat-claude",
   "compat-gemini",
+  "azure-openai",
+  "openrouter",
+  "openrouter-claude",
+  "openrouter-gemini",
+  "deepseek",
+  "groq",
 ] as const;
 export type RouteId = (typeof ROUTE_IDS)[number];
 
@@ -484,6 +539,88 @@ function requirePerModel(row: JsonObject, path: string, where: string): void {
   });
 }
 
+function isNames(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((one) => typeof one === "string" && one.trim() !== "")
+  );
+}
+
+/**
+ * A route's cache facts beyond the ones every row names: each minimum a number of tokens, or null
+ * where it says it isn't verified; the most a mark can cache; the body field and the fields never
+ * sent; what must stay fixed per conversation.
+ */
+function requireCacheFacts(row: JsonObject, where: string): void {
+  const cache = row.cache;
+  if (!isObject(cache)) fail(`${where}.cache must be an object.`);
+  for (const [index, rule] of (
+    cache.min_cacheable_tokens as JsonObject[]
+  ).entries()) {
+    const at = `${where}.cache.min_cacheable_tokens[${index}]`;
+    const tokens = rule.tokens;
+    if (tokens === null) {
+      if (rule.verified !== false)
+        fail(
+          `${at}.tokens is null, so it must say verified false: the provider publishes none.`,
+        );
+    } else if (
+      typeof tokens !== "number" ||
+      !Number.isInteger(tokens) ||
+      tokens < 0
+    )
+      fail(`${at}.tokens must be a whole number of tokens, or null.`);
+  }
+  if (cache.max_cacheable_tokens !== undefined) {
+    requirePerModel(row, "cache.max_cacheable_tokens", where);
+    for (const [index, rule] of (
+      cache.max_cacheable_tokens as JsonObject[]
+    ).entries())
+      requirePositive(
+        rule.tokens,
+        `${where}.cache.max_cacheable_tokens[${index}].tokens`,
+      );
+  }
+  const body = cache.session_body_field;
+  if (body !== undefined && body !== null) {
+    if (typeof body !== "string" || !body.trim())
+      fail(`${where}.cache.session_body_field must name a field, or be null.`);
+    if (!cache.key_field)
+      fail(
+        `${where}.cache.session_body_field carries the key's value: the row must name a key_field.`,
+      );
+    if (body === cache.key_field)
+      fail(`${where}.cache.session_body_field must not be the key_field.`);
+  }
+  for (const list of ["never_send", "fixed_per_conversation"] as const)
+    if (cache[list] !== undefined && !isNames(cache[list]))
+      fail(`${where}.cache.${list} must list names.`);
+  if (
+    isNames(cache.never_send) &&
+    typeof cache.key_field === "string" &&
+    (cache.never_send as string[]).includes(cache.key_field)
+  )
+    fail(`${where}.cache.never_send must not name the key_field it sends.`);
+}
+
+const CHARGE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A route's dated cache charges: per model, from a date, a write multiplier above zero. */
+function requireCacheCharges(row: JsonObject, where: string): void {
+  requirePerModel(row, "cache_charges", where);
+  for (const [index, charge] of (row.cache_charges as JsonObject[]).entries()) {
+    const at = `${where}.cache_charges[${index}]`;
+    if (typeof charge.from !== "string" || !CHARGE_DATE.test(charge.from))
+      fail(`${at}.from must be a date, YYYY-MM-DD.`);
+    requirePositive(charge.write_multiplier, `${at}.write_multiplier`);
+    if (charge.min_lifetime_seconds !== undefined)
+      requirePositive(
+        charge.min_lifetime_seconds,
+        `${at}.min_lifetime_seconds`,
+      );
+  }
+}
+
 /** A route's refusal shapes, each one a shape `refusalIn` can read. */
 function requireRefusals(value: Json, where: string): void {
   if (!isObject(value)) fail(`${where}.refusals must be an object.`);
@@ -608,7 +745,14 @@ function readPolicy(): {
         `${where}.betas_accepted must map each beta to the beta the route takes.`,
       );
     requirePerModel(row, "cache.min_cacheable_tokens", where);
+    requireCacheFacts(row, where);
     requirePerModel(row, "price_cliffs", where);
+    if (row.cache_charges !== undefined) requireCacheCharges(row, where);
+    if (
+      row.shared_address !== undefined &&
+      typeof row.shared_address !== "boolean"
+    )
+      fail(`${where}.shared_address must be true or false.`);
     if (row.model_families !== undefined)
       requirePerModel(row, "model_families", where);
     const hosts = row.hosts;
@@ -945,6 +1089,9 @@ export type RouteQuestion = {
  * 3. No address: the provider's own row (OpenAI's API for `openai`, and so on).
  * 4. Any other address: the row for the model's family behind it (Claude or Gemini behind a router
  *    gets the marks its family needs), else the OpenAI way.
+ * An address a row names that serves other makers' models too (`shared_address`: Microsoft Foundry,
+ * OpenRouter), with no row at that address for the model's family, is read as step 4 for a family
+ * that has a row of its own there: Claude on Foundry keeps Claude's marks.
  */
 export function routeFor(question: RouteQuestion): RoutePolicy {
   const signIn = question.signIn?.trim().toLowerCase();
@@ -953,6 +1100,13 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     if (bySignIn) return ROUTES[bySignIn];
   }
   const family = familyOf(question.model);
+  const compat = ROUTE_IDS.find(
+    (id) =>
+      family !== undefined &&
+      ROUTES[id].family === family &&
+      ROUTES[id].hosts.length === 0 &&
+      ROUTES[id].sign_in === undefined,
+  );
   const host = hostOf(question.baseUrl);
   if (host) {
     const atHost = ROUTE_IDS.filter((id) =>
@@ -960,6 +1114,16 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     );
     const forFamily = atHost.find((id) => ROUTES[id].family === family);
     const forAny = atHost.find((id) => ROUTES[id].family === undefined);
+    // An address that serves every maker's models (Foundry, a router), with no row of its own for
+    // this family: the family's own row behind an OpenAI-compatible address.
+    if (
+      family &&
+      !forFamily &&
+      compat &&
+      forAny &&
+      ROUTES[forAny].shared_address
+    )
+      return ROUTES[compat];
     const chosen = (family && forFamily) || forAny || atHost[0];
     if (chosen) return ROUTES[chosen];
   } else if (!question.baseUrl?.trim()) {
@@ -969,12 +1133,6 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     );
     if (own) return ROUTES[own];
   }
-  const compat = ROUTE_IDS.find(
-    (id) =>
-      family !== undefined &&
-      ROUTES[id].family === family &&
-      ROUTES[id].hosts.length === 0,
-  );
   return ROUTES[compat ?? DEFAULT_ROUTE];
 }
 
@@ -1024,12 +1182,27 @@ function firstFor<T extends { readonly model: string }>(
   return rules.find((rule) => new RegExp(rule.model).test(id));
 }
 
-/** The fewest tokens a prefix must hold before this route caches it, for this model. */
+/**
+ * The fewest tokens a prefix must hold before this route caches it, for this model: 0 where the
+ * provider publishes none (`tokens: null`, `verified: false`), so nothing is held back on a guess.
+ */
 export function minCacheableTokens(
   route: RoutePolicy,
   model: string | undefined,
 ): number {
   return firstFor(route.cache.min_cacheable_tokens, model)?.tokens ?? 0;
+}
+
+/**
+ * The most tokens of prefix a mark can cache on this route, for this model (Nova: 20,000), or
+ * undefined where the provider names no ceiling. A mark past it caches nothing and is not placed.
+ */
+export function maxCacheableTokens(
+  route: RoutePolicy,
+  model: string | undefined,
+): number | undefined {
+  const rules = route.cache.max_cacheable_tokens;
+  return rules ? firstFor(rules, model)?.tokens : undefined;
 }
 
 /**

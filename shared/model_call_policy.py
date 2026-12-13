@@ -60,6 +60,12 @@ ROUTE_IDS: tuple[str, ...] = (
     "openai-compatible",
     "compat-claude",
     "compat-gemini",
+    "azure-openai",
+    "openrouter",
+    "openrouter-claude",
+    "openrouter-gemini",
+    "deepseek",
+    "groq",
 )
 # Where anything no row names goes: the OpenAI way.
 DEFAULT_ROUTE = "openai-compatible"
@@ -141,6 +147,80 @@ def _require_per_model(row: dict[str, Any], path: str, where: str) -> None:
         _require_pattern(rule.get("model"), f"{where}.{path}[{index}].model")
 
 
+def _is_names(value: Any) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(one, str) and one.strip() for one in value
+    )
+
+
+def _is_whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _above_zero(value: Any, where: str) -> None:
+    # Defined here, not as `_require_positive` below: `_load()` runs at import, above that one.
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not value > 0
+    ):
+        raise _fail(f"{where} must be a number above zero.")
+
+
+def _require_cache_facts(row: dict[str, Any], where: str) -> None:
+    """A route's cache facts beyond the ones every row names (`requireCacheFacts`)."""
+    cache = row.get("cache")
+    if not isinstance(cache, dict):
+        raise _fail(f"{where}.cache must be an object.")
+    for index, rule in enumerate(cache["min_cacheable_tokens"]):
+        at = f"{where}.cache.min_cacheable_tokens[{index}]"
+        tokens = rule.get("tokens", _MISSING)
+        if tokens is None:
+            if rule.get("verified") is not False:
+                raise _fail(
+                    f"{at}.tokens is null, so it must say verified false: the provider publishes none."
+                )
+        elif not _is_whole(tokens) or tokens < 0:
+            raise _fail(f"{at}.tokens must be a whole number of tokens, or null.")
+    if "max_cacheable_tokens" in cache:
+        _require_per_model(row, "cache.max_cacheable_tokens", where)
+        for index, rule in enumerate(cache["max_cacheable_tokens"]):
+            _above_zero(
+                rule.get("tokens"), f"{where}.cache.max_cacheable_tokens[{index}].tokens"
+            )
+    body = cache.get("session_body_field")
+    if body is not None:
+        if not isinstance(body, str) or not body.strip():
+            raise _fail(f"{where}.cache.session_body_field must name a field, or be null.")
+        if not cache.get("key_field"):
+            raise _fail(
+                f"{where}.cache.session_body_field carries the key's value: the row must name a key_field."
+            )
+        if body == cache.get("key_field"):
+            raise _fail(f"{where}.cache.session_body_field must not be the key_field.")
+    for name in ("never_send", "fixed_per_conversation"):
+        if name in cache and not _is_names(cache[name]):
+            raise _fail(f"{where}.cache.{name} must list names.")
+    if _is_names(cache.get("never_send")) and cache.get("key_field") in cache["never_send"]:
+        raise _fail(f"{where}.cache.never_send must not name the key_field it sends.")
+
+
+_CHARGE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _require_cache_charges(row: dict[str, Any], where: str) -> None:
+    """A route's dated cache charges (`requireCacheCharges`)."""
+    _require_per_model(row, "cache_charges", where)
+    for index, charge in enumerate(row["cache_charges"]):
+        at = f"{where}.cache_charges[{index}]"
+        if not isinstance(charge.get("from"), str) or not _CHARGE_DATE.match(charge["from"]):
+            raise _fail(f"{at}.from must be a date, YYYY-MM-DD.")
+        _above_zero(charge.get("write_multiplier"), f"{at}.write_multiplier")
+        if "min_lifetime_seconds" in charge:
+            _above_zero(charge["min_lifetime_seconds"], f"{at}.min_lifetime_seconds")
+
+
 def _load() -> tuple[
     dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]
 ]:
@@ -212,7 +292,12 @@ def _load() -> tuple[
                 f"{where}.betas_accepted must map each beta to the beta the route takes."
             )
         _require_per_model(row, "cache.min_cacheable_tokens", where)
+        _require_cache_facts(row, where)
         _require_per_model(row, "price_cliffs", where)
+        if "cache_charges" in row:
+            _require_cache_charges(row, where)
+        if "shared_address" in row and not isinstance(row["shared_address"], bool):
+            raise _fail(f"{where}.shared_address must be true or false.")
         if "model_families" in row:
             _require_per_model(row, "model_families", where)
         hosts = row.get("hosts")
@@ -472,15 +557,30 @@ def route_for(
     model: str | None = None,
 ) -> dict[str, Any]:
     """The route a call takes, in the order `routeFor` in model-call-policy.ts picks it: a sign-in,
-    then an address a row names (the row for the model's family where rows share it), then the
-    provider's own row when no address is set, then the row for the family behind any other
-    address, else the OpenAI way."""
+    then an address a row names (the row for the model's family where rows share it; at an address
+    that serves every maker's models, `shared_address`, the family's own row where that address has
+    none for it), then the provider's own row when no address is set, then the row for the family
+    behind any other address, else the OpenAI way."""
     wanted = (sign_in or "").strip().lower()
     if wanted:
         for route_id in ROUTE_IDS:
             if MODEL_CALL_ROUTES[route_id].get("sign_in") == wanted:
                 return MODEL_CALL_ROUTES[route_id]
     family = family_of(model)
+    compat = (
+        next(
+            (
+                route_id
+                for route_id in ROUTE_IDS
+                if MODEL_CALL_ROUTES[route_id].get("family") == family
+                and not MODEL_CALL_ROUTES[route_id]["hosts"]
+                and MODEL_CALL_ROUTES[route_id].get("sign_in") is None
+            ),
+            None,
+        )
+        if family is not None
+        else None
+    )
     host = _host_of(base_url)
     if host:
         at_host = [
@@ -497,6 +597,16 @@ def route_for(
         for_any = next(
             (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") is None), None
         )
+        # An address that serves every maker's models (Foundry, a router), with no row of its own
+        # for this family: the family's own row behind an OpenAI-compatible address.
+        if (
+            family
+            and not for_family
+            and compat
+            and for_any
+            and MODEL_CALL_ROUTES[for_any].get("shared_address") is True
+        ):
+            return MODEL_CALL_ROUTES[compat]
         chosen = (
             (for_family if family else None)
             or for_any
@@ -510,12 +620,7 @@ def route_for(
             row = MODEL_CALL_ROUTES[route_id]
             if row["provider"] == named and row["hosts"]:
                 return row
-    if family is not None:
-        for route_id in ROUTE_IDS:
-            row = MODEL_CALL_ROUTES[route_id]
-            if row.get("family") == family and not row["hosts"]:
-                return row
-    return MODEL_CALL_ROUTES[DEFAULT_ROUTE]
+    return MODEL_CALL_ROUTES[compat or DEFAULT_ROUTE]
 
 
 # OpenBot's own model gateway (`<server>/api/model-provider`): its address names no provider.
@@ -564,9 +669,20 @@ def _first_for(rules: list[dict[str, Any]], model: str | None) -> dict[str, Any]
 
 
 def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
-    """The fewest tokens a prefix must hold before this route caches it, for this model."""
+    """The fewest tokens a prefix must hold before this route caches it, for this model: 0 where
+    the provider publishes none (`tokens` null, `verified` false), so nothing is held back on a
+    guess (`minCacheableTokens`)."""
     rule = _first_for(route["cache"]["min_cacheable_tokens"], model)
-    return rule["tokens"] if rule else 0
+    tokens = rule.get("tokens") if rule else None
+    return tokens if tokens is not None else 0
+
+
+def max_cacheable_tokens(route: dict[str, Any], model: str | None) -> int | None:
+    """The most tokens of prefix a mark can cache on this route, for this model (Nova: 20,000), or
+    None where the provider names no ceiling (`maxCacheableTokens`)."""
+    rules = route["cache"].get("max_cacheable_tokens")
+    rule = _first_for(rules, model) if rules else None
+    return rule["tokens"] if rule else None
 
 
 def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
