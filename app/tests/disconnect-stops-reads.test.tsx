@@ -121,6 +121,12 @@ function install() {
         return connectionPage(state.connected ? [row] : []);
       }
       if (call.operation === "disconnect") {
+        /*
+         * A real server takes a moment to answer. Answered in the millisecond it was sent, the list
+         * the disconnect rewrites looked no newer than the disconnect, and that hid a page that read
+         * the ended connection again whenever the answer took longer.
+         */
+        await new Promise((resolve) => setTimeout(resolve, 5));
         state.connected = false;
         state.disconnected = true;
         return disconnectionResponse();
