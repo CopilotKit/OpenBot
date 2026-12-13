@@ -564,6 +564,45 @@ export function releaseShaped(pr: PullRequest): boolean {
   );
 }
 
+/**
+ * The labels that run the cross-browser list in WebKit on a pull request too. Without one, a pull
+ * request runs it in Chromium only, with the WebKit smoke (ci.yml), and each changed test that asks
+ * for WebKit in WebKit as well (`tests (changed files)`); main, the release's checks and a run by
+ * hand run both engines. Of 140 sampled runs, 10 went red in WebKit alone, and none of those was a
+ * bug Chromium could not have shown: a test left behind by its change, a clock-dependent layout
+ * that failed in Chromium too on main, a timing bound, and WebKit's renderer memory over a long
+ * turn (#3756, which also added a Chromium check for the same cause). That last is what the smoke
+ * keeps on every pull request.
+ */
+export const WEBKIT_LABELS = ["webkit", "full-ci", "release"];
+
+/** The engines the cross-browser list runs in for this push: `pr` undefined is any other event. */
+export function browserEngines(pr: PullRequest | undefined): string[] {
+  return !pr || pr.labels.some((label) => WEBKIT_LABELS.includes(label))
+    ? ["Chromium", "WebKit"]
+    : ["Chromium"];
+}
+
+/**
+ * The rules, with the cross-browser list's checks narrowed to the engines this push runs: a pull
+ * request's Chromium-only pass counts for its next push, and main's pass of both engines still
+ * counts for any pull request.
+ */
+function withEngines(rules: Rule[], engines: string[]): Rule[] {
+  return rules.map((rule) =>
+    rule.output === "app_browser_webkit"
+      ? {
+          ...rule,
+          checks: rule.checks.filter((check) =>
+            engines.some((engine) =>
+              check.startsWith(`app (real browser, ${engine}) `),
+            ),
+          ),
+        }
+      : rule,
+  );
+}
+
 /** A path this will not reason about: anything a shell, a glob or an output line could misread. */
 export const unusualPath = (path: string) =>
   [...path].some((character) => {
@@ -589,16 +628,28 @@ export function rulesOf(workflow: Workflow): Rule[] {
   return workflow === "ci" ? [...CI_RULES, SUITE_RULE] : DESKTOP_RULES;
 }
 
-/** Full fixed-list jobs still need the browser files changed outside those lists. No history read. */
+/**
+ * Full fixed-list jobs still need the browser files changed outside those lists. No history read.
+ * `engines` are the cross-browser list's (browserEngines): without WebKit, a changed test that asks
+ * for it still runs there, in `tests (changed files)`.
+ */
 function fullDecision(
   workflow: Workflow,
   why: string,
   deps: Pick<Deps, "read" | "mentions">,
   currentChanges: () => Change[],
+  engines: string[] = ["Chromium", "WebKit"],
 ): Decision {
   const decision = everything(rulesOf(workflow), why);
   if (workflow === "ci") {
-    decideSuite(decision, undefined, () => undefined, deps, currentChanges);
+    decideSuite(
+      decision,
+      undefined,
+      () => undefined,
+      deps,
+      currentChanges,
+      engines.includes("WebKit"),
+    );
   }
   return decision;
 }
@@ -679,6 +730,7 @@ export function decide(
         `${shared.path} is ${harness.has(shared.path) ? "part of the test harness (a preload, or what runs the tests, or a module one imports)" : "on .github/ci-run-everything.json"}: everything runs.`,
         deps,
         () => deps.diff(pr.base, checkout),
+        browserEngines(pr),
       );
     }
   }
@@ -699,8 +751,13 @@ export function decide(
   const histories = [deps.ancestors(checkout)];
   if (workflow === "ci" && checkout !== pr.head)
     histories.push(deps.ancestors(pr.head));
-  const decision = decideFrom(workflow, checkout, histories, deps, () =>
-    deps.diff(pr.base, checkout),
+  const decision = decideFrom(
+    workflow,
+    checkout,
+    histories,
+    deps,
+    () => deps.diff(pr.base, checkout),
+    workflow === "ci" ? browserEngines(pr) : undefined,
   );
   // Each job that failed on main runs, and runs whole: the fast path never narrows an unproven job.
   for (const output of red) {
@@ -716,6 +773,7 @@ export function decide(
       pr.base,
       () => deps.diff(pr.base, checkout),
       deps,
+      pr.labels.includes("webkit"),
     );
   }
   return decision;
@@ -780,6 +838,7 @@ export function narrowPullRequest(
   base: string,
   changes: () => Change[],
   deps: Pick<Deps, "graph" | "mentions" | "read" | "harness">,
+  wholeCrossBrowser = false,
 ) {
   const { run, reasons } = decision;
   // Only a job that runs because something it reads changed: one with no passing commit to compare
@@ -943,6 +1002,15 @@ export function narrowPullRequest(
       reasons.push(
         `Fast path: the real-browser jobs run whole, their ${picked.length} reached files take ${Math.round(ms / 1000)} s.`,
       );
+    } else if (wholeCrossBrowser && run.app_browser_webkit === true) {
+      // Labelled webkit: the cross-browser list runs whole, in both engines, and covers its own
+      // files; only the Chromium list narrows.
+      run.app_browser = false;
+      const rest = picked.filter((file) => !webkitList.has(file));
+      lists.browser.push(...rest);
+      reasons.push(
+        `Fast path: the cross-browser list runs whole (labelled webkit); the Chromium list runs only the ${rest.length} files the changes reach, in tests (changed files).`,
+      );
     } else {
       run.app_browser = false;
       run.app_browser_webkit = false;
@@ -993,8 +1061,10 @@ function decideFrom(
   histories: string[][],
   deps: Deps,
   currentChanges?: () => Change[],
+  engines: string[] = ["Chromium", "WebKit"],
 ): Decision {
-  const rules = rulesOf(workflow);
+  const webkit = engines.includes("WebKit");
+  const rules = withEngines(rulesOf(workflow), engines);
   const passedAt = new Map<string, Set<string>>();
   const passed = (sha: string) => {
     let names = passedAt.get(sha);
@@ -1111,8 +1181,9 @@ function decideFrom(
   if (workflow === "ci") {
     // A changed WebKit test runs on its own (`tests (changed files)`) only when the browser jobs do
     // not run. When they run for a change to code the WebKit list does not read, the WebKit list
-    // runs too, so the changed test still runs in WebKit.
-    if (run.app_browser && run.app_browser_webkit === false) {
+    // runs too, so the changed test still runs in WebKit. On a pull request whose list runs in
+    // Chromium only, the changed test runs in `tests (changed files)`, in WebKit as well.
+    if (webkit && run.app_browser && run.app_browser_webkit === false) {
       const webkitRule = rules.find(
         (rule) => rule.output === "app_browser_webkit",
       );
@@ -1134,9 +1205,12 @@ function decideFrom(
     decideSuite(
       decision,
       changesFor(SUITE_RULE),
-      changesFor,
+      // Each rule as this push decides it: the cross-browser list's checks in its engines.
+      (rule) =>
+        changesFor(rules.find((own) => own.output === rule.output) ?? rule),
       deps,
       currentChanges,
+      webkit,
     );
   }
   return decision;
@@ -1174,6 +1248,7 @@ function decideSuite(
   changesFor: (rule: Rule) => Change[] | undefined,
   deps: Pick<Deps, "read" | "mentions">,
   currentChanges?: () => Change[],
+  webkitRuns = true,
 ) {
   const { run, reasons } = decision;
   const code = suiteChanges?.filter((change) => isCode(change.path));
@@ -1220,10 +1295,19 @@ function decideSuite(
   const runningJobs = Object.entries(BROWSER_JOBS)
     .filter(([output]) => run[output])
     .flatMap(([, jobs]) => jobs);
-  const coveredByRunning =
+  // A file that asks for WebKit is covered only where its list runs in WebKit too: not on a pull
+  // request without a WebKit label (browserEngines), where it runs in `tests (changed files)`.
+  const asksForWebKit = (file: string) =>
+    deps.read(file)?.includes("OPENBOT_APP_ENGINES") ?? false;
+  const inEveryEngine = (covered: { has: (file: string) => boolean }) => ({
+    has: (file: string) =>
+      covered.has(file) && (webkitRuns || !asksForWebKit(file)),
+  });
+  const coveredByRunning = inEveryEngine(
     runningJobs.length > 0
       ? fullBrowserFiles(deps, runningJobs)
-      : new Set<string>();
+      : new Set<string>(),
+  );
   for (const output of ["app_browser", "app_browser_webkit"]) {
     // Without a historical pass, full jobs still cannot cover edited files outside their lists.
     // Only then fall back to this PR's diff; an old PR edit may already have passed later.
@@ -1247,10 +1331,12 @@ function decideSuite(
   // Passing fixed lists prove nothing about files outside them, even when an older passing tree
   // is restored exactly. Keep those files owed by this PR's own diff until they join a list.
   current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
-  add(current, true, true, true, fullBrowserFiles(deps));
+  add(current, true, true, true, inEveryEngine(fullBrowserFiles(deps)));
 
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
-  // runs; running it again in `tests (changed files)` repeats work.
+  // runs; running it again in `tests (changed files)` repeats work. When the list runs in Chromium
+  // only (a pull request without a WebKit label), a changed file that asks for WebKit still runs
+  // here, in WebKit too.
   const coveredByCrossBrowser = run.app_browser_webkit
     ? fullBrowserFiles(deps, ["app-browser-webkit", "app-browser-soak"])
     : new Set<string>();
@@ -1261,7 +1347,8 @@ function decideSuite(
         (file) =>
           file.startsWith("desktop/") ||
           !coveredByCrossBrowser.has(file) ||
-          !isBrowserTest(file, deps),
+          !isBrowserTest(file, deps) ||
+          (!webkitRuns && asksForWebKit(file)),
       ),
       deps.read,
       webkit,
@@ -1345,7 +1432,12 @@ function fullBrowserFiles(
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
-        JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
+        // Both engines, or the engines `changes` gives this push (browserEngines): Chromium always.
+        (JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' ||
+          matrix?.engine ===
+            ["$", "{{ fromJSON(needs.changes.outputs.browser_engines) }}"].join(
+              "",
+            )) &&
         JSON.stringify(matrix?.shard) ===
           JSON.stringify(
             Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
@@ -2034,6 +2126,8 @@ if (import.meta.main) {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   let decision: Decision;
   let fallbackChanges: { base: string; head: string } | undefined;
+  // The cross-browser list's engines (browserEngines): both, unless this push's decision says less.
+  let engines = ["Chromium", "WebKit"];
   const event = (
     process.env.GITHUB_EVENT_PATH
       ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
@@ -2086,6 +2180,7 @@ if (import.meta.main) {
           pr?.checkout && pr.checkout !== pr.head ? pr.checkout : undefined,
         ),
       );
+      if (workflow === "ci") engines = browserEngines(pr);
     }
   } catch (error) {
     const why = `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`;
@@ -2115,6 +2210,8 @@ if (import.meta.main) {
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));
+  // The cross-browser list's engines. A decision that failed runs both.
+  writeOutput("browser_engines", JSON.stringify(engines));
   writeOutput(
     "desktop_browser_tests",
     JSON.stringify(decision.desktopBrowserTests),

@@ -115,6 +115,9 @@ jobs:
       tests: ${{ steps.decide.outputs.tests }}
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
+      # The cross-browser list's engines, as JSON (scripts/ci-changes.ts, browserEngines): Chromium
+      # alone on a pull request without a `webkit`, `full-ci` or `release` label, both otherwise.
+      browser_engines: ${{ steps.decide.outputs.browser_engines }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
@@ -812,8 +815,15 @@ jobs:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
       fail-fast: false
+      # Every leg at once: 16 with both engines, the most a pull request may hold (its engines are
+      # known only once the run starts: scripts/runner-class.test.ts).
+      max-parallel: 16
       matrix:
-        engine: [Chromium, WebKit]
+        # Both engines on main, in the release's checks and by hand. A pull request runs Chromium
+        # alone, with the WebKit smoke below, unless it is labelled `webkit`, `full-ci` or `release`
+        # (scripts/ci-changes.ts, browserEngines). Its changed tests that ask for WebKit still run
+        # in WebKit, in `tests (changed files)`.
+        engine: ${{ fromJSON(needs.changes.outputs.browser_engines) }}
         # WEBKIT_SHARDS (scripts/ci-changes.ts). Eight: with six, a shard's files took 2 to 3
         # minutes, and up to 4 on a busy day, past the 3 a pull request's browser job is held to;
         # eight bring each shard down to about its longest file. A shard's own setup is under a
@@ -822,7 +832,8 @@ jobs:
         # run past its budget.
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
-    # app_browser_webkit). A merge group and main run it every time.
+    # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
+    # engines every time.
     if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
@@ -888,6 +899,29 @@ jobs:
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
         run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun scripts/flaky-tests.ts run -- \
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
+      # The WebKit smoke, on a pull request whose list runs in Chromium alone: what only WebKit shows.
+      # Its renderer's memory opening a very long turn (long-turn-reopen; #3756 found it over 2 GiB
+      # in WebKit alone), and the sign-in code's copy read back from WebKit's clipboard, as above.
+      # Once, on the first Chromium shard, which ends well before the memory soak, the run's
+      # longest job, so the run takes no longer.
+      - if: matrix.engine == 'Chromium' && matrix.shard == 1 && !contains(needs.changes.outputs.browser_engines, 'WebKit')
+        name: WebKit smoke
+        run: |
+          bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
+          bun scripts/flaky-tests.ts run -- \
+          docker run --rm --pull=never --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+            --volume "$(command -v bun):/usr/local/bin/bun:ro" \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
+            "$PLAYWRIGHT_IMAGE" \
+            bun test --timeout="$TEST_TIMEOUT_MS" --retry=1 app/tests/long-turn-reopen.test.tsx
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --pull=never --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \

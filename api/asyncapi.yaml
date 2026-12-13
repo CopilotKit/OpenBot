@@ -2789,11 +2789,14 @@ components:
             - replaced
             - disconnected
             - shutting_down
+            - asleep
           description: >-
             replaced: a newer link from the same computer took over.
             disconnected: the computer was disconnected from OpenBot, so its
             credential no longer works. shutting_down: OpenBot is stopping;
-            dial again.
+            dial again. asleep: OpenBot put the machine it made for this
+            computer to sleep, and closes the link with code 4002; dial again.
+            A computer dials again on any other reason too.
     LinkSeat:
       type: object
       description: Who a request or a stream is for, the person and their Bot, so the computer can refuse any other.
