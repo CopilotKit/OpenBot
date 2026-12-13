@@ -10,6 +10,9 @@
       "@ag-ui/client": ["./node_modules/@ag-ui/client"],
       "@ag-ui/core": ["./node_modules/@ag-ui/core"]
     },
+    // A language's words are JSON, one file per namespace (src/i18n/locales): the key a screen asks
+    // for is typed from the English ones, so a key no catalog has is a compile error.
+    "resolveJsonModule": true,
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },

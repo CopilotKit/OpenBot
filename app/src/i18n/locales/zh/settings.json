@@ -1,0 +1,7 @@
+{
+  "appearance.theme.choice.dark": "深色",
+  "appearance.theme.choice.light": "浅色",
+  "appearance.theme.choice.system": "跟随系统",
+  "appearance.theme.description": "跟随系统时，用浅色还是深色由这台设备的设置决定。",
+  "appearance.theme.label": "主题"
+}

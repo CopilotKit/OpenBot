@@ -366,6 +366,27 @@ data is already written down, in the skills under `.claude/skills/`:
 - `openbot-copy`: the words and the voice of anything a person reads.
 - `openbot-data-access`: how the browser app reads and writes server data.
 
+### The words in other languages
+
+A screen's words are English in its own source until they are not: a screen reads them from
+`app/src/i18n/locales/<language>/<namespace>.json` with `useTranslation`, `namespace` being what
+its feature owns (a screen, or one area of one), and asks for them by key:
+`t("settings.appearance.theme.label")`.
+
+- **A feature** writes its English in its own namespace, in the same pull request as the screen. It
+  writes no other language: those are the translators' files, and until they translate a key its
+  screen draws English.
+- **A translation** edits only its own language's directory, so two of them never share a file and
+  never conflict with each other or with a feature.
+- **A key the English file does not have is a type error**, and a language missing a key draws the
+  English rather than a blank: `app/tests/i18n-catalogs.test.ts` holds every language to English's
+  keys, placeholders and namespaces, and fails a duplicate key.
+- **A language goes in front of people** when every screen it draws has words in it; the browser's
+  own language does not choose on its own, since a screen in two languages is worse than a screen
+  in one.
+
+How to add a screen's words, and a language: [app/src/i18n/README.md](../app/src/i18n/README.md).
+
 ### The look
 
 The web app keeps one look, drawn by the primitives in `app/src/components/ui` and the scheme's

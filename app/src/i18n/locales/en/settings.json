@@ -1,0 +1,7 @@
+{
+  "appearance.theme.choice.dark": "Dark",
+  "appearance.theme.choice.light": "Light",
+  "appearance.theme.choice.system": "System",
+  "appearance.theme.description": "System matches your device's light or dark setting.",
+  "appearance.theme.label": "Theme"
+}
