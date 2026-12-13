@@ -189,9 +189,9 @@ describe("every caller declares its cost", () => {
         ),
         why: "the history of earlier runs (ci-changes.test.ts)",
       },
-      "settle: Stood down for main's batch": {
+      "settle: Wait for main's batch": {
         rest: 0,
-        why: "never on a pull request; on main's push, only when main moved on, it reads the run's jobs once a minute until the others finished",
+        why: "never on a pull request; on main's push, only when main moved on, it reads the run's jobs once a minute until the others finished, for 10 minutes at most",
       },
       "settle: Cancel this run's real-browser jobs": {
         rest: 0,

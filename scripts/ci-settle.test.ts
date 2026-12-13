@@ -357,14 +357,15 @@ const settleSteps = ((ci.jobs.settle as Job).steps as Step[] | undefined) ?? [];
  * `date` (each call 30 seconds on, from `now`), `sleep` (records its seconds), `timeout` (records
  * its bound; with `hang`, a read of main's tip runs out of it, as a hung one would), `git` (main's
  * tip, from a list the test gives), and scripts/gh.sh (records its arguments; a listing of the
- * run's jobs answers the next of `open`, the jobs not yet finished, then 0) and scripts/retry.sh
+ * run's jobs answers the next of `open`, "<not finished> <did not pass>", then "0 0", or fails
+ * with `down`) and scripts/retry.sh
  * (runs its command) in the steps' working directory.
  */
 function step(
   until: string,
   now: number,
   tips: string[] = [],
-  options: { open?: string[]; hang?: boolean } = {},
+  options: { open?: string[]; hang?: boolean; down?: boolean } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "ci-settle-"));
   const bin = join(dir, "bin");
@@ -395,7 +396,7 @@ function step(
   );
   script(
     join(dir, "scripts/gh.sh"),
-    `echo "$*" >> "${at("gh")}"; if [[ "$*" == *"/jobs?"* ]]; then n=$(head -n1 "${at("open")}"); sed -i.bak 1d "${at("open")}"; echo "\${n:-0}"; fi`,
+    `echo "$*" >> "${at("gh")}"; if [[ "$*" == *"/jobs?"* ]]; then ${options.down ? "exit 1; " : ""}n=$(head -n1 "${at("open")}"); sed -i.bak 1d "${at("open")}"; echo "\${n:-0 0}"; fi`,
   );
   script(join(dir, "scripts/retry.sh"), `exec "$@"`);
   const ran: string[] = [];
@@ -436,8 +437,11 @@ function step(
   };
 }
 
-const LIST_JOBS =
-  'api repos/CopilotKit/OpenBot/actions/runs/7/jobs?filter=latest&per_page=100 --jq [.jobs[] | select(.name != "settle" and .status != "completed")] | length';
+const listsJobs = (call: string) =>
+  call.startsWith(
+    "api --paginate repos/CopilotKit/OpenBot/actions/runs/7/jobs?filter=latest&per_page=100 ",
+  );
+const CANCEL = "api -X POST repos/CopilotKit/OpenBot/actions/runs/7/cancel";
 
 describe("settle's step on main waits for its batch, and stands down if main moves on", () => {
   const self = "a".repeat(40);
@@ -451,34 +455,87 @@ describe("settle's step on main waits for its batch, and stands down if main mov
     expect(ran).toEqual(["Wait for main's batch"]);
   });
 
-  test("main moves on: every other job of the run finishes first, then the run is marked and cancels itself", () => {
+  test("main moves on: every other job of the run finishes and passes first, then the run is marked and cancels itself", () => {
     // Review of this change: a stand-down that cancelled at once cut off the commit's other checks.
     // Two jobs still running, then none, twice: the mark, then one cancel.
     const { ran, gh, summary } = step(
       "1765601000",
       1765600000,
       [self, self, newer],
-      { open: ["2", "0", "0"] },
+      { open: ["2 0", "0 0", "0 0"] },
     );
     expect(ran).toEqual([
       "Wait for main's batch",
       "Stood down for main's batch",
       "Cancel this run's real-browser jobs",
     ]);
-    expect(gh).toEqual([
-      LIST_JOBS,
-      LIST_JOBS,
-      LIST_JOBS,
-      "api -X POST repos/CopilotKit/OpenBot/actions/runs/7/cancel",
+    expect(gh.map((call) => (listsJobs(call) ? "jobs" : call))).toEqual([
+      "jobs",
+      "jobs",
+      "jobs",
+      CANCEL,
     ]);
     expect(summary).toContain("Stood down");
   });
 
   test("a job that starts between two reads is waited for too", () => {
     const { gh } = step("1765601000", 1765600000, [newer], {
-      open: ["0", "1", "0", "0"],
+      open: ["0 0", "1 0", "0 0", "0 0"],
     });
-    expect(gh.filter((call) => call === LIST_JOBS)).toHaveLength(4);
+    expect(gh.filter(listsJobs)).toHaveLength(4);
+    expect(gh).toContain(CANCEL);
+  });
+
+  test("a failed shard on a superseded push keeps the run going: no mark, no cancel, and its browser jobs run", () => {
+    // Review of this change: on main a failed shard does not stop the run
+    // (.github/actions/stop-on-failure stops pull requests' runs only), and a stand-down then would
+    // have ended the run cancelled, its failure read as a batch's.
+    const { ran, gh } = step("1765601000", 1765600000, [newer], {
+      open: ["1 0", "0 1"],
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(gh.filter(listsJobs)).toHaveLength(2);
+    expect(gh).not.toContain(CANCEL);
+  });
+
+  test("the run's jobs unreadable: after 10 minutes the browser jobs go ahead, unmarked", () => {
+    const { ran, gh, slept } = step("1765601000", 1765600000, [newer], {
+      down: true,
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(gh.filter(listsJobs).length).toBeGreaterThan(1);
+    expect(gh).not.toContain(CANCEL);
+    expect(slept.filter((one) => one === "60").length).toBeLessThanOrEqual(20);
+  });
+
+  test("the jobs a stand-down waits for are every job that can finish before settle", () => {
+    // The listing leaves out the jobs that need settle, however far down: such a job never
+    // finishes first (review of this change: `verify` was counted).
+    const jobs = ci.jobs as Record<string, Job & { name?: string }>;
+    const needs = (id: string) => [jobs[id]?.needs ?? []].flat();
+    const after = new Set(["settle"]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const id of Object.keys(jobs))
+        if (!after.has(id) && needs(id).some((need) => after.has(need))) {
+          after.add(id);
+          grew = true;
+        }
+    }
+    const left = (id: string) => {
+      const name = jobs[id]?.name ?? id;
+      return name === "verify" || name.startsWith("app (real browser");
+    };
+    for (const id of Object.keys(jobs))
+      if (id !== "settle")
+        expect({ id, left: left(id) }).toEqual({ id, left: after.has(id) });
+    const run =
+      settleSteps.find((one) => one.name === "Wait for main's batch")?.run ??
+      "";
+    expect(run).toContain('.name != "settle"');
+    expect(run).toContain('.name != "verify"');
+    expect(run).toContain('startswith("app (real browser")');
+    expect(run).toContain("--paginate");
   });
 
   test("main's tip unreadable: it waits out its time and goes ahead", () => {

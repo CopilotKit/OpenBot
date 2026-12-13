@@ -187,9 +187,10 @@ jobs:
   # Main's real-browser jobs run in batches (scripts/ci-settle.ts): at most once in 20 minutes, on
   # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
   # until 20 minutes after it. If main moves on while it waits (read over git, not the API), this
-  # run stands down: once every other job it started has finished, so each commit keeps its own
-  # result for everything but the browser, it marks itself (`Stood down for main's batch`) and
-  # cancels itself, and the newer commit's run tests this one's change with the rest of the batch.
+  # run stands down: once every other job it started has finished and passed, so each commit keeps
+  # its own result for everything but the browser, it marks itself (`Stood down for main's batch`)
+  # and cancels itself (a check that failed keeps the run going to its red end instead), and the
+  # newer commit's run tests this one's change with the rest of the batch.
   # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
   # release-ci-gate.ts), and only a marked one counts as part of a batch: nothing ships from it,
   # and what ships is the batch's own commit, once its run passed (scripts/main-green.ts).
@@ -203,7 +204,7 @@ jobs:
     if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
     # Depot's 2 cores: it sleeps.
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 40 # at most 20 minutes of waiting, then the rest of the run's checks
+    timeout-minutes: 40 # at most 20 minutes of waiting, then at most 10 for the run's other checks
     permissions:
       # To read this run's jobs and cancel it when main moved on, and at its first failure
       # (.github/actions/stop-on-failure).
@@ -225,6 +226,8 @@ jobs:
           UNTIL: ${{ needs.changes.outputs.settle_until }}
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
@@ -236,47 +239,62 @@ jobs:
           echo "Main's browser jobs ran less than 20 minutes ago: this run waits $secs seconds, and stands down if main moves on first."
           end=$(( $(date +%s) + secs ))
           left=$secs
+          moved=""
           while :; do
             # Each read of the tip, its retries included, ends by the end of the wait (30 seconds
             # at least): a read that hangs never holds the run past it.
             bound=$(( left > 30 ? left : 30 ))
             tip="$(timeout "$bound" bash scripts/retry.sh git ls-remote "https://github.com/$REPOSITORY" refs/heads/main 2>/dev/null | cut -f1)" || tip=""
             if [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$SHA" ]; then
-              echo "Main moved on to $tip, whose run tests this commit's change with the rest of the batch: this run stands down."
-              echo "stood_down=true" >> "$GITHUB_OUTPUT"
-              exit 0
+              moved=$tip
+              break
             fi
             now=$(date +%s)
             if (( now >= end )); then break; fi
             left=$(( end - now ))
             sleep $(( left < 30 ? left : 30 ))
           done
-          echo "Main is still at this commit: its browser jobs go ahead."
-      # Every other job this run started finishes first, so its results stay this commit's: only
-      # the real-browser jobs, which wait for this one, never start. Then the mark the guards read
-      # (scripts/main-batch.ts), and the cancel. A job that fails meanwhile stops the run as it
-      # always does (.github/actions/stop-on-failure), and the run stays red.
-      - name: Stood down for main's batch
-        if: steps.wait.outputs.stood_down == 'true'
-        env:
-          REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # Two reads in a row with every other job finished: a job its needs just let start is
-          # listed by the second.
+          if [ -z "$moved" ]; then
+            echo "Main is still at this commit: its browser jobs go ahead."
+            exit 0
+          fi
+          echo "Main moved on to $moved, whose run tests this commit's change with the rest of the batch."
+          # The run stands down only once every job that can finish before this one has, and passed
+          # or was skipped: the four real-browser jobs and verify wait for this one, so they are not
+          # counted (scripts/ci-settle.test.ts holds the list to ci.yml's needs). A job that failed
+          # keeps the run going to its red end, browser jobs and all. Two reads in a row, a minute
+          # apart, with nothing open: a job its needs just let start is listed by the second.
+          # Unconfirmed within 10 minutes, the browser jobs go ahead.
+          deadline=$(( $(date +%s) + 600 ))
           quiet=0
           while (( quiet < 2 )); do
-            open="$(timeout 60 bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-              --jq '[.jobs[] | select(.name != "settle" and .status != "completed")] | length')" || open=""
-            if [ "$open" = 0 ]; then quiet=$(( quiet + 1 )); else quiet=0; fi
-            # A minute between reads, as every poll of the API waits (scripts/api-polls.test.ts).
-            if (( quiet < 2 )); then
-              sleep 60
+            counts="$(timeout 60 bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '[.jobs[] | select(.name != "settle" and .name != "verify" and (.name | startswith("app (real browser") | not))] | "\([.[] | select(.status != "completed")] | length) \([.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")] | length)"' \
+              | awk '{ open += $1; failed += $2 } END { if (NR) print open, failed }')" || counts=""
+            if [[ "$counts" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
+              if (( BASH_REMATCH[2] > 0 )); then
+                echo "A check of this run did not pass: its browser jobs go ahead, and the run ends red as it would have."
+                exit 0
+              fi
+              if (( BASH_REMATCH[1] == 0 )); then quiet=$(( quiet + 1 )); else quiet=0; fi
+            else
+              quiet=0
             fi
+            if (( quiet >= 2 )); then break; fi
+            if (( $(date +%s) >= deadline )); then
+              echo "::warning::Could not confirm that this run's other checks passed within 10 minutes, so its browser jobs go ahead."
+              exit 0
+            fi
+            # A minute between reads, as every poll of the API waits (scripts/api-polls.test.ts).
+            sleep 60
           done
-          echo "Stood down: main moved on, and its newer commit's run tests this commit's change in its batch. Every other check of this commit ran." >> "$GITHUB_STEP_SUMMARY"
+          echo "stood_down=true" >> "$GITHUB_OUTPUT"
+      # The mark the guards read (scripts/main-batch.ts): every other check of this commit passed,
+      # and its real-browser jobs are left to the newer commit's run.
+      - name: Stood down for main's batch
+        if: steps.wait.outputs.stood_down == 'true'
+        run: |
+          echo "Stood down: main moved on, and its newer commit's run tests this commit's change in its batch. Every other check of this commit passed." >> "$GITHUB_STEP_SUMMARY"
       - name: Cancel this run's real-browser jobs
         if: steps.wait.outputs.stood_down == 'true'
         env:
