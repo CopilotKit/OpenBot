@@ -31,6 +31,16 @@
  * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
  * to it is left out of every decision above.
  *
+ * THE FIX FOR A RED MAIN RUNS WHAT IS RED (13 December 2026). A pull request labelled
+ * `fixes-main-red` may merge while main is red (scripts/main-is-green.ts), but its fast path ran only
+ * what its own diff reaches: a fix for a red end-to-end journey ran none of the journeys, and merged
+ * unproven. So such a pull request reads main's newest finished push run of this workflow, and when it
+ * is red, runs every job that failed there whole, never narrowed (redOutputs). A failed job no rule
+ * names, or runs it cannot read, run everything. As Chromium's commit queue
+ * (https://chromium.googlesource.com/chromium/src/+/HEAD/docs/infra/cq.md) and Mozilla's try server
+ * (https://firefox-source-docs.mozilla.org/tools/try/selectors/again.html), read 13 December 2026,
+ * run the failing builders and tasks on the fix before it lands.
+ *
  * Usage, from the root of a checkout with the history (fetch-depth 0):
  *
  *   bun scripts/ci-changes.ts ci|desktop
@@ -60,6 +70,13 @@ import {
 } from "./browser-files";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
+import {
+  FIX_LABEL,
+  RED,
+  type Run as MainRun,
+  verdicts,
+  WATCHED,
+} from "./main-is-green";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
@@ -464,7 +481,34 @@ export type Deps = {
    * everything, as for a file on .github/ci-run-everything.json.
    */
   harness?: () => ReadonlySet<string>;
+  /**
+   * The jobs that failed in main's newest finished push run of this workflow, by name, when that run
+   * is red; undefined when main is green there. Throws when GitHub cannot say. Read only for a pull
+   * request labelled `fixes-main-red` (redOutputs).
+   */
+  mainRed?: () => string[] | undefined;
 };
+
+/**
+ * What a pull request labelled `fixes-main-red` must run whole of the jobs that failed on main: the
+ * rules whose checks name them, and the failed jobs no rule names (`verify`, which fails because
+ * another did, left out). Any of the latter, and everything runs.
+ */
+export function redOutputs(
+  workflow: Workflow,
+  failed: string[],
+): { outputs: string[]; unanswered: string[] } {
+  const rules = rulesOf(workflow);
+  const named = failed.filter((name) => name !== "verify");
+  return {
+    outputs: rules
+      .filter((rule) => rule.checks.some((check) => named.includes(check)))
+      .map((rule) => rule.output),
+    unanswered: named.filter(
+      (name) => !rules.some((rule) => rule.checks.includes(name)),
+    ),
+  };
+}
 
 /** The scripts that select, run and count the tests in CI (ci.yml's changes, test and changed-tests). */
 export const CI_TEST_ENTRIES = [
@@ -579,6 +623,34 @@ export function decide(
     );
   }
 
+  // The fix for a red main: the jobs that failed there run whole, below; what cannot be matched or
+  // read runs everything.
+  let red: string[] = [];
+  if (pr.labels.includes(FIX_LABEL) && deps.mainRed) {
+    let failed: string[] | undefined;
+    try {
+      failed = deps.mainRed();
+    } catch (error) {
+      return fullDecision(
+        workflow,
+        `Labelled ${FIX_LABEL}, and main's runs could not be read (${error instanceof Error ? error.message : String(error)}): everything runs.`,
+        deps,
+        () => deps.diff(pr.base, pr.checkout ?? pr.head),
+      );
+    }
+    if (failed) {
+      const { outputs, unanswered } = redOutputs(workflow, failed);
+      if (unanswered.length > 0 || outputs.length === 0)
+        return fullDecision(
+          workflow,
+          `Labelled ${FIX_LABEL}, and main is red with ${unanswered.length ? `jobs no rule names (${unanswered.join(", ")})` : "no failed job named"}: everything runs.`,
+          deps,
+          () => deps.diff(pr.base, pr.checkout ?? pr.head),
+        );
+      red = outputs;
+    }
+  }
+
   const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
   if (workflow === "ci") {
     // The release PR and every other PR labelled `release` (a pin of the release policy or the
@@ -630,6 +702,14 @@ export function decide(
   const decision = decideFrom(workflow, checkout, histories, deps, () =>
     deps.diff(pr.base, checkout),
   );
+  // Each job that failed on main runs, and runs whole: the fast path never narrows an unproven job.
+  for (const output of red) {
+    decision.run[output] = true;
+    decision.unproven = new Set([...(decision.unproven ?? []), output]);
+    decision.reasons.push(
+      `${output}: failed in main's newest run, and this pull request is labelled ${FIX_LABEL}, so it runs whole.`,
+    );
+  }
   if (workflow === "ci") {
     narrowPullRequest(
       decision,
@@ -1728,6 +1808,37 @@ function liveDeps(
     return trees;
   };
   return {
+    mainRed: () => {
+      const file = WORKFLOW_PATH[workflow].split("/").at(-1) ?? "";
+      const watched = WATCHED.filter((entry) => entry.file === file);
+      const runs = (
+        JSON.parse(
+          exec([
+            ...GH,
+            "api",
+            `repos/${repository}/actions/workflows/${file}/runs?branch=main&event=push&status=completed&per_page=20`,
+          ]),
+        ) as { workflow_runs: MainRun[] }
+      ).workflow_runs.map((run) => ({ ...run, path: WORKFLOW_PATH[workflow] }));
+      const run = verdicts(runs, watched).get(file);
+      if (!run || !RED.has(run.conclusion ?? "")) return undefined;
+      const pages = JSON.parse(
+        exec([
+          ...GH,
+          "api",
+          "--paginate",
+          "--slurp",
+          `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+        ]),
+      ) as { jobs: ApiJob[] }[];
+      return pages
+        .flatMap((page) => page.jobs)
+        .filter(
+          (job) =>
+            job.conclusion === "failure" || job.conclusion === "timed_out",
+        )
+        .map((job) => job.name);
+    },
     testedTrees: (sha, checks) =>
       [...recordsAt(sha)]
         .filter(([, names]) => checks.every((check) => names.has(check)))
