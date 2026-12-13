@@ -504,8 +504,12 @@
       "provider": "anthropic",
       "hosts": [],
       "sign_in": "claude",
+      "cache": {
+        "long_lifetime_when": "main_thread_on_plan"
+      },
       "sources": [
-        "A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies."
+        "A Claude plan sign-in is sent to api.anthropic.com by OpenBot's gateway, so the Anthropic API row applies.",
+        "cache.long_lifetime_when main_thread_on_plan: every mark of a main-conversation call lives 1 hour, one life for the whole request; a helper's call and a call that names no conversation stay at 5 minutes. Claude Code: 'Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage', main conversation one hour, subagents, compaction and session titles five minutes; API key and cloud providers five minutes (code.claude.com/docs/en/prompt-caching, 'Which TTL each request gets', read 2026-12-12). Anthropic: one-hour writes cost 2x base input against 1.25x, and a longer life must come before a shorter one (platform.claude.com/docs/en/build-with-claude/prompt-caching, read 2026-12-12). Not copied: Claude Code drops to 5 minutes once a plan draws on usage credits; no published signal tells the gateway that"
       ]
     },
     "bedrock-claude": {
