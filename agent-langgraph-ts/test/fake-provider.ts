@@ -54,6 +54,20 @@ export type Turn =
        * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
        */
       cut?: true;
+      /**
+       * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
+       * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
+       */
+      serverSearches?: number;
+      /**
+       * Anthropic: the usage `message_start` and `message_delta` carry, in place of the defaults. A
+       * call that ran server-side tools says one sampling's input on `message_start` and the sum of
+       * every sampling on `message_delta` (staging, 12 Dec 2026: 6,708 and 14,025 for three searches).
+       */
+      usage?: {
+        start?: Record<string, unknown>;
+        delta?: Record<string, unknown>;
+      };
     }
   /** An error answer, with the headers the provider sends beside it (`retry-after`). */
   | { status: number; body: unknown; headers?: Record<string, string> }
@@ -381,6 +395,11 @@ function anthropic(
     stop?: string;
     thinking?: Thinking[];
     cut?: true;
+    serverSearches?: number;
+    usage?: {
+      start?: Record<string, unknown>;
+      delta?: Record<string, unknown>;
+    };
   },
 ) {
   const message = {
@@ -398,11 +417,53 @@ function anthropic(
         ...message,
         content: [],
         stop_reason: null,
-        usage: { input_tokens: 3, output_tokens: 0 },
+        usage: turn.usage?.start ?? { input_tokens: 3, output_tokens: 0 },
       },
     }),
   );
   let index = 0;
+  // As Anthropic streams its own tool search: the call, then its result, each a whole block.
+  for (let search = 0; search < (turn.serverSearches ?? 0); search += 1) {
+    const id = `srvtoolu_fake_${search}`;
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: {
+          type: "server_tool_use",
+          id,
+          name: "tool_search_tool_bm25",
+          input: {},
+        },
+      }),
+      named("content_block_delta", {
+        type: "content_block_delta",
+        index,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify({ query: `lookup ${search}` }),
+        },
+      }),
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+    frames.push(
+      named("content_block_start", {
+        type: "content_block_start",
+        index,
+        content_block: {
+          type: "tool_search_tool_result",
+          tool_use_id: id,
+          content: {
+            type: "tool_search_tool_search_result",
+            tool_references: [{ type: "tool_reference", tool_name: "lookup" }],
+          },
+        },
+      }),
+      named("content_block_stop", { type: "content_block_stop", index }),
+    );
+    index += 1;
+  }
   // As Anthropic streams a thinking block: opened empty, its text as `thinking_delta` (one empty
   // delta for a block with none), then its `signature_delta`.
   for (const block of turn.thinking ?? []) {
@@ -485,7 +546,7 @@ function anthropic(
     named("message_delta", {
       type: "message_delta",
       delta: { stop_reason: stop, stop_sequence: null },
-      usage: { output_tokens: 2 },
+      usage: turn.usage?.delta ?? { output_tokens: 2 },
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));

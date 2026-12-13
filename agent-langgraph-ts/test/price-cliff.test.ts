@@ -160,3 +160,28 @@ test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run 
     await provider.close();
   }
 });
+
+/*
+ * BEHIND THE GATEWAY, NO CLEARING ON THE ENGINE'S OWN ESTIMATE. FOUND ON STAGING
+ * (candidate-20261213-123, run GE52): a clearing past the hard cap on an estimate rewrote the history
+ * the gateway had compacted, the gateway sent it whole, and three requests were refused. The gateway
+ * holds the window itself; a run on its own key keeps the hard cap, the only guard in front of it.
+ */
+test("on a route that compacts, a run routed through the gateway has no hard cap of its own; a run on its own key keeps it", () => {
+  const routed = runRoomRule(
+    runOf(HAIKU, { via: "anthropic", token: "run-token" }),
+    { OPENBOT_MODEL_GATEWAY_URL: GATEWAY },
+    1_000_000,
+  );
+  assert.equal(routed.kind, "compact");
+  assert.equal(routed.hardCap, Number.POSITIVE_INFINITY);
+  const own = runRoomRule(
+    runOf(HAIKU),
+    { BOT_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" },
+    1_000_000,
+  );
+  assert.equal(own.kind, "compact");
+  assert.ok(Number.isFinite(own.hardCap ?? Number.NaN));
+  // The compaction point is the same either way: only the estimate's clearing stands aside.
+  assert.equal(routed.compactAt, own.compactAt);
+});

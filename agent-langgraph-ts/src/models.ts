@@ -760,12 +760,25 @@ export function runRoomRule(
   window: unknown,
 ): RoomRule {
   const question = runRouteQuestion(run, env);
-  return roomRuleFor({
+  const rule = roomRuleFor({
     route: routeFor(question),
     ...(question.model ? { model: question.model } : {}),
     window: contextWindowFor(question.model, window),
     priceCliffTokens: priceCliffTokens(question),
   });
+  /*
+   * BEHIND OPENBOT'S MODEL GATEWAY, ON A ROUTE THAT COMPACTS, NEVER A CLEARING ON THIS SIDE'S OWN
+   * ESTIMATE. The gateway compacts at the route's point and holds every request under the hard cap,
+   * results that would pass it not added; a clearing here on an estimate past the hard cap rewrites
+   * the history the gateway's compaction was made for, so it sent the whole history uncompacted
+   * (staging, candidate-20261213-123: a GPT run cleared to 897,000 and refused three times). Claude
+   * Code and Codex clear no tool results mid-run. Where the provider still counted a request past
+   * the point, or refused one, the room makes room as before; and a run calling its provider itself
+   * keeps the hard cap, the only guard it has.
+   */
+  return rule.kind === "compact" && run.route?.token && gatewayUrl(env)
+    ? { ...rule, hardCap: Number.POSITIVE_INFINITY }
+    : rule;
 }
 
 /**

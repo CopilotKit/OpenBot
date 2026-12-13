@@ -749,10 +749,69 @@ export function runReport(
   };
 }
 
-/** The input tokens a model call's answer says the request came to, cached included, if any. */
+/** A count, where it is one. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/** One Anthropic usage's (or usage iteration's) input, cached included. */
+function anthropicInput(usage: Record<string, unknown>): number | undefined {
+  const parts = [
+    countOf(usage.input_tokens),
+    countOf(usage.cache_read_input_tokens),
+    countOf(usage.cache_creation_input_tokens),
+  ];
+  if (parts.every((part) => part === undefined)) return undefined;
+  const sum = parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+  return sum > 0 ? sum : undefined;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * HOW BIG THE CONVERSATION WAS, AS ONE READING OF IT BY THE MODEL: the count the server's room and
+ * this engine's report keep a thread by, never what the call was billed.
+ *
+ * FOUND ON STAGING (candidate-20261213-123, Claude plan): a call on which Anthropic's tool search ran
+ * was sampled once per search, and its usage summed the samplings ("The top-level `input_tokens` ...
+ * reflect the sum of all non-compaction iterations", platform.claude.com/docs/en/build-with-claude/
+ * compaction-threshold, read 12 Dec 2026): calls of about 100,000 tokens were counted at 250,000 to
+ * 406,000, and the room in front of the Bot cleared on that count. Checked live: three searches said
+ * 6,708 on `message_start` and 14,025 summed. LangChain keeps only the summed count on a streamed
+ * answer (`usage_metadata`, from `message_delta`). Claude Code reads its context from its last
+ * response's usage, one sampling (every one of its recorded responses carries one `message`
+ * iteration). So, as the model gateway reads it (`contextTokens`, analytics/token-usage.ts):
+ * - Anthropic's last `message` entry of `usage.iterations`, where the answer lists them (never a
+ *   `compaction` entry);
+ * - else, where a tool ran on Anthropic's side (a search, a fetch, an MCP call), no count: a summed
+ *   count never stands, and the server counts the thread by its own estimate until the next call;
+ * - else the answer's input, cached included (one sampling). OpenAI's routes keep their count.
+ */
 export function inputTokensOf(message: {
   usage_metadata?: { input_tokens?: number };
+  response_metadata?: unknown;
+  content?: unknown;
 }): number | undefined {
+  const usage = recordOf(recordOf(message.response_metadata)?.usage);
+  const iterations = usage?.iterations;
+  if (Array.isArray(iterations))
+    for (let at = iterations.length - 1; at >= 0; at -= 1) {
+      const entry = recordOf(iterations[at]);
+      if (entry?.type === "message") return anthropicInput(entry);
+    }
+  const ranServerTool =
+    Array.isArray(message.content) &&
+    message.content.some((block) => {
+      const type = recordOf(block)?.type;
+      return type === "server_tool_use" || type === "mcp_tool_use";
+    });
+  if (ranServerTool) return undefined;
   const tokens = message.usage_metadata?.input_tokens;
   return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0
     ? tokens

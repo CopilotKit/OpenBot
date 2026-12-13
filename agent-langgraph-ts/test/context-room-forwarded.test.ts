@@ -178,6 +178,85 @@ test("A run the server made room for is sent as it came, and hands back what its
 });
 
 /*
+ * THE COUNT HANDED BACK IS ONE READING OF THE CONVERSATION. FOUND ON STAGING (candidate-20261213-123,
+ * Claude plan): a call on which Anthropic's tool search ran was sampled once per search and its usage
+ * summed them, so calls of about 100,000 tokens were counted at 250,000-406,000 and the room in front
+ * of the Bot cleared on it. Checked live: three searches said 6,708 on `message_start` and 14,025 on
+ * `message_delta`. Claude Code reads one sampling's count; so does the model gateway.
+ */
+test("Claude: what the first call came to is one reading of the conversation, never a tool search's summed count", async () => {
+  const turns: Turn[] = [
+    // Three of Anthropic's own tool searches: one sampling's 6,708, summed to 14,025.
+    {
+      text: "ok",
+      serverSearches: 3,
+      usage: {
+        start: { input_tokens: 6_708, output_tokens: 0 },
+        delta: { input_tokens: 14_025, output_tokens: 40 },
+      },
+    },
+    // The same, where the answer lists its samplings: the last `message` one is the conversation.
+    {
+      text: "ok",
+      serverSearches: 3,
+      usage: {
+        start: { input_tokens: 6_708, output_tokens: 0 },
+        delta: {
+          input_tokens: 14_025,
+          output_tokens: 40,
+          iterations: [
+            {
+              type: "message",
+              input_tokens: 2_000,
+              cache_read_input_tokens: 4_708,
+              output_tokens: 10,
+            },
+            {
+              type: "message",
+              input_tokens: 2_100,
+              cache_read_input_tokens: 4_708,
+              output_tokens: 10,
+            },
+            {
+              type: "message",
+              input_tokens: 2_301,
+              cache_read_input_tokens: 4_708,
+              output_tokens: 20,
+            },
+          ],
+        },
+      },
+    },
+    // No tool ran on Anthropic's side: one sampling, its count stands.
+    {
+      text: "ok",
+      usage: {
+        start: { input_tokens: 6_708, output_tokens: 0 },
+        delta: { output_tokens: 40 },
+      },
+    },
+  ];
+  const provider = await fakeProvider(
+    (_request, index) => turns[index] ?? { text: "ok" },
+  );
+  try {
+    const counted: (number | undefined)[] = [];
+    await withEngine({ env: anthropicEnv(provider.base) }, async (base) => {
+      for (let n = 0; n < turns.length; n += 1) {
+        const input = longThread();
+        input.forwardedProps = forwarded(SLIM, CLAUDE_MODEL);
+        const result = await run(base, input);
+        assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
+        counted.push(reports(result.events)[0]?.firstCallTokens);
+      }
+    });
+    assert.deepEqual(counted, [undefined, 2_301 + 4_708, 6_708]);
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
  * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run, so
  * Anthropic is never asked to clear, even by a forwarded room that says the server stepped aside for
  * it (a server from before the rule), and what the server sent goes as it came.
