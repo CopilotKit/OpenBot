@@ -149,7 +149,7 @@ export function withoutOpenBotNotes(text: string): string {
  * The server answers a read whose answer is already in the model's view, word for word, with a short
  * pointer to that call ("[OpenBot: The answer to "…" is already in this conversation, word for word
  * as … (call_id "call_1"), and that answer is still in your view. Nothing new came back …]",
- * `guideReadAgain` and `alreadyShown` in the backend's toolkit/src/already-shown.ts), as Claude
+ * `guideReadAgain` and `alreadyShown` in the backend's already-shown.ts), as Claude
  * Code notes a skill already loaded rather than loading it again. The pointer is for the model: the
  * person sees the call's card drawn from the answer it points to.
  *
