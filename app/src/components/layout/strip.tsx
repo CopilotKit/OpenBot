@@ -24,7 +24,9 @@ import { cn } from "@/lib/utils";
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the strip's
  * top, about 21 to 37px down (`data-desktop-titlebar`, macOS only), so the strip then starts 32px lower,
  * below them, level with the panel beside it (`SectionPanel`), and the room it leaves above the orb
- * moves the window (`data-desktop-drag`). Windows has its own title bar, and a browser none.
+ * moves the window (`data-desktop-drag`). It is also wider there (styles.css), so it holds them over
+ * its middle, above the orb, and the cards beside it start clear of them. Windows has its own title
+ * bar, and a browser none.
  */
 export function Strip({
   header,
