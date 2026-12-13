@@ -168,6 +168,25 @@
  * forever, the only real time in the test) says so on the line, or the line before it or its
  * object or script: `// Timed on purpose: <why>` (in shell, `# Timed on purpose: <why>`).
  *
+ * A CLOCK IN THE CODE UNDER TEST. A test can hand the code it tests a short lifetime and then sleep
+ * real time beside it: on 12 Dec 2026 a test gave a sign-in request `ttlMs: 40`, slept 25 ms, then
+ * took it over and expected it still open. On a loaded runner the sleep and the work around it
+ * passed 40 ms, the request had ended, and the test failed with no change to any code. Nothing above
+ * saw it: no clock is read, no promise is raced, and the timer is in this process, not a child. It
+ * is flagged as CODE-TIMER: a real sleep (`Bun.sleep(n)`, `new Promise((r) => setTimeout(r, n))`, a
+ * helper that sleeps for the length it is given, `setTimeout(n)` from node:timers/promises) shorter
+ * than a lifetime the same test hands to code (a key named for a length of time, `ttlMs`, `leaseMs`,
+ * `handoverTimeoutMs`, `TTL_MS`, in an object given to a call, written out and shorter than the
+ * test's own limit) and no less than a quarter of it. The test needs the sleep and everything
+ * around it to end before the lifetime does, and load decides. A sleep longer than the lifetime is
+ * not flagged (load only makes it longer, so it still outlasts it), nor a runner's own limit (a
+ * `timeout` given to `test`, `waitFor` or `toPass`). What a test does instead: set the clock the code
+ * reads (`setSystemTime(START)`, then `setSystemTime(START + 25)`, https://bun.com/docs/test/dates-times),
+ * move fake timers (`jest.advanceTimersByTime`), or hand the code a clock; where no fake clock reaches
+ * (a database's own `now()`), give the code a lifetime that cannot end inside the test (none, or
+ * longer than the test) and wait on what it does. A sleep that is the subject says so: `// Timed on
+ * purpose: <why>`.
+ *
  * THE ALLOW-LIST is checked both ways: a new offence fails, and so does a listed one that has since
  * been fixed, so the list only shrinks.
  */
@@ -187,7 +206,8 @@ export type Role =
   | "fixture-date"
   | "deadline"
   | "child-timer"
-  | "shell-timer";
+  | "shell-timer"
+  | "code-timer";
 export type Offence = {
   file: string;
   line: number;
@@ -2174,6 +2194,377 @@ export function shellTimersIn(file: string, source: string): Offence[] {
   return found;
 }
 
+/**
+ * A name that says it is a length of time handed to code: a lifetime, a limit or a pace (`ttlMs`,
+ * `leaseMs`, `timeout`, `expiresInSeconds`, `idleWindowMs`, `TTL_MS`). Not the test runner's own
+ * limit: a `timeout` given to `test(…)`, `waitFor(…)` or `toPass(…)` is the test's clock, which
+ * the other rules here read.
+ */
+const CODE_DURATION =
+  /^(?:[a-z][\w$]*(?:Ms|Millis|Milliseconds|Seconds|Secs|Sec|Minutes)|(?:ttl|timeout|expiry|expiresIn|expiresAfter|lease|grace|delay|interval|window|idle|deadline|maxAge|lifetime|debounce|throttle|staleAfter|lingerMs)\w*|[a-z][\w$]*(?:Ttl|TTL|Timeout|Expiry|Lease|Grace|Delay|Interval|Window|Deadline|MaxAge|Lifetime|Debounce|Throttle))$/;
+const RUNNER_OPTIONS =
+  /^(?:test|it|describe|each|only|skip|todo|if|beforeAll|beforeEach|afterAll|afterEach|waitFor|waitForElementToBeRemoved|findBy\w+|findAllBy\w+|toPass|poll|waitForSelector|waitForURL|waitForEvent|waitForFunction|waitForResponse|waitForRequest|waitForLoadState|waitUntil|toBeVisible|toBeHidden|toHaveText|toHaveURL|toHaveCount|toBeAttached|click|fill|press|goto|reload|check|hover|type|spawn|spawnSync|exec|execSync|execFile|execFileSync|end|close|stop|shutdown|disconnect|terminate|kill)$/;
+
+/** A length of time in ms, written out or bound in the file to one: `40`, `"2"` for seconds, `TTL`. */
+function writtenMs(
+  value: string,
+  scale: number,
+  code: string,
+  stripped: string,
+  depth = 0,
+): number | null {
+  const t = value.trim().replace(/\s+as\s+const$/, "");
+  if (/^\d[\d_]*(?:\.\d+)?$/.test(t))
+    return Number(t.replaceAll("_", "")) * scale;
+  const product = /^(\d[\d_]*(?:\.\d+)?)\s*\*\s*(\d[\d_]*(?:\.\d+)?)$/.exec(t);
+  if (product)
+    return (
+      Number((product[1] as string).replaceAll("_", "")) *
+      Number((product[2] as string).replaceAll("_", "")) *
+      scale
+    );
+  if (depth > 2 || !/^[A-Za-z_$][\w$]*$/.test(t)) return null;
+  const bound = new RegExp(
+    `\\b(?:const|let|var)\\s+${t.replace(/\$/g, "\\$")}\\s*(?::[^=]*)?=(?!=|>)`,
+  ).exec(code);
+  if (!bound) return null;
+  const from = bound.index + bound[0].length;
+  return writtenMs(
+    stripped.slice(from, expressionEnd(code, from)),
+    scale,
+    code,
+    stripped,
+    depth + 1,
+  );
+}
+
+/**
+ * The name of the call a key at `at` is handed to, as an object argument (`f({ k: 1 })`,
+ * `f(a, { o: { k: 1 } })`, `new F({ k: 1 })`): the callee's last name, or null when the key is not
+ * in an object given to a call (a block, a constant, a parameter's default, an `env` object).
+ */
+function objectArgumentOf(code: string, at: number): string | null {
+  let depth = 0;
+  for (let i = at - 1; i >= 0; i--) {
+    const c = code[i];
+    if (c === ")" || c === "]" || c === "}") depth++;
+    else if (c === "(" || c === "[") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      return null;
+    } else if (c === "{") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      // An object literal is after `(`, `,` or `:`; anything else opens a block.
+      const before = code.slice(0, i).trimEnd();
+      const prev = before[before.length - 1];
+      if (prev === ":") {
+        const key = /([A-Za-z_$][\w$]*)\s*$/.exec(before.slice(0, -1));
+        if (key?.[1] === "env") return null;
+        continue;
+      }
+      if (prev !== "(" && prev !== ",") return null;
+      // The call this object is an argument of: walk out to its `(`.
+      let inner = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        const d = code[j];
+        if (d === ")" || d === "]" || d === "}") inner++;
+        else if (d === "(" || d === "[" || d === "{") {
+          if (inner > 0) {
+            inner--;
+            continue;
+          }
+          if (d !== "(") return null;
+          const callee = /([A-Za-z_$][\w$]*)\s*(?:<[^()]*>)?\s*$/.exec(
+            code.slice(Math.max(0, j - 80), j),
+          );
+          if (!callee) return null;
+          if (
+            /^(?:if|while|for|switch|catch|function)$/.test(callee[1] as string)
+          )
+            return null;
+          return callee[1] as string;
+        }
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+const scaleOf = (name: string) =>
+  /Minutes|MINUTES/.test(name)
+    ? 60_000
+    : /(?:Seconds|Secs|Sec)$|(?:SECONDS|SECS|_SEC|_S)(?:_|$)/.test(name)
+      ? 1_000
+      : 1;
+
+/**
+ * CODE-TIMER: a test that hands the code it tests a short length of time (a request's `ttlMs: 40`,
+ * a lease, a timeout, an idle window), less than the test's own limit, and then sleeps real time
+ * beside it (`await Bun.sleep(25)`, `await new Promise((r) => setTimeout(r, 25))`, a `sleep(25)`
+ * helper) for less than that length and at least a quarter of it, in the same test (or a helper it
+ * calls, or setup every test shares). The sleep and the code's lifetime both run on the real clock,
+ * so whether the code's time is up when the test acts depends on how long everything between them
+ * took, and a loaded runner changes the answer. What a test does instead: set the clock the code
+ * reads (`setSystemTime(START)`, then `setSystemTime(START + 25)`), move fake timers
+ * (`jest.advanceTimersByTime`), or hand the code a clock it reads; or give the code a lifetime that
+ * cannot end inside the test, and wait on what it does.
+ */
+export function codeTimersIn(file: string, source: string): Offence[] {
+  const stripped = stripComments(source);
+  const code = blankLiterals(stripped);
+  if (!/\bBun\s*\.\s*sleep|\bsetTimeout\b|\bsleep\w*\s*\(/i.test(code))
+    return [];
+  const limit = testLimitMs(code);
+  const lines = source.split("\n");
+
+  // The short lengths of time the file hands to code: a key of an object given to a call
+  // (`createSignInService({ ttlMs: 40 })`, `build({ handoverTimeoutMs: 150 })`, nested objects
+  // included), its value written out or bound in the file to a number.
+  const lifetimes: { ms: number; at: number }[] = [];
+  for (const m of code.matchAll(/(?<![\w$.?])([A-Za-z_$][\w$]*)\s*:(?!:)/g)) {
+    const name = m[1] as string;
+    if (!CODE_DURATION.test(name) && !DURATION_NAME.test(name)) continue;
+    const from = (m.index as number) + m[0].length;
+    const ms = writtenMs(
+      stripped.slice(from, expressionEnd(code, from)),
+      scaleOf(name),
+      code,
+      stripped,
+    );
+    const call = objectArgumentOf(code, m.index as number);
+    // Handed to a call, and not the test runner's own limit (a test's, a wait's, a retrying
+    // assertion's) nor a child's environment, which CHILD-TIMER reads.
+    if (call === null || RUNNER_OPTIONS.test(call)) continue;
+    // Bun.serve's `idleTimeout` is in seconds (https://bun.com/docs/api/http).
+    const length =
+      call === "serve" && name === "idleTimeout" && ms !== null
+        ? ms * 1_000
+        : ms;
+    if (length === null || length <= 0 || length >= limit) continue;
+    lifetimes.push({ ms: length, at: m.index as number });
+  }
+  if (lifetimes.length === 0) return [];
+
+  /*
+   * Which tests reach a place in the file: the test it is in; the tests that call the helper it is
+   * in (through up to three helpers); or, outside any test or helper (the file's or a describe's
+   * setup), every test. A lifetime and a sleep race only where one test reaches both.
+   */
+  const tests: [number, number][] = [];
+  for (const m of code.matchAll(
+    /(?<![.\w$])(?:test|it)(?:\s*\.\s*\w+)*\s*\(/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    let end = closerOf(code, open);
+    // `test.each(table)(name, fn)`: the test is the second call.
+    const next = end > 0 ? code.slice(end + 1).search(/\S/) : -1;
+    if (next >= 0 && code[end + 1 + next] === "(")
+      end = closerOf(code, end + 1 + next);
+    if (end > 0) tests.push([m.index as number, end]);
+  }
+  const helpers: { name: string; from: number; to: number }[] = [];
+  for (const m of code.matchAll(
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=(?!=|>)/g,
+  )) {
+    const from = (m.index as number) + m[0].length;
+    const end = expressionEnd(code, from);
+    if (FUNCTION_VALUE.test(code.slice(from, end)))
+      helpers.push({ name: m[1] as string, from: m.index as number, to: end });
+  }
+  for (const m of code.matchAll(
+    /\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    const body = functionBody(code, open);
+    if (body)
+      helpers.push({
+        name: m[1] as string,
+        from: m.index as number,
+        to: code.indexOf(body, open) + body.length,
+      });
+  }
+  const innermost = <T extends { from: number; to: number }>(
+    spans: T[],
+    at: number,
+  ) =>
+    spans
+      .filter((s) => s.from <= at && at <= s.to)
+      .sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+  const reachedBy = (at: number, depth = 0): Set<number> | "all" => {
+    const test = innermost(
+      tests.map(([from, to], i) => ({ from, to, i })),
+      at,
+    );
+    if (test) return new Set([test.i]);
+    const helper = innermost(helpers, at);
+    if (!helper) return "all";
+    if (depth > 3) return new Set();
+    const out = new Set<number>();
+    for (const call of code.matchAll(
+      new RegExp(
+        `(?<![\\w$.])${helper.name.replace(/\$/g, "\\$")}\\s*\\(`,
+        "g",
+      ),
+    )) {
+      const where = call.index as number;
+      if (where >= helper.from && where <= helper.to) continue;
+      const by = reachedBy(where, depth + 1);
+      if (by === "all") return "all";
+      for (const i of by) out.add(i);
+    }
+    return out;
+  };
+  const meet = (a: Set<number> | "all", b: Set<number> | "all") =>
+    a === "all"
+      ? b === "all" || b.size > 0
+      : b === "all"
+        ? a.size > 0
+        : [...a].some((i) => b.has(i));
+  const reach = lifetimes.map((l) => ({ ...l, by: reachedBy(l.at) }));
+
+  // Names that sleep for the length they are given: `const sleep = (ms) => Bun.sleep(ms)`,
+  // `function pause(ms) { … setTimeout(r, ms) … }`, and `setTimeout as sleep` from
+  // node:timers/promises. A helper that polls at a pace of its own (`rows(count)`) is not one.
+  const sleepers = new Set<string>();
+  const sleeperBodies: [number, number][] = [];
+  const sleepsFor = (params: string, body: string) => {
+    const first = /^\s*\(?\s*([A-Za-z_$][\w$]*)/.exec(params)?.[1];
+    if (!first) return false;
+    for (const t of body.matchAll(
+      /\bBun\s*\.\s*sleep(?:Sync)?\s*\(|\bsetTimeout\s*\(|\bscheduler\s*\.\s*wait\s*\(/g,
+    )) {
+      const open = (t.index as number) + t[0].length - 1;
+      const close = closerOf(body, open);
+      if (close < 0) continue;
+      const args = topLevelItems(body.slice(open + 1, close));
+      const length =
+        /setTimeout/.test(t[0]) && args.length > 1 ? args[1] : args[0];
+      if (length !== undefined && word(first).test(length)) return true;
+    }
+    return false;
+  };
+  for (const m of code.matchAll(
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=(?!=|>)/g,
+  )) {
+    const from = (m.index as number) + m[0].length;
+    const end = expressionEnd(code, from);
+    const value = code.slice(from, end);
+    const head = FUNCTION_VALUE.exec(value);
+    if (
+      head &&
+      sleepsFor(
+        head[0].replace(/^\s*(?:async\s*)?(?:function\b[^(]*)?/, ""),
+        value,
+      )
+    ) {
+      sleepers.add(m[1] as string);
+      sleeperBodies.push([from, end]);
+    }
+  }
+  for (const m of code.matchAll(
+    /\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/g,
+  )) {
+    const open = (m.index as number) + m[0].length - 1;
+    const body = functionBody(code, open);
+    const close = closerOf(code, open);
+    if (body && close > 0 && sleepsFor(code.slice(open, close + 1), body)) {
+      sleepers.add(m[1] as string);
+      const at = code.indexOf(body, open);
+      sleeperBodies.push([m.index as number, at + body.length]);
+    }
+  }
+  const promisesTimer = new Set<string>();
+  for (const m of stripped.matchAll(
+    /import\s*\{([^}]*)\}\s*from\s*["'](?:node:)?timers\/promises["']/g,
+  )) {
+    for (const part of (m[1] as string).split(",")) {
+      const alias = /^\s*setTimeout(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(
+        part,
+      );
+      if (alias) promisesTimer.add(alias[1] ?? "setTimeout");
+    }
+  }
+  const fakeTimers = FAKE_TIMERS.test(code);
+  const contexts = contextsOf(code, stripped);
+  const found: Offence[] = [];
+  const consider = (
+    at: number,
+    close: number,
+    matcher: string,
+    arg: string | undefined,
+  ) => {
+    if (sleeperBodies.some(([from, to]) => at >= from && at < to)) return;
+    if (arg === undefined) return;
+    const ms = writtenMs(arg, 1, code, stripped);
+    // Only a sleep that must end before a lifetime does: load only makes a sleep longer, so one
+    // meant to outlast a lifetime still does, and one of a length the file does not write is not
+    // read here.
+    if (ms === null || ms <= 0) return;
+    const by = reachedBy(at);
+    const raced = reach.find(
+      (t) => ms < t.ms && t.ms <= 4 * ms && meet(t.by, by),
+    );
+    if (!raced) return;
+    const line = lineOf(code, at);
+    if (saysOnPurpose(lines, line, line - 1)) return;
+    found.push({
+      file,
+      line,
+      role: "code-timer",
+      matcher: `${matcher} against a ${raced.ms} ms lifetime on line ${lineOf(code, raced.at)}`,
+      expression: squash(stripped.slice(at, close + 1)),
+      context: contextAt(contexts, at),
+    });
+  };
+  for (const m of code.matchAll(/\bBun\s*\.\s*sleep(?:Sync)?\s*\(/g)) {
+    const open = (m.index as number) + m[0].length - 1;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    consider(
+      m.index as number,
+      close,
+      "Bun.sleep",
+      topLevelItems(stripped.slice(open + 1, close))[0],
+    );
+  }
+  for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const name = m[1] as string;
+    const open = (m.index as number) + m[0].length - 1;
+    if (
+      /\bfunction\s+$/.test(
+        code.slice(Math.max(0, (m.index as number) - 12), m.index as number),
+      )
+    )
+      continue;
+    const close = closerOf(code, open);
+    if (close < 0) continue;
+    const args = topLevelItems(stripped.slice(open + 1, close));
+    if (promisesTimer.has(name)) {
+      consider(m.index as number, close, name, args[0]);
+    } else if (name === "setTimeout") {
+      if (fakeTimers) continue;
+      // A sleep: the timer only settles a promise (`setTimeout(resolve, 25)`, `() => r()`).
+      if (args.length < 2) continue;
+      if (
+        !/^\s*(?:[A-Za-z_$][\w$]*|\(\s*\)\s*=>\s*[A-Za-z_$][\w$]*\s*\(\s*\))\s*$/.test(
+          args[0] as string,
+        )
+      )
+        continue;
+      consider(m.index as number, close, "setTimeout", args[1]);
+    } else if (sleepers.has(name)) {
+      consider(m.index as number, close, name, args[0]);
+    }
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
 function importedBeside(file: string, source: string): string[] {
   const out: string[] = [];
@@ -2250,6 +2641,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...deadlineLoopsIn(rel, source),
       ...childTimersIn(rel, source),
       ...shellTimersIn(rel, source),
+      ...codeTimersIn(rel, source),
     ];
   });
 }

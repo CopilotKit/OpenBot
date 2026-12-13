@@ -384,13 +384,26 @@ describe("thread history retrieval outcomes", () => {
    */
   test("a shared read is one request for everyone who asks while it is on its way, and outlasts a caller who stops waiting", async () => {
     let requests = 0;
+    // The requests waiting on the store, and the test waiting for one to arrive: the store answers
+    // a request once it has arrived, whenever that is, not after a guess at how long it takes.
     const answers: (() => void)[] = [];
+    const waiting: ((answer: () => void) => void)[] = [];
+    const arrived = () =>
+      new Promise<() => void>((resolve) => {
+        const answer = answers.shift();
+        if (answer) resolve(answer);
+        else waiting.push(resolve);
+      });
     // One open conversation's reads.
     const share = readShare();
     await withFetch(
       async () => {
         requests += 1;
-        await new Promise<void>((resolve) => answers.push(resolve));
+        await new Promise<void>((resolve) => {
+          const take = waiting.shift();
+          if (take) take(resolve);
+          else answers.push(resolve);
+        });
         return Response.json({
           messages: [{ id: `m${requests}`, role: "user", content: "hi" }],
         });
@@ -406,8 +419,7 @@ describe("thread history retrieval outcomes", () => {
           share,
           deadlineMs: 5_000,
         });
-        await Bun.sleep(10);
-        answers.shift()?.();
+        (await arrived())();
         const read = await second;
         expect(read.availability).toBe("ready");
         expect(read.messages.map((message) => message.id)).toEqual(["m1"]);
@@ -418,8 +430,7 @@ describe("thread history retrieval outcomes", () => {
           share,
           deadlineMs: 5_000,
         });
-        await Bun.sleep(10);
-        answers.shift()?.();
+        (await arrived())();
         expect((await third).messages.map((message) => message.id)).toEqual([
           "m2",
         ]);

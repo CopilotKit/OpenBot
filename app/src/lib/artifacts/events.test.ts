@@ -36,6 +36,7 @@ class CountedWebSocket extends RealWebSocket {
   constructor(url: string | URL, protocols?: string | string[]) {
     super(url, protocols);
     if (new URL(String(url)).pathname === watched) made += 1;
+    happened();
   }
 }
 
@@ -46,6 +47,7 @@ beforeAll(() => {
     fetch(request) {
       if (new URL(request.url).pathname === watched)
         handshakes.push(performance.now() - began);
+      happened();
       return new Response("Not found", { status: 404 });
     },
   });
@@ -57,9 +59,24 @@ afterAll(() => {
   server.stop(true);
 });
 
-/** Waits until `done` holds; a test that never gets there meets its own timeout. */
+/** Who is waiting for the next handshake, socket or probe. */
+let waiting: (() => void)[] = [];
+/** A handshake reached the server, the viewer made a socket, or it probed: whoever waits looks again. */
+function happened() {
+  const woken = waiting;
+  waiting = [];
+  for (const wake of woken) wake();
+}
+
+/**
+ * Waits until `done` holds, looking again each time something happens rather than on a clock; a
+ * test that never gets there meets its own timeout.
+ */
 async function until(done: () => boolean) {
-  while (!done()) await Bun.sleep(5);
+  while (!done())
+    await new Promise<void>((resolve) => {
+      waiting.push(resolve);
+    });
 }
 
 /**
@@ -82,6 +99,7 @@ function watch(
     url: `ws://127.0.0.1:${server.port}${watched}`,
     probe: async () => {
       probes += 1;
+      happened();
       return probeStatus;
     },
     onOpen: () => {

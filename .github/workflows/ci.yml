@@ -14,6 +14,14 @@ on:
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
+    # What `server serves this commit` reads. It runs on a pull request only, so under a call
+    # (Publish release's push) it is skipped and nothing need be passed: optional, declared because
+    # a called workflow gets only the secrets its caller passes (scripts/reusable-calls.test.ts).
+    secrets:
+      SERVER_CHECK_APP_PRIVATE_KEY:
+        required: false
+      SERVER_CHECK_REPOSITORY:
+        required: false
   # By hand, to run everything on a branch, as a push to main does. A ruleset never counts a
   # dispatched run's `verify`: a bot's pull request gets its checks by being pushed and opened with
   # the CI App's token (scripts/bot-prs.test.ts).
