@@ -1,5 +1,14 @@
 /*
- * A PLAN LEFT AS IT WAS WRITTEN: THE REMINDER A BOT IS SENT WHEN ITS CHECKLIST STOPS MOVING.
+ * NO LONGER SENT (12 Dec 2026). Claude Code, the standard for this harness, sends no plan reminder on
+ * current models: it offers no task tool on Opus 5.5 ("only on Opus 4.7, Sonnet 4.6, Haiku 4.5, and
+ * earlier", code.claude.com/docs/en/tools-reference), and none of its transcripts on this project's
+ * machine since 19 Nov holds one. So no engine calls `planReminderPlaces` any more; the plan tool's
+ * description says once that an update goes only beside a real call (plan.ts). `PLAN_REMINDER`,
+ * `STALE_PLAN_STEPS` and `planReminderPlaces` stay exported only so a server built against this file
+ * before it stopped calling them still compiles; remove them once no server imports them.
+ * `UPDATE_PLAN_TOOL` and `remindersAt` are still used.
+ *
+ * A PLAN LEFT AS IT WAS WRITTEN: THE REMINDER A BOT WAS SENT WHEN ITS CHECKLIST STOPPED MOVING.
  *
  * FOUND ON OPENBOT CLOUD (2026-12-08). A Bot on Claude Opus 5.5 wrote a six-step plan for a 16-minute
  * job, worked through all of it in 33 steps without sending the plan again, and ticked all six at
@@ -69,11 +78,12 @@ function statusesOf(args: unknown): string[] | null {
   );
 }
 
-/** A step is left while it is neither completed nor failed. */
+/** A step is left while it is pending or in progress: completed, cancelled and failed are over. */
 function unfinished(statuses: readonly string[] | null): boolean {
   return (
-    statuses?.some((status) => status !== "completed" && status !== "failed") ??
-    false
+    statuses?.some(
+      (status) => status === "pending" || status === "in_progress",
+    ) ?? false
   );
 }
 

@@ -117,11 +117,19 @@ const browsers = new Map<string, Browser>();
 let script = "";
 let css = "";
 
+/** The fixture's two conversations: a Gmail draft and a Drive file, or a Slack post and an edit. */
+type Conversation = "mail" | "slack";
+const SET_CARDS: Record<Conversation, [string, string]> = {
+  mail: ["draft", "file"],
+  slack: ["post", "edit"],
+};
+
 /** The conversation, styled from the first frame, once both cards are drawn. */
 async function open(
   browser: Browser,
   theme: "light" | "dark",
   size: { width: number; height: number },
+  set: Conversation,
   described = true,
 ): Promise<Page> {
   const page = await browser.newPage({
@@ -140,7 +148,9 @@ async function open(
       return route.fulfill({ contentType: "text/javascript", body: script });
     return route.fulfill({ status: 404, body: "{}" });
   });
-  await page.goto(`${ORIGIN}/?theme=${theme}${described ? "" : "&item=0"}`);
+  await page.goto(
+    `${ORIGIN}/?theme=${theme}&set=${set}${described ? "" : "&item=0"}`,
+  );
   try {
     await cards(page).nth(1).waitFor();
   } catch (error) {
@@ -169,23 +179,24 @@ beforeAll(async () => {
         : // The CI job installs full Chromium without the headless shell.
           await playwright.chromium.launch({ channel: "chromium" }),
     );
-  // A first pass, to know which classes the stylesheet needs.
+  // A first pass over both conversations, to know which classes the stylesheet needs.
   const first = browsers.get(engines[0] ?? "chromium");
   if (!first) throw new Error("no browser");
-  const page = await open(first, "light", SIZES[0]);
-  try {
-    css = await stylesheet(
-      await page.evaluate(() => [
-        ...new Set(
-          [...document.querySelectorAll("[class]")].flatMap((element) => [
-            ...element.classList,
-          ]),
-        ),
-      ]),
-    );
-  } finally {
-    await page.close();
+  const classes = new Set<string>();
+  for (const set of ["mail", "slack"] as const) {
+    const page = await open(first, "light", SIZES[0], set);
+    try {
+      for (const name of await page.evaluate(() =>
+        [...document.querySelectorAll("[class]")].flatMap((element) => [
+          ...element.classList,
+        ]),
+      ))
+        classes.add(name);
+    } finally {
+      await page.close();
+    }
   }
+  css = await stylesheet([...classes]);
 }, 120_000);
 
 afterAll(async () => {
@@ -205,10 +216,10 @@ async function fits(element: Locator) {
 }
 
 /** Each card on its own, as the conversation draws it. */
-async function shoot(page: Page, name: string) {
+async function shoot(page: Page, set: Conversation, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  for (const [index, card] of ["draft", "file"].entries())
+  for (const [index, card] of SET_CARDS[set].entries())
     await cards(page)
       .nth(index)
       .screenshot({ path: join(shots, `${name}-${card}.png`) });
@@ -227,15 +238,19 @@ describe.skipIf(!asked)(
             const browser = browsers.get(engine);
             if (!browser) throw new Error(`no ${engine}`);
             const name = `approval-item-details-${engine}-${theme}-${size.width}`;
-            const before = await open(browser, theme, size, false);
-            try {
-              await shoot(before, `${name}-before`);
-            } finally {
-              await before.close();
+            for (const set of ["mail", "slack"] as const) {
+              const before = await open(browser, theme, size, set, false);
+              try {
+                await shoot(before, set, `${name}-before`);
+              } finally {
+                await before.close();
+              }
             }
-            const page = await open(browser, theme, size);
+            const page = await open(browser, theme, size, "mail");
+            const slack = await open(browser, theme, size, "slack");
             try {
-              await shoot(page, name);
+              await shoot(page, "mail", name);
+              await shoot(slack, "slack", name);
               const [draft, file] = [cards(page).nth(0), cards(page).nth(1)];
               await expectSettled(() => definitions(draft)).toEqual([
                 "sam.okafor@acme.example",
@@ -248,10 +263,22 @@ describe.skipIf(!asked)(
               await expectSettled(
                 async () => (await definitions(file))[0],
               ).toBe("Q4 board deck (old).pdf");
-              await expectSettled(() => fits(draft)).toBe(true);
-              await expectSettled(() => fits(file)).toBe(true);
+              // Slack's post names the channel, and its edit the message it changes, never their ids.
+              const [post, edit] = [cards(slack).nth(0), cards(slack).nth(1)];
+              await expectSettled(() => definitions(post)).toContain(
+                "#bot-parity-testing",
+              );
+              await expectSettled(() => definitions(edit)).toEqual([
+                "Pipeline update – week 50 (EB)",
+              ]);
+              await expectSettled(async () =>
+                [await post.textContent(), await edit.textContent()].join(" "),
+              ).not.toMatch(/C0CPQKJ2HTN|1797096216|markdown text:/);
+              for (const card of [draft, file, post, edit])
+                await expectSettled(() => fits(card)).toBe(true);
             } finally {
               await page.close();
+              await slack.close();
             }
           }, 60_000);
   },

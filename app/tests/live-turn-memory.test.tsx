@@ -900,20 +900,22 @@ async function openFirstStep(
   page: Page,
 ): Promise<{ whole: boolean; cut: boolean }> {
   const messages = page.getByRole("region", { name: "Messages" });
+  /*
+   * The line the turn's reads fold into ("Used Fireflies"). The DMs the person answered stay lines of
+   * their own beside it ("Allowed once: ..."), never inside it (tasks/turn-work.ts).
+   */
   await messages
-    .locator("[data-slot=worked-for] details > summary")
+    .locator("details > summary", { hasText: /Used Fireflies/ })
     .first()
     .click();
-  const first = messages
-    .locator("[data-slot=worked-for] details[open] li")
-    .first();
+  const first = messages.locator("details[open] li").first();
   await first.waitFor({ timeout: 15_000 });
   await first.locator("summary").first().click();
   try {
     await page.waitForFunction(
       (ends) =>
         document
-          .querySelector("[data-slot=worked-for] details[open] li")
+          .querySelector("details[open] li")
           ?.textContent?.includes(ends) ?? false,
       FIRST_RESULT_ENDS,
       { timeout: 15_000 },

@@ -42,9 +42,13 @@ type Theme = (typeof THEMES)[number];
 
 /** Each subtask's row, by the account it was asked about, and the word it must end on. */
 const ROWS = [
-  { account: "Birch Labs", says: /2 steps$/, tone: "muted" },
-  { account: "Quill & Co", says: /Didn't finish$/, tone: "warning" },
-  { account: "Acme Robotics", says: /Stopped$/, tone: "muted" },
+  // Its model steps, counted from its whole thread: one step that made both calls the result
+  // counted (`stepsCounted`, subtask-step.tsx: never the larger of two counts of different things).
+  { account: "Birch Labs", says: /1 step$/, tone: "muted" },
+  // However it ended, its count too: a row that worked ten minutes reads apart from one that never
+  // began (subtask-step.tsx, "ITS STEPS, HOWEVER IT ENDED").
+  { account: "Quill & Co", says: /Didn't finish · 1 step$/, tone: "warning" },
+  { account: "Acme Robotics", says: /Stopped · 1 step$/, tone: "muted" },
   { account: "Northwind", says: /Not started$/, tone: "muted" },
 ] as const;
 
@@ -252,8 +256,10 @@ describe.skipIf(!asked)("a stopped turn's subtasks", () => {
                       !!statusBox &&
                       statusBox.width > 0 &&
                       statusBox.right <= columnBox.right + 0.5,
+                    // The ending's word in the warning colour, its count in the line's own.
                     warning:
-                      status?.classList.contains("text-warning") === true &&
+                      (status?.matches(".text-warning") === true ||
+                        status?.querySelector(".text-warning") != null) &&
                       warning !== "",
                   };
                 });

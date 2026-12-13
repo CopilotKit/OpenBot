@@ -59,11 +59,22 @@ export function appOfTool(name: string): string | undefined {
   return match?.[1] || undefined;
 }
 
-/** How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx). */
-export type StepOutcome = "refused" | "failed";
+/**
+ * How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx, and
+ * `SubtaskStatus` for a subtask OpenBot didn't start, "not-started": never a block, and never an issue).
+ */
+export type StepOutcome = "refused" | "failed" | "not-started";
 
 /** What a refused call's answer starts with (`REFUSAL_MARKER`). */
 const REFUSED = "Refused.";
+
+/**
+ * A subtask OpenBot didn't start: one of its own limits or rules, said with a code from servers that code it
+ * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Found in candidate 3 (EBNX14):
+ * subtasks the one-round rule declined read as a red "Blocked".
+ */
+const NOT_STARTED =
+  /^Refused\. No subagent was started(?: \(([a-z][a-z-]*)\))?:\s*([\s\S]*)$/;
 /** What a step the person declined when asked answers (`DECLINED_BY_PERSON`, shared/approval-outcomes.ts). */
 const DECLINED_BY_PERSON =
   "The person declined this action when you asked for their approval, so it was not done. This was their decision, not a policy or a boundary. Do not try this action, or anything equivalent, again in this conversation unless the person asks you to in words; tell them you did not do it because they declined.";
@@ -90,6 +101,8 @@ function answerOf(text: string): string {
 export function stepOutcome(text: string | undefined): StepOutcome | undefined {
   if (!text) return undefined;
   const said = answerOf(text);
+  const notStarted = NOT_STARTED.exec(said);
+  if (notStarted && notStarted[1] !== "blocked") return "not-started";
   if (said.startsWith(REFUSED) || said === DECLINED_BY_PERSON) return "refused";
   const answer = said.replace(/^Error: /, "");
   if (
@@ -127,8 +140,13 @@ function withOutcome(
 ): StepLine {
   if (!outcome) return line;
   const said = answerOf(answer);
-  const reason =
-    outcome === "refused" && said.startsWith(REFUSED)
+  const notStarted = NOT_STARTED.exec(said);
+  // A block's reason as the server said it before the codes, without the code.
+  const reason = notStarted
+    ? outcome === "not-started"
+      ? notStarted[2]?.trim()
+      : `No subagent was started: ${notStarted[2]?.trim() ?? ""}`
+    : outcome === "refused" && said.startsWith(REFUSED)
       ? said.slice(REFUSED.length).trim()
       : undefined;
   const { detail: _detail, ...rest } = line;
@@ -138,14 +156,21 @@ function withOutcome(
     label:
       outcome === "refused"
         ? `Blocked: ${attempted}`
-        : `${line.label}, didn't work`,
+        : outcome === "not-started"
+          ? `Not started: ${attempted}`
+          : `${line.label}, didn't work`,
     ...(reason ? { reason } : {}),
   };
 }
 
-/** What the folded line says beside its phrase about steps that didn't happen: "1 issue" (the web app's asides). */
+/**
+ * What the folded line says beside its phrase about steps that didn't happen: "1 issue" (the web app's asides). A
+ * subtask OpenBot didn't start is not an issue.
+ */
 export function stepIssues(lines: readonly StepLine[]): string | undefined {
-  const issues = lines.filter((line) => line.outcome).length;
+  const issues = lines.filter(
+    (line) => line.outcome && line.outcome !== "not-started",
+  ).length;
   if (!issues) return undefined;
   return issues === 1 ? "1 issue" : `${issues} issues`;
 }

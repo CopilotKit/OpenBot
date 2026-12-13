@@ -12,7 +12,10 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { ActionDetails } from "@/components/approvals/action-details";
+import {
+  ActionDetails,
+  ShareItem,
+} from "@/components/approvals/action-details";
 import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
@@ -240,7 +243,10 @@ export function InlineApproval({
                   <SettingsChangeRows change={change} state="waiting" />
                 </div>
               ) : share?.text || share?.files.length ? (
-                <ShareText files={share.files} text={share.text} />
+                <div className="space-y-2">
+                  <ShareItem target={request.action.target} />
+                  <ShareText files={share.files} text={share.text} />
+                </div>
               ) : isAppToolAction(request.action) ? (
                 <ActionDetails
                   args={request.action.args}
