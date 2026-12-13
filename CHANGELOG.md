@@ -15,6 +15,27 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   The form now shows and saves that zone, the same one the box uses when it makes the routine
   itself. A routine started from the form, with no sentence, still uses the browser's zone.
 
+## 1.2.20
+
+**Before upgrading.**
+
+- **Two additive migrations, no downtime.** 1.2.20 moves the database from `0275_work_items_announce_pending` to `0277_shared_tool_catalog`: new indexes, built while writes go on, and a shared copy of each built-in app's tool list. Every change is additive, so servers upgrade one at a time while the others keep running. As for every upgrade that changes the database, take a backup first.
+
+**Computers.**
+
+- **Fixed: on a phone or tablet, every tap on a Bot's screen brought up the keyboard, and a captcha couldn't be pressed.** A tap now brings up the keyboard only on a text field; buttons, links and captchas just take the tap. A Keyboard button brings the keyboard up anywhere else.
+
+**Settings.**
+
+- **Added: Where you're signed in.** Settings shows every browser and device signed in to your account, with this one marked, and lets you sign out any other one, or all of them at once.
+
+**Self-hosting.**
+
+- **Changed: start-up and timed work run on one server, not on every one.** When several servers start together, each organization's start-up work runs once between them, and each timed job runs on one server, so starting or upgrading many servers no longer loads the database once per server.
+- **Changed: each built-in app's tool list is stored once.** Every organization's built-in apps read one shared copy of their tools, instead of a copy per organization, so the database holds and rewrites far less.
+- **Changed: new indexes for reads that went through whole tables.** Among them the expired-request cleanup every API write runs, an app's tools by app, sign-ins by person, and the analytics' time windows.
+- **Added: `server.rollout.maxSurge` and `server.rollout.maxUnavailable` in the Helm chart.** They set how many servers an upgrade replaces at once. The defaults stay Kubernetes' 25% and 25%; both 0 is refused.
+
 ## 1.2.19
 
 **Before upgrading.**
