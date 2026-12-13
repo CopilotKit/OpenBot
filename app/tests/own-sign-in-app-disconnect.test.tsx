@@ -232,6 +232,8 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     const alert = await within(asked).findByRole("alert");
     expect(alert.textContent).toContain("Couldn't disconnect this account.");
     expect(view.getByRole("dialog")).toBe(asked);
+    // Said once: not again on the page behind the dialog.
+    expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
     await user.click(within(asked).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(view.getByRole("button", { name: /Connected/ })).toBeTruthy();

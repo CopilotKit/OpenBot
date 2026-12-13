@@ -445,8 +445,10 @@ function AppConnectionPage({
     member && (noticeNamesAdmin || notSetUp || (notOn && !open)),
   );
   /* The server's refusal as it said it, and beside it who the admins are where it names one. */
-  const shownNotice: Failure | null =
-    notice !== null && noticeNamesAdmin && yourAdmins(admins)
+  const shownNotice: Failure | null = disconnecting
+    ? // A refused disconnect is said in the dialog that asked, while it is open.
+      null
+    : notice !== null && noticeNamesAdmin && yourAdmins(admins)
       ? { message: `${notice.message} ${yourAdmins(admins)}` }
       : notice;
   /*

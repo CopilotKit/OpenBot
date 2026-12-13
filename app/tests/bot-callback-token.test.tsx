@@ -160,5 +160,5 @@ test("a refused revoke is said inside the dialog that asked, and the dialog stay
   expect(await within(asked).findByRole("alert")).toBeTruthy();
   expect(view.getByRole("dialog")).toBe(asked);
   // Said once, in the dialog, not again on the page behind it.
-  expect(view.getAllByRole("alert")).toHaveLength(1);
+  expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
 });

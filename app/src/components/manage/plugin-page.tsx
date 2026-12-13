@@ -1005,7 +1005,8 @@ export function PluginPage({
       description={entry?.summary ?? server?.summary}
       title={title}
     >
-      {error ? (
+      {/* A refused disconnect is said in the dialog that asked, while it is open. */}
+      {error && !disconnectingSelf ? (
         <p className="break-words text-destructive text-sm" role="alert">
           {failureSaid(error)}
         </p>
