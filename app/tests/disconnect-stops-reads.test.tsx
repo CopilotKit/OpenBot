@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { ME_PATH } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
@@ -196,6 +202,12 @@ test("disconnecting an app reads nothing more about its connection while the lis
 
   const disconnect = await view.findByRole("button", { name: "Disconnect" });
   fireEvent.click(disconnect);
+  // Disconnect asks first; the write goes once it's confirmed.
+  fireEvent.click(
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
   await waitFor(() => expect(api.disconnected()).toBe(true));
   // Long enough for a refetch the disconnect started to have been asked.
   await new Promise((resolve) => setTimeout(resolve, 300));

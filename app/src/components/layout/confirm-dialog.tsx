@@ -26,6 +26,10 @@ import { failureSaid } from "@/lib/load-failure";
  * - A refusal is said inside the dialog, where the person asked, in the server's own words, and the
  *   dialog stays open so they can try again or cancel.
  *
+ * Not for an action that is easily undone, or one that stops something in flight (Primer says the
+ * same): unsharing, removing a rule, a reset, signing yourself out, and Stop or Cancel on a run go
+ * at once.
+ *
  * The dialog opens and closes on the caller's state, and the caller closes it when its write lands.
  */
 export function ConfirmDialog({
