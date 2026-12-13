@@ -93,16 +93,20 @@ function authoritativeActivityTypes(event: {
  * The messages after a MESSAGES_SNAPSHOT, as AG-UI's client applies one (docs.ag-ui.com/concepts/
  * events, MessagesSnapshot: entries it repeats replace the client's copies, ones it leaves out are
  * removed, new ones are added), with one difference: it takes away only what its own run made.
- * Messages there were when that run started (`before`) and that it leaves out stay where they are.
- * A copy it holds of a message under another id (the same step's answer, the same calls) takes that
- * message's place. With the ids it took away.
+ * Messages there were when that run started (`before`) and that it leaves out stay, after the message
+ * they followed. What it carries is in its order, and a copy it holds of a message under another id
+ * (the same step's answer, the same calls) takes that message's place. With the ids it took away.
  *
  * WHY. A snapshot is a run's word on its own messages, not on the conversation before it. FOUND ON
  * CANDIDATE 5 (GD51-claude, 12 Dec 2026): the server carries each approval a person decides on in a
  * run of its own, from the conversation as it stood when that card was asked, and a Bot connected
  * over AG-UI ends each step with a snapshot of that input and what it added. Six cards allowed at
  * once, the page drew the conversation as it stood at the first card ("plan 1 of 4", an early step in
- * progress, the cards gone, "Thinking") for twenty seconds over everything that came after it.
+ * progress, the cards gone, "Thinking") for twenty seconds over everything that came after it. Only
+ * on Claude: the Claude engine ends every turn with a snapshot that restates the turn whole
+ * (agent-claude-sdk/src/adapter.py, `_keep_reasoning`); the LangGraph engine sends none. Claude Code
+ * resumes a session by appending to the conversation it has, tool calls and results kept
+ * (code.claude.com/docs/en/sessions, read 12 Dec 2026), and so does this, for every Bot.
  */
 export function snapshotOver<M extends Message>(
   current: readonly M[],
@@ -146,32 +150,40 @@ export function snapshotOver<M extends Message>(
         ? !authoritative.includes(message.activityType ?? "")
         : authoritative !== null && !hasActivity)) ||
     (message.role === "reasoning" && !hasReasoning);
-  const placed = new Set<string>();
-  const messages: M[] = [];
+  /*
+   * In the snapshot's order, as AG-UI's client puts what it carries. What it leaves out and is kept
+   * stays after the message it followed on the screen, and what came before all of them first.
+   */
+  const shownFor = new Map<string, SnapshotMessage>();
+  const keptAfter = new Map<string | null, SnapshotMessage[]>();
   const removed: string[] = [];
+  let anchor: string | null = null;
   for (const message of current as readonly SnapshotMessage[]) {
     const twin = twinOf(message);
     if (twin) {
-      if (!placed.has(twin.id)) {
-        placed.add(twin.id);
-        messages.push(
-          (before.has(message.id) && cutShort(twin, message)
-            ? message
-            : twin) as unknown as M,
+      if (!shownFor.has(twin.id))
+        shownFor.set(
+          twin.id,
+          before.has(message.id) && cutShort(twin, message) ? message : twin,
         );
-      }
+      anchor = twin.id;
       continue;
     }
     if (saysNothingOf(message) || before.has(message.id))
-      messages.push(message as unknown as M);
+      keptAfter.set(anchor, [...(keptAfter.get(anchor) ?? []), message]);
     else removed.push(message.id);
   }
-  for (const message of incoming)
-    if (!placed.has(message.id)) {
-      placed.add(message.id);
-      messages.push(message as unknown as M);
-    }
-  return { messages, removed };
+  const messages: SnapshotMessage[] = [...(keptAfter.get(null) ?? [])];
+  const placed = new Set<string>();
+  for (const message of incoming) {
+    if (placed.has(message.id)) continue;
+    placed.add(message.id);
+    messages.push(
+      shownFor.get(message.id) ?? message,
+      ...(keptAfter.get(message.id) ?? []),
+    );
+  }
+  return { messages: messages as unknown as M[], removed };
 }
 
 /**

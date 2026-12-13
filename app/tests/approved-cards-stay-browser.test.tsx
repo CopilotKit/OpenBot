@@ -119,6 +119,8 @@ type Scene = {
   carried: ReadableStreamDefaultController<Uint8Array>[];
   /** How many times the carried-on run was joined. */
   carriedJoins: number;
+  /** Whether the next carried-on run has been joined. */
+  nextJoined: boolean;
 };
 let scene: Scene;
 
@@ -152,6 +154,7 @@ function freshScene(): Scene {
     decided: [],
     carried: [],
     carriedJoins: 0,
+    nextJoined: false,
   };
 }
 
@@ -267,51 +270,69 @@ function carriedRun(): Response {
  * post's result, not the others, nor the Bot's words since.
  */
 const NEXT = "carried-on-next";
+const nextRunEvents = () => [
+  at(NEXT, 1, { type: "RUN_STARTED" }),
+  at(NEXT, 2, {
+    type: "TEXT_MESSAGE_START",
+    messageId: "answer",
+    role: "assistant",
+  }),
+  at(NEXT, 3, {
+    type: "TEXT_MESSAGE_CONTENT",
+    messageId: "answer",
+    delta: ANSWERED,
+  }),
+  at(NEXT, 4, { type: "TEXT_MESSAGE_END", messageId: "answer" }),
+  at(NEXT, 5, {
+    type: "MESSAGES_SNAPSHOT",
+    messages: [
+      { id: "ask", role: "user", content: ASKED },
+      POSTS,
+      RESULTS[0],
+      { id: "answer", role: "assistant", content: ANSWERED },
+    ],
+  }),
+  at(NEXT, 6, { type: "RUN_FINISHED" }),
+];
+
+/** The first carried-on run ends, and the next one is going: a join now follows it. */
 function finish() {
-  const rest = [
-    at(CARRIED, 6, { type: "RUN_FINISHED" }),
-    at(NEXT, 1, { type: "RUN_STARTED" }),
-    at(NEXT, 2, {
-      type: "TEXT_MESSAGE_START",
-      messageId: "answer",
-      role: "assistant",
-    }),
-    at(NEXT, 3, {
-      type: "TEXT_MESSAGE_CONTENT",
-      messageId: "answer",
-      delta: ANSWERED,
-    }),
-    at(NEXT, 4, { type: "TEXT_MESSAGE_END", messageId: "answer" }),
-    at(NEXT, 5, {
-      type: "MESSAGES_SNAPSHOT",
-      messages: [
-        { id: "ask", role: "user", content: ASKED },
-        POSTS,
-        RESULTS[0],
-        { id: "answer", role: "assistant", content: ANSWERED },
-      ],
-    }),
-    at(NEXT, 6, { type: "RUN_FINISHED" }),
-  ];
   for (const controller of scene.carried) {
     try {
-      for (const event of rest) controller.enqueue(frame(event));
+      controller.enqueue(frame(at(CARRIED, 6, { type: "RUN_FINISHED" })));
       controller.close();
     } catch {
       // A join the page already let go of.
     }
   }
   scene.carried = [];
-  scene.stored = [
-    ...scene.stored,
-    ...RESULTS,
-    { id: "posting", role: "assistant", content: POSTING },
-    { id: "answer", role: "assistant", content: ANSWERED },
-  ];
-  scene.recorded = [...carriedSoFar(), ...rest];
-  scene.going = null;
-  for (const request of scene.requests) request.status = "completed";
-  scene.approvals += 1;
+  scene.going = NEXT;
+}
+
+/** The next run, as its join hears it whole; once heard, the turn is over on the server. */
+function nextRun(): Response {
+  const events = nextRunEvents();
+  const answeredIn = scene;
+  if (scene.nextJoined) return sse(events);
+  scene.nextJoined = true;
+  setTimeout(() => {
+    if (scene !== answeredIn) return;
+    scene.stored = [
+      ...scene.stored,
+      ...RESULTS,
+      { id: "posting", role: "assistant", content: POSTING },
+      { id: "answer", role: "assistant", content: ANSWERED },
+    ];
+    scene.recorded = [
+      ...carriedSoFar(),
+      at(CARRIED, 6, { type: "RUN_FINISHED" }),
+      ...events,
+    ];
+    scene.going = null;
+    for (const request of scene.requests) request.status = "completed";
+    scene.approvals += 1;
+  }, 1_500);
+  return sse(events);
 }
 
 async function answer(
@@ -356,6 +377,7 @@ async function answer(
     });
   if (path.endsWith("/connect")) {
     if (scene.going === CARRIED) return carriedRun();
+    if (scene.going === NEXT) return nextRun();
     return sse(scene.recorded);
   }
   if (path.endsWith("/run"))
@@ -568,30 +590,45 @@ const allowedInView = (page: Page) =>
 
 /**
  * Watches every frame, once the three answers and the Bot's first words are in view, for a frame in
- * which any of them is gone again: an older state drawn over newer. Read with `wentBack`.
+ * which any of them is gone again (an older state drawn over newer), and for a frame that says
+ * "Reconnecting…". Read with `wentBack`.
  */
 async function watchForOlderState(page: Page, words: string) {
-  await page.evaluate((said) => {
-    const global = window as unknown as { wentBack: number };
-    global.wentBack = 0;
-    let reached = false;
-    const allowed = () =>
-      [...document.querySelectorAll("summary")].filter(
-        (summary) =>
-          summary.textContent?.trim().startsWith("Allowed once:") &&
-          summary.getClientRects().length > 0,
-      ).length;
-    const look = () => {
-      const now = allowed() >= 3 && document.body.innerText.includes(said);
-      if (now) reached = true;
-      else if (reached) global.wentBack += 1;
+  await page.evaluate(
+    ({ said, reconnecting }) => {
+      const global = window as unknown as {
+        wentBack: { older: number; reconnecting: number };
+      };
+      global.wentBack = { older: 0, reconnecting: 0 };
+      let reached = false;
+      const allowed = () =>
+        [...document.querySelectorAll("summary")].filter(
+          (summary) =>
+            summary.textContent?.trim().startsWith("Allowed once:") &&
+            summary.getClientRects().length > 0,
+        ).length;
+      const look = () => {
+        const text = document.body.innerText;
+        const now = allowed() >= 3 && text.includes(said);
+        if (now) reached = true;
+        else if (reached) global.wentBack.older += 1;
+        if (text.includes(reconnecting)) global.wentBack.reconnecting += 1;
+        requestAnimationFrame(look);
+      };
       requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-  }, words);
+    },
+    { said: words, reconnecting: RECONNECTING_LINE },
+  );
 }
 const wentBack = (page: Page) =>
-  page.evaluate(() => (window as unknown as { wentBack: number }).wentBack);
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          wentBack: { older: number; reconnecting: number };
+        }
+      ).wentBack,
+  );
 
 const windows = [
   { width: 1280, height: 800 },
@@ -632,7 +669,11 @@ describe.skipIf(!asked)("approved cards stay in the conversation", () => {
             .getByRole("button", { name: "Allow once" })
             .click();
         await expectSettled(() => card(page).count()).toBe(0);
-        expect(scene.decided).toEqual(["allow_once", "allow_once", "allow_once"]);
+        expect(scene.decided).toEqual([
+          "allow_once",
+          "allow_once",
+          "allow_once",
+        ]);
 
         // The server carries the conversation on: the answers stay, the Bot's words come in.
         await page.getByText(POSTING).first().waitFor({ timeout: 15_000 });
@@ -644,31 +685,47 @@ describe.skipIf(!asked)("approved cards stay in the conversation", () => {
         // which replays it from its start, slowly.
         await waitUntil(
           () => scene.carriedJoins >= 3,
-          () => `the carried-on run joined again (${scene.carriedJoins} so far)`,
+          () =>
+            `the carried-on run joined again (${scene.carriedJoins} so far)`,
         );
-        expect(await allowedInView(page)).toBe(3);
-        expect(await page.getByText(RECONNECTING_LINE).count()).toBe(0);
-        expect(await wentBack(page)).toBe(0);
+        // at once: counted every frame since the answers came into view.
+        expect(await wentBack(page)).toEqual({ older: 0, reconnecting: 0 });
         await shoot(page, shot("3-thinking"));
 
-        // It answers.
+        // It answers, in the next run the server carries on, which ends on an older snapshot.
         finish();
+        await waitUntil(
+          () => scene.nextJoined,
+          "the next carried-on run joined",
+        );
         await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
         await expectSettled(() =>
           page.locator(".tool-line-running").count(),
         ).toBe(0);
-        expect(await allowedInView(page)).toBe(3);
-        expect(await wentBack(page)).toBe(0);
+        // at once: counted every frame from the answers to the end of the turn.
+        expect(await wentBack(page)).toEqual({ older: 0, reconnecting: 0 });
         await shoot(page, shot("4-answered"));
 
         // Opened again: the answers are where they were, and nothing says the Bot is still on it.
         await page.reload();
         await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
+        // In the order it was said: the ask, the answers, the Bot's words, its answer.
+        const top = async (text: string) =>
+          (await page.getByText(text).first().boundingBox())?.y ?? -1;
+        await expectSettled(
+          async () => (await top(ASKED)) < (await top(POSTING)),
+        ).toBe(true);
+        await expectSettled(
+          async () => (await top(POSTING)) < (await top(ANSWERED)),
+        ).toBe(true);
         await expectSettled(() => allowedInView(page)).toBe(3);
         await expectSettled(() =>
           page.locator(".tool-line-running").count(),
         ).toBe(0);
-        expect(await page.getByText(RECONNECTING_LINE).count()).toBe(0);
+        await expectSettled(() =>
+          page.getByText(RECONNECTING_LINE).count(),
+        ).toBe(0);
+        // at once: the settled page is no wider than the window.
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth > innerWidth,

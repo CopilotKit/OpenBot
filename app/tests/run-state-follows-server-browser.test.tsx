@@ -585,6 +585,23 @@ async function watchStopAndNotice(page: Page) {
   });
 }
 
+/** Counts, every frame from now, the frames in which `words` are on the page. Returns how to read it. */
+async function watchSaid(page: Page, words: string) {
+  await page.evaluate((said) => {
+    const global = window as unknown as { saidFrames: number };
+    global.saidFrames = 0;
+    const look = () => {
+      if (document.body.innerText.includes(said)) global.saidFrames += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, words);
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { saidFrames: number }).saidFrames,
+    );
+}
+
 const togetherSeen = (page: Page) =>
   page.evaluate(
     () => (window as unknown as { togetherSeen: number }).togetherSeen,
@@ -675,11 +692,14 @@ describe.skipIf(!asked)(
             () => scene.going !== null && scene.stalled,
             "the run going quietly",
           );
+          const said = await watchSaid(tab, RECONNECTING_LINE);
           await tab.waitForTimeout(6_500);
-          expect(await tab.getByText(RECONNECTING_LINE).count()).toBe(0);
-          expect(
-            await tab.getByRole("button", { name: "Stop the Bot" }).count(),
+          // at once: whether the line was ever said in those three quiet periods, counted every frame.
+          expect(await said()).toBe(0);
+          await expectSettled(() =>
+            tab.getByRole("button", { name: "Stop the Bot" }).count(),
           ).toBe(1);
+          // at once: the turn is still going, so no stopped notice at this moment.
           expect(await tab.getByTestId("transcript-stopped").count()).toBe(0);
           await shoot(tab, shot("quiet-1-thinking"));
 
@@ -688,7 +708,8 @@ describe.skipIf(!asked)(
           await tab
             .getByRole("button", { name: "Stop the Bot" })
             .waitFor({ state: "detached" });
-          expect(await tab.getByText(RECONNECTING_LINE).count()).toBe(0);
+          // at once: counted every frame from the first quiet period to the answer.
+          expect(await said()).toBe(0);
           expect(await togetherSeen(tab)).toBe(0);
         }, 90_000);
 
@@ -706,9 +727,10 @@ describe.skipIf(!asked)(
           for (const socket of scene.sockets) socket.close();
           const line = tab.getByText(RECONNECTING_LINE);
           await line.first().waitFor({ timeout: 15_000 });
-          expect(
-            await tab.getByRole("button", { name: "Stop the Bot" }).count(),
+          await expectSettled(() =>
+            tab.getByRole("button", { name: "Stop the Bot" }).count(),
           ).toBe(1);
+          // at once: while it says it is reconnecting, no stopped notice beside it.
           expect(await tab.getByTestId("transcript-stopped").count()).toBe(0);
           await shoot(tab, shot("stall-1-reconnecting"));
 
@@ -720,7 +742,9 @@ describe.skipIf(!asked)(
             .getByRole("button", { name: "Stop the Bot" })
             .waitFor({ state: "detached" });
           await shoot(tab, shot("stall-2-answered"));
-          expect(await tab.getByTestId("transcript-stopped").count()).toBe(0);
+          await expectSettled(() =>
+            tab.getByTestId("transcript-stopped").count(),
+          ).toBe(0);
           expect(await togetherSeen(tab)).toBe(0);
         }, 90_000);
 
@@ -746,8 +770,8 @@ describe.skipIf(!asked)(
           await tab.getByText(WORKING).first().waitFor({ timeout: 15_000 });
           await notice.waitFor({ timeout: 20_000 });
           await shoot(tab, shot("unheard-2-reloaded"));
-          expect(
-            await tab.getByRole("button", { name: "Stop the Bot" }).count(),
+          await expectSettled(() =>
+            tab.getByRole("button", { name: "Stop the Bot" }).count(),
           ).toBe(0);
           /*
            * Nothing still says the Bot is on it beside the notice: no live line. The "…" under the
@@ -756,8 +780,8 @@ describe.skipIf(!asked)(
           await expectSettled(() =>
             tab.locator(".tool-line-running").count(),
           ).toBe(0);
-          expect(
-            await tab.getByRole("button", { name: "Response options" }).count(),
+          await expectSettled(() =>
+            tab.getByRole("button", { name: "Response options" }).count(),
           ).toBeGreaterThan(0);
           expect(await togetherSeen(tab)).toBe(0);
         }, 90_000);
