@@ -1655,6 +1655,12 @@ components:
             and routingChanges on updateNotificationSettings. Absent from a
             server older than it, where an app sends the whole list as it last
             read it.
+        agentCoreBots:
+          type: boolean
+          description: >-
+            Whether people can connect AWS AgentCore Runtimes with their own
+            sign-in. Offer the choice and call the AgentCore operations only
+            when true. Absent from older servers.
         partialBotChanges:
           type: boolean
           description: >-
