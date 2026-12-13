@@ -561,8 +561,8 @@ export function watchQuietRun(options: {
   /**
    * The conversation the run is in. Given, what the server says of its run elsewhere reaches the
    * watch (`run-truth.ts`): told no run is going (a message handed mid-turn answered 409), the server
-   * is asked at once; and a run the server says is going with nothing of it heard here is said
-   * (`runUnheard`), so the page can say it is reconnecting.
+   * is asked at once; and a run the server says is going with nothing of it heard here, on a socket
+   * that has gone (`realtime`), is said (`runUnheard`), so the page can say it is reconnecting.
    */
   conversationId?: string;
 }): {
@@ -636,7 +636,19 @@ export function watchQuietRun(options: {
           // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
-            if (!askedOnWake && options.conversationId !== undefined)
+            /*
+             * SAID AS RECONNECTING ONLY WHEN THE STREAM HAS DROPPED. A run going with nothing heard
+             * is most often a Bot thinking, or a long call to its model: found on candidate 5 (12 Dec
+             * 2026), "Reconnecting…" stood on the turn's line through every model call over 45
+             * seconds, on a socket that answered every ping. Claude Code says it is retrying only
+             * while it gets a dropped call through again (code.claude.com/docs/en/errors). The join
+             * below still happens; the line says "Reconnecting…" only for a socket gone or wedged.
+             */
+            if (
+              !askedOnWake &&
+              options.conversationId !== undefined &&
+              options.realtime?.down() === true
+            )
               runUnheard(options.conversationId);
             if (
               askedOnWake ||

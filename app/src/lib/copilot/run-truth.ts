@@ -12,7 +12,8 @@
  * - `serverSaysNoRun`: the server said no run of the person's is going, where the page had one going.
  *   The watch asks the server at once, as it does when its socket is found gone, and a run that is
  *   over ends the turn then, not a quiet period later.
- * - `runUnheard`: the server says a run is going and nothing of it has reached this page. The live
+ * - `runUnheard`: the server says a run is going, nothing of it has reached this page, and the socket
+ *   it comes down has gone (`quiet-run.ts`; a quiet run on a healthy socket is a Bot thinking). The live
  *   line says "Reconnecting…" (`useRunUnheard`), the line Claude Code shows while it gets a call
  *   through again (`reconnecting.ts`), while the page joins the run again to resume its stream, as
  *   the AI SDK resumes a stalled one (ai-sdk.dev/docs/ai-sdk-ui/chatbot-resume-streams, read 12 Dec
@@ -21,9 +22,13 @@
 
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
+import { realtimeSocketOf } from "./realtime-trouble";
 import type { Retrying } from "./reconnecting";
 
 type Listener = () => void;
+
+/** How often a page saying "Reconnecting…" looks for its stream's new socket open. */
+const RECONNECTED_POLL_MS = 250;
 
 const noRun = new Map<string, Set<Listener>>();
 const unheard = new Map<string, Set<Listener>>();
@@ -97,6 +102,21 @@ export function useRunUnheard(
     const hearing = agent.subscribe({ onEvent: () => setSince(null) });
     return () => hearing.unsubscribe();
   }, [agent]);
+  /*
+   * OR A SOCKET OF ITS OWN, OPEN: reconnected. The stream is back, and a Bot thinking on it says
+   * "Thinking", not "Reconnecting…", until its next event. Replayed events the page already has are
+   * passed over (`kept-agents.ts`), so a rejoin that brings only those would leave the line on
+   * "Reconnecting…" over a stream that is back.
+   */
+  useEffect(() => {
+    if (since === null) return;
+    const dropped = realtimeSocketOf(agent);
+    const look = setInterval(() => {
+      const now = realtimeSocketOf(agent);
+      if (now && now !== dropped && now.isConnected()) setSince(null);
+    }, RECONNECTED_POLL_MS);
+    return () => clearInterval(look);
+  }, [since, agent]);
   useEffect(() => {
     if (!working) setSince(null);
   }, [working]);
