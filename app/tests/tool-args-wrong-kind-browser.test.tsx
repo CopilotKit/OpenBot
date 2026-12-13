@@ -212,14 +212,12 @@ describe.skipIf(!asked)("a question whose decisions came as a string", () => {
         const { page, reports, thrown } = await open(engine, query);
         try {
           await openFolds(page);
-          const decision = page.getByRole("listitem").filter({ hasText: PART });
-          // Waited for, and then looked at, drawn or not: the page is worth seeing either way.
-          await decision.waitFor({ timeout: 10_000 }).catch(() => {});
+          // The decision drawn in the question card, not the plain line a card that threw falls back to.
+          await page.getByRole("listitem").filter({ hasText: PART }).waitFor();
           await shoot(
             page,
             `tool-args-wrong-kind-${query.replace("=", "")}-${engine}`,
           );
-          expect(await decision.count()).toBe(1);
           expect(thrown).toEqual([]);
           expect(reports).toEqual([]);
         } finally {
