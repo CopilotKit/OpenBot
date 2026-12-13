@@ -2,7 +2,10 @@
  * The notes OpenBot writes onto a tool's result for the model, and every app's way of reading a
  * result without them.
  *
- * Three notes reach a result today:
+ * Four notes reach a result today, and one result can be a pointer instead (below):
+ * - after the screen guide's answer, the definitions of the tools it named that the Bot doesn't hold
+ *   ("The tools this answer names are not among the tools you can call directly: …",
+ *   `GUIDE_TOOLS_OPENING`, the backend's `withGuideDefinitions`), to the end of the result;
  * - above a read the server answered again from earlier in the same run: "Already fetched earlier
  *   in this run with these same arguments, …" (`ALREADY_FETCHED`, the backend's
  *   the server);
@@ -36,7 +39,18 @@ export const STEER_MARK = "[OpenBot: you are repeating yourself]";
 /** What the note after a result whose card wasn't drawn where the Bot ran starts with. */
 export const UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
 
+/**
+ * What the definitions after the screen guide's answer start with: the tools it named that the Bot
+ * holds no definition of, and how to call them (`withGuideDefinitions` in the backend's
+ * tool-search.ts). They run to the end of the result.
+ */
+export const GUIDE_TOOLS_OPENING =
+  "The tools this answer names are not among the tools you can call directly:";
+
 const ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+/** From its line to the end. */
+const GUIDE_TOOLS_NOTE =
+  /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
 /** One line, last. */
 const STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 /** One line, last, after a blank line. */
@@ -51,7 +65,10 @@ const NOTE_FIELD = "openbot_note";
  * encoding, never after one: read on encoded text, its pattern would run on through the closing quote.
  */
 function withoutNotes(text: string, card = true): string {
-  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  const outer = text
+    .replace(ALREADY_FETCHED, "")
+    .replace(STEER_NOTE, "")
+    .replace(GUIDE_TOOLS_NOTE, "");
   if (!card) return outer;
   return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
 }
@@ -109,7 +126,8 @@ export function withoutOpenBotNotes(text: string): string {
   if (
     !text.includes(ALREADY_FETCHED_OPENING) &&
     !text.includes(STEER_MARK) &&
-    !text.includes(UNSEEN_CARD_OPENING)
+    !text.includes(UNSEEN_CARD_OPENING) &&
+    !text.includes(GUIDE_TOOLS_OPENING)
   )
     return text;
   // Inside the encoding first: read on the encoded text, a note's line runs on to the closing quote.
@@ -124,3 +142,32 @@ export function withoutOpenBotNotes(text: string): string {
   const inner = withoutNotes(after);
   return inner === after ? outer : JSON.stringify(inner);
 }
+
+/**
+ * The call a result points to instead of repeating its answer, or undefined when it is an answer.
+ *
+ * The server answers a read whose answer is already in the model's view, word for word, with a short
+ * pointer to that call ("[OpenBot: The answer to "…" is already in this conversation, word for word
+ * as … (call_id "call_1"), and that answer is still in your view. Nothing new came back …]",
+ * `guideReadAgain` and `alreadyShown` in the backend's toolkit/src/already-shown.ts), as Claude
+ * Code notes a skill already loaded rather than loading it again. The pointer is for the model: the
+ * person sees the call's card drawn from the answer it points to.
+ *
+ * FOUND BY THE CARRY-ON RUN-GUARD JOURNEY (13 Dec 2026): a guide read the Bot repeated drew "Couldn't
+ * be read", because the card read the pointer as the guide's answer.
+ */
+export function pointedCallId(text: string): string | undefined {
+  // Read on every result on every chunk of a streaming turn: one that is no pointer costs a search.
+  if (!text.includes("[OpenBot: ") || !text.includes("call_id"))
+    return undefined;
+  const plain = withoutOpenBotNotes(text);
+  const whole = (encodedString(plain) ?? plain).trim();
+  return POINTER.exec(whole)?.[1];
+}
+
+/**
+ * The pointer's opening, as the backend writes it and reads it back (`POINTER` and `pointedTo` in
+ * already-shown.ts, whose `resolvePointers` reads a pointer as its answer the same way).
+ */
+const POINTER =
+  /^\[OpenBot: .* \(call_id "([^"]+)"[^)]*\), and that answer is still in your view\. Nothing new came back/;

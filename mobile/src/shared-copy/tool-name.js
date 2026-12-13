@@ -10166,12 +10166,14 @@ function sayScheduleIn(schedule, clock = {}) {
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
 var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
+var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
 var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
-  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "");
+  const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
   if (!card)
     return outer;
   return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
@@ -10203,7 +10205,7 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {

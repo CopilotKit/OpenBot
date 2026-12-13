@@ -953,13 +953,25 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
     toolCallId: id,
     content,
   });
+  /*
+   * The guide's answer as the server sends it when it names a tool the Bot holds no definition of:
+   * the definitions after it (`withGuideDefinitions` in the backend's tool-search.ts). FOUND BY THE
+   * CARRY-ON RUN-GUARD JOURNEY (13 Dec 2026): with them, and with the third read answered by a
+   * pointer to an earlier one, every card of the guide drew "Couldn't be read".
+   */
+  const withDefinitions = `${HOW_DO_I}\nThe tools this answer names are not among the tools you can call directly: mcp__openbot-settings__add_app.\nCall call_found_tool with a tool's name and its arguments. It runs exactly as calling the tool would.\nWhat each one does, and the JSON Schema of the arguments it takes:\n- mcp__openbot-settings__add_app: Add an app.\n  Arguments: {"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}`;
+  // `guideReadAgain` in the backend's already-shown.ts, word for word.
+  const pointer = `[OpenBot: The answer to "add an app" is already in this conversation, word for word as ${name} gives it now (call_id "call-2"), and that answer is still in your view. Nothing new came back, so it is not shown again: follow that answer. If you no longer have it, call ${name} again with the same arguments and it comes back in full.]`;
   const messages = [
     { id: "u1", role: "user", content: "How do I add an app?" },
     call("call-1"),
-    answer("call-1", JSON.stringify(HOW_DO_I)),
+    answer("call-1", JSON.stringify(withDefinitions)),
     call("call-2"),
     // Answered from earlier in the run, and the step's last result, so the guard's note too.
-    answer("call-2", JSON.stringify(noted(HOW_DO_I, "both"))),
+    answer("call-2", JSON.stringify(noted(withDefinitions, "both"))),
+    call("call-3"),
+    // Pointed to the read before, which itself was answered from earlier in the run.
+    answer("call-3", JSON.stringify(`${pointer}\n\n${STEER}`)),
     { id: "a-end", role: "assistant", content: "Open Apps and press Add app." },
   ] as unknown as Message[];
 
@@ -983,11 +995,16 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
   const cards = [
     ...view.container.querySelectorAll<HTMLElement>("[data-settings-card]"),
   ];
-  expect(cards.map((card) => card.dataset.state)).toEqual(["done", "done"]);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "done",
+  ]);
   for (const card of cards) {
     expect(card.querySelector('[role="alert"]')).toBeNull();
     expect(card.querySelectorAll("[data-step]").length).toBe(2);
     expect(card.textContent).not.toContain("Already fetched");
     expect(card.textContent).not.toContain("[OpenBot");
+    expect(card.textContent).not.toContain("call_found_tool");
   }
 });
