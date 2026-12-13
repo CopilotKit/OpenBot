@@ -20,7 +20,7 @@ export interface BotCheckInUsage {
   /** The items it raised in the window, by where each stands now. raised is the sum of the other four. */
   items: BotCheckInUsageItems;
   /**
-   * Of the items people decided on, the share they started: started divided by started plus hidden. Null until somebody decided one.
+   * Of the items people decided on, the share they took up: an item said to be useful, or started and not said to be not useful, is taken up; one said to be not useful, or hidden and not said to be useful, is not. Null until somebody decided one.
    * @nullable
    */
   acceptance: number | null;

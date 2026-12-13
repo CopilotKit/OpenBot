@@ -1,0 +1,110 @@
+{
+  "gemini-3.8-flash": {
+    "status": 200,
+    "body": {
+      "totalTokens": 1,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 1
+        }
+      ]
+    }
+  },
+  "gemini-2.5-flash": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  },
+  "gemini-2.5-pro": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  },
+  "gemini-2.5-flash-lite": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  },
+  "gemini-3.5-flash": {
+    "status": 200,
+    "body": {
+      "totalTokens": 1,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 1
+        }
+      ]
+    }
+  },
+  "gemini-4-argon": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  },
+  "gemini-3.1-flash-lite-preview": {
+    "status": 200,
+    "body": {
+      "totalTokens": 1,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 1
+        }
+      ]
+    }
+  },
+  "gemini-flash-latest": {
+    "status": 200,
+    "body": {
+      "totalTokens": 1,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 1
+        }
+      ]
+    }
+  },
+  "gemini-2.0-flash": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  },
+  "gemini-3-pro-preview": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "This model models/gemini-3-pro-preview is no longer available. Please update your code to use models/gemini-3.1-pro-preview for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+        "status": "NOT_FOUND"
+      }
+    }
+  }
+}

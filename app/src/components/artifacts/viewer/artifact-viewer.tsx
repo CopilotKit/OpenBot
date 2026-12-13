@@ -565,7 +565,8 @@ function Opened({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-1 flex-col"
+      // One page: the artifact, its header and its comments on the card level, split by two lines.
+      className="flex h-full min-h-0 flex-1 flex-col bg-card"
       data-slot="artifact-viewer"
     >
       <p aria-live="polite" className="sr-only" role="status">

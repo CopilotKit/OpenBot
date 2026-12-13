@@ -7,6 +7,7 @@ import {
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   AffectedRows,
   CardLabel,
@@ -35,6 +36,7 @@ type IconLike = ComponentType<{ className?: string }>;
 /** An app's logo as the header's and the rows' mark, drawn as Apps draws it (`PluginLogo`). */
 export function appMark(app: OrgApp | undefined, fallback: IconLike): IconLike {
   if (!app) return fallback;
+  // biome-ignore lint/correctness/noComponentHookFactories: its callers keep it in useMemo over the app, so it changes identity only when the app does.
   return function AppMark() {
     return <PluginLogo logo={app.logo} name={app.title} />;
   };
@@ -95,7 +97,7 @@ export function NoteLine({
 export function CantUndo({ children }: { children: ReactNode }) {
   return (
     <p
-      className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm"
+      className={`flex items-start gap-2 rounded-md px-3 py-2 text-destructive text-sm ${statusFill.destructive}`}
       data-cant-undo
     >
       <IconAlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />

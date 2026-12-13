@@ -1,9 +1,23 @@
 import type { BotTemplateSkill } from "@openbot/shared/bot-templates";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import type { Skill as ApiSkill } from "@/lib/api/generated/model";
-import { deleteSkill, replaceSkill } from "@/lib/api/generated/skills/skills";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import type {
+  Skill as ApiSkill,
+  SkillChange,
+  SkillUpload,
+} from "@/lib/api/generated/model";
+import {
+  deleteSkill,
+  replaceSkill,
+  updateSkill,
+  uploadSkills,
+} from "@/lib/api/generated/skills/skills";
+import {
+  idempotencyKey,
+  idempotencyKeyFor,
+  organizationId,
+} from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { grantPlugin } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -58,34 +72,76 @@ function putSkill(queryClient: QueryClient, slug: string, skill: Skill | null) {
   });
 }
 
+/** The whole skill, written under its slug (`replaceSkill`). */
+function writeSkill(input: SkillInput): Promise<ApiSkill> {
+  return replaceSkill(
+    organizationId(),
+    input.slug,
+    {
+      title: input.title,
+      summary: input.summary ?? "",
+      instructions: input.instructions,
+      tools: input.tools,
+      forEveryone: input.global === true,
+    },
+    { "Idempotency-Key": idempotencyKey() },
+    /*
+     * The server refuses for reasons a form cannot check — a slug somebody else already owns is the
+     * common one — and paraphrasing that would throw away the only part worth reading.
+     */
+    { fallback: "Couldn't save the skill." },
+  );
+}
+
 /**
- * Write a skill, or rewrite one.
+ * Write a new skill, or rewrite one whole: a skill made here, or one a Bot drafted that the person
+ * reads in full and saves. Changing a skill the person already has is `changeSkillMutationOptions`.
  *
  * One write for both: the slug is the identity, so saving under an existing one replaces it. The
  * fallback names saving rather than creating for that reason.
  */
 export function saveSkillMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (input: SkillInput): Promise<ApiSkill> =>
-      replaceSkill(
-        organizationId(),
-        input.slug,
-        {
-          title: input.title,
-          summary: input.summary ?? "",
-          instructions: input.instructions,
-          tools: input.tools,
-          forEveryone: input.global === true,
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        /*
-         * The server refuses for reasons a form cannot check — a slug somebody else already owns is
-         * the common one — and paraphrasing that would throw away the only part worth reading.
-         */
-        { fallback: "Couldn't save the skill." },
-      ),
+    mutationFn: writeSkill,
     onSuccess: (skill) => putSkill(queryClient, skill.slug, skillRecord(skill)),
     // On both outcomes, as every plugin write (`invalidatePlugins`), and without holding the press.
+    onSettled: () => inBackground(invalidateSkills(queryClient)),
+  });
+}
+
+/**
+ * Change a skill the person already has, sending only what they changed (`skillChange` in form.ts).
+ *
+ * A server that says `partialSkillChanges` keeps every field a change leaves out, and takes the tools
+ * one at a time, so it gets the change as it is (`updateSkill`), the way every major API's partial
+ * update takes one (Google AIP-134, Microsoft Graph, GitHub, Notion, Jira, Stripe). Only an older
+ * server, which answers 405 to that, or one whose answer couldn't be read, gets the whole skill as the
+ * form holds it (`replaceSkill`), as every save was sent before.
+ */
+export function changeSkillMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      change,
+      whole,
+    }: {
+      /** Only what changed. */
+      change: SkillChange;
+      /** The whole skill as the form holds it, for a server without `updateSkill`. */
+      whole: SkillInput;
+    }): Promise<ApiSkill> => {
+      const capabilities = await queryClient
+        .ensureQueryData(deploymentCapabilitiesQueryOptions())
+        .catch(() => undefined);
+      if (capabilities?.partialSkillChanges !== true) return writeSkill(whole);
+      return updateSkill(
+        organizationId(),
+        whole.slug,
+        change,
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't save the skill." },
+      );
+    },
+    onSuccess: (skill) => putSkill(queryClient, skill.slug, skillRecord(skill)),
     onSettled: () => inBackground(invalidateSkills(queryClient)),
   });
 }
@@ -245,6 +301,80 @@ async function saveTemplateSkill(
     } catch (error) {
       if (!slugHeldElsewhere(error)) throw error;
     }
+  }
+}
+
+/** The largest file the server takes (`uploadSkills`): 30 MiB. */
+export const SKILL_UPLOAD_LARGEST = 30 * 1024 * 1024;
+
+/**
+ * What the file picker offers: a zip of one skill folder or several (Claude's Download gives one),
+ * Claude's `.skill` (the same zip under another name), or one SKILL.md on its own.
+ */
+export const SKILL_UPLOAD_ACCEPT = ".zip,.skill,.md";
+
+/**
+ * The type the server is told the bytes are, from the file's name. Not from `file.type`: a `.skill`
+ * has none, and Windows calls a zip `application/x-zip-compressed`, which the API doesn't take.
+ */
+export function skillUploadType(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".md")) return "text/markdown";
+  if (lower.endsWith(".zip") || lower.endsWith(".skill"))
+    return "application/zip";
+  return "application/octet-stream";
+}
+
+/**
+ * Upload skills in the Agent Skills format: the file's bytes as they are, typed by its name. Each
+ * skill in it becomes one of the person's own, or updates the one an earlier upload made.
+ *
+ * Refused here, before anything is sent, when the file is over the server's limit: the server would
+ * refuse it too, after the whole file had gone out.
+ */
+export function uploadSkillsMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (file: File): Promise<SkillUpload> => {
+      if (file.size > SKILL_UPLOAD_LARGEST) throw new SkillUploadTooLarge();
+      const type = skillUploadType(file.name);
+      try {
+        return await uploadSkills(
+          organizationId(),
+          new Blob([file], { type }),
+          /*
+           * One key for the file as it is: picked again (twice quickly, or in another tab) it is
+           * answered as the first upload was; changed on disk since, it is another upload.
+           */
+          {
+            "Idempotency-Key": idempotencyKeyFor(
+              "skill-upload",
+              file.name,
+              file.size,
+              file.lastModified,
+            ),
+          },
+          {
+            headers: { "Content-Type": type },
+            fallback: "Couldn't upload the skill. Try again in a moment.",
+          },
+        );
+      } catch (error) {
+        // A proxy in front of OpenBot may refuse a large body with a page of its own and no sentence.
+        if (error instanceof ClientError && error.status === 413)
+          throw new SkillUploadTooLarge();
+        throw error;
+      }
+    },
+    // Whatever was saved shows in the list, a partial upload's too.
+    onSettled: () => inBackground(invalidateSkills(queryClient)),
+  });
+}
+
+/** An upload over {@link SKILL_UPLOAD_LARGEST}, said in a person's words. */
+export class SkillUploadTooLarge extends Error {
+  constructor() {
+    super("That file is over 30 MB. Upload a smaller one.");
+    this.name = "SkillUploadTooLarge";
   }
 }
 

@@ -16,4 +16,14 @@ export type BotCheckInUsageItems = {
   cleared: number;
   /** @minimum 0 */
   open: number;
+  /**
+   * Items people said were useful. Counted beside where each stands.
+   * @minimum 0
+   */
+  useful?: number;
+  /**
+   * Items people said were not useful. Counted beside where each stands; each is hidden too.
+   * @minimum 0
+   */
+  notUseful?: number;
 };

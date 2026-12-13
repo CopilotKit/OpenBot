@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Onboarding's reels play in a real browser as the designers' videos do: each scene on the video's
@@ -94,7 +96,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Reel = "welcome" | "business";
 
@@ -115,7 +117,7 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   if (reduce) await page.emulateMedia({ reducedMotion: "reduce" });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -125,7 +127,7 @@ async function open(
       });
     if (path === "/reels.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -217,7 +219,7 @@ describe.skipIf(!asked)("onboarding's reels in a browser", () => {
       [8.6, "team"],
       [14.0, "welcome"],
     ]);
-    expect(await page.locator("[data-slide-dot]").count()).toBe(2);
+    await expectSettled(() => page.locator("[data-slide-dot]").count()).toBe(2);
     await page.close();
   }, 60_000);
 

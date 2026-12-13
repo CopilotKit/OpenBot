@@ -50,6 +50,19 @@ test("resetting a Bot's browser names the Bot its preview gives", () => {
   );
 });
 
+test("signing a Bot out of a site names the Bot its preview gives", () => {
+  expect(
+    asks(
+      "manage_my_connections",
+      { action: "sign_out_of_site", bot: "Scout", id: "github.com" },
+      { change: { bot: { id: "bot-scout", name: "Scout" }, summary: "" } },
+    ),
+  ).toBe("sign Scout out of a site");
+  expect(asks("manage_my_connections", { action: "sign_out_of_site" })).toBe(
+    "sign a Bot out of a site",
+  );
+});
+
 test("joining, declining, leaving and making an organization say so", () => {
   expect(
     asks("manage_my_membership", { action: "accept_invitation", id: "Acme" }),

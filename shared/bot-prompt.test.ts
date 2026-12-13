@@ -8,6 +8,7 @@ import {
   DOCUMENT_GUIDANCE,
   GROUNDING_GUIDANCE,
   HOW_TO_WORK_GUIDANCE,
+  IMPORTED_CONVERSATION_GUIDANCE,
   ORCHESTRATION_GUIDANCE,
   PROVENANCE_GUIDANCE,
   personGuidance,
@@ -723,9 +724,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain(
       "then anything you could not confirm, a sentence each",
     );
-    expect(said).toContain(
-      "say what you checked, read back, left out or got past",
-    );
+    expect(said).toContain("say what you checked, read back or left out");
     expect(said).toContain(
       "a whole report is: 'i saved this week's 4 invoices to [invoices, week 46](link) and posted the list in #finance.",
     );
@@ -805,28 +804,29 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       ).toContain("while you work, say little");
   });
 
-  test("a line said while working never narrates the Bot's own trouble, and a report is given once", () => {
+  test("no message, the last included, tells of the Bot's own trouble, and a report is given once", () => {
     // Round 3 on staging (2026-12-05), from the stored threads: "The shell kept its directory from
     // before; rerunning in place." (PX-27) and "The edit didn't apply because of a folder mix-up. I'm
     // rerunning it with the full path" (PX-29), each beside the call that fixed the path. Changing
     // approach was named as a milestone to report, which invited them.
     const said = flat(REPLY_GUIDANCE);
     expect(said).not.toContain("or change your approach");
+    // Nor in the last message: a recorded closing (2026-12-12, Opus 5.5) told the person "the first
+    // try timed out" (the server's no-mechanics-one-answer replay). The rule names a step that failed
+    // and then worked, the last message and a timeout, and says what to give instead.
     expect(said).toContain(
-      "never your own trouble: a missing path, a retry, a rerun. a failure is news only if it changes what they get.",
+      "a step that failed and then worked is done: never tell of it or any trouble of yours (a timeout, a retry), even in your last message. say the outcome.",
     );
     // PX-38: "I couldn't get an actual time", then a second full report with 11:00 AM. A change
     // after the report is one short message, marked.
     expect(said).toContain(
       "with the result or a link to it, once: a later change to it is one short message starting 'correction:', with only what changed.",
     );
-    // Nor does the report tell of a failure the Bot got past.
-    expect(said).toContain("read back, left out or got past");
     // Every Bot is told it the same way, OpenBot's own and a brought one.
     for (const brought of [false, true])
       expect(
         flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
-      ).toContain("never your own trouble");
+      ).toContain("a step that failed and then worked is done");
   });
 
   test("a run nobody is watching writes no progress lines, only its answer", () => {
@@ -1016,10 +1016,15 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
     expect(said).toContain("a few at a time");
     expect(said).toContain("read every result before the next batch");
-    // Anthropic's sentence for parallel tool use, and a component drawn only from what was read.
+    // Independent reads together, dependent ones in order, and a component drawn only from what was
+    // read. Said once: the second batching sentence gave its room to the every-source rule.
     expect(said).toContain(
-      "only batch tool calls that are independent of each other.",
+      "run reads that do not depend on each other together",
     );
+    expect(said).toContain(
+      "keep anything that depends on another result, and every change, one after another",
+    );
+    expect(said).not.toContain("only batch tool calls");
     expect(said).toContain(
       "draw a component only from results you have already read",
     );
@@ -1104,6 +1109,29 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   );
 
   /*
+   * Sam's run (2026-12-09): a Bot showed its change to a pull request as a .diff.txt download nobody
+   * asked for. Every Bot is told to show a change as a fenced diff in its reply, whatever runs it: a
+   * built-in Bot in its working rules, a connected AG-UI Bot in its standing message.
+   */
+  test.each([
+    ["a built-in Bot", workingGuidance({ untrusted: "x" }).join("\n\n")],
+    [
+      "a connected Bot",
+      workingGuidance({ brought: true, untrusted: "x" }).join("\n\n"),
+    ],
+  ])("%s shows a code change as a fenced diff, not a file", (_, prompt) => {
+    const said = flat(prompt);
+    expect(said).toContain(
+      "show a code change in the conversation as a fenced diff block, trimmed to what matters, and talk it through. send a patch or diff as a file only when the person asks for one.",
+    );
+    // In the reply rules, where every Bot reads how to answer.
+    const replies = prompt.slice(prompt.indexOf("<replies>"));
+    expect(flat(replies.slice(0, replies.indexOf("</replies>")))).toContain(
+      "show a code change in the conversation as a fenced diff block",
+    );
+  });
+
+  /*
    * Found in the re-measure with Claude on Opus 5.5 (2026-12-04): a Bot judged which calls had
    * someone from outside the company by their invite lists and missed three whose outside speakers
    * were on no invite (PX-51), and a drafted follow-up thanked a customer for kind words no source
@@ -1127,12 +1155,16 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain(
         "says which items to open first, never the answer either way",
       );
+      // Every source, before answering, never a subset: the recorded read-the-source run
+      // (2026-12-12, Opus 5.5) still posted 3 of 5 calls under "open every item that could qualify",
+      // having judged the rest "plainly" internal by their invites.
       expect(said).toContain(
-        "open every item that could qualify, however long the list",
+        "before answering, open every source the request names and every item you found that could qualify, never a subset",
       );
       expect(said).toContain(
-        "leave unopened only what plainly could not, whatever it says inside",
+        "skip only what could not, whatever it says inside",
       );
+      expect(said).not.toContain("plainly could not");
       // Where it can't be read, say what the decision rested on: in the answer, never a working
       // line, which would leak the Bot's deciding into the chat (R4's rule).
       expect(said).toContain("in your answer, never in a line while you work");
@@ -1300,6 +1332,19 @@ describe("how a Bot asks, and how an unattended run ends", () => {
             .match(/\b[A-Z]{2,}\b/g) ?? []
         ).filter((word) => word !== "ID" && word !== "AI"),
       ).toEqual([]);
+  });
+});
+
+describe("an imported conversation's earlier replies", () => {
+  test("are the Bot's own, in at most two sentences that name no assistant", () => {
+    expect(IMPORTED_CONVERSATION_GUIDANCE).toContain(
+      "Treat them as your own earlier replies",
+    );
+    expect(IMPORTED_CONVERSATION_GUIDANCE.split(/(?<=\.)\s+/)).toHaveLength(2);
+    // An import can come from any assistant, so the instruction names none.
+    expect(IMPORTED_CONVERSATION_GUIDANCE).not.toMatch(
+      /chatgpt|openai|claude|anthropic|grok|gemini|copilot|cursor|codex/i,
+    );
   });
 });
 

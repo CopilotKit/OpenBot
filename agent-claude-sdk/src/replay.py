@@ -50,17 +50,17 @@ logger = logging.getLogger(__name__)
 MODEL_QUERY_TIMEOUT_SECONDS = 300
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run it sends only its own carry one.
 # The browser inserts system rows too (a skill's instructions arrive that way), and those are part
 # of the conversation, not the Bot's instructions.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 # And the Bot's learned Skills catalog (`RemoteLearnedSkillsMiddleware` in
-# server/src/learning/remote.ts), which the server also drops from a request and writes itself.
+# the server), which the server also drops from a request and writes itself.
 SERVER_INSTRUCTION_IDS = frozenset({"openbot:learned-skills"})
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted
-# as untrusted data by the server (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+# as untrusted data by the server (`PersonalMemoryMiddleware` in the server).
 DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 # The row a data entry is replayed as, among the conversation, never in the system prompt.
 DATA_ROW_ID = "openbot:personal-memory"
@@ -88,11 +88,12 @@ CHARS_PER_TOKEN = 1.5
 # The most real tokens one estimated token was, of everything measured above: 145,000 for 100,000.
 WORST_TOKENS_PER_ESTIMATE = 1.45
 
-# WHERE A LONG RUN CLEARS, AS EVERY OPENBOT ENGINE SETS IT (shared/context-window.ts): late, close
-# to the window of the model the run is on, as Claude Code compacts (about 167,000 on a 200K window,
-# about 367,000 on its 400K `auto` window of a 1M model), and 100,000 where nobody says the window.
+# WHERE A LONG RUN CLEARS, AS EVERY OPENBOT ENGINE SETS IT (shared/context-window.ts): at 150,000
+# input tokens, Anthropic's default compaction trigger, whatever the window; near the limit of a
+# window too small for that, never past half of it; and 100,000 where nobody says the window. Every
+# step of a run sends the whole conversation, so this is also what each step of a long run costs.
 UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
-AUTO_WINDOW_TOKENS = 400_000
+MOST_TRIGGER_TOKENS = 150_000
 WINDOW_RESERVE_TOKENS = 33_000
 # How the server says the window of the model it chose for the run, beside `openbotModel`.
 CONTEXT_WINDOW_PROP = "openbotContextWindow"
@@ -120,17 +121,17 @@ def clear_trigger_for(window):
     tokens = context_window_of(window)
     if tokens is None:
         return UNKNOWN_WINDOW_TRIGGER_TOKENS
-    filled = min(tokens, AUTO_WINDOW_TOKENS)
-    return max(filled - WINDOW_RESERVE_TOKENS, filled // 2)
+    return min(MOST_TRIGGER_TOKENS, max(tokens - WINDOW_RESERVE_TOKENS, tokens // 2))
 
 
 def replay_budget(window):
     """How much of the thread a query replays, in estimated tokens, on a model with this window.
 
     The most the replay may really be, at the worst ratio measured, is what is left below the point
-    every engine makes room at once the headroom is kept: 100,000 on a 200K window, as before, and
-    on a 1M window about 238,000, which is never past where Claude Code itself would compact. Never
-    less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
+    every engine makes room at once the headroom is kept. At 150,000 that is under
+    `REPLAY_BUDGET_TOKENS` on every window, so every window replays that budget: a 1M window no
+    more than a 200K one, as no step of a long run should send more than the leaders' trigger.
+    Never less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
     """
     room = (clear_trigger_for(window) - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
     return max(REPLAY_BUDGET_TOKENS, int(room))

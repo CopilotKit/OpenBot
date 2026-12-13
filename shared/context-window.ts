@@ -1,24 +1,32 @@
 /**
- * WHEN A LONG RUN CLEARS ITS OLD TOOL RESULTS: LATE, CLOSE TO THE MODEL'S OWN CONTEXT WINDOW.
+ * WHEN A LONG RUN CLEARS ITS OLD TOOL RESULTS: AT 150,000 INPUT TOKENS, OR EARLIER ON A SMALL WINDOW.
  *
- * Every engine keeps a long task inside the model's window the same way: past a number of input
- * tokens, old tool results are cleared to a note naming their call, and read back on demand
- * (`recall_earlier_results`). That number was 100,000 for every model, Anthropic's API default for
- * context editing. On a model with a 1M window it cleared what a Bot had read long before it had to:
- * Claude Code on the same model keeps everything until about 367,000.
+ * Every engine keeps a long task inside a bound the same way: past a number of input tokens, old
+ * tool results are cleared to a note naming their call, and read back on demand
+ * (`recall_earlier_results`). Every step of a run sends the whole conversation, so that number is
+ * also what every step of a long run costs.
  *
- * So the number follows the window of the model the run is on, wherever it is known, the way Claude
- * Code sets its own (code.claude.com, Model configuration, "Default auto-compact thresholds"):
- * - it acts near the window, leaving room for the turn's answer: a 200K window at about 167K, as
- *   Claude Code compacts at the model's limit;
- * - on a larger window it stops at Claude Code's `auto` window, 400K, at about 367K. Anthropic
- *   tunes that "for the best cost and performance": every step sends the whole conversation, so a
- *   step at 900K costs more than twice one at 400K, and the cleared results are still a recall
- *   away. It stays as a cost guard;
- * - a window too small for that room clears at half of it.
+ * FOUND ON OPENBOT CLOUD, 11 Dec 2026: a person's computer-use run on a model with a 1M window made
+ * 384 model calls in 28 minutes, each between 264,000 and 411,000 input tokens: 126M tokens for
+ * one run. The number then followed the model's window up to Claude Code's 400K `auto`
+ * window, about 367,000 on a 1M model; clearing took it down to 60% of that and it grew back, so
+ * every step of a long run sent a quarter of a million tokens and more.
+ *
+ * So it is the leaders' default, whatever the window (searched 11 Dec 2026):
+ * - Anthropic's compaction starts at 150,000 input tokens by default (platform.claude.com, Compaction
+ *   at a token threshold), and its context editing clears tool results from 100,000
+ *   (platform.claude.com, Context editing).
+ * - OpenAI's Responses API compaction has no default; every example in its guide sets
+ *   `compact_threshold` to 200,000 (developers.openai.com, Compaction).
+ * - Claude Code, Codex, Gemini CLI and Cursor compact later, near the window (Claude Code at about
+ *   367,000 on a 1M model, "for the best cost and performance"), but each replaces the conversation
+ *   with a short summary, so the steps after it start small. Clearing keeps 60% of the trigger and
+ *   every call, so it must start earlier to cost the same.
+ * - On a window too small for 150,000, near its limit as Claude Code compacts there, and never past
+ *   half of it.
  *
  * Where the window is not known (a model no listing or catalogue names, a connected Bot that does
- * not declare one), it is 100,000, as before: early enough for any current model, and a request a
+ * not declare one), it is 100,000, Anthropic's context editing default, as before. A request a
  * provider still refuses as too long is cleared harder and asked again on every engine.
  *
  * One rule, read by every engine that clears: the built-in agent, the server's room for every Bot
@@ -30,14 +38,21 @@
 export const UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000;
 
 /**
- * The most of a window a run fills before clearing, however large the window: Claude Code's `auto`
- * window on a model with a 1M window.
+ * The most input tokens a run sends on a step before it clears, however large the window:
+ * Anthropic's default compaction trigger.
+ */
+export const MOST_TRIGGER_TOKENS = 150_000;
+
+/**
+ * Claude Code's `auto` window on a model with a 1M window (code.claude.com, Model configuration).
+ * No longer where a run clears ({@link MOST_TRIGGER_TOKENS} is): kept for what sizes the history a
+ * run is handed, which is far more than any request carries.
  */
 export const AUTO_WINDOW_TOKENS = 400_000;
 
 /**
- * Kept free below the window when clearing starts: the turn's answer and its next steps. Claude
- * Code's numbers leave the same, about 367K on its 400K window and about 967K on a full 1M.
+ * Kept free below a small window when clearing starts: the turn's answer and its next steps, as
+ * Claude Code leaves about 33,000 below the window it compacts at.
  */
 export const WINDOW_RESERVE_TOKENS = 33_000;
 
@@ -59,8 +74,10 @@ export function contextWindowOf(value: unknown): number | undefined {
 export function clearTriggerFor(window: unknown): number {
   const tokens = contextWindowOf(window);
   if (tokens === undefined) return UNKNOWN_WINDOW_TRIGGER_TOKENS;
-  const filled = Math.min(tokens, AUTO_WINDOW_TOKENS);
-  return Math.max(filled - WINDOW_RESERVE_TOKENS, Math.floor(filled / 2));
+  return Math.min(
+    MOST_TRIGGER_TOKENS,
+    Math.max(tokens - WINDOW_RESERVE_TOKENS, Math.floor(tokens / 2)),
+  );
 }
 
 /**

@@ -11,10 +11,13 @@
  * Each workflow's `concurrency` is evaluated here with GitHub's own expression evaluator
  * (@actions/expressions) against the contexts GitHub gives each kind of run.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const directory = join(root, ".github/workflows");
@@ -295,6 +298,12 @@ describe("only full-ci starts a CI replacement; any other label preserves the ac
         concurrency(file, pullRequest(file, 101, "same-push"))?.group,
       );
       expect(concurrency(file, label)?.cancel).toBe(true);
+      // release-blocker replaces the run too, so the blocking run starts over at once.
+      const blocker = pullRequest(file, 101, "same-push", {
+        action: "labeled",
+        label: "release-blocker",
+      });
+      expect(concurrency(file, blocker)?.cancel).toBe(true);
       // Any other label (a reviewer's `windows-signing`, a release PR's `release`) waits for the
       // run in progress in the same group instead of cancelling it, then finds its checks passed.
       const other = pullRequest(file, 101, "same-push", {
@@ -308,6 +317,39 @@ describe("only full-ci starts a CI replacement; any other label preserves the ac
     } else {
       expect(concurrency(file, label)?.cancel).toBe(false);
     }
+  });
+});
+
+/**
+ * FOUND ON CI (11 Dec 2026): marking a draft ready started a run that joined the same group and
+ * cancelled the run in progress on the same head, so its checks went red as cancelled and every one
+ * started over (15 such cancels in CI over a day, about 310 runner-minutes). Marking ready changes no
+ * code: the new run waits for the one in progress (one pending run per group, GitHub's default
+ * without cancel-in-progress), then `changes` skips what that run passed on this commit, and the
+ * jobs a draft leaves out read the pull request's draft state as it is now (scripts/ci-changes.ts,
+ * liveDraft). A newer push still cancels it (above).
+ */
+describe("marking a draft ready keeps the run in progress on the same head", () => {
+  const readied = pullRequestWorkflows.filter((file) =>
+    triggers(file).pull_request?.types?.includes("ready_for_review"),
+  );
+  test("CI is among them", () => expect(readied).toContain("ci.yml"));
+  test.each(readied)("%s", (file) => {
+    const opened = concurrency(
+      file,
+      pullRequest(file, 101, "same-head", { action: "opened" }),
+    );
+    const ready = concurrency(
+      file,
+      pullRequest(file, 101, "same-head", { action: "ready_for_review" }),
+    );
+    expect({
+      same: ready?.group === opened?.group,
+      cancel: ready?.cancel,
+    }).toEqual({
+      same: true,
+      cancel: false,
+    });
   });
 });
 

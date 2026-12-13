@@ -18,16 +18,13 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type {
-  Boundaries,
-  BoundariesInput,
-  BoundaryRule,
-} from "@/lib/api/generated/model";
+import type { Boundaries, BoundaryRule } from "@/lib/api/generated/model";
 import { PERMIT_EVERYTHING } from "@/lib/boundaries/rules";
 import type { PolicyTranslation } from "@/lib/computers/policy-translate";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
+import { type BoundaryWrite, boundariesServer } from "./boundaries-api";
 import { answerBotsList } from "./bots-api";
 
 /**
@@ -144,43 +141,22 @@ const onItsOwn = (cedar: string) => ({
   ],
 });
 
-let stored: Boundaries;
+let server: ReturnType<typeof boundariesServer>;
 let translation: PolicyTranslation | { error: string; status: number };
-const saved: BoundariesInput[] = [];
+/** Every write the screens sent, in order, applied as the server applies it (boundaries-api.ts). */
+let saved: BoundaryWrite[] = [];
 const described: string[] = [];
 /** The language each description was asked to be written in. */
 const languages: unknown[] = [];
 const replayed: unknown[] = [];
 function serving(policy: Boundaries) {
-  stored = policy;
-  saved.length = 0;
+  server = boundariesServer(policy);
+  saved = server.writes;
   described.length = 0;
   languages.length = 0;
   replayed.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
-    if (
-      path.endsWith("/api/v2/organizations/default/boundaries") &&
-      init?.method === "PUT"
-    ) {
-      const body = JSON.parse(String(init.body)) as BoundariesInput;
-      saved.push(body);
-      stored = boundaries(
-        (body.rules ?? []).map((one, index) =>
-          rule(one.id ?? `rule_${index}`, {
-            effect: one.effect,
-            cedar: one.cedar ?? null,
-            cel: one.cel ?? null,
-            name: one.name ?? null,
-            description: one.description ?? null,
-            english: one.english ?? null,
-          }),
-        ),
-      );
-      return Response.json(stored);
-    }
-    if (path.endsWith("/api/v2/organizations/default/boundaries"))
-      return Response.json(stored);
     if (path.endsWith("/api/v2/organizations/default/boundaries/translate")) {
       const asked = JSON.parse(String(init?.body));
       described.push(asked.text);
@@ -216,6 +192,8 @@ function serving(policy: Boundaries) {
         ],
       });
     }
+    const answered = server.answer(path, init);
+    if (answered) return answered;
     const bots = answerBotsList(path, init, {
       visible: [{ id: "research-assistant", name: "Research Assistant" }],
     });
@@ -311,22 +289,21 @@ test("a description fills the rule, shows its reading and compile result, replay
   await waitFor(() => expect(saved).toHaveLength(1));
   // Added after the rules in place, in Cedar, with the sentence it was written from.
   expect(saved[0]).toEqual({
-    mode: "enforce",
-    rules: [
-      { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
-      {
-        effect: "forbid",
-        cedar: SOCIAL.rule,
-        name: "Bots may not visit social media sites",
-        description: "Stops a Bot opening Facebook.",
-        english: "Bots may not visit social media sites",
+    method: "POST",
+    path: "/rules",
+    body: {
+      effect: "forbid",
+      cedar: SOCIAL.rule,
+      name: "Bots may not visit social media sites",
+      description: "Stops a Bot opening Facebook.",
+      english: "Bots may not visit social media sites",
+      authoring: {
+        source: "english",
+        text: "Bots may not visit social media sites",
       },
-    ],
-    authoring: {
-      source: "english",
-      text: "Bots may not visit social media sites",
     },
   });
+  expect(server.stored.rules?.[0]?.id).toBe("rule_rest");
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/boundaries"),
   );
@@ -517,23 +494,29 @@ test("on a rule's own page, a description rewrites it in place, keeps its name, 
 
   fireEvent.click(view.getByRole("button", { name: "Save rule" }));
   await waitFor(() => expect(saved).toHaveLength(1));
-  // In its place, under its id and name, with the sentence it was written from.
-  expect(saved[0]?.rules?.[1]).toEqual({
-    id: "rule_fb",
-    effect: "forbid",
-    cedar: SOCIAL.rule,
-    name: "No Facebook",
-    description: "Keeps Bots off it.",
-    english: "Bots may not visit social media sites",
+  // That rule's new text alone, with the sentence it was written from.
+  expect(saved[0]).toEqual({
+    method: "PATCH",
+    path: "/rules/rule_fb",
+    body: {
+      cedar: SOCIAL.rule,
+      english: "Bots may not visit social media sites",
+      authoring: {
+        source: "english",
+        text: "Bots may not visit social media sites",
+      },
+    },
   });
-  expect(saved[0]?.rules?.map((one) => one.id)).toEqual([
+  // In its place, under its id and name.
+  expect(server.stored.rules?.map((one) => one.id)).toEqual([
     "rule_keys",
     "rule_fb",
     "rule_rest",
   ]);
-  expect(saved[0]?.authoring).toEqual({
-    source: "english",
-    text: "Bots may not visit social media sites",
+  expect(server.stored.rules?.[1]).toMatchObject({
+    cedar: SOCIAL.rule,
+    name: "No Facebook",
+    description: "Keeps Bots off it.",
   });
 });
 
@@ -596,16 +579,19 @@ test("a rule OpenBot couldn't move is rewritten from its own English with one pr
 
   fireEvent.click(view.getByRole("button", { name: "Save rule" }));
   await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]?.rules).toEqual([
-    {
-      id: "rule_payroll",
-      effect: "forbid",
+  expect(saved[0]).toMatchObject({
+    method: "PATCH",
+    path: "/rules/rule_payroll",
+    body: {
       cedar: SOCIAL.rule,
-      name: "Keep Bots off payroll",
       english: "Bots may not open the payroll site",
     },
-    { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
-  ]);
+  });
+  expect(server.stored.rules?.[0]).toMatchObject({
+    id: "rule_payroll",
+    cedar: SOCIAL.rule,
+    name: "Keep Bots off payroll",
+  });
   // Saved in Cedar, the rule is no longer one to rewrite.
   await waitFor(() =>
     expect(

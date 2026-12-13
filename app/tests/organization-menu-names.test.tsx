@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An organization's name reads whole in the account menu's organization switcher, and the switcher
@@ -130,7 +132,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Look = {
   /** The window's width; the strip sits at its left edge. */
@@ -151,7 +153,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -161,7 +163,7 @@ async function open(
       });
     if (path === "/menu.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -241,6 +243,7 @@ async function tooltip(page: Page): Promise<string | null> {
   // The open one: the avatar's own tooltip, from its keyboard focus, can still be fading out.
   const popup = page.locator('[data-slot="tooltip-content"][data-open]');
   try {
+    // clock: a look for something that may not come, so it stops looking after this long.
     await popup.waitFor({ state: "visible", timeout: 3_000 });
   } catch {
     return null;
@@ -293,7 +296,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         await highlighted.and(page.locator(":focus")).waitFor();
         expect(await tooltip(page)).toBe(LONG_ORGANIZATION);
         // The row's own name for assistive technology is the whole name: cutting it is only paint.
-        expect(await highlighted.textContent()).toBe(LONG_ORGANIZATION);
+        await expectSettled(() => highlighted.textContent()).toBe(
+          LONG_ORGANIZATION,
+        );
 
         // On to the next row, and the tooltip goes with the highlight.
         await page.keyboard.press("ArrowDown");
@@ -344,8 +349,8 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await page.keyboard.press("Escape");
         await openSwitcher(page);
-        expect(
-          await page.locator('[role="menuitemradio"]').allTextContents(),
+        await expectSettled(() =>
+          page.locator('[role="menuitemradio"]').allTextContents(),
         ).toEqual(["Acme", ORGANIZATION, "Personal"]);
         // Each with its avatar: initials in a square, and the person's own, round, for Personal.
         const avatars = await page
@@ -398,9 +403,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await item.waitFor();
         await item.hover();
-        expect(await item.isVisible()).toBe(true);
-        expect(
-          await page.locator('[data-slot="help-version"]').innerText(),
+        await expectSettled(() => item.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.locator('[data-slot="help-version"]').innerText(),
         ).toContain("v1.0.2");
         const box = await page
           .locator('[data-slot="help-version"]')

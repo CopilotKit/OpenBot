@@ -1,4 +1,19 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useRef, useState } from "react";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
+  isUnread,
+  matchingChannels,
+  pinnedFirst,
+} from "@/components/app-sidebar/app-sidebar";
+import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
+import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
+import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
+import { BrandName } from "@/components/edition/brand-name";
+import { NavigationTarget } from "@/components/edition/team-features-dialog";
+import {
+  IconArrowsExchange,
   IconBook,
   IconClockHour3,
   IconDots,
@@ -11,19 +26,6 @@ import {
   IconTrash,
   IconX,
 } from "@/components/icons";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useRef, useState } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import {
-  isUnread,
-  matchingChannels,
-  pinnedFirst,
-} from "@/components/app-sidebar/app-sidebar";
-import { ChannelPagination } from "@/components/app-sidebar/channel-pagination";
-import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { BrandName } from "@/components/edition/brand-name";
-import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import {
   COMMAND_MENU_KEYS,
@@ -36,7 +38,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
 import {
@@ -46,12 +48,16 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
-import { useOffersMemory } from "@/lib/deployment/queries";
+import {
+  useChangesConversationBots,
+  useOffersMemory,
+} from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import {
   type Failure,
@@ -311,6 +317,14 @@ function ThreadRow({
   const navigate = useNavigate();
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const movable = mayMoveConversation({
+    offered: useChangesConversationBots(),
+    botCount: channel.agentIds.length,
+    startedByYou: channel.canRename,
+    task: channel.task,
+  });
+  const botId = channel.agentIds[0];
   const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);
   const title = channel.summary || untitledLine(channel) || channel.name;
@@ -368,6 +382,12 @@ function ThreadRow({
             {channel.pinned ? <IconPinnedOff /> : <IconPin />}
             {channel.pinned ? "Unpin conversation" : "Pin conversation"}
           </ContextMenuItem>
+          {movable && botId ? (
+            <ContextMenuItem onClick={() => setMoving(true)}>
+              <IconArrowsExchange />
+              Move to…
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             onClick={() => setConfirming(true)}
             variant="destructive"
@@ -381,6 +401,15 @@ function ThreadRow({
         <p className="px-3 pb-1 text-[11px] text-destructive" role="alert">
           {failureSaid(pinProblem)}
         </p>
+      ) : null}
+      {movable && botId ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={channel.busy === true}
+          channelId={channel.id}
+          onOpenChange={setMoving}
+          open={moving}
+        />
       ) : null}
       <DeleteConversationDialog
         channelId={channel.id}
@@ -444,10 +473,10 @@ function RecentChats({
       </NavLabel>
       {searching ? (
         <div className="mb-2 px-1">
-          <Input
+          <SearchInput
             aria-label="Search conversations"
             autoFocus
-            className="h-8 rounded-[9px] bg-background text-[13px]"
+            className="h-8 rounded-[9px] bg-background [&>input]:h-full max-md:[&>input]:text-[13px]"
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") closeSearch();

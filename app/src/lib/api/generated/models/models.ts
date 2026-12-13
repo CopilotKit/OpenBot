@@ -32,6 +32,8 @@ import type {
   AiSignInInput,
   AiSignInNotFoundResponse,
   AiSignInStatus,
+  CheckAiConnectionHeaders,
+  CheckPersonalAiConnectionHeaders,
   ConnectAiConnectionHeaders,
   ConnectPersonalAiConnectionHeaders,
   ConversationNotFoundResponse,
@@ -40,6 +42,7 @@ import type {
   DeletePersonalAiConnectionHeaders,
   FinishAiSignInHeaders,
   FinishPersonalAiSignInHeaders,
+  ForbiddenResponse,
   GetModelCatalogueParams,
   IdempotencyConflictResponse,
   InvalidAiConnectionResponse,
@@ -3140,6 +3143,157 @@ export const useMakeAiConnectionDefault = <
     queryClient,
   );
 };
+export const getCheckAiConnectionUrl = (
+  organizationId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+export const checkAiConnection = async (
+  organizationId: string,
+  connectionId: string,
+  headers: CheckAiConnectionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AiConnectionEntry>(
+    getCheckAiConnectionUrl(organizationId, connectionId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCheckAiConnectionMutationKey = () =>
+  ["checkAiConnection"] as const;
+
+export const getCheckAiConnectionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkAiConnection>>,
+    TError,
+    CheckAiConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkAiConnection>>,
+  TError,
+  CheckAiConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckAiConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkAiConnection>>,
+    CheckAiConnectionMutationVariables
+  > = (props) => {
+    const { organizationId, connectionId, headers } = props ?? {};
+
+    return checkAiConnection(
+      organizationId,
+      connectionId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckAiConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkAiConnection>>
+>;
+
+export type CheckAiConnectionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | AiConnectionNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CheckAiConnectionMutationVariables = {
+  organizationId: string;
+  connectionId: string;
+  headers: CheckAiConnectionHeaders;
+};
+
+/**
+ * @summary Check one of the organization's AI connections again
+ */
+export const useCheckAiConnection = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkAiConnection>>,
+      TError,
+      CheckAiConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkAiConnection>>,
+  TError,
+  CheckAiConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(getCheckAiConnectionMutationOptions(options), queryClient);
+};
 export const getStartAiSignInUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connection-sign-ins`;
 };
@@ -4426,6 +4580,164 @@ export const useMakePersonalAiConnectionDefault = <
 > => {
   return useMutation(
     getMakePersonalAiConnectionDefaultMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCheckPersonalAiConnectionUrl = (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+export const checkPersonalAiConnection = async (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+  headers: CheckPersonalAiConnectionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AiConnectionEntry>(
+    getCheckPersonalAiConnectionUrl(organizationId, personId, connectionId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCheckPersonalAiConnectionMutationKey = () =>
+  ["checkPersonalAiConnection"] as const;
+
+export const getCheckPersonalAiConnectionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+    TError,
+    CheckPersonalAiConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+  TError,
+  CheckPersonalAiConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckPersonalAiConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+    CheckPersonalAiConnectionMutationVariables
+  > = (props) => {
+    const { organizationId, personId, connectionId, headers } = props ?? {};
+
+    return checkPersonalAiConnection(
+      organizationId,
+      personId,
+      connectionId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckPersonalAiConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>
+>;
+
+export type CheckPersonalAiConnectionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | AiConnectionNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CheckPersonalAiConnectionMutationVariables = {
+  organizationId: string;
+  personId: string;
+  connectionId: string;
+  headers: CheckPersonalAiConnectionHeaders;
+};
+
+/**
+ * @summary Check one of a person's own AI connections again
+ */
+export const useCheckPersonalAiConnection = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | AiConnectionNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+      TError,
+      CheckPersonalAiConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkPersonalAiConnection>>,
+  TError,
+  CheckPersonalAiConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCheckPersonalAiConnectionMutationOptions(options),
     queryClient,
   );
 };

@@ -1,6 +1,8 @@
 # Approvals
 
-A Bot asks you before some actions. What asks is decided in this order, and the first answer wins:
+## Why a Bot asks you first
+
+A Bot asks you first, on a card, before some actions. What asks is decided in this order, and the first answer wins:
 
 1. **Kinds of action.** Deleting, sending to other people, sharing, posting, paying, and changing a
    password or account settings ask, in every edition, whatever your own switch says. They are open
@@ -12,7 +14,7 @@ A Bot asks you before some actions. What asks is decided in this order, and the 
 4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
    it on, in both editions.
 
-A task started from a check-in asks before every change, whatever the above says.
+A task started from something proactivity found asks before every change, whatever the above says.
 
 ## Answering a card
 
@@ -30,13 +32,19 @@ card show as they happen, with no reload, for any Bot.
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |
 | **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
-| **Always allow here** | The Bot does it now, and the same action anywhere from now on. It is saved as one of your rules in Settings → Approvals, where you can remove it. |
+| **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
-An allow reaches a kind of action only when it was given on that kind's card. "Always allow here" on
+A Bot can tell you what you allowed in a conversation, and turn one off for you, with
+`manage_approval_rules` (`list_conversation_allows`, `remove_conversation_allow`): the same lines and
+the same **Turn off** as above the message box. Turning one off only makes the Bot ask again, so it
+follows your own approval settings rather than asking every time. No Bot can allow an action in a
+conversation: only your answer on a card does that.
+
+An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
 an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
 off always applies.
@@ -52,7 +60,7 @@ off always applies.
 | Share something with other people | Share, sharing, a shared link, permissions, collaborators or granting access in an app's tool name. A button labelled Share, Invite or Add people. |
 | Post or publish something | Publish, tweet, repost or a release in an app's tool name, posting something (a comment, a photo, a thread) or creating a post. A button labelled Post, Publish, Tweet, Repost or Go live. |
 
-Each asks with Allow once, Allow for this conversation, Always allow here and Deny.
+Each asks with Allow once, Allow for this conversation, Always allow for this Bot and Deny.
 
 **One exception: changing a password or other credential on a website.** The Bot would type it into
 a form, and only you have it, so no answer of yours can stand in for it. It is handed to you: the
@@ -69,7 +77,7 @@ In the team edition, **Admin → Approvals → Actions that ask first** sets eac
 
 | Setting | What members see |
 | --- | --- |
-| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow here, Deny. |
+| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow for this Bot, Deny. |
 | **Ask every time** | Allow once and Deny only. What members allowed before for that kind stops applying. |
 | **Members do it themselves** | The card says it is theirs to do, with **I did it myself** and **Don't do it**. The Bot never does it. |
 
@@ -133,6 +141,19 @@ commands it runs there, are not account actions and don't ask unless Extra vigil
 Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
+
+## When a Bot asks by itself
+
+A Bot you connect can stop its own run to ask you before it uses one of its tools, as an agent
+harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
+**asks before it goes on**, with the tool it wants to use and what it would give it:
+
+- **Allow** lets it go on.
+- **Don't allow** tells it no.
+
+Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
+and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the
+card says it waited too long, and **Carry on without it** lets it go on without the answer.
 
 ## What isn't recognized
 

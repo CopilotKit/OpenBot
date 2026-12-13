@@ -16,6 +16,7 @@ import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Button } from "@/components/ui/button";
+import { statusFill } from "@/components/ui/status-tint";
 import { defaultAgentId } from "@/lib/agents/default-agent";
 import {
   type AgentProfile,
@@ -272,7 +273,7 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
             className={
               historyHeld
                 ? "border-b bg-muted/40 px-6 py-2 text-muted-foreground text-sm"
-                : "border-b bg-destructive/10 px-6 py-2 text-destructive text-sm"
+                : `border-b px-6 py-2 text-destructive text-sm ${statusFill.destructive}`
             }
             data-testid="bot-chat-history-unavailable"
             role="alert"
@@ -297,7 +298,7 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
             className={
               isHeld(stopped)
                 ? "flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-6 py-2"
-                : "flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-destructive/10 px-6 py-2"
+                : `flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-6 py-2 ${statusFill.destructive}`
             }
           >
             <p

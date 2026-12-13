@@ -10,8 +10,10 @@ import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { createArtifactsServer, DANA } from "./artifacts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Make this an artifact" under an answer a Bot drew, in a real browser.
@@ -584,7 +586,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -595,7 +597,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -622,7 +624,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page: CopilotKit's stylesheet, then the app's. */
 async function style(page: Page) {
@@ -696,25 +698,33 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
             await shoot(page, name("1-drawn"));
 
             // Each drawn answer has the action, the newest in sight; nothing else has one.
-            await actionIn(page, "budget-surface").waitFor({ timeout: 5_000 });
-            expect(await actionIn(page, "budget-surface").count()).toBe(1);
-            expect(await actionIn(page, "packing-surface").count()).toBe(1);
-            expect(await actionIn(page, "sintra-answer").count()).toBe(0);
-            expect(await actionIn(page, "budget-said").count()).toBe(0);
-            expect(
-              await page
+            await actionIn(page, "budget-surface").waitFor();
+            await expectSettled(() =>
+              actionIn(page, "budget-surface").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              actionIn(page, "packing-surface").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              actionIn(page, "sintra-answer").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              actionIn(page, "budget-said").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page
                 .locator('[data-message-id]:has([data-slot="artifact-card"])')
                 .locator('[data-testid="make-artifact"]')
                 .count(),
             ).toBe(0);
-            expect(
-              await page.locator('[data-testid="make-artifact"]').count(),
+            await expectSettled(() =>
+              page.locator('[data-testid="make-artifact"]').count(),
             ).toBe(2);
             const action = actionIn(page, "budget-surface");
-            expect(await action.getAttribute("aria-label")).toBe(
+            await expectSettled(() => action.getAttribute("aria-label")).toBe(
               "Make this an artifact",
             );
-            expect(await action.isVisible()).toBe(true);
+            await expectSettled(() => action.isVisible()).toBe(true);
 
             // Pressed: the person's ask goes to the Bot, naming the budget by its title.
             await action.click();
@@ -724,7 +734,7 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
               })
               .waitFor({ timeout: 15_000 });
             await page.getByText(MADE_SAID).waitFor({ timeout: 15_000 });
-            await page.getByText(ASK).waitFor({ timeout: 5_000 });
+            await page.getByText(ASK).waitFor();
             await shoot(page, name("2-made"));
             expect(scene.runs).toHaveLength(2);
             expect(scene.runs[1]?.messages.at(-1)).toMatchObject({
@@ -732,8 +742,8 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
               content: ASK,
             });
             // The artifact's card is not a drawn answer: still only the two actions.
-            expect(
-              await page.locator('[data-testid="make-artifact"]').count(),
+            await expectSettled(() =>
+              page.locator('[data-testid="make-artifact"]').count(),
             ).toBe(2);
             expect(
               await page.evaluate(
@@ -753,8 +763,8 @@ describe.skipIf(!asked)("Make this an artifact, under a drawn answer", () => {
  * opened the artifacts host in a new tab, which said he wasn't signed in. Heidi, in OpenBot Desktop:
  * the same link opened Chrome on the same wall. Both are the person's own artifact, in the app
  * where they are signed in, so both open it here: beside the conversation, with no new tab and no
- * request to the artifacts host. The Desktop window runs Tauri's own opener script, word for word
- * (tests/tauri-opener-script.ts), which sends a new-tab link to the system browser unless the
+ * request to the artifacts host. The Desktop window runs its own scripts, word for word
+ * (desktop/src/windowPageScripts.ts), which send a new-tab link to the system browser unless the
  * app already took the click.
  */
 const SURFACES = ["web app", "OpenBot Desktop"] as const;
@@ -765,8 +775,8 @@ describe.skipIf(!asked)(
     for (const engine of engines)
       for (const surface of SURFACES)
         test(`from its card and from the Bot's link, in ${surface}, ${engine}`, async () => {
-          const { TAURI_OPENER_INIT_SCRIPT } = await import(
-            "./tauri-opener-script"
+          const { desktopPageScripts } = await import(
+            "../../desktop/src/windowPageScripts"
           );
           scene = {
             runs: [],
@@ -815,7 +825,8 @@ describe.skipIf(!asked)(
                 },
               };
             });
-            await context.addInitScript(TAURI_OPENER_INIT_SCRIPT);
+            for (const script of desktopPageScripts({ connected: false }))
+              await context.addInitScript(script);
           }
           const page = await context.newPage();
           // Any tab opened after this one: a link that left the app.
@@ -853,7 +864,7 @@ describe.skipIf(!asked)(
               .waitFor({ timeout: 15_000 });
             await shoot(page, name("1-made"));
             // Still the artifact's own address, for Copy link and a link pasted somewhere else.
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toBe(
               `${ARTIFACTS_HOST}/${BUDGET_ID}`,
             );
 
@@ -863,7 +874,6 @@ describe.skipIf(!asked)(
               .click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("2-card-opened"));
 
@@ -876,7 +886,6 @@ describe.skipIf(!asked)(
             await link.click();
             await page.waitForURL(
               (url) => url.searchParams.get("artifact") === BUDGET_ID,
-              { timeout: 10_000 },
             );
             await shoot(page, name("3-link-opened"));
             expect(new URL(page.url()).pathname).toBe(

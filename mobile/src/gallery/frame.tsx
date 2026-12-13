@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useUniwind } from "uniwind";
 import { cn } from "../components/cn";
+import { statusInk } from "../components/status-tint";
 import { Text } from "../components/text";
 import { scheme } from "../scheme";
 import { webLink } from "../web-link";
@@ -152,8 +153,8 @@ export function Badge({ tone, children }: { tone?: Tone; children: string }) {
         "self-start rounded-md px-1.5 py-0.5",
         (!tone || tone === "neutral") && "bg-fill",
         tone === "positive" && "bg-success/10",
-        tone === "caution" && "bg-warning/10",
-        tone === "negative" && "bg-danger/10",
+        tone === "caution" && statusInk.warning,
+        tone === "negative" && statusInk.danger,
       )}
     >
       <Text

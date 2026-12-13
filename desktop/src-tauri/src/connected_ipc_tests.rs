@@ -5,7 +5,7 @@
 // browser, the window stand-in (`window_ipc_tests.rs`).
 mod connected_ipc {
     use super::*;
-    use openbot_desktop_lib::connected::{choice, credentials};
+    use openbot_desktop_lib::connected::{address, choice, credentials};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -1177,6 +1177,68 @@ mod connected_ipc {
         assert!(new_window.contains("tauri::webview::NewWindowResponse::Deny"));
     }
 
+    /**
+    Connected to OpenBot Cloud, a page artifact (Mark's "Omakase dinner for eight") opened in the
+    person's browser with its ticket and the viewer stayed empty: macOS asks the window's guard
+    about the artifact's frame as if the window were leaving, and the artifacts host was a site
+    outside. Every page artifact did it; documents and dashboards draw in the app's own page.
+
+    The artifacts host the OpenBot names in its deployment answer (here Cloud's own answer, read
+    on 2026-12-09) frames its pages in place. Its other addresses, and every other site, still go
+    to the browser; one an OpenBot never named stays outside.
+    */
+    #[test]
+    fn an_artifacts_page_loads_in_its_frame_and_never_opens_in_the_browser() {
+        let shell = Connected::new();
+        shell.choose(choice::Mode::Connected, ADDRESS, None);
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        let to = |address: &str| {
+            desktop_connected::leaves_for_browser(shell.handle(), &address.parse().unwrap())
+        };
+        let page = "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content?ticket=t.1";
+        let latest = "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/content";
+
+        // Before the OpenBot has said where its artifacts are: outside, as any other site.
+        address::remember_artifacts_origin(ADDRESS, &serde_json::Map::new());
+        assert_eq!(to(page), Some(true));
+
+        let serde_json::Value::Object(cloud) = serde_json::json!({
+            "edition": "team",
+            "localEvaluation": false,
+            "api": ["v2"],
+            "minimumClients": { "desktop": "1.1.0" },
+            "windowConnections": true,
+            "artifactsUrl": "https://artifacts.open.bot",
+        }) else {
+            unreachable!()
+        };
+        address::remember_artifacts_origin(ADDRESS, &cloud);
+        assert_eq!(
+            address::artifacts_origin(ADDRESS).as_deref(),
+            Some("https://artifacts.open.bot")
+        );
+        assert_eq!(to(page), Some(false), "the viewer's frame");
+        assert_eq!(to(latest), Some(false), "the latest version's frame");
+        for outside in [
+            // The artifact's own link, the host's sign-in, and a path that only looks like a page.
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q",
+            "https://artifacts.open.bot/api/auth/artifacts-host/invite?artifact=a",
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content/more",
+            "https://artifacts.open.bot/short/content",
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/one/content",
+            // The same page on another host, or the host over plain http.
+            "https://artifacts.example.com/4fHtux1f3L-XNym-34Yd9Q/v/1/content",
+            "http://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content",
+            "https://example.com/",
+        ] {
+            assert_eq!(to(outside), Some(true), "{outside}");
+        }
+        // Another OpenBot on record knows nothing of this one's host.
+        shell.choose(choice::Mode::Connected, "https://other.example.com", None);
+        assert_eq!(to(page), Some(true));
+        address::remember_artifacts_origin(ADDRESS, &serde_json::Map::new());
+    }
+
     /// With the choice on record saying connected, nothing of an installation on this computer is
     /// asked, read or made: not by the page's status, Restart or Stop, not by Show, not by Quit.
     /// The installation's folder is a path that does not exist and must still not exist after,
@@ -1208,6 +1270,26 @@ mod connected_ipc {
         );
         assert!(asked_the_engine(), "a local status asks the engine");
         std::fs::remove_file(&record).unwrap();
+        // The licence banner on this computer: nothing before a status read the licence, then what
+        // it read, for the page to count the days itself.
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone())),
+            Ok(None)
+        );
+        licence_seen::saw(&local_eval::Report {
+            outcome: local_eval::Outcome::Completed,
+            licence: local_eval::Licence::Valid,
+            licence_expires_at: Some("2026-12-23T00:00:00.000Z".into()),
+            ..local_eval::Report::engine_not_answering()
+        });
+        assert_eq!(
+            serde_json::to_value(
+                tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone()))
+                    .unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({ "licence": "valid", "expiresAt": "2026-12-23T00:00:00.000Z" })
+        );
         drop(local);
 
         let shell = Connected::new();
@@ -1244,6 +1326,26 @@ mod connected_ipc {
         assert_eq!(
             tauri::async_runtime::block_on(desktop_page::stop(shell.handle().clone())),
             Err(refused.to_owned())
+        );
+        // The licence banner's commands too: this computer's licence is not that OpenBot's, and
+        // nothing is renewed, read or signed in to for it.
+        let handle = || shell.handle().clone();
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(handle())),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::renew_licence(handle(), None))
+                .map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_terms(handle())).map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_sign_in(handle())),
+            Err(local_eval::Failure::Unavailable)
         );
         let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone()))
             .expect_err("there is no OpenBot here to show");

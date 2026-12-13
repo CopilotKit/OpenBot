@@ -4,13 +4,14 @@ import {
   CopilotKitProvider,
   HttpAgent,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { MetricsCard } from "@/components/gallery/cards";
 import { BarChartCard } from "@/components/gallery/charts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation with the business-intelligence answers a Bot draws, as a page of its own for
@@ -305,7 +306,7 @@ const messages: Message[] = [
     ),
 ];
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

@@ -1,0 +1,554 @@
+import { Redirect, router, Stack } from "expo-router";
+import { useState } from "react";
+import { View } from "react-native";
+import { ME, ORGANIZATION_ID } from "../src/api";
+import {
+  setUpChiefOfStaff,
+  updateChiefOfStaffApps,
+  updateChiefOfStaffCoverage,
+  updateChiefOfStaffSchedule,
+} from "../src/api/generated/chief-of-staff/chief-of-staff";
+import type {
+  ChiefOfStaff,
+  ChiefOfStaffCoverageChange,
+  ChiefOfStaffCoveredBot,
+} from "../src/api/generated/model";
+import { updateMorningBriefSettings } from "../src/api/generated/tasks/tasks";
+import { authClient } from "../src/auth";
+import {
+  CoverageRows,
+  ProactivityOffNotice,
+  ScheduleRow,
+  TimeZoneNotice,
+} from "../src/chief-of-staff";
+import {
+  EmptyState,
+  Notice,
+  PrimaryButton,
+  Row,
+  Rows,
+  ScrollScreen,
+  Section,
+  Text,
+  Toggle,
+} from "../src/components";
+import {
+  IconCheck,
+  IconEyeOff,
+  IconFileText,
+  IconPlug,
+  IconRadar,
+  IconSunrise,
+  IconUsersGroup,
+} from "../src/icons";
+import { usePersonZone } from "../src/person-clock";
+import {
+  briefLine,
+  closedLine,
+  DEFAULT_SCHEDULE_MINUTES,
+  firstLine,
+  instructionsTitle,
+  lastRunLine,
+  NEW_BOTS_JOIN,
+  nextLookLine,
+  scheduleToSend,
+  WHAT_IT_DOES,
+  WHAT_IT_IS,
+} from "../src/proactivity";
+import { KINDS, queries } from "../src/queries";
+import { readAgain } from "../src/query-client";
+import { useAction } from "../src/use-action";
+import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
+
+/**
+ * The Chief of Staff, as the web app's page: setting it up while there is none, and its page once there is. Opened
+ * from Notifications in Settings and from its own Bot's page.
+ */
+export default function ChiefOfStaffScreen() {
+  const { data: session, isPending } = authClient.useSession();
+  const signedIn = Boolean(session);
+  const state = useLoad(queries.chiefOfStaff(), signedIn);
+  const coverage = useLoad(queries.chiefOfStaffCoverage(), signedIn);
+  const pull = usePull(state.refresh, coverage.refresh);
+  if (!session && !isPending) return <Redirect href="/" />;
+  const set = state.data?.chiefOfStaff;
+  const off = state.data?.off ?? null;
+  return (
+    <ScrollScreen
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
+      className="gap-6"
+    >
+      <Stack.Screen options={{ title: set?.name || "Chief of Staff" }} />
+      <Notice message={state.error} />
+      {state.data === undefined ? null : set ? (
+        <Overview
+          chiefOfStaff={set}
+          off={off}
+          coverage={coverage}
+          refresh={state.refresh}
+        />
+      ) : (
+        <SetUp off={off} coverage={coverage} />
+      )}
+    </ScrollScreen>
+  );
+}
+
+type CoverageLoad = {
+  data?: ChiefOfStaffCoveredBot[];
+  error?: string;
+  refresh: () => Promise<void>;
+};
+
+/** What it is, said under the title before setup and after. */
+function WhatItIs() {
+  return (
+    <View className="gap-2 px-1">
+      <Text className="text-[15px] leading-[21px]">{WHAT_IT_IS}</Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {WHAT_IT_DOES}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Setting it up: every Bot the person uses, each switched on and reporting to it, for them to change before they press
+ * Set up, which sends only what differs. Then its conversation opens, where its first look runs live and ends with
+ * what it can take care of.
+ */
+function SetUp({
+  off,
+  coverage,
+}: {
+  off: string | null;
+  coverage: CoverageLoad;
+}) {
+  const action = useAction();
+  const [changes, setChanges] = useState<
+    ReadonlyMap<string, ChiefOfStaffCoverageChange>
+  >(new Map());
+  // What the person picked, or null while they leave it on the server's default (DEFAULT_SCHEDULE_MINUTES).
+  const [picked, setPicked] = useState<number | null>(null);
+  const locked = off !== null || Boolean(action.busy);
+  const bots = coverage.data ?? [];
+
+  const pick = (bot: ChiefOfStaffCoveredBot) => {
+    const change = changes.get(bot.botId);
+    return {
+      enabled: change?.enabled ?? bot.enabled,
+      route: change?.route ?? bot.route,
+    };
+  };
+  const change = (
+    bot: ChiefOfStaffCoveredBot,
+    next: Partial<ChiefOfStaffCoverageChange>,
+  ) =>
+    setChanges((current) => {
+      const merged = { ...current.get(bot.botId), ...next, botId: bot.botId };
+      // Back to how it was offered is no change at all.
+      const same =
+        (merged.enabled ?? bot.enabled) === bot.enabled &&
+        (merged.route ?? bot.route) === bot.route;
+      const out = new Map(current);
+      if (same) out.delete(bot.botId);
+      else out.set(bot.botId, merged);
+      return out;
+    });
+  const submit = () =>
+    void action.run("setUp", async () => {
+      const state = await setUpChiefOfStaff(ORGANIZATION_ID, ME, {
+        coverage: [...changes.values()],
+      });
+      const made = state.chiefOfStaff;
+      /*
+       * The phone talks to OpenBots of many versions, and one from before schedules refuses a set-up that names one.
+       * So the schedule is set on its own, once the answer shows the server has one (`intervalMinutes`), and only
+       * when the person picked one other than what set-up gave (`scheduleToSend`).
+       */
+      const intervalMinutes = scheduleToSend(picked, made?.intervalMinutes);
+      if (intervalMinutes !== undefined)
+        await updateChiefOfStaffSchedule(ORGANIZATION_ID, ME, {
+          intervalMinutes,
+        });
+      readAgain(KINDS.needsYou);
+      if (made)
+        router.replace({
+          pathname: "/conversation",
+          params: { channelId: made.conversationId, agentId: made.botId },
+        });
+    });
+  const on = bots.filter((bot) => pick(bot).enabled).length;
+
+  return (
+    <>
+      <WhatItIs />
+      <ProactivityOffNotice off={off} />
+      <Section title="Schedule">
+        <Rows iconless>
+          <ScheduleRow
+            minutes={picked ?? DEFAULT_SCHEDULE_MINUTES}
+            disabled={locked}
+            onPick={setPicked}
+          />
+        </Rows>
+      </Section>
+      <Section
+        title={coverage.data ? `Bots it covers · ${on}` : "Bots it covers"}
+      >
+        <Text tone="muted" className="px-1 text-sm">
+          {NEW_BOTS_JOIN}
+        </Text>
+        <Notice message={coverage.error} />
+        {coverage.data && bots.length === 0 ? (
+          <EmptyState
+            icon={IconUsersGroup}
+            title="No Bots yet"
+            description="Bots you start using join here, switched on."
+          />
+        ) : (
+          <CoverageRows
+            bots={bots}
+            disabled={locked}
+            off={off}
+            pick={pick}
+            onEnabled={(bot, enabled) => change(bot, { enabled })}
+            onRoute={(bot, route) => change(bot, { route })}
+          />
+        )}
+      </Section>
+      <Notice message={action.error} />
+      <PrimaryButton disabled={locked || !coverage.data} onPress={submit}>
+        {action.busy ? "Setting up…" : "Set up"}
+      </PrimaryButton>
+    </>
+  );
+}
+
+/**
+ * The morning brief (getMorningBriefSettings) and the person's apps the Chief of Staff reads (listChiefOfStaffApps),
+ * each where the server has it: the brief's switch with its time and days, and a switch for each app, read-only to it
+ * whatever is switched. An OpenBot from before either answers null for it, and its section is left off.
+ */
+function BriefAndApps({ off }: { off: string | null }) {
+  const action = useAction();
+  const briefLoad = useLoad(queries.morningBrief());
+  const appsLoad = useLoad(queries.chiefOfStaffApps());
+  // A switch follows the press while it saves, and what the server saved after.
+  const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const brief = briefLoad.data;
+  const apps = appsLoad.data;
+  const locked = off === "admin" || Boolean(action.busy);
+  const save = (
+    key: string,
+    on: boolean,
+    work: () => Promise<unknown>,
+    reread: () => Promise<void>,
+  ) =>
+    void action.run(key, async () => {
+      setPressed((all) => ({ ...all, [key]: on }));
+      try {
+        await work();
+        await reread();
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPressed(({ [key]: _, ...rest }) => rest);
+      }
+    });
+  return (
+    <>
+      <Notice message={briefLoad.error ?? appsLoad.error} />
+      {brief ? (
+        <Section title="Morning brief">
+          <Rows>
+            <Row
+              icon={IconSunrise}
+              title="Morning brief"
+              description={`${briefLine(brief)}, in its chat, with a notification.`}
+              trailing={
+                <Toggle
+                  label="Morning brief"
+                  value={pressed.brief ?? brief.enabled}
+                  disabled={locked}
+                  onValueChange={(on) =>
+                    save(
+                      "brief",
+                      on,
+                      () =>
+                        updateMorningBriefSettings(ORGANIZATION_ID, ME, {
+                          enabled: on,
+                        }),
+                      briefLoad.refresh,
+                    )
+                  }
+                />
+              }
+            />
+          </Rows>
+          <TimeZoneNotice
+            kept={brief.timeZone}
+            disabled={locked}
+            onUpdate={(timeZone) =>
+              void action.run("timeZone", async () => {
+                await updateMorningBriefSettings(ORGANIZATION_ID, ME, {
+                  timeZone,
+                });
+                await briefLoad.refresh();
+                readAgain(KINDS.needsYou);
+              })
+            }
+          />
+        </Section>
+      ) : null}
+      {apps ? (
+        <Section title="Your apps it reads">
+          <Text tone="muted" className="px-1 text-sm">
+            It only reads them, to catch what no one Bot is watching. Anything
+            it suggests asks you first.
+          </Text>
+          {apps.length ? (
+            <Rows>
+              {apps.map((app) => (
+                <Row
+                  key={app.appId}
+                  icon={IconPlug}
+                  title={app.name}
+                  description={
+                    app.needsReconnect
+                      ? "Connect it again in Connections for it to read it."
+                      : undefined
+                  }
+                  trailing={
+                    <Toggle
+                      label={`Read ${app.name}`}
+                      value={pressed[`app:${app.appId}`] ?? app.enabled}
+                      disabled={locked}
+                      onValueChange={(on) =>
+                        save(
+                          `app:${app.appId}`,
+                          on,
+                          () =>
+                            updateChiefOfStaffApps(ORGANIZATION_ID, ME, {
+                              apps: [{ appId: app.appId, enabled: on }],
+                            }),
+                          appsLoad.refresh,
+                        )
+                      }
+                    />
+                  }
+                />
+              ))}
+            </Rows>
+          ) : (
+            <Text tone="muted" className="px-1 text-sm">
+              Connect an app in Connections and it can read it here.
+            </Text>
+          )}
+        </Section>
+      ) : null}
+      <Notice message={action.error} />
+    </>
+  );
+}
+
+/**
+ * Its page once set up: its conversation, when it last looked and looks next, its instructions, the Bots it covers
+ * (each change saved at once, as a switch is), what it has learned, and what it closed of what the Bots reported.
+ */
+function Overview({
+  chiefOfStaff,
+  off,
+  coverage,
+  refresh,
+}: {
+  chiefOfStaff: ChiefOfStaff;
+  off: string | null;
+  coverage: CoverageLoad;
+  /** Read the Chief of Staff again, as its schedule was saved. */
+  refresh: () => Promise<void>;
+}) {
+  const action = useAction();
+  const instructions = useLoad(queries.chiefOfStaffInstructions());
+  const closed = useLoad(queries.closedItems());
+  // Its looks on the person's own kept clock, the morning brief's, named when the phone keeps another.
+  const zone = usePersonZone();
+  const [pending, setPending] = useState<ChiefOfStaffCoverageChange>();
+  const bots = coverage.data ?? [];
+  const said = instructions.data;
+  const raised = (closed.data ?? []).filter(
+    (one) => one.outcome === "raised",
+  ).length;
+
+  const pick = (bot: ChiefOfStaffCoveredBot) => {
+    const change = pending?.botId === bot.botId ? pending : undefined;
+    return {
+      enabled: change?.enabled ?? bot.enabled,
+      route: change?.route ?? bot.route,
+    };
+  };
+  const update = (change: ChiefOfStaffCoverageChange) =>
+    void action.run("coverage", async () => {
+      setPending(change);
+      try {
+        await updateChiefOfStaffCoverage(ORGANIZATION_ID, ME, {
+          bots: [change],
+        });
+        await coverage.refresh();
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPending(undefined);
+      }
+    });
+  const nameOf = (botId: string) =>
+    bots.find((bot) => bot.botId === botId)?.name ?? "A Bot";
+  // The pick shows while it is saved, and what the server saved after.
+  const [picked, setPicked] = useState<number>();
+  const schedule = picked ?? chiefOfStaff.intervalMinutes;
+  const changeSchedule = (intervalMinutes: number) =>
+    void action.run("schedule", async () => {
+      setPicked(intervalMinutes);
+      try {
+        await updateChiefOfStaffSchedule(ORGANIZATION_ID, ME, {
+          intervalMinutes,
+        });
+        await refresh();
+        // The Bots that report to it look on this schedule: what shows their check-ins is read again too.
+        readAgain(KINDS.needsYou);
+      } finally {
+        setPicked(undefined);
+      }
+    });
+
+  return (
+    <>
+      <WhatItIs />
+      <PrimaryButton
+        onPress={() =>
+          router.push({
+            pathname: "/conversation",
+            params: {
+              channelId: chiefOfStaff.conversationId,
+              agentId: chiefOfStaff.botId,
+            },
+          })
+        }
+      >
+        Open conversation
+      </PrimaryButton>
+      <ProactivityOffNotice off={off} />
+      <Section title="Schedule">
+        <Rows iconless>
+          {/* A server from before schedules sends no `intervalMinutes`: nothing to pick there. */}
+          {schedule === undefined ? null : (
+            <ScheduleRow
+              minutes={schedule}
+              disabled={off === "admin" || Boolean(action.busy)}
+              onPick={changeSchedule}
+            />
+          )}
+          <Row
+            title="Last look"
+            description={
+              lastRunLine(chiefOfStaff.lastRun, new Date(), zone) ??
+              "Not yet. Its first look runs in its conversation."
+            }
+          />
+          <Row
+            title="Next look"
+            description={nextLookLine(
+              chiefOfStaff.nextSweepAt,
+              new Date(),
+              zone,
+            )}
+          />
+        </Rows>
+      </Section>
+      <Section title="Instructions">
+        <Rows>
+          <Row
+            icon={IconFileText}
+            title={
+              said ? instructionsTitle(said) : "How it decides what needs you"
+            }
+            description={
+              instructions.error ?? (said ? firstLine(said.text) : undefined)
+            }
+            onPress={() => router.push("/chief-of-staff-instructions")}
+          />
+          <Row
+            icon={IconRadar}
+            title="What it has learned"
+            description="What is and isn't worth raising for you"
+            onPress={() =>
+              router.push({
+                pathname: "/learned-note",
+                params: { botId: chiefOfStaff.botId },
+              })
+            }
+          />
+        </Rows>
+      </Section>
+      <BriefAndApps off={off} />
+      <Section
+        title={
+          coverage.data
+            ? `Bots it covers · ${bots.filter((bot) => pick(bot).enabled).length}`
+            : "Bots it covers"
+        }
+      >
+        <Text tone="muted" className="px-1 text-sm">
+          {NEW_BOTS_JOIN}
+        </Text>
+        <Notice message={coverage.error} />
+        {coverage.data && bots.length === 0 ? (
+          <EmptyState
+            icon={IconUsersGroup}
+            title="No Bots yet"
+            description="Bots you start using join here, switched on."
+          />
+        ) : (
+          <CoverageRows
+            bots={bots}
+            disabled={off === "admin" || Boolean(action.busy)}
+            off={off}
+            pick={pick}
+            onEnabled={(bot, enabled) => update({ botId: bot.botId, enabled })}
+            onRoute={(bot, route) => update({ botId: bot.botId, route })}
+          />
+        )}
+        <Notice message={action.error} />
+      </Section>
+      <Section title="What it closed">
+        <Text tone="muted" className="px-1 text-sm">
+          {closed.data?.length
+            ? `Raised ${raised}, held back ${closed.data.length - raised}, in the last 30 days.`
+            : "What the Bots it covers report, raised to you or held back, in the last 30 days."}
+        </Text>
+        <Notice message={closed.error} />
+        {closed.data?.length ? (
+          <Rows>
+            {closed.data.map((entry) => (
+              <Row
+                key={entry.item.id}
+                icon={entry.outcome === "raised" ? IconCheck : IconEyeOff}
+                title={entry.item.title}
+                description={`${nameOf(entry.item.botId)} · ${closedLine(entry, new Date(), zone)}`}
+                onPress={
+                  entry.raisedAsItemId
+                    ? () =>
+                        router.push({
+                          pathname: "/check-in-item",
+                          params: { itemId: entry.raisedAsItemId ?? "" },
+                        })
+                    : undefined
+                }
+              />
+            ))}
+          </Rows>
+        ) : null}
+      </Section>
+    </>
+  );
+}

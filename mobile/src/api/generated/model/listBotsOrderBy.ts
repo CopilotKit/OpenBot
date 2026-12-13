@@ -8,4 +8,5 @@ export type ListBotsOrderBy =
 export const ListBotsOrderBy = {
   created: "created",
   name: "name",
+  newest: "newest",
 } as const;

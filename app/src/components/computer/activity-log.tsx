@@ -12,7 +12,10 @@
  * shows what was already done in it, and when: each step's answer says when it finished. The
  * record is still the audit trail on the server; this is the window beside the screen.
  */
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
+import { formatTime } from "@openbot/shared/time-text";
 import { ownToolLabel } from "@openbot/shared/tool-name";
+import { useSyncExternalStore } from "react";
 import {
   IconArrowsVertical,
   IconCamera,
@@ -26,7 +29,6 @@ import {
   IconTerminal2,
   IconWorld,
 } from "@/components/icons";
-import { useSyncExternalStore } from "react";
 import {
   type AllowedDecision,
   activityFor,
@@ -67,9 +69,9 @@ const BROWSER_ICONS: Record<BrowserStepName, typeof IconWorld> = {
 
 /** How the person allowed a step on its card, as the card says it once answered. */
 const ALLOWED: Record<AllowedDecision, string> = {
-  allow_once: "Allowed once.",
-  allow_conversation: "Allowed for this conversation.",
-  allow_always: "Always allowed here.",
+  allow_once: `${APPROVAL_CHOICES.allow_once.done}.`,
+  allow_conversation: `${APPROVAL_CHOICES.allow_conversation.done}.`,
+  allow_always: `${APPROVAL_CHOICES.allow_always.done}.`,
 };
 
 /** The line under a step the person allowed on its card, as one they declined has its own. */
@@ -83,7 +85,7 @@ function AllowedLine({ allowed }: { allowed: AllowedDecision | undefined }) {
 }
 
 function timeOf(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, {
+  return formatTime(at, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",

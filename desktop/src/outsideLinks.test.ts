@@ -101,16 +101,36 @@ test("connected, a link to the OpenBot's own address on this computer is handed 
   own.remove();
 });
 
-test("on this computer, another address on this computer is still left alone", () => {
+/*
+ * The window's guard keeps every address on this computer in the window, so a link meant for a new
+ * tab to another one is not a navigation: the shim opens it in the browser itself, as Tauri's opener
+ * script did before main.rs left that script out (`opener_without_link_script`).
+ */
+test("on this computer, another address on this computer in a new tab is not followed here", () => {
+  const opened: string[] = [];
+  (
+    window as unknown as {
+      __TAURI_INTERNALS__?: { invoke: (c: string, a: unknown) => unknown };
+    }
+  ).__TAURI_INTERNALS__ = {
+    invoke: (command, args) => {
+      if (command === "plugin:opener|open_url")
+        opened.push((args as { url: string }).url);
+      return Promise.resolve(null);
+    },
+  };
   const link = document.createElement("a");
   link.href = "http://127.0.0.1:20001/settings/api-keys";
   link.target = "_blank";
   document.body.append(link);
   const click = new MouseEvent("click", { bubbles: true, cancelable: true });
   link.dispatchEvent(click);
-  expect(click.defaultPrevented).toBe(false);
+  expect(click.defaultPrevented).toBe(true);
   expect(navigated).toEqual([]);
+  expect(opened).toEqual(["http://127.0.0.1:20001/settings/api-keys"]);
   link.remove();
+  delete (window as unknown as { __TAURI_INTERNALS__?: unknown })
+    .__TAURI_INTERNALS__;
 });
 
 test("OpenBot's own pages are left alone", () => {

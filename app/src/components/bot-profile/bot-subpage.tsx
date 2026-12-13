@@ -3,21 +3,37 @@ import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
+import type { BotTab } from "./bot-tabs";
+
+/** Each tab's address, as `BotTabs` links to it. */
+const TAB_LINK = {
+  overview: "/bots/$agentId",
+  proactivity: "/bots/$agentId/proactivity",
+  settings: "/bots/$agentId/settings",
+} as const satisfies Record<BotTab, string>;
 
 /**
  * The frame of every `/bots/$agentId/<area>` page: back to the Bot by name, then the area.
+ *
+ * Back goes to the tab of the Bot's page the area was opened from (`PageShell`, `tabCameFrom`):
+ * Apps opens from Settings and from Proactivity, Routines from Settings and from Overview. Opened
+ * from anywhere else (a link, a conversation's card, a new window), it goes to the area's own tab,
+ * `tab`: Settings, where the Bot's areas live (Proactivity 2, decision 10), unless said otherwise.
  *
  * One frame so each area page is only its own rows, and so a Bot the person cannot reach says so in
  * the same words everywhere.
  */
 export function BotSubpage({
   agentId,
+  tab = "settings",
   title,
   description,
   action,
   children,
 }: {
   agentId: string;
+  /** The tab of the Bot's page this area belongs to, where Back goes when not opened from a tab. */
+  tab?: BotTab;
   title: string;
   description: string;
   /** The area's one primary verb, on the title's baseline. */
@@ -30,7 +46,7 @@ export function BotSubpage({
       action={action}
       backButton={{
         label: agent.data?.name ?? "Bot",
-        linkProps: { params: { agentId }, to: "/bots/$agentId" },
+        linkProps: { params: { agentId }, to: TAB_LINK[tab] },
       }}
       description={description}
       title={title}

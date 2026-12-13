@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,6 +11,9 @@ import {
   previousStableTag,
 } from "./release-collect-notes";
 import { combineNotes, parseGroups, renderGroups } from "./release-notes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const REPOSITORY = "CopilotKit/OpenBot";
 
@@ -288,6 +291,22 @@ describe("the release system's own pull requests", () => {
         ),
         REPOSITORY,
       ),
+    ).toBe(false);
+  });
+
+  test("opened by the CI App are the release's own too, as v1.2.19's release PR was", () => {
+    for (const ref of [
+      "release/publish/v1.2.19",
+      "merge-back/v1.3.0",
+      "main-images/v1.2.19",
+    ]) {
+      expect(
+        isReleaseSystemPull(pull("copilotkit-ci[bot]", ref), REPOSITORY),
+      ).toBe(true);
+    }
+    // The CI App on any other branch is not the release.
+    expect(
+      isReleaseSystemPull(pull("copilotkit-ci[bot]", "fix/thing"), REPOSITORY),
     ).toBe(false);
   });
 });

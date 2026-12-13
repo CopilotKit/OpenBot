@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The markdown in a Table cell of an interface a Bot draws is drawn, links and all, never shown as
@@ -125,7 +127,7 @@ if (asked) files = await bundle();
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The conversation at a chat's width, styled once its interface has drawn. */
 async function open(
@@ -139,7 +141,7 @@ async function open(
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves the machine: a link the test follows lands on a page of its own.
   await context.route(
     (url) => !url.href.startsWith(ORIGIN),
@@ -160,8 +162,8 @@ async function open(
         .then((body) =>
           route.fulfill({ contentType: file.type, body: Buffer.from(body) }),
         );
-    // Figtree, which the app's stylesheet asks for at ./files/.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    // Inter, which the app's stylesheet asks for at ./files/.
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404, body: "" });
@@ -171,7 +173,7 @@ async function open(
   await page
     .locator(".a2ui-surface td")
     .filter({ hasText: "Source:" })
-    .waitFor({ timeout: 10_000 });
+    .waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
       [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -280,8 +282,8 @@ for (const engine of engines) {
 
         // A cell is inline text, as GFM reads a table's: "1." starts no list.
         expect(third[1].text).toBe("1. Not a list, just words");
-        expect(
-          await page.locator(".a2ui-surface :is(ol, ul, li)").count(),
+        await expectSettled(() =>
+          page.locator(".a2ui-surface :is(ol, ul, li)").count(),
         ).toBe(0);
 
         // A press on a link opens its page in a new tab.

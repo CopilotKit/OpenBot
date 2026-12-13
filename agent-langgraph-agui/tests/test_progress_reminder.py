@@ -49,12 +49,8 @@ def environment(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_TOKEN", "synthetic-server-token")
     monkeypatch.setenv("AGENT_TOOL_TOKEN", "synthetic-tool-token")
     monkeypatch.setenv("OPENBOT_TOOL_URL", TOOL_URL)
-    from langchain_openai.chat_models import _client_utils
-
-    _client_utils._cached_async_httpx_client.cache_clear()
     progress_reminder._system_refused.clear()
     yield
-    _client_utils._cached_async_httpx_client.cache_clear()
     progress_reminder._system_refused.clear()
 
 
@@ -418,7 +414,7 @@ async def test_a_claude_proxy_that_refuses_a_system_message_mid_thread_is_remind
     ("credential", "model", "form"),
     [
         ("openai", "gpt-5.2", "system"),
-        ("compatible", "gemini-3.1-pro", "turn"),
+        ("compatible", "gemini-3.1-pro-preview", "turn"),
         ("anthropic", "claude-sonnet-5", "turn"),
         ("plan", "gpt-5.6-sol", "turn"),
     ],
@@ -427,8 +423,9 @@ async def test_every_model_is_reminded_in_the_form_its_provider_takes(
     monkeypatch, tmp_path, credential, model, form
 ):
     if credential == "plan":
-        # A ChatGPT plan: its backend lifts a system message into `instructions`, so the reminder
-        # goes in the person's turn and the instructions stay as they were.
+        # A ChatGPT plan: its integration folds every system message into the developer message at
+        # the top of the input, so the reminder goes in the person's turn and that top stays as it
+        # was.
         auth_file = tmp_path / "chatgpt-auth.json"
         _write_synthetic_chatgpt_store(auth_file)
         monkeypatch.setenv("CHATGPT_AUTH_FILE", str(auth_file))
@@ -450,5 +447,8 @@ async def test_every_model_is_reminded_in_the_form_its_provider_takes(
         assert reminder["role"] == "user", reminder
         assert REMINDER_IN_TURN in text_of(reminder["content"])
     if credential == "plan":
-        assert len({request["instructions"] for request in requests}) == 1
+        assert not any("instructions" in request for request in requests)
+        tops = {json.dumps(request["input"][0], sort_keys=True) for request in requests}
+        assert len(tops) == 1, tops
+        assert json.loads(tops.pop())["role"] == "developer"
     assert_never_shown(events)

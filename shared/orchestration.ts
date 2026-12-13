@@ -221,6 +221,10 @@ export function taskStands(status: string): string {
     return "done: its result has been posted in this conversation";
   if (status === "needs_input") return "waiting for the person in its thread";
   if (status === "failed") return "could not finish";
+  // OpenBot stopped it before its Bot finished (the step limit, or going round in circles). Read as
+  // "still working" until this said otherwise, so a Bot told a stopped task was still going.
+  if (status === "stopped")
+    return "stopped by OpenBot before it finished: a reply in its thread carries it on";
   return "still working";
 }
 

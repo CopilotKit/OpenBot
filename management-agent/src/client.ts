@@ -3,6 +3,9 @@
  * certificate. Every call is started here; nothing listens for the service in the cluster.
  */
 import {
+  AGENT_CHART_HEADER,
+  BOUND_COMMANDS_HEADER,
+  BOUND_COMMANDS_VERSION,
   type CommandResult,
   commandResultPath,
   HEARTBEAT_PATH,
@@ -81,13 +84,20 @@ export class ManagementClient {
     return response;
   }
 
-  /** `held`: the SHA-256 of the release manifest the agent holds, so the reply can leave it out. */
-  async heartbeat(heartbeat: Heartbeat, held: string | null = null) {
-    const response = await this.post(
-      HEARTBEAT_PATH,
-      heartbeat,
-      held ? { [HELD_MANIFEST_HEADER]: held } : {},
-    );
+  /** `held`: the SHA-256 of the release manifest the agent holds, so the reply can leave it out.
+   * `agentChart`: the agent chart version this agent runs from, when it moves its own release, so
+   * the desired state names the release's agent chart (`AGENT_CHART_HEADER`). */
+  async heartbeat(
+    heartbeat: Heartbeat,
+    held: string | null = null,
+    agentChart: string | null = null,
+  ) {
+    const response = await this.post(HEARTBEAT_PATH, heartbeat, {
+      // This agent reads commands bound to its install, and refuses one bound to another.
+      [BOUND_COMMANDS_HEADER]: BOUND_COMMANDS_VERSION,
+      ...(held ? { [HELD_MANIFEST_HEADER]: held } : {}),
+      ...(agentChart ? { [AGENT_CHART_HEADER]: agentChart } : {}),
+    });
     return HeartbeatReplyWire.parse(
       JSON.parse(await boundedText(response, MAX_REPLY_BODY_BYTES)),
     );

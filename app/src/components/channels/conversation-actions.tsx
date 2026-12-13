@@ -1,36 +1,50 @@
-import { IconPin, IconPinnedOff, IconTrash } from "@/components/icons";
 import {
   useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
+import {
+  IconArrowsExchange,
+  IconPin,
+  IconPinnedOff,
+  IconTrash,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { conversationTitle } from "@/lib/channels/label";
+import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { channelListQueryOptions } from "@/lib/channels/queries";
-import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { MoveConversationDialog } from "./move-conversation-dialog";
 
 /**
- * Pin and Delete for the conversation that is open, in the Bot panel beside it.
+ * Pin, Move to… and Delete for the conversation that is open, in the Bot panel beside it.
  *
- * The same two actions as the sidebar row's right-click menu, which nobody finds without being told
- * it is there. Navigation is the caller's: `leave` takes the person off the conversation before it
- * is deleted from under them.
+ * The same actions as the sidebar row's right-click menu, which nobody finds without being told it
+ * is there. Navigation is the caller's: `leave` takes the person off the conversation before it is
+ * deleted from under them.
  *
  * Whether it is pinned comes from the sidebar's list, which is already loaded, because the
  * conversation's own read does not carry the member's pin. The list's first page always holds every
  * pinned conversation, so a conversation missing from the pages loaded so far is not pinned.
  *
  * Its name for the Delete question comes from the same list, for the same reason: the conversation's
- * own read carries only the channel `name`, which is its Bot's.
+ * own read carries only the channel `name`, which is its Bot's. So do who started it and whether it
+ * is a task's, which decide whether Move to… is offered (`mayMoveConversation`); a conversation
+ * further down than the pages read so far is offered it, and the server refuses anybody else in its
+ * own words.
  */
 export function ConversationActions({
   channelId,
+  botIds,
   leave,
 }: {
   channelId: string;
+  /** The Bots in it, from the conversation's own read. */
+  botIds: readonly string[];
   leave: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
@@ -43,12 +57,24 @@ export function ConversationActions({
       return {
         pinned: channel?.pinned ?? false,
         title: channel ? conversationTitle(channel) : "",
+        canRename: channel?.canRename,
+        task: channel?.task,
+        busy: channel?.busy === true,
       };
     },
   }).data;
   const pinned = row?.pinned;
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const botId = botIds[0];
+  const movable =
+    mayMoveConversation({
+      offered: useChangesConversationBots(),
+      botCount: botIds.length,
+      startedByYou: row?.canRename,
+      task: row?.task,
+    }) && botId !== undefined;
 
   return (
     <section className="grid gap-2">
@@ -68,6 +94,17 @@ export function ConversationActions({
           {pinned ? <IconPinnedOff /> : <IconPin />}
           {pinned ? "Unpin" : "Pin"}
         </Button>
+        {movable ? (
+          <Button
+            aria-label="Move conversation to another Bot…"
+            className="w-full text-sm!"
+            onClick={() => setMoving(true)}
+            variant="outline"
+          >
+            <IconArrowsExchange />
+            Move to…
+          </Button>
+        ) : null}
         <Button
           aria-label="Delete conversation…"
           className="w-full text-sm!"
@@ -83,6 +120,15 @@ export function ConversationActions({
         <p className="text-destructive text-xs" role="alert">
           {failureSaid(setPinned.error)}
         </p>
+      ) : null}
+      {movable ? (
+        <MoveConversationDialog
+          botId={botId}
+          busy={row?.busy}
+          channelId={channelId}
+          onOpenChange={setMoving}
+          open={moving}
+        />
       ) : null}
       <DeleteConversationDialog
         channelId={channelId}

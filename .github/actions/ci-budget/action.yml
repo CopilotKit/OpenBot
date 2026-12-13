@@ -1,0 +1,27 @@
+name: CI budget
+description: >-
+  A pull request's own check of the CI budget, from the workspace's workflow files and
+  .github/ci-budgets.json alone (scripts/ci-budget.ts): the jobs a push can start, what it costs,
+  and every limit it is over. Fails when anything is over. No API request.
+
+# Kept once, here, for every repository that runs this CI process (.github/shared-ci.json): used as
+# `<owner>/<repo>/.github/actions/ci-budget@<sha>` after a checkout of the caller, it runs the script
+# beside it, from its own commit, on the caller's files.
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.5
+        no-cache: true
+    - name: The script's packages
+      shell: bash
+      run: bun install --cwd "$GITHUB_ACTION_PATH/../../.." --frozen-lockfile --ignore-scripts
+    - name: The CI budget
+      shell: bash
+      env:
+        # The repository checked, never this action's copy.
+        CI_ROOT: ${{ github.workspace }}
+        SCRIPT: ${{ github.action_path }}/../../../scripts/ci-budget.ts
+      run: bun "$SCRIPT"

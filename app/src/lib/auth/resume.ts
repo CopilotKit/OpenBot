@@ -1,8 +1,8 @@
 /**
  * Where somebody goes once they are signed in, when they were sent to sign-in carrying a handle.
  *
- * This is the return half of the decision `signInUrlFor` makes on the way out (server/src/plugins/
- * routes.ts): the verifier sends a browser with no session here carrying its `flow_id`, and this is
+ * This is the return half of the decision `signInUrlFor` makes on the way out (on the server):
+ * the verifier sends a browser with no session here carrying its `flow_id`, and this is
  * what lets signing back in as the same person pick that flow up where it was left.
  *
  * THE HANDLE IS A VALUE, NEVER A DESTINATION. `flow_id` arrives in a URL and is therefore somebody

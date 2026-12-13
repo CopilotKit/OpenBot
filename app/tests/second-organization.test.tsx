@@ -63,6 +63,12 @@ const DEPLOYMENT_ADMINS_ONLY = {
     "Only an admin of the default organization can do this for now, because it applies to every organization here. Ask one of them.",
   retryable: false,
 };
+/** What a single-user OpenBot with an install token says to a request that does not carry it. */
+const INSTALL_TOKEN_REFUSAL = {
+  ...DEPLOYMENT_ADMINS_ONLY,
+  detail:
+    "This OpenBot only answers its own app. Open it from the OpenBot app, or use an API key.",
+};
 const NOT_FOUND = {
   type: "https://open.bot/errors/organization-not-found",
   title: "Organization not found.",
@@ -352,6 +358,79 @@ test("signed in outside `default`, the app's first load learns what OpenBot offe
     "/api/v2/people/me/organizations",
     `/api/v2/organizations/${HARBOR.id}/people/me`,
   ]);
+});
+
+test("an OpenBot that answers only the browser it let in is asked again with that browser's cookies", async () => {
+  // A single-user OpenBot in a container knows its one browser by a cookie, and refuses a request without it: the
+  // deployment asked as nobody, on every page. Refused that way, it is asked once more as the page.
+  setCurrentOrganization(undefined);
+  answer = (path, asNobody) =>
+    path === "/api/v2/organizations/default/deployment" && !asNobody
+      ? Response.json(FACTS)
+      : problem(INSTALL_TOKEN_REFUSAL);
+  const capabilities = await freshClient().fetchQuery(
+    deploymentCapabilitiesQueryOptions(),
+  );
+  expect(capabilities).toMatchObject({ generativeUi: true });
+  expect(sent.map((request) => request.path)).toEqual([
+    "/api/v2/organizations/default/deployment",
+    "/api/v2/organizations/default/deployment",
+  ]);
+  // The first ask, without cookies, is the one refused; nothing else is.
+  expect(refused).toHaveLength(1);
+});
+
+test("a browser that came in through that OpenBot's entry address asks with its cookies, and nothing is refused", async () => {
+  // The owner click-through of 10 Dec 2026: two red 403s on `deployment` in the console on every load. The entry
+  // address now also sets a cookie the page can read, and the page asks with its cookies from the start.
+  setCurrentOrganization(undefined);
+  // biome-ignore lint/suspicious/noDocumentCookie: the cookie the entry address sets, as the browser holds it.
+  document.cookie = "openbot_install_entered=1; path=/";
+  try {
+    answer = (path, asNobody) =>
+      path === "/api/v2/organizations/default/deployment" && !asNobody
+        ? Response.json(FACTS)
+        : problem(INSTALL_TOKEN_REFUSAL);
+    const capabilities = await freshClient().fetchQuery(
+      deploymentCapabilitiesQueryOptions(),
+    );
+    expect(capabilities).toMatchObject({ generativeUi: true });
+    expect(sent.map((request) => request.path)).toEqual([
+      "/api/v2/organizations/default/deployment",
+    ]);
+    expect(refused).toEqual([]);
+  } finally {
+    // biome-ignore lint/suspicious/noDocumentCookie: as above.
+    document.cookie =
+      "openbot_install_entered=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  }
+});
+
+test("with that cookie left over, a person signed in outside `default` is told not found once, then asked as nobody", async () => {
+  // The cookie outlived the install, or another OpenBot on this host set it (cookies are by host, not port): asked
+  // with Ines's session, `default` says "not found"; asked as nobody, it answers. One 404, and nothing else refused.
+  setCurrentOrganization(undefined);
+  // biome-ignore lint/suspicious/noDocumentCookie: the cookie the entry address sets, as the browser holds it.
+  document.cookie = "openbot_install_entered=1; path=/";
+  try {
+    answer = (path, asNobody) =>
+      path === "/api/v2/organizations/default/deployment" && asNobody
+        ? Response.json(FACTS)
+        : problem(NOT_FOUND);
+    const capabilities = await freshClient().fetchQuery(
+      deploymentCapabilitiesQueryOptions(),
+    );
+    expect(capabilities).toMatchObject({ generativeUi: true });
+    expect(sent.map((request) => request.path)).toEqual([
+      "/api/v2/organizations/default/deployment",
+      "/api/v2/organizations/default/deployment",
+    ]);
+    expect(refused).toEqual(["404 /api/v2/organizations/default/deployment"]);
+  } finally {
+    // biome-ignore lint/suspicious/noDocumentCookie: as above.
+    document.cookie =
+      "openbot_install_entered=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  }
 });
 
 test("once the organization is known, what OpenBot offers is asked there, and nobody signed in asks at `default`", async () => {

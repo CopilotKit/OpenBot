@@ -31,6 +31,7 @@ import {
   type ModelProvider,
   modelKeyQueryOptions,
 } from "@/lib/credentials/queries";
+import { submitForm } from "@/lib/form-submit";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 
@@ -129,7 +130,7 @@ function CredentialForm({ modelKey }: { modelKey: ModelKeyName | null }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        form.handleSubmit();
+        void submitForm(form);
       }}
     >
       <PageCard

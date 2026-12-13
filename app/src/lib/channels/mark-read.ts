@@ -1,13 +1,20 @@
 import {
+  type InfiniteData,
+  QueryClientContext,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { hasUnseenActivity } from "@/components/app-sidebar/app-sidebar";
 import { inSight } from "@/lib/notifications/show";
 import { markChannelReadMutationOptions } from "./mutations";
-import { channelListQueryOptions } from "./queries";
+import {
+  type ChannelPage,
+  type ChannelSummary,
+  channelKeys,
+  channelListQueryOptions,
+} from "./queries";
 
 const runEndListeners = new Map<string, Set<() => void>>();
 
@@ -20,6 +27,25 @@ const runEndListeners = new Map<string, Set<() => void>>();
 export function runEndedIn(channelId: string): void {
   for (const listener of [...(runEndListeners.get(channelId) ?? [])])
     listener();
+}
+
+/**
+ * The newest message each open conversation has on screen (`readThroughOf`), told by its transcript:
+ * what a mark says the person read to, which the list gives back as `lastReadMessageId` and the next
+ * opening opens after. Forgotten when the next opening starts, so a mark before the conversation is
+ * drawn names no message rather than one from an earlier visit.
+ */
+const shownThrough = new Map<string, string>();
+
+/**
+ * The conversation on screen now shows `messageId` as its newest message. A mark is owed when that
+ * moved (a turn ended with something newer, history arrived): the conversation is marked read
+ * through it, while the person can see it (`useMarkOpenChannelRead`).
+ */
+export function readThrough(channelId: string, messageId: string): void {
+  if (shownThrough.get(channelId) === messageId) return;
+  shownThrough.set(channelId, messageId);
+  runEndedIn(channelId);
 }
 
 function onRunEndedIn(channelId: string, listener: () => void): () => void {
@@ -60,6 +86,68 @@ function useInSight(): boolean {
 /** How often a mark owed while OpenBot is out of sight checks again whether the person is back. */
 const RECHECK_MS = 1_000;
 
+/** What a conversation held unread when it was opened, before opening it marked it read. */
+export type OpenedUnread = {
+  /** A Bot had said something the person had not had on screen (`hasUnseenActivity`). */
+  unseen: boolean;
+  /** When the person had last had it open before this, or null for never. */
+  readAt: string | null;
+  /**
+   * The newest message they had on screen at that read (`lastReadMessageId`), or null when the list
+   * doesn't say: a server from before it, or a read that named no message.
+   */
+  readThrough: string | null;
+};
+
+/**
+ * What each conversation held unread as it was opened, kept by the first mark of each opening. The
+ * mark moves the conversation's last-read time to now before its history has even loaded, and where
+ * the conversation opens (`opening-place.ts`) is decided once the history is drawn: read then, every
+ * conversation would look read. Forgotten when the next opening starts.
+ */
+const openedUnread = new Map<string, OpenedUnread>();
+
+function unreadNow(summary: ChannelSummary | undefined): OpenedUnread {
+  return {
+    unseen: summary !== undefined && hasUnseenActivity(summary),
+    readAt: summary?.lastReadAt ?? null,
+    readThrough: summary?.lastReadMessageId ?? null,
+  };
+}
+
+/**
+ * What the conversation held unread when it was opened, asked at the moment its place is decided.
+ * Before the opening's first mark (a conversation drawn from what was kept, a window out of sight),
+ * the roster has not been marked and says it as it is now. Something said since the mark is unread
+ * too.
+ */
+export function useOpenedUnread(
+  channelId: string | undefined,
+): () => OpenedUnread {
+  /*
+   * Read from the roster at the moment it is asked, not subscribed to: nothing here draws from it,
+   * and a screen drawn with no query client (an answer shown on its own) simply has nothing unread.
+   */
+  const queryClient = useContext(QueryClientContext);
+  return useCallback(() => {
+    if (channelId === undefined) return unreadNow(undefined);
+    const roster = queryClient?.getQueryData<InfiniteData<ChannelPage>>(
+      channelKeys.list(),
+    );
+    const summary = roster?.pages
+      .flatMap((page) => page.channels)
+      .find((row) => row.id === channelId);
+    const now = unreadNow(summary);
+    const opened = openedUnread.get(channelId);
+    if (opened === undefined) return now;
+    return {
+      unseen: opened.unseen || now.unseen,
+      readAt: opened.readAt,
+      readThrough: opened.readThrough,
+    };
+  }, [channelId, queryClient]);
+}
+
 /**
  * Opening a conversation marks it read; a Bot replying while it is open marks it read again, and so
  * does any run in it ending (`runEndedIn`). Used by every screen that shows one conversation, one Bot
@@ -91,6 +179,8 @@ export function useMarkOpenChannelRead(channelId: string) {
   const roster = useInfiniteQuery(channelListQueryOptions());
   const summary = roster.data?.find((row) => row.id === channelId);
   const unseen = summary !== undefined && hasUnseenActivity(summary);
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
   // What re-runs the marking promptly when the person comes back; the marking asks `inSight` itself.
   const seen = useInSight();
   /*
@@ -100,6 +190,13 @@ export function useMarkOpenChannelRead(channelId: string) {
    */
   const [marked, setMarked] = useState<string | null>(null);
   const owed = marked !== channelId;
+  // Each opening starts with nothing kept of an earlier one's (`openedUnread`).
+  const openingRef = useRef<string | null>(null);
+  if (openingRef.current !== channelId) {
+    openingRef.current = channelId;
+    openedUnread.delete(channelId);
+    shownThrough.delete(channelId);
+  }
   useEffect(() => onRunEndedIn(channelId, () => setMarked(null)), [channelId]);
   // Marked once the roster is in, so its first page doesn't arrive after the mark saying "unseen".
   const loaded = roster.status !== "pending";
@@ -108,8 +205,12 @@ export function useMarkOpenChannelRead(channelId: string) {
   useEffect(() => {
     if (!loaded || !(unseen || owed)) return;
     const mark = () => {
+      // What it held unread as it was opened, before this opening's first mark reads it as read.
+      if (!openedUnread.has(channelId))
+        openedUnread.set(channelId, unreadNow(summaryRef.current));
       setMarked(channelId);
-      markReadMutate(channelId);
+      // Through the newest message on screen, once the transcript has said (`readThrough`).
+      markReadMutate({ channelId, messageId: shownThrough.get(channelId) });
     };
     if (inSight()) {
       mark();

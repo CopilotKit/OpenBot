@@ -356,6 +356,90 @@ test("memory reads as the Memory page, and a change shows the fact, its old word
   expect(source?.getByText("Reading now")).toBeTruthy();
 });
 
+test("pausing an app source waits on the person with its row's before and after, then reads as the source row with its switch off and a link to the Bot's Memory page", async () => {
+  const view = scene("memory-source");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  expect(waiting.getByText("Project documents")).toBeTruthy();
+  expect(waiting.getByText("Reads every 15 minutes")).toBeTruthy();
+  expect(waiting.getByText("Turned off")).toBeTruthy();
+
+  await view.findByText("Memory source paused");
+  const [paused] = cardsOf(view.container);
+  expect(paused?.dataset.state).toBe("done");
+  const card = within(paused as HTMLElement);
+  expect(
+    paused
+      ?.querySelector("[data-source='Project documents']")
+      ?.querySelector("[data-switch-look]")
+      ?.getAttribute("data-switch-look"),
+  ).toBe("off");
+  expect(
+    card.getByText("Open Atlas's memory").closest("a")?.getAttribute("href"),
+  ).toBe("/bots/bot-atlas/memory");
+});
+
+test("learning now from the person's own finished conversations reads as Skills' row for it, started", async () => {
+  const view = scene("learning");
+  await view.findByText("Learn from finished conversations");
+  const started = cardsOf(view.container).find(
+    (card) => card.querySelector("[data-subject=run]") !== null,
+  );
+  expect(started?.dataset.state).toBe("done");
+  expect(
+    within(started as HTMLElement)
+      .getByText("Open Skills")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/skills");
+});
+
+test("bringing memory over: the prompt with its Copy button, each memory waiting marked new or known, then what was added as Memory lists it", async () => {
+  const view = scene("bring-over");
+  const waiting = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  // Every memory the answer holds, each marked, and the instructions it adds.
+  const proposal = view.container.querySelector<HTMLElement>(
+    "[data-bring-over=proposal]",
+  );
+  expect(proposal).toBeTruthy();
+  expect(proposal?.querySelectorAll("[data-memory]").length).toBe(5);
+  expect(proposal?.querySelectorAll("[data-instruction]").length).toBe(2);
+  expect(
+    waiting.getByText(
+      "I'm planning the Q1 carrier review, due on 14 February.",
+    ),
+  ).toBeTruthy();
+
+  await view.findByText("Memory brought over");
+  const [prompt, done] = cardsOf(view.container);
+  // The prompt, word for word, and the button that copies it.
+  const promptCard = within(prompt as HTMLElement);
+  expect(
+    promptCard.getByRole("figure", { name: "The memory prompt" }).textContent,
+  ).toContain("I'm moving to another assistant");
+  expect(
+    promptCard.getByRole("button", { name: "Copy the prompt" }),
+  ).toBeTruthy();
+  expect(
+    promptCard
+      .getByText("Open Bring memory from another assistant")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/memory/import");
+  // What was added: each memory as Memory lists it, and the link to Memory.
+  const added = within(done as HTMLElement);
+  expect(
+    done?.querySelectorAll("[data-bring-over=result] [data-memory]").length,
+  ).toBe(4);
+  expect(added.getByRole("status").textContent).toContain("4 new");
+  expect(
+    added.getByText("Open Memory").closest("a")?.getAttribute("href"),
+  ).toBe("/memory");
+});
+
 test("a call still running says what it is about, and a card drawn again from history is the same card", async () => {
   const running: Turn[] = [
     {

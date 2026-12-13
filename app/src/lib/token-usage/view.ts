@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { searchText } from "@/lib/search-text";
 import type {
   TokenUsageGrouping,
@@ -129,25 +130,25 @@ export function usageQuery(
   };
 }
 
-const short = new Intl.DateTimeFormat(undefined, {
+const short = dateTimeFormat({
   month: "short",
   day: "numeric",
   timeZone: "UTC",
 });
-const long = new Intl.DateTimeFormat(undefined, {
+const long = dateTimeFormat({
   weekday: "short",
   month: "short",
   day: "numeric",
   year: "numeric",
   timeZone: "UTC",
 });
-const monthShort = new Intl.DateTimeFormat(undefined, {
+const monthShort = dateTimeFormat({
   month: "short",
   // The whole year: "Dec 26" under a bar reads as the 26th of December.
   year: "numeric",
   timeZone: "UTC",
 });
-const monthLong = new Intl.DateTimeFormat(undefined, {
+const monthLong = dateTimeFormat({
   month: "long",
   year: "numeric",
   timeZone: "UTC",

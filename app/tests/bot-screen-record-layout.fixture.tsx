@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ComputerView } from "@/components/computer/computer-view";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A Bot's screen as the Computer beside a conversation draws it, as a page of its own for
@@ -19,7 +20,9 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new WatchedQueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
       }
     >
       <div style={{ width: 380 }}>

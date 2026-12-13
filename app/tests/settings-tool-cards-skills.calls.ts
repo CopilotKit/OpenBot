@@ -8,9 +8,111 @@
  * Shared by the browser page and the test that serves its approvals, so the two say the same thing.
  */
 
+import { MEMORY_PROMPT } from "../src/components/imports/sources/memory-prompt";
+
+/** What ChatGPT answered to the memory prompt, pasted into the conversation. */
+const CHATGPT_PASTE = `\`\`\`
+## Instructions
+- Keep answers short, and lead with the answer.
+- Never use emoji.
+
+## Memories
+- My name is Dana Whitfield and I run operations at Northwind Freight.
+- I work from Rotterdam, and my team is spread across three time zones.
+- I'm planning the Q1 carrier review, due on 14 February.
+- I prefer meetings before 11am, and never on Fridays.
+- I use Notion for project plans and Google Sheets for the carrier scorecard.
+\`\`\``;
+
+/** Each memory in the answer, and whether Dana's memory already says it. */
+const BROUGHT = [
+  {
+    content:
+      "My name is Dana Whitfield and I run operations at Northwind Freight.",
+    known: false,
+  },
+  {
+    content:
+      "I work from Rotterdam, and my team is spread across three time zones.",
+    known: false,
+  },
+  {
+    content: "I'm planning the Q1 carrier review, due on 14 February.",
+    known: false,
+  },
+  {
+    content:
+      "I use Notion for project plans and Google Sheets for the carrier scorecard.",
+    known: false,
+  },
+  {
+    content: "I prefer meetings before 11am, and never on Fridays.",
+    known: true,
+  },
+];
+
+/** The preview of bringing it over, as the server words it (`manage_memory` `bring_over`). */
+const BRING_OVER = {
+  summary: "Add 4 memories and its instructions from ChatGPT",
+  before: { memories: [] },
+  after: {
+    memories: BROUGHT.filter((one) => !one.known).map((one) => one.content),
+    instructions: [
+      "Keep answers short, and lead with the answer.",
+      "Never use emoji.",
+    ],
+    bringOver: {
+      assistant: "ChatGPT",
+      memories: BROUGHT,
+      instructions: [
+        "Keep answers short, and lead with the answer.",
+        "Never use emoji.",
+      ],
+    },
+  },
+  changes: [
+    ...BROUGHT.filter((one) => !one.known).map((one) => ({
+      label: "Memory",
+      before: null,
+      after: one.content,
+    })),
+    {
+      label: "Standing instructions",
+      before: null,
+      after: "Keep answers short, and lead with the answer.\nNever use emoji.",
+    },
+  ],
+  affected:
+    "Every Bot of yours knows these from now on. You can change or forget any of them on Memory.",
+};
+
+/** The preview of pausing an app source (`manage_memory` `pause_source`), as the server words it. */
+const SOURCE_PAUSE = {
+  summary:
+    "Pause Project documents: Atlas stops reading it into your memory for now",
+  before: { source: "src-1", enabled: true },
+  after: { source: "src-1", enabled: false },
+  changes: [
+    {
+      label: "Project documents",
+      before: "Reads every 15 minutes",
+      after: "Turned off",
+    },
+  ],
+  affected: "Only your memory: Atlas keeps what it already read in",
+  bot: { id: "bot-atlas", name: "Atlas" },
+};
+
 export type Call = {
   id: string;
-  scene: "skills" | "delete" | "learning" | "organization" | "memory";
+  scene:
+    | "skills"
+    | "delete"
+    | "learning"
+    | "organization"
+    | "memory"
+    | "memory-source"
+    | "bring-over";
   ask: string;
   tool:
     | "manage_skills"
@@ -453,6 +555,40 @@ export const CALLS: Call[] = [
       ],
     }),
   },
+  // Learn now, for the person's own finished conversations, as Skills' Learn from finished conversations.
+  {
+    id: "call-learning-now",
+    scene: "learning",
+    ask: "Look for new skills in my finished chats now.",
+    tool: "review_learned_skills",
+    args: { scope: "mine", action: "learn_now" },
+    state: "done",
+    result: ranResult({
+      kind: "learned_skills",
+      scope: "mine",
+      action: "learn_now",
+      subject: {
+        kind: "run",
+        id: null,
+        title: "Learn from finished conversations",
+        description: "Check completed chats for reusable skills.",
+        person: null,
+      },
+      status: "started",
+      screens: [{ label: "Skills", path: "/skills" }],
+      summary: "Look for new skills in your finished conversations now",
+      before: null,
+      after: { run: "started", spaces: ["space-conversations"] },
+      changes: [
+        {
+          label: "Learn from finished conversations",
+          before: null,
+          after: "Started",
+        },
+      ],
+      affected: "Nobody yet: what it finds waits for you to review on Skills",
+    }),
+  },
   // An admin's Automatic learning: read it, approve a request to share (waiting), publish one, a failure.
   {
     id: "call-organization-read",
@@ -706,6 +842,104 @@ export const CALLS: Call[] = [
         { label: "Notion project pages", before: null, after: "Read by Atlas" },
       ],
       affected: "Only Atlas sees what it holds.",
+    }),
+  },
+  // A source paused (waiting, then done), as the Bot's Memory page's switch does it.
+  {
+    id: "call-memory-pause-waiting",
+    scene: "memory-source",
+    ask: "Stop Atlas reading my project documents for now.",
+    tool: "manage_memory",
+    args: { action: "pause_source", sourceId: "src-1" },
+    change: SOURCE_PAUSE,
+    state: "waiting",
+  },
+  {
+    id: "call-memory-pause-done",
+    scene: "memory-source",
+    ask: "Yes.",
+    tool: "manage_memory",
+    args: { action: "pause_source", sourceId: "src-1" },
+    state: "done",
+    result: ranResult({
+      kind: "memory",
+      action: "pause_source",
+      memory: null,
+      source: {
+        id: "src-1",
+        title: "Project documents",
+        bot: ATLAS,
+        enabled: false,
+        syncStatus: "succeeded",
+        lastSyncAt: "2026-12-06T08:30:00.000Z",
+        imported: null,
+      },
+      screens: [{ label: "Atlas's memory", path: "/bots/bot-atlas/memory" }],
+      ...SOURCE_PAUSE,
+    }),
+  },
+  // Bring memory over from ChatGPT: the prompt, the pasted answer waiting, then added.
+  {
+    id: "call-bring-over-prompt",
+    scene: "bring-over",
+    ask: "Can you bring over what ChatGPT knows about me?",
+    tool: "manage_memory",
+    args: { action: "get_prompt" },
+    state: "done",
+    result: readResult({
+      kind: "memory",
+      action: "get_prompt",
+      memory: null,
+      source: null,
+      prompt: MEMORY_PROMPT,
+      screens: [
+        {
+          label: "Bring memory from another assistant",
+          path: "/memory/import",
+        },
+      ],
+      before: null,
+      after: null,
+      summary: "The memory prompt is on the card with a Copy button.",
+    }),
+  },
+  {
+    id: "call-bring-over-waiting",
+    scene: "bring-over",
+    ask: CHATGPT_PASTE,
+    tool: "manage_memory",
+    args: { action: "bring_over", answer: CHATGPT_PASTE, assistant: "chatgpt" },
+    change: BRING_OVER,
+    state: "waiting",
+  },
+  {
+    id: "call-bring-over-done",
+    scene: "bring-over",
+    ask: "Yes, add them.",
+    tool: "manage_memory",
+    args: { action: "bring_over", answer: CHATGPT_PASTE, assistant: "chatgpt" },
+    state: "done",
+    result: ranResult({
+      kind: "memory",
+      action: "bring_over",
+      memory: null,
+      source: null,
+      bringOver: {
+        ...BRING_OVER.after.bringOver,
+        kept: BROUGHT.filter((one) => !one.known).map((one, index) => ({
+          id: `mem-chatgpt-${index}`,
+          content: one.content,
+          enabled: true,
+          source: "ChatGPT",
+        })),
+        added: 4,
+        unchanged: 1,
+        skipped: 0,
+        instructionsOutcome: "added",
+        notes: [],
+      },
+      screens: [{ label: "Memory", path: "/memory" }],
+      ...BRING_OVER,
     }),
   },
 ];

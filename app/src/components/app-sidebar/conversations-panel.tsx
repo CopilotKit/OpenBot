@@ -14,11 +14,8 @@ import {
 } from "react";
 import { IconMessagePlus, IconSearch } from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   SidebarContent,
   SidebarGroup,
@@ -38,6 +35,7 @@ import {
   rosterWindow,
   routineSpokeLast,
 } from "@/lib/channels/queries";
+import { useKeptState } from "@/lib/kept-state";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -259,8 +257,10 @@ function ChannelRow({
         }
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
+        task={channel.task === true}
         unread={unread}
         routine={routineSpokeLast(channel)}
+        importedFrom={channel.importedFrom?.sourceName}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
         status={workStatus(channel, delegating) ?? undefined}
@@ -461,7 +461,8 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   );
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
-  const [search, setSearch] = useState("");
+  // Kept above the sidebar, so a narrow window's sheet and back leave it as it was (lib/kept-state).
+  const [search, setSearch] = useKeptState("conversations.search", "");
   const debouncedSearch = useDebounced(search, SEARCH_DEBOUNCE_MS);
   const scrollRoot = useRef<HTMLDivElement>(null);
   const term = normalizeChannelSearch(search);
@@ -515,7 +516,6 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
   return (
     <SectionPanel
       // Folded away with the panel, so a keyboard never tabs into rows nobody can see.
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Conversations"
       actions={
@@ -545,20 +545,20 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
         <SidebarMenu>
           <SidebarGroup className="gap-px pt-0">
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
-                <InputGroupInput
-                  aria-label="Search conversations"
-                  aria-describedby={
-                    searching ? "conversation-search-scope" : undefined
-                  }
-                  onChange={(event) => changeSearch(event.target.value)}
-                  placeholder="Search…"
-                  value={search}
-                />
+              <SearchInput
+                aria-label="Search conversations"
+                aria-describedby={
+                  searching ? "conversation-search-scope" : undefined
+                }
+                className="bg-background text-sm rounded-lg h-9"
+                onChange={(event) => changeSearch(event.target.value)}
+                placeholder="Search…"
+                value={search}
+              >
                 <InputGroupAddon>
                   <IconSearch />
                 </InputGroupAddon>
-              </InputGroup>
+              </SearchInput>
             </SidebarMenuItem>
             {/*
              * What is searched, said while somebody types: names and the recent lines the rows

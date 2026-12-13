@@ -12,9 +12,15 @@ import {
   setAppOAuthClient,
   updateApp,
 } from "@/lib/api/generated/apps/apps";
-import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
+import type {
+  AddAppFromDirectory,
+  App,
+  AppVisibility,
+  ReplaceAppRequest,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
 import { changedList } from "@/lib/optimistic-lists";
 import {
@@ -93,6 +99,11 @@ export type AddServerByUrlInput = {
   token?: string;
   /** The header the key is sent in, for a server that reads it from its own (x-api-key). Only with token. */
   tokenHeader?: string;
+  /**
+   * Who it is for: just the person adding it (private) or everyone in the organization (public),
+   * which only an admin may choose. Left out in the personal edition, which has one person.
+   */
+  visibility?: AppVisibility;
 };
 
 /**
@@ -133,6 +144,7 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
             ...(input.token && input.tokenHeader
               ? { tokenHeader: input.tokenHeader }
               : {}),
+            ...(input.visibility ? { visibility: input.visibility } : {}),
           },
           { "Idempotency-Key": idempotencyKey() },
           { fallback: "Couldn't add that server. Try again." },
@@ -217,9 +229,53 @@ export function appIdFor(
 }
 
 /**
+ * A change to how a server already here is reached as the person: only what the person changed.
+ * An absent part keeps what the server has now (`hostTokenFor`); a scope of "" asks for none.
+ */
+export type HostTokenChange = { tokenEndpoint?: string; scope?: string };
+
+/**
+ * Adding a server reached as the person (no `id`: its name, address and token endpoint, as typed),
+ * or changing one already here (`id`: only what changed, or null to stop).
+ */
+export type SetHostTokenInput =
+  | { id?: undefined; title: string; url: string; hostToken: HostTokenInput }
+  | { id: string; hostToken: HostTokenChange | null };
+
+/** The hostToken replaceApp is sent: a token endpoint, and a scope only where there is one. */
+function hostTokenBody(hostToken: HostTokenInput) {
+  return {
+    tokenEndpoint: hostToken.tokenEndpoint,
+    ...(hostToken.scope ? { scope: hostToken.scope } : {}),
+  };
+}
+
+/**
+ * The hostToken a change sends. replaceApp takes hostToken whole, as one setting, so a part the
+ * person left alone is filled in from the server as it is now, read at the press (`now`), never
+ * from what the screen opened with: another tab's change to that part since then stays.
+ */
+function hostTokenFor(
+  change: HostTokenChange,
+  now: App | undefined,
+): HostTokenInput {
+  return hostTokenBody({
+    tokenEndpoint: change.tokenEndpoint ?? now?.hostTokenEndpoint ?? "",
+    scope: change.scope ?? now?.hostTokenScope ?? undefined,
+  });
+}
+
+/**
  * Reach a server added by its address as the signed-in person through the app OpenBot is part of,
- * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id, with
- * its name and address as they are. An admin's, and only where getDeployment says hostTokenApps.
+ * change its token endpoint, or stop (`hostToken: null`): replaceApp at the server's own id. An
+ * admin's, and only where getDeployment says hostTokenApps.
+ *
+ * A CHANGE SENDS ONLY WHAT CHANGED. A server that says `partialAppChanges` keeps the title and url
+ * a replaceApp leaves out, so a change sends hostToken alone, the way every major API's partial
+ * update takes one (Google AIP-134, Microsoft Graph, GitHub, Notion, Stripe). Sent back from what
+ * the screen read, a name or address changed elsewhere since would be put back over the new one (a
+ * lost update). Only an older server, which needs both on every replaceApp, gets them, read from
+ * the server at the press, as close to the change as the app can.
  *
  * replaceApp keeps a key the server has when none is sent, and refuses hostToken beside it, so a
  * server with a key is not offered this: it is removed and added again with a token endpoint.
@@ -227,49 +283,55 @@ export function appIdFor(
  * new server, at an id made from its name that no app here has and the server doesn't keep.
  */
 export function setHostTokenMutationOptions(queryClient: QueryClient) {
+  const freshApps = () =>
+    queryClient.fetchQuery({ ...appsQueryOptions(), staleTime: 0 });
   return mutationOptions({
-    mutationFn: async (input: {
-      id?: string;
-      title: string;
-      url: string;
-      hostToken: HostTokenInput | null;
-    }): Promise<App> => {
-      const id =
-        input.id ??
-        appIdFor(
+    mutationFn: async (input: SetHostTokenInput): Promise<App> => {
+      const save = (id: string, body: ReplaceAppRequest) =>
+        replaceApp(
+          organizationId(),
+          id,
+          body,
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't save how this server is reached. Try again." },
+        );
+      if (input.id === undefined) {
+        const id = appIdFor(
           input.title,
-          new Set(
-            (
-              await queryClient.fetchQuery({
-                ...appsQueryOptions(),
-                staleTime: 0,
-              })
-            ).map((app) => app.id),
-          ),
+          new Set((await freshApps()).map((app) => app.id)),
           new Set(
             (await queryClient.fetchQuery(catalogueQueryOptions())).map(
               (entry) => entry.key,
             ),
           ),
         );
-      return replaceApp(
-        organizationId(),
-        id,
-        {
+        return save(id, {
           title: input.title,
           url: input.url,
-          hostToken: input.hostToken
-            ? {
-                tokenEndpoint: input.hostToken.tokenEndpoint,
-                ...(input.hostToken.scope
-                  ? { scope: input.hostToken.scope }
-                  : {}),
-              }
-            : null,
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't save how this server is reached. Try again." },
-      );
+          hostToken: hostTokenBody(input.hostToken),
+        });
+      }
+      const { id, hostToken } = input;
+      const partial =
+        queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey)
+          ?.partialAppChanges === true;
+      const whole =
+        hostToken === null ||
+        (hostToken.tokenEndpoint !== undefined &&
+          hostToken.scope !== undefined);
+      if (partial && whole)
+        return save(id, {
+          hostToken:
+            hostToken === null ? null : hostTokenFor(hostToken, undefined),
+        });
+      const now = (await freshApps()).find((app) => app.id === id);
+      // Removed since the screen opened: replaceApp would add it again.
+      if (!now?.address) throw new Error("This app isn't here any more.");
+      const body: ReplaceAppRequest = {
+        hostToken: hostToken === null ? null : hostTokenFor(hostToken, now),
+      };
+      if (partial) return save(id, body);
+      return save(id, { title: now.title, url: now.address, ...body });
     },
     onSettled: (app) => {
       if (app) putApp(queryClient, app);
@@ -400,7 +462,10 @@ export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Remove an app for everybody (deleteApp). Safe to press again if it stopped partway. */
+/**
+ * Remove an app (deleteApp): for everybody, or, for a server added just for one person, for that
+ * person alone. Safe to press again if it stopped partway.
+ */
 export function removePluginServerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (serverId: string) => {
@@ -488,6 +553,34 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
           ownerGrantsChosen: variables.ownerGrants,
         }))(apps, variables),
     }),
+  });
+}
+
+/**
+ * Who a server added by its address is for (updateApp, visibility): just the person changing it
+ * (private), which ends everybody else's connection to it and takes it from every Bot they don't
+ * own, or everyone in the organization (public), which only an admin may choose. Never removes it.
+ *
+ * Drawn from the server's answer, not from the press: private is asked about first, and what it
+ * ends is the server's to work out, so the row moves once the server has made the change.
+ */
+export function setAppVisibilityMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (variables: {
+      serverId: string;
+      visibility: AppVisibility;
+    }): Promise<App> =>
+      updateApp(
+        organizationId(),
+        variables.serverId,
+        { visibility: variables.visibility },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't change who it's for. Try again." },
+      ),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 

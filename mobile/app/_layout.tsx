@@ -204,10 +204,7 @@ function Layout() {
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
-            <Stack.Screen
-              name="approvals"
-              options={{ title: "Notifications" }}
-            />
+            <Stack.Screen name="approvals" options={{ title: "Tasks" }} />
             <Stack.Screen name="computer" options={{ title: "Computer" }} />
             <Stack.Screen name="routines" options={{ title: "Routines" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
@@ -279,6 +276,36 @@ function Layout() {
             <Stack.Screen
               name="bot-reach"
               options={{ title: "Reaching you" }}
+            />
+            <Stack.Screen
+              name="bot-proactivity"
+              options={{ title: "Proactivity" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff-instructions"
+              options={{ title: "Instructions" }}
+            />
+            {/* Only the way to the Chief of Staff's conversation, from a brief's notification or the Tasks tab. */}
+            <Stack.Screen
+              name="chief-of-staff-chat"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="learned-note"
+              options={{ title: "What it has learned" }}
+            />
+            <Stack.Screen name="check-in-item" options={{ title: "" }} />
+            <Stack.Screen
+              name="item-feedback"
+              options={{
+                title: "Not useful",
+                ...SHEET,
+                sheetAllowedDetents: [0.7, SHEET_FULL],
+              }}
             />
             <Stack.Screen
               name="setup/ai"

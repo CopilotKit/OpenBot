@@ -12,9 +12,11 @@ import {
 } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A first message the backend refuses says what happened, in a real browser: never that OpenBot
@@ -287,7 +289,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -298,7 +300,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -324,7 +326,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -420,13 +422,13 @@ describe.skipIf(!asked)("a first message the backend refuses", () => {
             });
             if (kind !== "no-answer") {
               expect(runs).toBe(1);
-              expect(
-                await page.getByText(/couldn't reach|quit and reopen/).count(),
+              await expectSettled(() =>
+                page.getByText(/couldn't reach|quit and reopen/).count(),
               ).toBe(0);
             }
             // Nothing of the raw body reaches the person.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(/REST run request failed|Agent not found|\{"error"/)
                 .count(),
             ).toBe(0);

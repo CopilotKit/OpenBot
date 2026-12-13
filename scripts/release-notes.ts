@@ -20,6 +20,19 @@
 /** The heading a pull request's note sits under, in its description. */
 export const NOTE_HEADING = "## Changelog";
 
+/**
+ * Every account the release workflows open their own pull requests as (the release PRs, the merge
+ * back after a final, main's images again): the workflow token's, and the CI App's, which
+ * Create release PR (release.yml) and Publish release use so those pull requests' required checks
+ * start by themselves. One list for every reader (scripts/release-note-check.ts,
+ * scripts/release-collect-notes.ts): the v1.2.19 release PR was the first the CI App opened, and
+ * the `release note` check, which knew only the workflow token's account, failed it.
+ */
+export const RELEASE_AUTHORS: readonly string[] = [
+  "github-actions[bot]",
+  "copilotkit-ci[bot]",
+];
+
 /** One bold heading of a release's section and the lines under it. */
 export type Group = { heading: string; lines: string[] };
 

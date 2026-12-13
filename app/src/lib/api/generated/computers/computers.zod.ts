@@ -505,6 +505,83 @@ export const GetWorkspaceSnapshotsResponse = zod.object({
 });
 
 /**
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * @summary Read when an unused computer is removed
+ */
+
+export const getComputerRetentionPathBotIdRegExp = new RegExp("\\S");
+
+export const GetComputerRetentionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getComputerRetentionPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getComputerRetentionQueryComputerMax = 300;
+
+export const getComputerRetentionQueryComputerRegExp = new RegExp(
+  "^(person|bot):\\S+$",
+);
+
+export const GetComputerRetentionQueryParams = zod.object({
+  computer: zod
+    .string()
+    .min(1)
+    .max(getComputerRetentionQueryComputerMax)
+    .regex(getComputerRetentionQueryComputerRegExp)
+    .optional()
+    .describe(
+      "Whose computer, as person:<id> or bot:<id>. Absent, the one this Bot runs on for the caller.",
+    ),
+});
+
+export const getComputerRetentionResponseRemoveUnusedAfterDaysMax = 3650;
+
+export const GetComputerRetentionResponse = zod
+  .object({
+    computer: zod
+      .string()
+      .describe("Whose computer, as person:<id> or bot:<id>."),
+    removeUnusedAfterDays: zod
+      .int()
+      .min(1)
+      .max(getComputerRetentionResponseRemoveUnusedAfterDaysMax)
+      .nullable()
+      .describe(
+        "How many days a computer may go unused before OpenBot removes it. Null where this OpenBot never removes unused computers.",
+      ),
+    unusedSince: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "While the computer is off, when a Bot last used it. Null while it runs, or when there is no computer.",
+      ),
+    removesAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When its files, browser sign-ins and saved copies are removed if nothing uses it first. Null while it runs, when there is no computer, or when removeUnusedAfterDays is null.",
+      ),
+    removedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.",
+      ),
+  })
+  .describe(
+    "When OpenBot removes a computer that no Bot has used, and when it last did.",
+  );
+
+/**
  * Put the computer this Bot runs on back the way it was in one of its saved copies, and record it on the audit trail. Nothing is restored unless someone asks: OpenBot first saves the computer as it is now (kept as a copy of kind before-restore), then replaces every file and browser sign-in on it with the copy's and starts it again. Every Bot on that computer goes back, and routines that use it wait until it is back. The answer comes at once, with the restore running; read getWorkspaceSnapshots for how it ends. computer names another person's computer, as in getWorkspaceSnapshots. Only an administrator of the organization, or the person whose computer it is when they own the Bot, may do this. One restore of a computer runs at a time.
  * @summary Restore a computer from a saved copy
  */

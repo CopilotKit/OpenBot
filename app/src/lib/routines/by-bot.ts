@@ -1,7 +1,9 @@
 import type { AgentProfile } from "@/lib/agents/queries";
 import { relativeTime } from "@/lib/relative-time";
-import { intervalLabel, type MergedRoutine, routineDoes } from "./merged";
-import { lastRunLabel, scheduleWords } from "./words";
+import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
+import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { checkInWhen, type MergedRoutine, routineDoes } from "./merged";
+import { lastRunLabel, lastRunNeedsYou, scheduleWords } from "./words";
 
 export type RowTone = "running" | "warning" | "muted" | "normal";
 
@@ -33,7 +35,11 @@ export function isRunning(row: MergedRoutine): boolean {
           routine.lastRun !== null && routine.lastRun.status === null,
       );
     case "check-in":
-      return row.checkIn.lastStatus === "running";
+      // Paused at its limit it reads running, but it waits on the person: said as a warning below.
+      return (
+        row.checkIn.lastStatus === "running" &&
+        !lookWaitsOnYou(row.checkIn.lastRun)
+      );
   }
 }
 
@@ -52,8 +58,7 @@ export function rowName(row: MergedRoutine): string {
 function warning(row: MergedRoutine): string | null {
   switch (row.kind) {
     case "routine": {
-      const status = row.routine.lastRun?.status;
-      if (status === "failed" || status === "skipped")
+      if (lastRunNeedsYou(row.routine.lastRun?.status))
         return lastRunLabel(row.routine.lastRun).text;
       return row.routine.conversation.gone
         ? "Its conversation was deleted"
@@ -62,8 +67,12 @@ function warning(row: MergedRoutine): string | null {
     case "goal":
       return null;
     case "check-in":
-      return row.checkIn.lastStatus === "error"
-        ? "Couldn't check last time"
+      if (lookWaitsOnYou(row.checkIn.lastRun)) return "Waiting for you";
+      if (row.checkIn.lastStatus === "error") return "Couldn't check last time";
+      // OpenBot stopped its last look before the Bot finished: said as a stop, never an error.
+      return row.checkIn.lastStatus === STOPPED_STATUS ||
+        checkStopped(row.checkIn.lastRun)
+        ? "Stopped last time"
         : null;
   }
 }
@@ -105,10 +114,7 @@ export function rowFact(
     case "goal":
       return { text: goalStarts ?? "", tone: "normal" };
     case "check-in":
-      return {
-        text: `Checks ${intervalLabel(row.checkIn.intervalMinutes).toLowerCase()}`,
-        tone: "normal",
-      };
+      return { text: checkInWhen(row.checkIn), tone: "normal" };
   }
 }
 

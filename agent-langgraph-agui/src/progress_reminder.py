@@ -25,7 +25,8 @@ changes.
 FOR EVERY MODEL, in the form it takes: a system message where the provider places one mid-thread
 (Claude models that take mid-conversation system messages, OpenAI's own models), and otherwise a
 message in the person's turn that says where it comes from (older Claude, Gemini, any other model,
-and a ChatGPT plan, whose backend lifts every system message into its one `instructions` field). A
+and a ChatGPT plan, whose integration folds every system message into the one developer message at
+the top of its input). A
 Claude proxy that refuses a system message mid-thread is sent the other form, for the life of the
 process.
 """
@@ -101,8 +102,10 @@ def reminder_form(model) -> str:
     except ImportError:
         _ChatOpenAICodex = ()
     if isinstance(model, _ChatOpenAICodex):
-        # The Codex backend takes no system message in its input: the integration moves each one
-        # into `instructions`, which would change the top of every later request.
+        # The Codex backend takes no system message in its input: the integration folds every
+        # one into the developer message at the top of the input (into `instructions` before
+        # langchain-openai 1.8.3), so a reminder sent as one would change the top of every later
+        # request and nothing after it could be read from the plan's prompt cache.
         return TURN
     if _anthropic(model):
         takes = _TAKES_SYSTEM.search(_id(_name(model)))

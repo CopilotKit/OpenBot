@@ -62,7 +62,7 @@ The catalogue names Notion's writes and its reads, and `classifyTool` reads a to
 on neither list as a **write**. So a tool Notion adds or renames later is a write until somebody
 reviews it and lists it as a read, and a renamed write cannot slip through as a read. What a
 refresh can still turn up is the other direction: a new read that is treated as a change (it asks
-wherever changes ask, and a check-in never calls it) until the catalogue lists it.
+wherever changes ask, and proactivity never calls it) until the catalogue lists it.
 
 ### 4. Grant tools to a Bot
 

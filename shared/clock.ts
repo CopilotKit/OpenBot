@@ -2,8 +2,9 @@
  * The clock every Bot holds: `openbot_current_time`, the exact date and time now, on the person's
  * clock.
  *
- * A Bot is told the date and the hour once, as its run starts (`todayGuidance` in bot-prompt.ts),
- * and only to the hour so the prompt changes once an hour at most and stays cached. That is right
+ * A Bot is told the date and the hour once, as its turn starts (`todayGuidance` in bot-prompt.ts, in
+ * a note on the person's message that the deployment keeps, never in the system prompt), and only to
+ * the hour. That is right
  * for most turns and wrong for a long one: a routine, a walk-away job or a run carried on after an
  * approval can work for hours on a prompt that still says "between 08:00 and 09:00". Then "due in the
  * last hour", "today", "as of" times and how long until a deadline are all worked out from a time
@@ -17,8 +18,8 @@
  * Anthropic/claude-fable-5.2.md). Claude Code keeps its prompt still for the cache and hands a model
  * anything newer in the conversation instead ("Lessons from building Claude Code: prompt caching is
  * everything", claude.com/blog; code.claude.com/docs/en/prompt-caching). So the same here: the hour
- * stays in the prompt, unchanged, and the minute comes from a tool, whose answer sits in the
- * conversation where it costs the cache nothing.
+ * is said in the conversation, on the turn's first message, and never changes once said, and the
+ * minute comes from a tool, whose answer sits in the conversation where it costs the cache nothing.
  *
  * HELD BY EVERY BOT, CONNECTED ONES INCLUDED: the server answers it, and a Bot at its own address is
  * offered it over AG-UI with OpenBot's other tools, so a stock AG-UI agent calls it like any tool.

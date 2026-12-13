@@ -768,6 +768,23 @@ components:
             needs connecting here, in a sentence a person reads: for example,
             the organization doesn't allow it. Absent for an app the person
             signs in to again.
+        importedFrom:
+          type: string
+          minLength: 1
+          description: >-
+            Where an app an import from another assistant listed was
+            connected, as a person reads it, such as ChatGPT, Claude or Grok
+            Bot, so the list can say "From ChatGPT". Absent for an app a move
+            listed.
+        address:
+          type: string
+          format: uri
+          description: >-
+            The MCP server address of an app an import from another assistant
+            named by its address and OpenBot couldn't add yet: it couldn't be
+            reached, it needs a key, or the MCP allowlist doesn't name it.
+            Reconnect adds it at this address. `appId` is then the id it will
+            have here once added. Absent for every other app.
     CarriedApp:
       type: object
       description: >-

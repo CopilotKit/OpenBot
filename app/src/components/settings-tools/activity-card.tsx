@@ -17,6 +17,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusWash } from "@/components/ui/status-tint";
 import {
   firstLine,
   reportDate,
@@ -63,8 +64,8 @@ const OUTCOME_BADGE: Record<
 /** The faint tint on rows worth stopping at, as Activity tints them. */
 const OUTCOME_ROW: Record<ActivityEventRow["outcome"], string> = {
   done: "",
-  blocked: "bg-destructive/5",
-  failed: "bg-warning/5",
+  blocked: statusWash.destructive,
+  failed: statusWash.warning,
   other: "",
 };
 
@@ -269,8 +270,8 @@ function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
   if (shown.length === 0)
     return (
       <p className="text-muted-foreground text-sm">
-        No activity yet. Tasks, routines and check-ins show up here once this
-        Bot starts them.
+        No activity yet. Tasks, routines and proactive checks show up here once
+        this Bot starts them.
       </p>
     );
   return (

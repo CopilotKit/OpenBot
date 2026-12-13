@@ -22,14 +22,16 @@ function cardOf(item: TranscriptItem): string | null {
 }
 
 /**
- * The results drawn directly under their own task's card: nothing between them but what that task
+ * The reports drawn directly under their own task's card: nothing between them but what that task
  * itself said (its needs-you line, the line saying what the person told it, an earlier result).
  *
- * THE CARD IS THE TASK. A result leads with a chip naming its task and leading into its thread, so
- * a result that lands away from its card (after the person asked something else, or under another
- * task's card) still says which task it is about. Directly under its own card the chip said the
- * card's title and its Open thread a second time, and the task read as shown twice. Those results
- * are drawn without it.
+ * THE CARD IS THE TASK. A report leads into its task's thread (a result with a chip naming its
+ * task, a needs-you or couldn't-finish line with its Open thread), so one that lands away from its
+ * card (after the person asked something else, or under another task's card) still says which task
+ * it is about and leads there. Directly under its own card that said the card's title and its Open
+ * thread a second time, and the task read as shown twice: a result first, and then a task OpenBot
+ * stopped, whose line under the card carried a second Open thread (found in the product,
+ * 2026-12-09). Every report there is drawn without it.
  */
 export function reportsUnderTheirCards(
   items: readonly TranscriptItem[],
@@ -38,7 +40,8 @@ export function reportsUnderTheirCards(
   items.forEach((item, index) => {
     if (item.kind !== "text") return;
     const report = readTaskReport(item.id);
-    if (report?.kind !== "result") return;
+    // A steer is drawn in its card, never as a message of its own.
+    if (!report || report.kind === "steer") return;
     for (let at = index - 1; at >= 0; at -= 1) {
       const before = items[at] as TranscriptItem;
       const card = cardOf(before);

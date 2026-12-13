@@ -77,13 +77,15 @@ export function verifyDist(dir: string, options: VerifyOptions): string[] {
     ...namedFiles(manifest),
     "content.js",
     "page-network.js",
+    "bot-mark.js",
     "offscreen.html",
+    "allow.html",
   ]);
   for (const name of required) {
     if (!existsSync(join(dir, name))) problems.push(`missing ${name}`);
   }
 
-  for (const name of ["content.js", "page-network.js"]) {
+  for (const name of ["content.js", "page-network.js", "bot-mark.js"]) {
     const path = join(dir, name);
     if (existsSync(path) && MODULE_SYNTAX.test(readFileSync(path, "utf8"))) {
       problems.push(`${name} must be a classic script`);

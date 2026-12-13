@@ -1,0 +1,1671 @@
+[
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "name": "recall_earlier_results",
+          "tool_call_id": "call-recall"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-recall"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-rome",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-rome: sunny, 21C.",
+          "tool_call_id": "call-rome"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-recall"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-rome",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-rome: sunny, 21C.",
+          "tool_call_id": "call-rome"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-oslo",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-oslo: sunny, 21C.",
+          "tool_call_id": "call-oslo"
+        },
+        {
+          "role": "developer",
+          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-recall"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-rome",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-rome: sunny, 21C.",
+          "tool_call_id": "call-rome"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-oslo",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-oslo: sunny, 21C.",
+          "tool_call_id": "call-oslo"
+        },
+        {
+          "role": "developer",
+          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-lima",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Lima\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-lima: sunny, 21C.",
+          "tool_call_id": "call-lima"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-recall"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-rome",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-rome: sunny, 21C.",
+          "tool_call_id": "call-rome"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-oslo",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-oslo: sunny, 21C.",
+          "tool_call_id": "call-oslo"
+        },
+        {
+          "role": "developer",
+          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-lima",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Lima\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-lima: sunny, 21C.",
+          "tool_call_id": "call-lima"
+        },
+        {
+          "role": "assistant",
+          "content": "Paris is sunny, the email is sent."
+        },
+        {
+          "role": "user",
+          "content": "And tomorrow? SECOND_TURN_MARKER"
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "gpt-5.2",
+      "stream": true,
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "search_tools",
+            "description": "Find more tools by what they do.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": ["query"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "send_email",
+            "description": "Send an email.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["to", "body"]
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "recall_earlier_results",
+            "description": "Read again a tool result that was cleared from this conversation to make room. Give the call_id a cleared result names to get that result whole, or a few words to find the most recent earlier results whose call or answer contains them all.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "description": "The call_id a cleared result names."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "A few words the earlier call or its result contains, to find it by."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "stream_options": {
+        "include_usage": true
+      },
+      "reasoning_effort": "low",
+      "messages": [
+        {
+          "role": "developer",
+          "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Earlier question EARLIER_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Earlier answer EARLIER_ANSWER_MARKER"
+        },
+        {
+          "role": "user",
+          "content": "Latest question LATEST_QUESTION_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-search",
+              "type": "function",
+              "function": {
+                "name": "search_tools",
+                "arguments": "{\"query\":\"email\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Tools found: send_email",
+          "tool_call_id": "call-search"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-paris",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            },
+            {
+              "id": "call-email",
+              "type": "function",
+              "function": {
+                "name": "send_email",
+                "arguments": "{\"to\":\"a@example.com\",\"body\":\"Hi\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-paris"
+        },
+        {
+          "role": "tool",
+          "content": "Sent.",
+          "tool_call_id": "call-email"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-recall",
+              "type": "function",
+              "function": {
+                "name": "recall_earlier_results",
+                "arguments": "{\"call_id\":\"call-paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
+          "tool_call_id": "call-recall"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-rome",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Rome\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-rome: sunny, 21C.",
+          "tool_call_id": "call-rome"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-oslo",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-oslo: sunny, 21C.",
+          "tool_call_id": "call-oslo"
+        },
+        {
+          "role": "developer",
+          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "call-lima",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Lima\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-lima: sunny, 21C.",
+          "tool_call_id": "call-lima"
+        },
+        {
+          "role": "assistant",
+          "content": "Paris is sunny, the email is sent."
+        },
+        {
+          "role": "user",
+          "content": "And tomorrow? SECOND_TURN_MARKER"
+        },
+        {
+          "role": "assistant",
+          "content": "Checking tomorrow.",
+          "tool_calls": [
+            {
+              "id": "call-tomorrow",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "Weather for call-tomorrow: sunny, 21C.",
+          "tool_call_id": "call-tomorrow"
+        }
+      ]
+    }
+  }
+]

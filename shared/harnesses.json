@@ -170,6 +170,20 @@
       "webCreate": true
     },
     {
+      "id": "strands-harness",
+      "name": "AWS Strands Harness",
+      "summary": "Amazon's agent harness. Keeps long conversations in check by itself.",
+      "webSummary": null,
+      "image": "agent-strands-harness",
+      "port": 4217,
+      "healthPath": "/health",
+      "runPath": "",
+      "credential": "any-provider",
+      "maintainer": "first-party",
+      "mark": "strands",
+      "webCreate": true
+    },
+    {
       "id": "ag2",
       "name": "AG2",
       "summary": "The AutoGen line, continued.",

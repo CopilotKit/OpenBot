@@ -145,7 +145,7 @@ test("while one is still running, its line says what it is doing", async () => {
     ],
     true,
   );
-  expect(await view.findByText("Saving a memory")).toBeTruthy();
+  expect(await lineSays(view, "Saving a memory")).toBeTruthy();
   expect(view.queryByText("remember_personal_fact")).toBeNull();
 });
 
@@ -240,7 +240,7 @@ test("a call to a name with no label reads in words from its first frame", async
     ],
     true,
   );
-  expect(await view.findByText("Web search")).toBeTruthy();
+  expect(await lineSays(view, "Web search")).toBeTruthy();
   expect(view.queryByText("web_search")).toBeNull();
 });
 

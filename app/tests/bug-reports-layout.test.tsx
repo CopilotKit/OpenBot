@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Report a bug, in a real browser, in light and in dark, at a desktop window's width and a phone's.
@@ -131,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, with its motion finished. */
 async function style(page: Page) {
@@ -142,16 +144,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, `width` wide, in `theme`. */
@@ -170,12 +171,12 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   // The app's own face (app/src/styles.css): the page is measured in the type it ships with.
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/bug-reports.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -277,12 +278,12 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       try {
         const notice = page.getByTestId("transcript-stopped");
         await notice.getByRole("button", { name: "Carry on" }).waitFor();
-        expect(
-          await notice.getByRole("button", { name: "Report a bug" }).count(),
+        await expectSettled(() =>
+          notice.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);
         // The response's options menu held only Report a problem, so it goes too.
-        expect(
-          await page.getByRole("button", { name: "Response options" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Response options" }).count(),
         ).toBe(0);
         await shoot(page, "off-conversation", `${engine}-390-light`);
       } finally {
@@ -299,8 +300,8 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       try {
         await page.getByLabel("Error details").waitFor();
         await page.getByRole("button", { name: "Reload" }).waitFor();
-        expect(
-          await page.getByRole("button", { name: "Report a bug" }).count(),
+        await expectSettled(() =>
+          page.getByRole("button", { name: "Report a bug" }).count(),
         ).toBe(0);
         await shoot(page, "off-failed-page", `${engine}-390-light`);
       } finally {
@@ -318,7 +319,9 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         const details = await page.getByLabel("Error details").textContent();
         await page.getByRole("button", { name: "Report a bug" }).click();
         await page.getByText("View error details").click();
-        expect(await page.locator("details pre").textContent()).toBe(details);
+        await expectSettled(() =>
+          page.locator("details pre").textContent(),
+        ).toBe(details);
         expect(page.url()).not.toContain("private");
         await page.getByRole("button", { name: "Send report" }).click();
         await page.getByText(SENT, { exact: true }).waitFor();
@@ -331,6 +334,92 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
     for (const width of WIDTHS)
       for (const theme of THEMES) {
         const name = `${engine}-${width}-${theme}`;
+
+        /*
+         * FOUND ON A DOGFOOD OF 1.2.14: a reply's Report a problem opened a screen with only Send
+         * report, and the person had to leave it by the sidebar, losing their place. Each assistant
+         * opens its report over the chat, closed by its X or Cancel, and leaves the person at the
+         * reply. Here Back, Cancel and Send each go back to the conversation, at the reply.
+         */
+        test(`a reply's report has a way back, and every way back lands on the reply, in ${name}`, async () => {
+          const page = await open(engine, width, theme, "/channel/report-long");
+          const REPLY = "answer-3";
+          const reply = page.locator(`[data-message-id="${REPLY}"]`);
+          /** The reply on screen, under the conversation's top, as the person left it. */
+          const replyInView = (shown: boolean) =>
+            page.waitForFunction(
+              ([id, wanted]) => {
+                const row = document.querySelector(`[data-message-id="${id}"]`);
+                if (!row) return false;
+                const box = row.getBoundingClientRect();
+                return (
+                  (box.bottom > 0 && box.top < window.innerHeight) === wanted
+                );
+              },
+              [REPLY, shown] as const,
+            );
+          const openReport = async () => {
+            await reply.scrollIntoViewIfNeeded();
+            await reply
+              .getByRole("button", { name: "Response options" })
+              .click();
+            await page
+              .getByRole("menuitem", {
+                name: "Report a problem with this response",
+              })
+              .click();
+            await page
+              .getByRole("heading", { name: "Report a bug" })
+              .waitFor({ timeout: 15_000 });
+          };
+          const backAtTheReply = async () => {
+            await page.waitForURL(
+              (url) =>
+                url.pathname === "/channel/report-long" &&
+                url.hash === `#message-${REPLY}`,
+            );
+            await reply.waitFor();
+            // The conversation lands on it a frame after it has opened at its end.
+            await replyInView(true);
+          };
+          try {
+            await reply.waitFor({ timeout: 15_000 });
+            // Styled, so the conversation scrolls in its own pane, as the app draws it.
+            await style(page);
+            // It opens at its end, with the reply well above it.
+            await replyInView(false);
+
+            await openReport();
+            await shoot(page, "from-reply", name);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Cancel" }).count(),
+            ).toBe(1);
+            await page.getByRole("button", { name: "Cancel" }).click();
+            await backAtTheReply();
+            await shoot(page, "cancel-back-at-reply", name);
+
+            await openReport();
+            await page
+              .getByRole("button", { name: "Conversation", exact: true })
+              .click();
+            await backAtTheReply();
+
+            await openReport();
+            await page.getByRole("button", { name: "Send report" }).click();
+            await backAtTheReply();
+            await page.getByText(SENT, { exact: true }).waitFor();
+            await page
+              .getByText(
+                "The OpenBot team will look into it. Its reference is FOR-123.",
+                { exact: true },
+              )
+              .waitFor();
+            await shoot(page, "sent-back-at-reply", name);
+            expect((await frame(page)).sideways).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
 
         test(`the form sits where adding a credential's does, takes a file, refuses one, and says the report is saved, in ${name}`, async () => {
           const before = await open(
@@ -405,10 +494,8 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
               )
               .waitFor();
             // OpenBot keeps no list of reports, so nothing offers one.
-            expect(
-              await page
-                .getByText("Your bug reports", { exact: false })
-                .count(),
+            await expectSettled(() =>
+              page.getByText("Your bug reports", { exact: false }).count(),
             ).toBe(0);
             await shoot(page, "sent", name);
             expect((await frame(page)).sideways).toBe(false);

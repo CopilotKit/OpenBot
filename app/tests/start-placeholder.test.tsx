@@ -14,6 +14,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotLookProvider } from "@/components/agents/bot-look";
+import { forgetHandedCaret } from "@/components/channels/composer/composer";
 import {
   readSavedDraft,
   savedDraftKey,
@@ -83,6 +84,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A box unmounted by `cleanup` while it had the caret would hand it to the next test's box.
+  forgetHandedCaret();
   for (const id of ["named", "settled", "reloaded"]) endPendingStart(id);
   answer = (url) => {
     throw new Error(`Unexpected fetch: ${url}`);

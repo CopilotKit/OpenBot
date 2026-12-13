@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { statusFill } from "@/components/ui/status-tint";
 import { artifactVersionQueryOptions } from "@/lib/artifacts/queries";
 import {
   type SourceFile,
@@ -19,7 +20,7 @@ import { cn } from "@/lib/utils";
 
 const ROW_TONES = {
   add: "bg-success/10",
-  del: "bg-destructive/10",
+  del: statusFill.destructive,
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
   file: "bg-muted font-medium",

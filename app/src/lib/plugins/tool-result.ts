@@ -1,11 +1,19 @@
 import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
+
+/**
+ * A result without the notes OpenBot wrote onto it for the model ("Already fetched earlier in this
+ * run…" above a read answered again, the run guard's "[OpenBot: you are repeating yourself]…" after
+ * a step's result). Shared with OpenBot Mobile; see `shared/openbot-notes.ts`.
+ */
+export { withoutOpenBotNotes };
 
 /**
  * What the server puts in front of a refused call's reason.
  *
  * Written out here rather than imported, because this crosses a network: the server's copy travels
  * in a tool result and this one reads it, the same way a status code is declared at both ends. It
- * must match `REFUSAL_MARKER` in `server/src/plugins/tools.ts`.
+ * must match `REFUSAL_MARKER` in the server.
  *
  * The alternative is guessing a refusal from its wording, which breaks the first time an
  * administrator rephrases a policy message, and fails silently by drawing a refusal as a result.
@@ -44,16 +52,18 @@ const OTHER_PART = "Returned a file.";
  * text block: Read on a picture or a PDF, or an MCP tool that answered in several parts. Everything
  * that reads a result here reads text, and one `.trim()` on a list took the whole conversation down.
  *
- * A string is kept exactly as it came, so a refusal marker or a JSON envelope still reads the same.
+ * A string is kept as it came, so a refusal marker or a JSON envelope still reads the same, less the
+ * notes OpenBot wrote onto it for the model ({@link withoutOpenBotNotes}): every card and step reads
+ * its result through here, live and after a reload, so none of them reads a note as the answer.
  * A list becomes its text parts, a paragraph each, with a short line for each picture, document or
  * other part in its place. Anything else (an object, a number, `null`) is shown as JSON. The live
  * stream and a stored history both come through here, so they draw the same.
  */
 export function toolResultText(content: unknown): string | undefined {
   if (content === undefined) return undefined;
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return withoutOpenBotNotes(content);
   if (Array.isArray(content)) {
-    return (
+    return withoutOpenBotNotes(
       content
         .map((part): string => {
           if (typeof part !== "object" || part === null) return jsonOf(part);
@@ -65,7 +75,7 @@ export function toolResultText(content: unknown): string | undefined {
         })
         .filter((line) => line !== "")
         // A blank line between parts: the result is drawn as markdown, which runs single lines together.
-        .join("\n\n")
+        .join("\n\n"),
     );
   }
   return jsonOf(content);
@@ -80,9 +90,15 @@ function jsonOf(value: unknown): string {
   }
 }
 
-/** A result as text whatever it arrived as. A string is returned untouched. */
+/**
+ * A result as text whatever it arrived as, without OpenBot's notes to the model. Every reader below
+ * starts here, so one handed a result that did not come through {@link toolResultText} reads it the
+ * same.
+ */
 function textOf(value: unknown): string {
-  return typeof value === "string" ? value : (toolResultText(value) ?? "");
+  return typeof value === "string"
+    ? withoutOpenBotNotes(value)
+    : (toolResultText(value) ?? "");
 }
 
 /**
@@ -104,26 +120,132 @@ function textOf(value: unknown): string {
  */
 export function asText(value: unknown): string {
   const text = textOf(value);
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"')) return text;
+  if (!text.trimStart().startsWith('"')) return text;
+  return decodedOnce(text);
+}
+
+/** `text` decoded from the JSON string it is, or as it is when it is not one. */
+function decode(text: string): string {
   try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return typeof parsed === "string" ? parsed : text;
+    const parsed: unknown = JSON.parse(text.trim());
+    if (typeof parsed === "string") return parsed;
   } catch {
-    return text;
+    // Not a JSON string after all: what arrived is what it says.
   }
+  return text;
+}
+
+/**
+ * A LONG RESULT IS READ ONCE, HOWEVER OFTEN IT IS DRAWN. Every draw of a conversation reads each
+ * step's result again, several times over (whether it failed, was cut off, asks the person, which
+ * app it came from, whom a Slack step named), and the SDK hands the screen a new copy of the
+ * conversation at every event, so the same result arrives as a new string each time. Decoding a long
+ * one, or taking its envelope off, is a whole pass and a new string of its length: following a long
+ * turn, the page decoded gigabytes a minute of results it had decoded already
+ * (`live-turn-memory.test.tsx`). So what a long result reads as is kept, by the text it came as.
+ *
+ * KEPT BY SIZE, NOT BY COUNT, THE LEAST RECENTLY READ LET GO FIRST. These were kept 256 at a time, about the
+ * newest page's (`live-window.ts`), and all dropped together when full. But a conversation opened
+ * again whose results the live window does not cut (a server without paged history, as Intelligence
+ * replays the whole turn) draws every one of its results at every draw: 1,712 for the soak's turn.
+ * Past 256 the store emptied on every draw, so nothing was ever found in it, and opening that
+ * conversation allocated 1.6 GB decoding results again, and 0.2 GB more taking their envelopes off
+ * (V8's sampling heap profiler, CI run 48938262819): WebKit's renderer peaked at 2.1 GiB, past its
+ * bound. A cache smaller than what is read over and over in a loop finds nothing, whether it drops
+ * all at once or the least recently used first; one that holds it all finds everything
+ * (https://en.wikipedia.org/wiki/Cache_replacement_policies, LRU's worst case is a looping scan
+ * larger than the cache). So up to {@link KEPT_CHARS} characters are kept, what came and what it
+ * reads as, room for the soak's 31 MB of results in both readings with half again to spare, and the least
+ * recently read go first when a new one needs the room. An envelope is taken off only results of
+ * {@link KEPT_FROM} characters or more, where reading costs more than finding.
+ *
+ * A DECODED RESULT IS KEPT WHATEVER ITS LENGTH. Following a turn live, short results are most of
+ * them: with long ones kept, the 1,650 short ones decoded again at every draw were half of all the
+ * page allocated (the nightly soak's sampling profile, backend run 48485469590). Decoding one is
+ * always a parse and a new string; finding it again is neither.
+ */
+const KEPT_FROM = 1_000;
+const KEPT_CHARS = 192 * 1024 ** 2;
+
+/** What long texts read as, by each reading (`decode`, the envelope's), and their size in all. */
+const kept = new Map<string, Map<string, string>>();
+let keptChars = 0;
+
+/** `read(text)`, kept under `reading` for a `text` of `from` characters or more ({@link KEPT_CHARS}). */
+function readOnce(
+  reading: string,
+  text: string,
+  read: (text: string) => string,
+  from: number,
+): string {
+  if (text.length < from) return read(text);
+  let readings = kept.get(reading);
+  if (!readings) {
+    readings = new Map();
+    kept.set(reading, readings);
+  }
+  const known = readings.get(text);
+  if (known !== undefined) {
+    // Read again: the newest now, the last to be let go.
+    readings.delete(text);
+    readings.set(text, known);
+    return known;
+  }
+  const answer = read(text);
+  const size = text.length + answer.length;
+  if (size > KEPT_CHARS) return answer;
+  while (keptChars + size > KEPT_CHARS) {
+    const oldest = oldestKept();
+    if (!oldest) break;
+    keptChars -= oldest.size;
+    oldest.readings.delete(oldest.text);
+  }
+  readings.set(text, answer);
+  keptChars += size;
+  return answer;
+}
+
+/** The longest-kept reading of any kind, to let go of first. */
+function oldestKept():
+  | { readings: Map<string, string>; text: string; size: number }
+  | undefined {
+  for (const readings of kept.values())
+    for (const [text, answer] of readings)
+      return { readings, text, size: text.length + answer.length };
+  return undefined;
+}
+
+function decodedOnce(text: string): string {
+  return readOnce("decoded", text, decode, 0);
 }
 
 /**
  * The content inside the untrusted-content envelope, without the notice in front of it.
  *
  * The server marks every connector result as outside data before the model reads it
- * (`server/src/untrusted-content.ts`). The notice is for the model; a person reading the transcript
+ * (the server). The notice is for the model; a person reading the transcript
  * wants the vendor's answer, drawn the way it always was. Declared at both ends like
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */
 export function withoutUntrustedEnvelope(text: unknown): string {
-  return textOf(text).replace(
+  return readOnce("envelope", textOf(text), unwrapped, KEPT_FROM);
+}
+
+/**
+ * What the app itself said inside the untrusted-content envelope, without OpenBot's words for the
+ * model around it, or undefined when there is no envelope. For a failure, this is the app's own
+ * sentence: the line in front of it is how the Bot should go on, not what went wrong.
+ */
+export function untrustedContentOf(text: unknown): string | undefined {
+  const match =
+    /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/.exec(
+      textOf(text),
+    );
+  return match?.[1]?.replace(/<\\\/untrusted_data/gi, "</untrusted_data");
+}
+
+function unwrapped(text: string): string {
+  return text.replace(
     /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/g,
     (_match, inner: string) =>
       inner.replace(/<\\\/untrusted_data/gi, "</untrusted_data"),

@@ -2,6 +2,9 @@
 
 Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where you set each part for one Bot, every Bot or everyone. Then the root [README](../README.md), and these references:
 
+- [Using OpenBot](using-openbot.md): Home, writing to a Bot while it works, signing a Bot in to a site and signing it out, a Windows computer that's asleep and waking it, Back and the keyboard shortcuts, reporting a bug, saving code changes to GitHub, importing from another assistant, and deleting your account.
+- [Proactivity and the Chief of Staff](proactivity.md): Bots that tell you when something needs you, and one Bot that hears from all of them and brings you what needs you: a morning brief at 8:00 your time on weekdays, then every 4 hours, or on the schedule you choose. What your Bots looked at, and how many looks a day.
+
 - [Architecture](architecture.md): services, ports, browser governance, computers, components, plugins, knowledge, and security boundaries.
 - [Configuration](configuration.md): environment variables and tenant package YAML.
 - [Personal edition](personal-edition.md): OpenBot for one person, with no sign-in.
@@ -14,7 +17,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [Bots](coworkers.md): durable Bot profiles, conversations, visibility, deletion, and external AG-UI registration.
 - [Connect your agent's framework](agent-frameworks.md): the few lines a LangGraph, Pydantic AI, Mastra, CrewAI, Claude Agent SDK, Agno, CopilotKit, AWS Strands or A2A agent needs so its model is told the Bot's role and tool guidance.
 - [Approvals](approvals.md): which actions a Bot asks before, the order that decides it, and what an admin can close.
-- [Routines](routines.md): the one list of routines, goals and check-ins, how the server fires them, and who they run as.
+- [Routines](routines.md): the one list of routines, goals and proactive checks, how the server fires them, and who they run as.
 - [Automatic Learning](automatic-learning.md): which Bots contribute conversations to a Learning container, and receive its published skills.
 - [Public-web research](web-research.md): search and page reading through Parallel, Exa or Firecrawl.
 - Plugins, one connector per page — what an administrator registers, what each person consents to, and what the failures mean:
@@ -23,7 +26,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
   - [Google Drive](plugins/google-drive.md)
   - [Notion](plugins/notion.md)
   - [MCP servers added by URL](plugins/mcp-by-url.md)
-- [Deployment](deployment.md): the container, what is in the image, minimum sizes, and the platform notes.
+- [Deployment](deployment.md): the container, what is in the image, minimum sizes, updating to a newer release with Helm or Docker Compose, and the platform notes.
 - Kubernetes: the Helm charts published with each release, `openbot-bundle` (OpenBot and Intelligence together, on one PostgreSQL server) and `openbot` (OpenBot alone, pointed at an Intelligence that already runs), plus the optional `openbot-agent`, installed beside either to let CopilotKit run your upgrades. Each chart's guide (`helm show readme`) covers what a cluster needs before it and the values that differ per cloud. From the release after v1.1.2, both connect a team install to CopilotKit's management service by default; see [CopilotKit management on Kubernetes](managed-upgrades.md).
 - [Releasing](releasing.md): how a release is proposed, reviewed and published.
 - [Releases and upstream integration](upstream-upgrades.md): integrating upstream into customer source, kept separate from deploying an accepted release.

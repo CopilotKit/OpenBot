@@ -1,0 +1,256 @@
+{
+  "$comment": "Real answers model providers gave OpenBot, each with the class every reader of shared/model-retry.json must give it: shared/model-retry.ts (server, LangGraph TypeScript engine, model gateway) and shared/model_retry.py (LangGraph Python engine). Taken from OpenBot Cloud's server log (model-provider-refused and model-call-failed lines, 2026-12-06 to 2026-12-09), with organization ids and request bodies taken out, or from the provider's own documentation where the log keeps no body. A new provider answer we meet goes here with its class first, then into the policy.",
+  "answers": [
+    {
+      "name": "Gemini, a per-minute token limit on a paid tier (said as 'billing details', and is a throttle)",
+      "source": "OpenBot Cloud log, 2026-12-09 23:13, Google's OpenAI-compatible endpoint",
+      "status": 429,
+      "headers": {},
+      "body": "[{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_input_token_count, limit: 2000000, model: gemini-3.8-flash, description: Generate content input tokens per minute limit exceeded on Tier 1. See https://aistudio.google.com/docs/rate-limits.\\nPlease retry in 10.232400069s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"description\":\"Generate content input tokens per minute limit exceeded on Tier 1.\",\"quotaMetric\":\"generativelanguage.googleapis.com/generate_content_paid_tier_input_token_count\",\"quotaId\":\"GenerateContentPaidTierInputTokensPerModelPerMinute\",\"quotaValue\":\"2000000\"}]},{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"10s\"}]}}]",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 10000 }
+    },
+    {
+      "name": "Gemini, a per-minute limit on the free tier, the wait only in the message",
+      "source": "OpenBot Cloud log, 2026-12-09 17:36",
+      "status": 429,
+      "headers": {},
+      "body": "[{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000, model: gemini-3.8-flash, description: Generate content input tokens per minute limit exceeded on Free Tier.\\nPlease retry in 56.062542392s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"quotaId\":\"GenerateContentInputTokensPerModelPerMinute-FreeTier\"}]}]}}]",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 56063 }
+    },
+    {
+      "name": "Gemini, the free tier's per-day limits with no quota at all for the model",
+      "source": "OpenBot Cloud log, 2026-12-09 23:39",
+      "status": 429,
+      "headers": {},
+      "body": "[{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 0, model: gemini-4-carbon, description: Generate content input tokens per day limit exceeded on Free Tier.\\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon, description: Generate content requests per day limit exceeded on Free Tier.\\nPlease retry in 8h20m31.198251935s.\",\"status\":\"RESOURCE_EXHAUSTED\"}}]",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Gemini, a per-day limit on a tier that has one",
+      "source": "Gemini API's QuotaFailure for a requests-per-day limit (aistudio.google.com/docs/rate-limits: per-day quotas reset at midnight Pacific)",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_requests, limit: 10000, model: gemini-3.8-flash, description: Generate content requests per day limit exceeded on Tier 1.\\nPlease retry in 5h2m10s.\",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.QuotaFailure\",\"violations\":[{\"quotaId\":\"GenerateRequestsPerDayPerProjectPerModel\"}]}]}}",
+      "expect": { "class": "needs_person", "reason": "daily_quota" }
+    },
+    {
+      "name": "Gemini, resource exhausted with no detail",
+      "source": "OpenBot Cloud log, 2026-12-09 20:06",
+      "status": 429,
+      "headers": {},
+      "body": "[{ \"error\": { \"code\": 429, \"message\": \"Resource has been exhausted (e.g. check quota).\", \"status\": \"RESOURCE_EXHAUSTED\" } } ]",
+      "expect": { "class": "temporary", "kind": "throttled" }
+    },
+    {
+      "name": "Gemini, overloaded",
+      "source": "OpenBot Cloud log, 2026-12-08",
+      "status": 503,
+      "headers": {},
+      "body": "[{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}]",
+      "expect": { "class": "temporary", "kind": "server" }
+    },
+    {
+      "name": "Anthropic, an account's rate limit",
+      "source": "OpenBot Cloud log, 2026-12-09, through OpenBot's model gateway; the retry-after Anthropic sends with it",
+      "status": 429,
+      "headers": { "retry-after": "7" },
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your account's rate limit. Please try again later.\"}}",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 7000 }
+    },
+    {
+      "name": "Anthropic, a tier's monthly spend cap",
+      "source": "platform.claude.com/docs/en/api/errors, 'Error codes': no retry-after, error_code enforced_spend_limit_reached",
+      "status": 429,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.\",\"details\":{\"error_code\":\"enforced_spend_limit_reached\"}}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Anthropic, overloaded",
+      "source": "platform.claude.com/docs/en/api/errors",
+      "status": 529,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+      "expect": { "class": "temporary", "kind": "server" }
+    },
+    {
+      "name": "OpenAI, tokens per minute",
+      "source": "OpenBot Cloud log, 2026-12-08, api.openai.com",
+      "status": 429,
+      "headers": {
+        "retry-after-ms": "2000",
+        "x-ratelimit-remaining-tokens": "0"
+      },
+      "body": "{\"error\":{\"message\":\"Rate limit reached for gpt-6-luna in organization org-x on tokens per min (TPM): Limit 30000, Used 29000, Requested 2000. Please try again in 2s. Visit https://platform.openai.com/account/rate-limits to learn more.\",\"type\":\"tokens\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 2000 }
+    },
+    {
+      "name": "OpenAI, requests per day",
+      "source": "OpenAI's rate-limit error for a per-day limit (platform.openai.com/docs/guides/rate-limits)",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Rate limit reached for gpt-6-luna in organization org-x on requests per day (RPD): Limit 200, Used 200, Requested 1. Please try again in 7m12s.\",\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}",
+      "expect": { "class": "needs_person", "reason": "daily_quota" }
+    },
+    {
+      "name": "OpenAI, out of quota",
+      "source": "developers.openai.com/api/docs/guides/error-codes, insufficient_quota",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"You exceeded your current quota, please check your plan and billing details.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"insufficient_quota\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "xAI, a team's requests per minute",
+      "source": "xAI's answer for a team at its per-minute limit (the log's own example below has a 0/0 limit)",
+      "status": 429,
+      "headers": {},
+      "body": "{\"code\":\"Some resource has been exhausted\",\"error\":\"Too many requests for team [hidden] and model grok-4.7. Your team's rate limit is — Requests per Minute (actual/limit): 61/60.\"}",
+      "expect": { "class": "temporary", "kind": "throttled" }
+    },
+    {
+      "name": "xAI, a team with no limit at all (no spend on the account)",
+      "source": "OpenBot Cloud log, 2026-12-09",
+      "status": 429,
+      "headers": {},
+      "body": "{\"code\":\"Some resource has been exhausted\",\"error\":\"Too many requests for team [hidden] and model grok-4.7. Your team's rate limit is — Requests per Minute (actual/limit): 0/0. Your rate limit tier is determined based on your historical API spend.\"}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "OpenRouter, the free models' daily limit",
+      "source": "OpenBot Cloud log, 2026-12-08, openrouter.ai",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day\",\"code\":429}}",
+      "expect": { "class": "needs_person", "reason": "daily_quota" }
+    },
+    {
+      "name": "A free model's daily limit, the wait in seconds",
+      "source": "OpenBot Cloud log, 2026-12-08",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Daily limit reached for free models. Try again in 36925 seconds. (request id: 01m9dgrze0a581bgqcnm0pdm7x)\"}}",
+      "expect": { "class": "needs_person", "reason": "daily_quota" }
+    },
+    {
+      "name": "A ChatGPT plan's usage limit",
+      "source": "OpenBot Cloud log, 2026-12-09, through OpenBot's model gateway on the Responses API",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"The usage limit has been reached\",\"type\":\"usage_limit_reached\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Claude Code's throttle that says it is not the usage limit",
+      "source": "code.claude.com/docs/en/errors, 'Server is temporarily limiting requests'",
+      "status": 429,
+      "headers": {},
+      "body": "API Error: Server is temporarily limiting requests (not your usage limit)",
+      "expect": { "class": "temporary", "kind": "throttled" }
+    },
+    {
+      "name": "A provider's prepaid credit used up",
+      "source": "OpenBot Cloud log, 2026-12-08, proxyless-api.privatemode.ai",
+      "status": 402,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"your organization's prepaid credit is exhausted. Add credit at https://portal.privatemode.ai/billing to continue\"}}",
+      "expect": { "class": "needs_person", "reason": "billing" }
+    },
+    {
+      "name": "Gemini, a wrong key, on its own API: a 400",
+      "source": "Google's Gemini API, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\",\"metadata\":{\"service\":\"generativelanguage.googleapis.com\"}}]}}",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "Gemini, a wrong key, on its OpenAI-compatible address: a 400 in an array",
+      "source": "Google's OpenAI-compatible endpoint, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "[{\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"Please pass a valid API key\",\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}\n]",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "xAI, a wrong key: a 400",
+      "source": "xAI's API, asked with a deliberately wrong key (builder C, 2026-12-09)",
+      "status": 400,
+      "headers": {},
+      "body": "{\"code\":\"invalid-argument\",\"error\":\"Incorrect API key provided. You can obtain an API key from https://console.x.ai.\"}",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "Anthropic, a credit balance too low: a 400",
+      "source": "Anthropic's API on an account with no credit (builder C, 2026-12-09); platform.claude.com/docs/en/api/errors",
+      "status": 400,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "OpenAI, no credit remaining: a 429",
+      "source": "developers.openai.com/api/docs/guides/error-codes, credit_balance_exhausted",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"You have no credits remaining. Add credits to continue.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "OpenAI, a project's spend limit: a 429",
+      "source": "developers.openai.com/api/docs/guides/error-codes, project_spend_limit_exceeded",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Project spend limit reached.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"project_spend_limit_exceeded\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
+      "name": "Anthropic, an organization's input tokens per minute",
+      "source": "Anthropic's rate_limit_error for a per-minute token limit (platform.claude.com/docs/en/api/rate-limits)",
+      "status": 429,
+      "headers": { "retry-after": "12" },
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed the rate limit for your organization of 50,000 input tokens per minute.\"}}",
+      "expect": { "class": "temporary", "kind": "throttled", "askedMs": 12000 }
+    },
+    {
+      "name": "A key the provider won't take",
+      "source": "platform.claude.com/docs/en/api/errors",
+      "status": 401,
+      "headers": {},
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+      "expect": { "class": "needs_person", "reason": "key" }
+    },
+    {
+      "name": "Groq, a request bigger than the per-minute token limit, said as a 429",
+      "source": "OpenBot Cloud log, 2026-12-07 ('litellm.RateLimitError: ... GroqException - Request too large for model')",
+      "status": 429,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Request too large for model `openai/gpt-oss-120b` in organization `org_x` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 12850, please reduce your message size and try again.\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}",
+      "expect": { "class": "other" }
+    },
+    {
+      "name": "A request the provider can't take",
+      "source": "OpenBot Cloud log, 2026-12-07",
+      "status": 400,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"The `reasoning_content` in the thinking mode must be passed back to the API.\"}}",
+      "expect": { "class": "other" }
+    },
+    {
+      "name": "A server error its server says not to retry",
+      "source": "platform.claude.com/docs/en/api/errors, x-should-retry",
+      "status": 500,
+      "headers": { "x-should-retry": "false" },
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}",
+      "expect": { "class": "other" }
+    },
+    {
+      "name": "OpenBot's model gateway, a provider that went silent",
+      "source": "OpenBot's model gateway (model-gateway/silence.ts)",
+      "status": 504,
+      "headers": { "x-should-retry": "false" },
+      "body": "{\"error\":{\"message\":\"The model provider sent nothing for 300 seconds, so OpenBot stopped waiting for its answer.\",\"type\":\"timeout_error\",\"code\":\"openbot_model_silent\"}}",
+      "expect": { "class": "temporary", "kind": "stalled" }
+    }
+  ]
+}

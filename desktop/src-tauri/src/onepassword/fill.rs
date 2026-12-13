@@ -66,8 +66,9 @@ pub struct Picked {
     pub remember: bool,
 }
 
-/// The statuses after a submit that mean the login was taken, so it may be remembered.
-const TAKEN: [&str; 2] = ["signed_in", "code_required"];
+/// The statuses after a submit that mean the login was taken, so it may be remembered: signed in,
+/// or the site took the password and asked for one more step (a code, an emailed link, an approval).
+const TAKEN: [&str; 3] = ["signed_in", "code_required", "approval_required"];
 
 /// The desktop's own windows for one fill. Every wait ends at `until`.
 pub trait FillUi: Send + Sync {
@@ -1516,11 +1517,20 @@ mod tests {
             let _ = world.fill("r1");
             assert_eq!(read_file(file), None, "{file:?}");
         }
-        let mut code = remembering("fill-remembered-code", "org_a");
-        code.0.server.sent_status = "code_required".into();
-        *code.0.ui.remember.lock().unwrap() = true;
-        assert!(code.0.fill("r1").is_ok());
-        assert!(code.0.remembered.entry("https://github.com").is_some());
+        // The site took the password and asked for one more step: a code, or a link or an approval.
+        for (name, status) in [
+            ("fill-remembered-code", "code_required"),
+            ("fill-remembered-approval", "approval_required"),
+        ] {
+            let mut taken = remembering(name, "org_a");
+            taken.0.server.sent_status = status.into();
+            *taken.0.ui.remember.lock().unwrap() = true;
+            assert!(taken.0.fill("r1").is_ok(), "{status}");
+            assert!(
+                taken.0.remembered.entry("https://github.com").is_some(),
+                "{status}"
+            );
+        }
     }
 
     #[test]

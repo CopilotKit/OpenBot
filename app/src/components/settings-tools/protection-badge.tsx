@@ -5,6 +5,7 @@ import {
   IconShieldExclamation,
   IconShieldX,
 } from "@/components/icons";
+import { statusFill } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 import type {
   Protection,
@@ -39,14 +40,14 @@ const WORDS: Record<
     label: "Loosens protection",
     tone: "negative",
     icon: IconShieldX,
-    tint: "bg-destructive/10",
+    tint: statusFill.destructive,
     ink: "text-destructive",
   },
   mixed: {
     label: "Can loosen protection",
     tone: "caution",
     icon: IconShieldExclamation,
-    tint: "bg-warning/10",
+    tint: statusFill.warning,
     ink: "text-warning",
   },
   tightens: {

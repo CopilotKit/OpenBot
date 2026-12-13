@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 
@@ -108,7 +109,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -123,12 +124,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -224,7 +225,15 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 fullPage: true,
               });
               // The guide's cards on their own, the by-hand line beside the robot line it matches.
-              for (const part of ["guide-done", "guide-by-hand"])
+              // And a Bots search's card, the Bots then the conversations, for the narrow column.
+              // And the OpenBot version cards, newer and with a security problem.
+              for (const part of [
+                "guide-done",
+                "guide-by-hand",
+                "bots-search",
+                "update-newer",
+                "update-security",
+              ])
                 await page.locator(`[data-part="${part}"]`).screenshot({
                   path: join(
                     shots,
@@ -238,7 +247,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(13);
+            expect(Object.keys(cards)).toHaveLength(18);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -262,10 +271,12 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Role: "Admin",
               "Standing instructions":
                 "Reply in British English. Lead with the decision, then the detail.",
-              "Check-ins from all your Bots": "On",
+              "Proactivity from all your Bots": "On",
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
+              // As the Notifications screen names them, never the server's keys.
+              "Requests for apps": "Email, Slack",
               "Extra vigilant": "On",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
@@ -294,13 +305,42 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])
               expect(scout?.text).toContain(words);
             expect(inbox?.text).toContain("Private");
             expect(ledger?.text).toContain("View only");
+            // Without a search, no sections: the Bots alone, as before.
+            expect(bots?.sections).toEqual([]);
+
+            // A search: the Bots that match, then the conversations, each opening the conversation,
+            // drawn from the output alone so a reload draws it the same.
+            const found = cards["bots-search"];
+            expect(found).toMatchObject({
+              state: "done",
+              title: "Your Bots",
+              caption: "1 Bot and more than 2 conversations match “invoice”.",
+              sections: ["Bots", "Conversations"],
+            });
+            expect(found?.links.map((link) => link.href)).toEqual([
+              "/bots/bot-ledger/setup",
+              "/channel/conv-q3",
+              "/group/conv-vendors",
+              "/bots",
+            ]);
+            const [, q3, vendors] = found?.links ?? [];
+            for (const words of [
+              "Q3 hardware refresh",
+              "Ledger",
+              "Acme invoice",
+            ])
+              expect(q3?.text).toContain(words);
+            expect(vendors?.text).toContain("Ledger, Scout");
+            expect(found?.text).toContain(
+              "More conversations match. Search on the Bots page to see them all.",
+            );
 
             const organization = cards["organization-done"];
             expect(organization).toMatchObject({
@@ -315,10 +355,10 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Check-ins daily limit": "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
-                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
+                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3.1-pro-preview",
               "Only approved connectors": "Off",
               "Use Bots": "On",
               "Browse the web": "On, 1 override",
@@ -327,6 +367,50 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Let members set personal rules": "On",
               "Paying and buying": "Members do it themselves",
             });
+
+            // Whether a newer OpenBot is out, as Admin's notice says it: the release this one runs,
+            // the newest, the steps and the notes, opening Admin.
+            const updateSteps =
+              "https://github.com/CopilotKit/OpenBot/blob/main/docs/deployment.md#updating-openbot";
+            for (const part of ["update-newer", "update-security"]) {
+              expect(cards[part]).toMatchObject({
+                state: "done",
+                rows: {
+                  "This OpenBot runs": "1.2.10",
+                  "Newest release": "1.2.18",
+                },
+              });
+              expect(cards[part]?.links.map((link) => link.href)).toEqual([
+                updateSteps,
+                "https://open.bot/changelog",
+                "/admin",
+              ]);
+            }
+            // A security problem is said in the warning tone; a newer release alone isn't.
+            const warning = (part: string) =>
+              page
+                .locator(
+                  `[data-part="${part}"] [data-openbot-update="security"][data-variant="warning"]`,
+                )
+                .count();
+            expect(await warning("update-security")).toBe(1);
+            expect(await warning("update-newer")).toBe(0);
+            // Current: the two releases, and nothing to do.
+            expect(cards["update-current"]).toMatchObject({
+              state: "done",
+              rows: {
+                "This OpenBot runs": "1.2.18",
+                "Newest release": "1.2.18",
+              },
+              links: [{ text: "Open Admin", href: "/admin" }],
+            });
+            // Where it doesn't look, the server's sentence, and nothing else.
+            expect(cards["update-refused"]).toMatchObject({
+              state: "refused",
+              sections: [],
+              links: [],
+            });
+            expect(cards["update-refused"]?.text).toContain("OpenBot Cloud");
 
             const refused = cards["organization-refused"];
             expect(refused).toMatchObject({
@@ -429,7 +513,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ],
             });
             expect(byHand?.text).toContain(
-              "Your Bot can't do this, on purpose: it needs a key typed in, and keys never go through a conversation.",
+              "Your Bot can't do this, on purpose: it's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
             );
             expect(byHand?.text).not.toContain("Or ask your Bot");
             const lines = await page.evaluate(() => {
@@ -493,6 +577,11 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Bots",
+              "Open Bots",
+              "Open Admin",
+              // The three answered OpenBot version cards.
+              "Open Admin",
+              "Open Admin",
               "Open Admin",
               "Open Scout's Apps",
               "Open Scout's Approvals",
@@ -513,7 +602,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               await page.evaluate(() =>
                 [
                   ...document.querySelectorAll(
-                    "[data-bot] > a, [data-screen] > a",
+                    "[data-bot] > a, [data-conversation] > a, [data-screen] > a",
                   ),
                 ].map(
                   (row) =>
@@ -522,7 +611,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
                     ) ?? false,
                 ),
               ),
-            ).toEqual([true, true, true, true, true]);
+            ).toEqual([true, true, true, true, true, true, true, true]);
           } finally {
             await page.close();
           }

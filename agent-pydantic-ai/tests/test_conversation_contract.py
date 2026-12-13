@@ -16,6 +16,8 @@ from harness_contract import (
     anthropic_environment,
     check_gateway_keys,
     check_pass_refresh,
+    check_prompt_cache_key,
+    check_refused_prompt_cache_key,
     conversation,
     fake_provider,
     missing_from,
@@ -71,6 +73,11 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
     check_gateway_keys(app_for, wire, token=TOKEN)
     # A pass that runs out part way is renewed once and the call sent again.
     check_pass_refresh(app_for, wire, token=TOKEN)
+    if wire == "openai":
+        # Every OpenAI call keyed by its thread, for OpenAI's prompt cache.
+        check_prompt_cache_key(app_for, token=TOKEN)
+        # And an address that refuses the key still answers, and is sent none again.
+        check_refused_prompt_cache_key(app_for, token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])

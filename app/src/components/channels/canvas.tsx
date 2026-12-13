@@ -248,6 +248,41 @@ export function CanvasTitle({ threadId }: { threadId: string }) {
 }
 
 /**
+ * The canvas's button in the conversation header, beside the Computer's and built as it is: there
+ * from the moment the conversation has a canvas answer, so the canvas is one press away however far
+ * the card that opened it has scrolled up. Nothing when it has none.
+ *
+ * The leaders keep the way back to a side panel outside the transcript: ChatGPT's canvas had an
+ * "Open canvas" icon at the top of the chat, Claude Code keeps a pill below the prompt naming the
+ * session's artifact (and Ctrl+] reopens it), and Cursor toggles its side panels from the header.
+ */
+export function CanvasButton({
+  threadId,
+  open,
+  onOpenChange,
+}: {
+  threadId: string | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const runtime = useGenerativeUIRuntime();
+  useSurfacesVersion(runtime);
+  if (!newestCanvasSurface(runtime, threadId)) return null;
+  return (
+    <Button
+      aria-expanded={open}
+      aria-label={open ? "Close canvas" : "Open canvas"}
+      className={open ? "bg-foreground/5" : undefined}
+      onClick={() => onOpenChange(!open)}
+      size="icon"
+      variant="ghost"
+    >
+      <IconLayoutDashboard className="size-4.5" />
+    </Button>
+  );
+}
+
+/**
  * An answer drawn in the canvas, as it sits in the conversation: its heading, what state it is in,
  * and Open. In the chat's narrow column, as an artifact's card is.
  */

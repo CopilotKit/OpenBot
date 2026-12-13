@@ -105,7 +105,7 @@ export function BotProfile({
   manage,
 }: {
   agent: AgentProfile;
-  /** The "Settings for this Bot" card. */
+  /** The Bot's settings rows, where a page draws them here; the Bot page puts them on its Settings tab. */
   settings?: React.ReactNode;
   /** Pin, hide, duplicate, reset, delete. */
   manage?: React.ReactNode;

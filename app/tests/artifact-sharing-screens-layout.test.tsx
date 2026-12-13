@@ -15,9 +15,11 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin, Artifacts and an artifact's Share dialog, in a real browser.
@@ -364,7 +366,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   world: World,
@@ -382,7 +384,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
@@ -679,8 +681,8 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .waitFor();
             await page.keyboard.press("Escape");
             await page.getByLabel("Email address to invite").waitFor();
-            expect(
-              await page.locator("[data-slot=share-no-public-address]").count(),
+            await expectSettled(() =>
+              page.locator("[data-slot=share-no-public-address]").count(),
             ).toBe(0);
             expect(world.unanswered).toEqual([]);
           } finally {
@@ -701,27 +703,27 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
           try {
             const why = page.locator("[data-slot=share-no-public-address]");
             await why.waitFor();
-            expect(await why.textContent()).toBe(
+            await expectSettled(() => why.textContent()).toBe(
               "This OpenBot runs only on your computer, so nobody else can open its links. To share with anyone, use OpenBot Cloud.",
             );
             // No invitations by email: neither the section nor its box.
-            expect(
-              await page.getByText("People outside the organization").count(),
+            await expectSettled(() =>
+              page.getByText("People outside the organization").count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Email address to invite").count(),
+            await expectSettled(() =>
+              page.getByLabel("Email address to invite").count(),
             ).toBe(0);
             // One person and no teams: nobody to add, so nothing offers to, and nothing asks the
             // server for the teams it doesn't have (that list was a 404 on every open).
-            expect(
-              await page.getByText("Share with people and teams").count(),
+            await expectSettled(() =>
+              page.getByText("Share with people and teams").count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Add a person by name or email").count(),
+            await expectSettled(() =>
+              page.getByLabel("Add a person by name or email").count(),
             ).toBe(0);
-            expect(await page.getByText("Only you can open it.").count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText("Only you can open it.").count(),
+            ).toBe(1);
             await still(page);
             expect(
               world.asked.filter(
@@ -738,10 +740,9 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .click();
             await page.getByRole("option").first().waitFor();
             await restyle(page);
-            expect(await page.getByRole("option").allTextContents()).toEqual([
-              "Only people with access",
-              "Everyone in Northwind",
-            ]);
+            await expectSettled(() =>
+              page.getByRole("option").allTextContents(),
+            ).toEqual(["Only people with access", "Everyone in Northwind"]);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({

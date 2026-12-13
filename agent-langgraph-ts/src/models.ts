@@ -32,6 +32,7 @@ import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
+import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
 import { withContextEditing } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
@@ -253,6 +254,17 @@ function retries(_run: RunModel): number {
   return 0;
 }
 
+/**
+ * Every call to OpenBot's model gateway says this engine retries its own (`x-openbot-retries: own`),
+ * so the gateway passes the provider's answer through rather than asking it again too: one owner of
+ * retries, `retry.ts`. The gateway asks again for an engine that doesn't say so.
+ */
+const ownRetriesFetch: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set("x-openbot-retries", "own");
+  return fetch(input, { ...init, headers });
+};
+
 function openAIModel(
   model: string,
   run: RunModel,
@@ -294,8 +306,15 @@ function openAIModel(
   // told never to use Responses: binding tools rebuilds a ChatOpenAI as a plain one
   // (`ChatOpenAI.withConfig`), and that sent a model LangChain prefers on Responses there. It sends
   // Gemini's thought signatures back too (thought-signatures.ts), which LangChain's own drops.
+  //
+  // A model that writes its reasoning into its answer text, as Gemma 4 does on Google's endpoint,
+  // is answered here without it (shared/reasoning-tags.ts), on a key and through the gateway alike.
   return new ChatCompletionsWithSignatures({
     ...fields,
+    configuration: {
+      ...(baseURL ? { baseURL } : {}),
+      fetch: reasoningTagsFetch(fetch),
+    },
     ...(run.effort ? { modelKwargs: { reasoning_effort: run.effort } } : {}),
   });
 }
@@ -492,6 +511,7 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
       route.refresh ?? "",
       env.MANAGED_AGENT_TOKEN ?? "",
     ),
+    ownRetriesFetch,
   );
   if (route.via === "anthropic")
     return anthropicModel(

@@ -7,7 +7,7 @@ import { GALLERY } from "@/components/gallery/decisions";
  * the person itself" before a delete or a send would skip its own card, and nobody would ask at all.
  * A Bot OpenBot runs is told OpenBot asks (`ASKING_GUIDANCE`), and a Bot somewhere else is told so
  * only for the apps and tools OpenBot gives it (`BROUGHT_BOT_ASKING_GUIDANCE`); see
- * server/tests/approvals-ask-once.
+ * the server's tests.
  */
 const approval = GALLERY.find((component) => component.name === "askApproval");
 

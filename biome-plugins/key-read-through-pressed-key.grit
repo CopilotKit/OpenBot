@@ -1,0 +1,24 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// An event's `key` or `code` is not always a string, whatever DOM types say. When a person picks a
+// saved value from the browser's suggestions, Chrome and Edge send a `keydown` and `keyup` that are
+// plain `Event`s with no `key` and no `code`; Safari on iOS sends one like it. `event.key.toLowerCase()`
+// threw on it in every shortcut listener (PostHog, 52 times from 1.1.2 to 1.2.18). Read the key through
+// `pressedKey` or `keyOf` in app/src/lib/hotkeys/hotkeys.ts, or narrow it first.
+`$event.$field.$method($args)` as $call where {
+  $event <: or {
+    `e`,
+    `ev`,
+    `evt`,
+    `event`,
+    `keyEvent`,
+    `keyboardEvent`,
+    `nativeEvent`
+  },
+  $field <: or {
+    `key`,
+    `code`
+  },
+  register_diagnostic(span=$call, message="An event's key or code can be missing: a browser's autofill sends a keydown with neither. Read it through pressedKey() or keyOf() (app/src/lib/hotkeys/hotkeys.ts), or copy it to a const and check it first.", severity="error")
+}

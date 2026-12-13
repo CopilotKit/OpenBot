@@ -1,5 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { previousRelease, type Release, windowLegs } from "./upgrade-legs";
+
+// Each test starts processes (scripts/test-timeouts.test.ts): a loaded runner's spawns take longer than bun's 5 s.
+setDefaultTimeout(30_000);
 
 // The releases the Desktop upgrade job runs from (upgrade-legs.ts), against part of OpenBot's real
 // published releases as GitHub listed them on 2026-11-17, and that day's release-policy.json.
@@ -71,6 +74,15 @@ const policy = {
   ],
 };
 const day = new Date("2026-11-17T12:00:00Z");
+
+test("the window counts whole days from each release's UTC publish date, whatever the hour", () => {
+  const legs = (now: string) =>
+    windowLegs(releases, new Date(now), "1.1.0", "v0.0.1", policy);
+  // v0.3.4 was published at 22:36 UTC on 2026-11-08: still upgraded from late on its 365th day,
+  // 2027-11-08 UTC, and no longer from midnight.
+  expect(legs("2027-11-08T23:00:00Z")).toContain("v0.3.4");
+  expect(legs("2027-11-09T00:00:00Z")).not.toContain("v0.3.4");
+});
 
 test("a pull request upgrades from the newest release at or below this tree", () => {
   expect(previousRelease(releases, "1.1.0")).toBe("v1.1.0");

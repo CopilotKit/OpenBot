@@ -22,6 +22,7 @@ export const BotAgentHarness = {
   "claude-agent-sdk": "claude-agent-sdk",
   "openai-agents-sdk": "openai-agents-sdk",
   strands: "strands",
+  "strands-harness": "strands-harness",
   ag2: "ag2",
   langroid: "langroid",
   mastra: "mastra",

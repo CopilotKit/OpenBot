@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   answer,
@@ -15,6 +17,7 @@ import {
   SUPPORT_NORDICS,
 } from "./people-lists-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every list of people pages and searches the way Admin's People does, and a person is only ever
@@ -156,7 +159,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** One request the page sent to the API. */
 type Sent = { method: string; url: URL; body: unknown };
@@ -178,15 +181,18 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent[] = [];
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, url.pathname.split("/").pop() ?? "");
+    const font = join(inter, url.pathname.split("/").pop() ?? "");
     if (url.pathname.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (url.pathname.startsWith("/api/")) {
@@ -251,17 +257,19 @@ async function rowTitles(where: Locator | Page): Promise<string[]> {
 }
 
 /**
- * Waits until `read` answers `expected`, then holds the test to it: what it answered last, if it
- * never did within 10 seconds.
+ * Waits until `read` answers `expected`. No deadline of its own: one that never does meets the
+ * test's own limit, which says what it answered last.
  */
 async function until<T>(read: () => T | Promise<T>, expected: T) {
-  const deadline = Date.now() + 10_000;
-  let last = await read();
-  while (!Bun.deepEquals(last, expected) && Date.now() < deadline) {
-    await Bun.sleep(100);
-    last = await read();
-  }
-  expect(last as unknown).toEqual(expected);
+  let last: T | undefined;
+  await waitUntil(
+    async () => {
+      last = await read();
+      return Bun.deepEquals(last, expected);
+    },
+    () => `${JSON.stringify(expected)}, answered last ${JSON.stringify(last)}`,
+    { every: 100 },
+  );
 }
 
 /** Waits until the rows drawn in `where` are `count`. */
@@ -358,14 +366,14 @@ describe.skipIf(!asked)("lists of people page and search", () => {
 
         // The first page, and Show more because the server said there is another.
         await rowsAre(rows, 50);
-        expect(await more.count()).toBe(1);
+        await expectSettled(() => more.count()).toBe(1);
         await more.click();
         await rowsAre(rows, list.total);
         // The last page says so (nextCursor null), and the button goes.
         await until(() => more.count(), 0);
 
         // What is typed is sent to the server, which finds them anywhere in the name or address.
-        const box = page.getByRole("textbox", { name: list.search });
+        const box = page.getByRole("searchbox", { name: list.search });
         await box.fill("sar");
         await until(
           async () => (await rowTitles(rows)).sort(),
@@ -373,7 +381,7 @@ describe.skipIf(!asked)("lists of people page and search", () => {
         );
         expect(searchesOf(sent, list.api)).toContain("sar");
         // Three is one page: no Show more.
-        expect(await more.count()).toBe(0);
+        await expectSettled(() => more.count()).toBe(0);
 
         // Whatever the case.
         await box.fill("SAR");
@@ -489,7 +497,9 @@ describe.skipIf(!asked)("a person is picked from the organization only", () => {
           /, (in this team|in this group|chosen)$/,
         );
         for (const outsider of OUTSIDERS)
-          expect(await page.getByText(outsider.name).count()).toBe(0);
+          await expectSettled(() => page.getByText(outsider.name).count()).toBe(
+            0,
+          );
 
         // Every search went to this organization's members (and, for a team, who of them is in it),
         // and nothing was asked of another organization or of everybody who uses OpenBot.
@@ -615,7 +625,7 @@ const LOOKS: {
     afterOnly: true,
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
-      await page.getByRole("textbox", { name: "Search members" }).fill("sar");
+      await page.getByRole("searchbox", { name: "Search members" }).fill("sar");
       await page.getByText(SARITA.name).waitFor();
       await rowsAre(section(page, "Members"), 3);
     },
@@ -627,7 +637,7 @@ const LOOKS: {
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
     act: async (page) => {
       await page
-        .getByRole("textbox", { name: "Search people in this team" })
+        .getByRole("searchbox", { name: "Search people in this team" })
         .fill("zzz");
       await page.getByText("No matches", { exact: true }).waitFor();
     },

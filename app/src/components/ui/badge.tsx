@@ -18,7 +18,9 @@ import { cn } from "@/lib/utils";
  * A STATUS IS ITS COLOR'S WORDS ON ITS 10% TINT, as the design's kit draws every badge, in 12px
  * regular words. tokens/tests/contrast.test.ts holds each status's words at 4.5:1 on its tint over
  * the page, a card, a menu, a muted row and the sidebar, in light and dark; light `warning` is the
- * kit's warning/25 so that it does on a muted row.
+ * kit's warning/25 so that it does on a muted row. Unlike an alert or a button, a badge keeps its
+ * 10% tint in dark: its color is its words, and at shadcn's dark 20% they fall to 3.9:1 on a muted
+ * row (docs/design-system.md, "Status fills").
  *
  * A CHIP IS THE SAME BADGE, rendered as a link or a button (`render`). Only then does the pointer
  * change it, its tint deepening to 12% as the design's chip does, and only then can the keyboard

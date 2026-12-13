@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from "../src/shared-copy/tool-name";
 /**
  * Times read as a sentence reads them, not as a database writes them: a routine's next run is
  * "Tomorrow, 9:00 AM", never "11/26/2026, 9:00:00 AM".
@@ -9,7 +10,7 @@ const now = new Date(2026, 10, 25, 12, 0); // Wednesday, November 25th 2026, noo
 const at = (day: number, hour: number, minute = 0) =>
   new Date(2026, 10, day, hour, minute).toISOString();
 const time = (day: number, hour: number, minute = 0) =>
-  new Date(2026, 10, day, hour, minute).toLocaleTimeString(undefined, {
+  formatTime(new Date(2026, 10, day, hour, minute), {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -24,7 +25,7 @@ test("today, tomorrow and yesterday are named", () => {
 
 test("within the week, the weekday; further, the date; never seconds", () => {
   expect(momentWhen(at(30, 17), now)).toStartWith(
-    new Date(2026, 10, 30).toLocaleDateString(undefined, { weekday: "long" }),
+    formatDate(new Date(2026, 10, 30), { weekday: "long" }),
   );
   expect(momentWhen(at(10, 17), now)).not.toContain("2026");
   expect(momentWhen(at(26, 9), now)).not.toMatch(/:\d\d:\d\d/);

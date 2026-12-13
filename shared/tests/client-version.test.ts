@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { join } from "node:path";
 import { version } from "../../package.json";
 import policy from "../../release-policy.json";
 import { countedClients } from "../api-deprecations";
@@ -21,6 +22,10 @@ import {
   SECURITY_UPDATE_SENTENCE,
 } from "../client-version";
 import cases from "../fixtures/client-version/cases.json";
+
+// Starts processes (scripts/test-timeouts.ts): one runs the module as a server and as a page, so
+// the 15-second floor rather than bun's 5-second default, for a busy runner.
+setDefaultTimeout(15_000);
 
 describe("which app is asking", () => {
   test("an app names itself as kind/version, and Desktop adds its own to its page's", () => {
@@ -94,6 +99,36 @@ describe("what this release publishes", () => {
     expect(cases.deployments.current.minimumClients).toEqual({
       ...MINIMUM_CLIENTS,
     });
+  });
+
+  // The release is said where the code runs, not built in: one image serves as whichever release runs
+  // it, so a release that reuses an earlier release's images still holds and sends its own number.
+  test("it is the release the server is run as, or the page it served says, else its source's", () => {
+    const module = join(import.meta.dir, "../client-version.ts");
+    const said = (env: Record<string, string>, page?: string) => {
+      const before = page
+        ? `globalThis.document = { querySelector: (s) => s === 'meta[name="openbot:release"]' ? { getAttribute: () => ${JSON.stringify(page)} } : null };`
+        : "";
+      const run = Bun.spawnSync(
+        [
+          process.execPath,
+          "-e",
+          `${before} const { RELEASE } = await import(${JSON.stringify(module)}); console.log(RELEASE);`,
+        ],
+        { env: { PATH: process.env.PATH ?? "", ...env } },
+      );
+      expect(run.exitCode).toBe(0);
+      return run.stdout.toString().trim();
+    };
+    // The server: what its chart, Compose file, OpenBot Desktop or a Cloud roll sets.
+    expect(said({ OPENBOT_BUILD_VERSION: "v1.9.0" })).toBe("1.9.0");
+    expect(said({ OPENBOT_BUILD_VERSION: "1.9.0-rc.2" })).toBe("1.9.0-rc.2");
+    // A page: the release the server that served it runs as, whatever the process around it says.
+    expect(said({ OPENBOT_BUILD_VERSION: "v2.0.0" }, "v1.9.1")).toBe("1.9.1");
+    // Nothing said, or nothing that is a release: the source's own number.
+    expect(said({})).toBe(version);
+    expect(said({ OPENBOT_BUILD_VERSION: "main-ci" })).toBe(version);
+    expect(said({}, "")).toBe(version);
   });
 
   test("no built-in minimum: every OpenBot release is less than 12 months old", () => {

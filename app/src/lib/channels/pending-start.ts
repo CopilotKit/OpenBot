@@ -32,6 +32,16 @@ export function endPendingStart(id: string): void {
   pendingStarts.delete(id);
 }
 
+/**
+ * The name the placeholder's message box keeps its words under (the composer's `draftKey`). The box
+ * is live while the Bot is picked, and what is typed or attached there is handed on to the
+ * conversation's box once it is made (`handDraftOn`), or put back in home's box with the message if
+ * the start fails.
+ */
+export function startDraftKey(id: string): string {
+  return `start:${id}`;
+}
+
 /** Where the placeholder for a pending start lives. */
 export function pendingStartPath(id: string): string {
   return `/start/${id}`;

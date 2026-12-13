@@ -8,22 +8,27 @@ import {
   type RunAgentInput,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Observable } from "rxjs";
 import {
+  CanvasButton,
   CanvasContext,
   CanvasHost,
   CanvasTitle,
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { ComputerChatControls } from "@/components/computer/computer-controls";
+import { IconSettings } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { generativeUiProviderOptions } from "@/lib/copilot/a2ui";
 import { SurfaceLifecycle } from "@/lib/copilot/surface-lifecycle";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation with its canvas, as a page of its own for a2ui-canvas.test.tsx to bundle and load in
@@ -117,7 +122,7 @@ const bot = new StockBot({
 page.__messages = () => JSON.parse(JSON.stringify(bot.messages));
 page.__running = () => bot.isRunning;
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 
@@ -172,11 +177,37 @@ function Conversation() {
         open={open}
         title={<CanvasTitle threadId={THREAD} />}
       >
+        {/*
+         * The conversation screen's header: its name, then the canvas's button, the Computer's and
+         * the Bot's, in the screen's order and with the screen's own Computer button beside it.
+         */}
         <div
-          className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center px-3 py-2 text-sm"
+          className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
           data-slot="conversation-header"
         >
-          Business Intelligence
+          <span className="min-w-0 text-sm tracking-tight truncate">
+            Business Intelligence
+          </span>
+          <div className="flex shrink-0 flex-row gap-1.5">
+            <CanvasButton
+              onOpenChange={setOpen}
+              open={open}
+              threadId={THREAD}
+            />
+            <ComputerChatControls
+              computerId="bot"
+              noComputers
+              onOpenChange={() => {}}
+              open={false}
+            />
+            <Button
+              aria-label="This conversation's Bot"
+              size="icon"
+              variant="ghost"
+            >
+              <IconSettings className="size-4.5" />
+            </Button>
+          </div>
         </div>
         <ConversationView
           busy={busy}

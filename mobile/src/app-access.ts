@@ -23,6 +23,7 @@ import {
   readAnotherAccountPrompt,
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
+  withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
 
 export type { AnotherAccountPrompt, ConnectPrompt };
@@ -32,10 +33,11 @@ const REFUSED = "Refused.";
 
 /**
  * A step's answer as the tool gave it. A tool returns a string and the run carries it as JSON, so it can arrive
- * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts).
+ * encoded: quotes around it, and every quote inside escaped (`asText` in tool-result.ts). Read without the notes OpenBot
+ * wrote onto it for the model (`withoutOpenBotNotes`, shared/openbot-notes.ts).
  */
 export function toolAnswer(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = withoutOpenBotNotes(text).trim();
   if (!trimmed.startsWith('"')) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);
@@ -128,11 +130,15 @@ export type AppAccess = {
   connect: BotApp["connect"];
   state: BotApp["state"];
   unavailable: BotApp["unavailable"];
+  /** The web app's `cannotConnect`: why nobody can connect it here, or null. */
+  cannotConnect: string | null;
   accountHolder: BotApp["accountHolder"];
   asksFirst: boolean;
   granted: boolean;
   ownerGrants: BotApp["ownerGrants"];
   givenByOwner: boolean;
+  /** The web app's `teammatesUse`: whose account people it's shared with use. Undefined from an older OpenBot. */
+  teammatesUse?: string | null;
   needsConnect: boolean;
   connectedAt: string | null;
   requestKind: BotApp["requestKind"];
@@ -152,11 +158,15 @@ export function appAccessOf(app: BotApp): AppAccess {
     connect: app.connect,
     state: app.state,
     unavailable: app.unavailable,
+    cannotConnect: app.cannotConnect ?? null,
     accountHolder: app.accountHolder,
     asksFirst: app.asksFirst,
     granted: app.granted,
     ownerGrants: app.ownerGrants,
     givenByOwner: app.givenByOwner,
+    ...(app.teammatesUse !== undefined
+      ? { teammatesUse: app.teammatesUse }
+      : {}),
     needsConnect: app.needsConnect,
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,
@@ -241,6 +251,7 @@ export function namesAnAdmin(
   ownerless = false,
 ): boolean {
   if (admin || edition !== "team") return false;
+  if (access.cannotConnect) return false;
   if (access.restrictedBy !== undefined)
     return (
       access.restrictedBy !== null && access.restrictedBy !== "bot_not_yours"
@@ -252,6 +263,24 @@ export function namesAnAdmin(
     access.state === "shared_not_connected" ||
     access.state === "shared_not_approved"
   );
+}
+
+/**
+ * The web app's `ownAccountsWords` (app/src/components/bot-profile/own-accounts-notice.tsx): the apps a Bot uses on
+ * each person's own account, said on the Sharing screen. Null where it holds none, or the server doesn't say.
+ */
+export function ownAccountsWords(
+  apps: readonly Pick<AppAccess, "displayName" | "teammatesUse">[],
+): string | null {
+  const own = apps.filter((app) => app.teammatesUse === "own");
+  if (own.length === 0) return null;
+  const titles = own.map((app) => app.displayName);
+  const listed =
+    titles.length < 2
+      ? titles.join("")
+      : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+  const accounts = own.length === 1 ? "account" : "accounts";
+  return `People who use this Bot use their own ${listed} ${accounts}. It asks each of them first.`;
 }
 
 /** The web app's `appAccessSentence`. */
@@ -266,6 +295,8 @@ export function appAccessSentence(
 ): string {
   const name = access.displayName;
   const owners = access.accountHolder === "owner";
+  // Nobody can connect it here: the server's sentence, and no press (`cardPress`).
+  if (access.cannotConnect) return access.cannotConnect;
   if (
     edition === "personal" &&
     (access.state === "not_granted" ||
@@ -386,6 +417,11 @@ function restrictedSentence(
     case "owner_apps_off":
       return withAdmins(
         `This Bot hasn't been given ${name}. An admin turned off giving apps to your own Bots, so only an admin can give it.`,
+        admins,
+      );
+    case "app_not_approved":
+      return withAdmins(
+        `Your organization uses only apps an admin approved, and ${name} isn't one yet. Only an admin can add it.`,
         admins,
       );
     case "app_admins_only":
@@ -684,6 +720,7 @@ export function cardPress(
 ): CardPress | null {
   if (access.state === "ready" || access.state === "shared_not_approved")
     return null;
+  if (access.cannotConnect) return null;
   if (
     personal &&
     !(actions && access.state === "not_granted") &&
@@ -807,7 +844,10 @@ export const NOTE_LENGTH = 500;
 export const CONSENT_CHOICES = [
   { decision: "allow_once", label: "Allow once" },
   { decision: "allow_always", label: "Always allow for this Bot" },
-  { decision: "allow_all_team_bots", label: "Always allow for all Team Bots" },
+  {
+    decision: "allow_all_team_bots",
+    label: "Always allow for all shared Bots",
+  },
   { decision: "skip", label: "Skip" },
 ] as const;
 export type ConsentDecision = (typeof CONSENT_CHOICES)[number]["decision"];
@@ -817,7 +857,7 @@ export function consentAnswered(chosen: ConsentDecision): string {
     : chosen === "allow_once"
       ? "Allowed once. Ask the Bot to try again."
       : chosen === "allow_all_team_bots"
-        ? "Always allowed for every Team Bot. Ask it to try again."
+        ? "Always allowed for every shared Bot. Ask it to try again."
         : "Always allowed for this Bot. Ask it to try again.";
 }
 

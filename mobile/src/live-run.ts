@@ -16,7 +16,12 @@ import { appPromptOf } from "./app-access";
 import { type Answer, answerOf, drawable, isDrawn } from "./gallery/drawn";
 import { partialArguments } from "./gallery/partial-json";
 import type { LiveEvent } from "./live-thread";
-import { readToolName, researchRoleOfToolName } from "./shared-copy/tool-name";
+import { SUGGEST_NEXT_STEP_TOOL, suggestedItemOf } from "./proactivity";
+import {
+  readToolName,
+  researchRoleOfToolName,
+  withoutOpenBotNotes,
+} from "./shared-copy/tool-name";
 
 type LiveMessage = { id: string; text: string };
 /**
@@ -274,7 +279,10 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
         ...tool,
         done: true,
         answered: true,
-        ...(typeof content === "string" ? { result: content } : {}),
+        // Without OpenBot's notes to the model, as a stored step is read (`shownMessages`).
+        ...(typeof content === "string"
+          ? { result: withoutOpenBotNotes(content) }
+          : {}),
         ...(resultId ? { resultId } : {}),
       }));
     }
@@ -633,8 +641,13 @@ export function asMessages(
         }
         // An app the step couldn't use is a card, not a line: it carries the answer that names the app, as a step read
         // back does (../app-access.ts).
+        // So is an item a Bot raised (`suggest_next_step`): its answer names the item, which its card reads
+        // (../proactivity.ts).
         const card =
-          tool.answered && appPromptOf(tool.result, tool.name)
+          tool.answered &&
+          (appPromptOf(tool.result, tool.name) ||
+            (tool.name === SUGGEST_NEXT_STEP_TOOL &&
+              suggestedItemOf(tool.result)))
             ? tool.result
             : undefined;
         shown.push(

@@ -10,6 +10,7 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { DesktopAppMenuItem } from "@/components/app-sidebar/desktop-app-item";
 import { TroubleshootingLogsMenuItem } from "@/components/app-sidebar/troubleshooting-logs-item";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { ChiefOfStaffNavBadge } from "@/components/chief-of-staff/needs-you-count";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import {
   IconClockHour3,
@@ -22,7 +23,9 @@ import {
   IconPlus,
   IconSearch,
 } from "@/components/icons";
+import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { LicenceBanner } from "@/components/layout/licence-banner";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -176,6 +179,16 @@ function RailDestination({
             )}
           >
             <BotsNavBadge onIcon />
+          </span>
+        ) : item.id === "chief-of-staff" ? (
+          // The count of what is under its Needs you, drawn as Bots' is. Only the number.
+          <span
+            className={cn(
+              iconBadge,
+              "top-[calc(50%-9px)] left-[calc(50%+9px)] *:ring-2 *:ring-(--opendots-rail)",
+            )}
+          >
+            <ChiefOfStaffNavBadge onIcon />
           </span>
         ) : null}
       </NavigationTarget>
@@ -546,6 +559,8 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
         <ConnectionBanner />
         <MovedAppsBanner />
         <MovedBotKeysBanner />
+        <ImportReminderBanner />
+        <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">

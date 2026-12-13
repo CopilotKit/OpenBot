@@ -137,6 +137,7 @@ export function BotPicker({
           aria-label="Search Bots"
           className="w-auto"
           placeholder="Search by name"
+          search
           showTrigger={false}
         />
         {pages.error ? (
