@@ -93,7 +93,8 @@ request merges, by editing its description before the release is prepared.
   merges it. There is no merge queue: every push to `main` then runs everything, and nothing is
   released, signed or published from a commit whose CI there is not green. The real-browser tests on
   `main` run in batches, at most once every 20 minutes, on the newest commit: a commit's run that
-  waits for the batch stops if a newer commit lands first, and that newer run tests both. A red
+  waits for the batch stops before its browser tests if a newer commit lands first (every other
+  check of it still runs), and that newer run tests both. A red
   batch names every commit in it. You don't need to update
   your branch from `main` for it to merge, unless it changes the database (below).
 - **A change to the database must be up to date with `main`.** A pull request that changes

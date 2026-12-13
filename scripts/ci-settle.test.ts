@@ -348,25 +348,33 @@ describe("ci.yml: only the real-browser jobs wait, and only on main's push", () 
   });
 });
 
-type Step = { name?: string; run?: string };
-const waitStep = ((ci.jobs.settle as Job).steps as Step[] | undefined)?.find(
-  (step) => step.name === "Wait for main's batch",
-);
+type Step = { name?: string; run?: string; if?: string };
+const settleSteps = ((ci.jobs.settle as Job).steps as Step[] | undefined) ?? [];
 
 /**
- * Runs settle's step with fakes on PATH: `date` (each call 30 seconds on, from `now`), `sleep`
- * (records its seconds), `git` (main's tip, from a file the test writes), and scripts/gh.sh (records its arguments) and
- * scripts/retry.sh (runs its command) in the step's working directory. Gives what was slept and what gh was asked.
+ * Runs settle's steps in order, as GitHub does: each with a `run`, a step whose `if` reads
+ * `steps.wait.outputs.stood_down` only when the wait step wrote `stood_down=true`. Fakes on PATH:
+ * `date` (each call 30 seconds on, from `now`), `sleep` (records its seconds), `timeout` (records
+ * its bound; with `hang`, a read of main's tip runs out of it, as a hung one would), `git` (main's
+ * tip, from a list the test gives), and scripts/gh.sh (records its arguments; a listing of the
+ * run's jobs answers the next of `open`, the jobs not yet finished, then 0) and scripts/retry.sh
+ * (runs its command) in the steps' working directory.
  */
-function step(until: string, now: number, tips: string[] = []) {
+function step(
+  until: string,
+  now: number,
+  tips: string[] = [],
+  options: { open?: string[]; hang?: boolean } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "ci-settle-"));
   const bin = join(dir, "bin");
   const at = (name: string) => join(dir, name);
   Bun.spawnSync(["mkdir", "-p", bin, join(dir, "scripts")]);
   writeFileSync(at("clock"), String(now));
-  writeFileSync(at("slept"), "");
-  writeFileSync(at("gh"), "");
+  for (const name of ["slept", "gh", "bounds", "output", "summary"])
+    writeFileSync(at(name), "");
   writeFileSync(at("tips"), tips.join("\n"));
+  writeFileSync(at("open"), (options.open ?? []).join("\n"));
   const script = (name: string, body: string) => {
     writeFileSync(name, `#!/bin/bash\n${body}\n`);
     chmodSync(name, 0o755);
@@ -376,47 +384,101 @@ function step(until: string, now: number, tips: string[] = []) {
     `t=$(cat "${at("clock")}"); echo "$t"; echo $((t + 30)) > "${at("clock")}"`,
   );
   script(join(bin, "sleep"), `echo "$1" >> "${at("slept")}"`);
+  script(
+    join(bin, "timeout"),
+    `echo "$1" >> "${at("bounds")}"; shift; ${options.hang ? `[[ "$*" == *"git ls-remote"* ]] && exit 124; ` : ""}exec "$@"`,
+  );
   // Each call reads main's next tip; the last stays.
   script(
     join(bin, "git"),
     `tip=$(head -n1 "${at("tips")}"); [ "$(wc -l < "${at("tips")}")" -gt 0 ] && sed -i.bak 1d "${at("tips")}"; [ -n "$tip" ] && printf '%s\trefs/heads/main\n' "$tip"; exit 0`,
   );
-  script(join(dir, "scripts/gh.sh"), `echo "$*" >> "${at("gh")}"`);
+  script(
+    join(dir, "scripts/gh.sh"),
+    `echo "$*" >> "${at("gh")}"; if [[ "$*" == *"/jobs?"* ]]; then n=$(head -n1 "${at("open")}"); sed -i.bak 1d "${at("open")}"; echo "\${n:-0}"; fi`,
+  );
   script(join(dir, "scripts/retry.sh"), `exec "$@"`);
-  const ran = Bun.spawnSync(["bash", "-c", waitStep?.run ?? "exit 1"], {
-    cwd: dir,
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      UNTIL: until,
-      SHA: "a".repeat(40),
-      REPOSITORY: "CopilotKit/OpenBot",
-      RUN_ID: "7",
-      GITHUB_STEP_SUMMARY: at("summary"),
-    },
-  });
-  expect(ran.exitCode).toBe(0);
+  const ran: string[] = [];
+  for (const one of settleSteps) {
+    if (!one.run) continue;
+    if (one.if) {
+      expect(one.if).toBe("steps.wait.outputs.stood_down == 'true'");
+      if (!readFileSync(at("output"), "utf8").includes("stood_down=true"))
+        continue;
+    }
+    const result = Bun.spawnSync(["bash", "-c", one.run], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        UNTIL: until,
+        SHA: "a".repeat(40),
+        REPOSITORY: "CopilotKit/OpenBot",
+        RUN_ID: "7",
+        GITHUB_OUTPUT: at("output"),
+        GITHUB_STEP_SUMMARY: at("summary"),
+      },
+    });
+    expect({ step: one.name, exit: result.exitCode }).toEqual({
+      step: one.name,
+      exit: 0,
+    });
+    ran.push(one.name ?? "");
+  }
   const lines = (name: string) =>
     readFileSync(at(name), "utf8").split("\n").filter(Boolean);
-  return { slept: lines("slept"), gh: lines("gh") };
+  return {
+    ran,
+    slept: lines("slept"),
+    gh: lines("gh"),
+    bounds: lines("bounds").map(Number),
+    summary: readFileSync(at("summary"), "utf8"),
+  };
 }
+
+const LIST_JOBS =
+  'api repos/CopilotKit/OpenBot/actions/runs/7/jobs?filter=latest&per_page=100 --jq [.jobs[] | select(.name != "settle" and .status != "completed")] | length';
 
 describe("settle's step on main waits for its batch, and stands down if main moves on", () => {
   const self = "a".repeat(40);
   const newer = "b".repeat(40);
 
   test("main still at this commit when the wait ends: it goes ahead, and asks nothing", () => {
-    const { slept, gh } = step("1765600090", 1765600000, [self]);
+    const { ran, slept, gh } = step("1765600090", 1765600000, [self]);
     // Main's tip read every 30 seconds until the wait is over.
     expect(slept).toEqual(["30", "30"]);
     expect(gh).toEqual([]);
+    expect(ran).toEqual(["Wait for main's batch"]);
   });
 
-  test("main moves on during the wait: the run cancels itself, with one request", () => {
-    const { gh } = step("1765601000", 1765600000, [self, self, newer]);
+  test("main moves on: every other job of the run finishes first, then the run is marked and cancels itself", () => {
+    // Review of this change: a stand-down that cancelled at once cut off the commit's other checks.
+    // Two jobs still running, then none, twice: the mark, then one cancel.
+    const { ran, gh, summary } = step(
+      "1765601000",
+      1765600000,
+      [self, self, newer],
+      { open: ["2", "0", "0"] },
+    );
+    expect(ran).toEqual([
+      "Wait for main's batch",
+      "Stood down for main's batch",
+      "Cancel this run's real-browser jobs",
+    ]);
     expect(gh).toEqual([
+      LIST_JOBS,
+      LIST_JOBS,
+      LIST_JOBS,
       "api -X POST repos/CopilotKit/OpenBot/actions/runs/7/cancel",
     ]);
+    expect(summary).toContain("Stood down");
+  });
+
+  test("a job that starts between two reads is waited for too", () => {
+    const { gh } = step("1765601000", 1765600000, [newer], {
+      open: ["0", "1", "0", "0"],
+    });
+    expect(gh.filter((call) => call === LIST_JOBS)).toHaveLength(4);
   });
 
   test("main's tip unreadable: it waits out its time and goes ahead", () => {
@@ -425,8 +487,20 @@ describe("settle's step on main waits for its batch, and stands down if main mov
     expect(gh).toEqual([]);
   });
 
+  test("a read of main's tip that hangs ends by the end of the wait, and the browser jobs go ahead", () => {
+    // Review of this change: an unbounded read could hold `settle` to its time limit, and the
+    // browser jobs, which need it to succeed, then never ran.
+    const { ran, bounds, gh } = step("1765600300", 1765600000, [newer], {
+      hang: true,
+    });
+    expect(ran).toEqual(["Wait for main's batch"]);
+    expect(gh).toEqual([]);
+    expect(bounds.length).toBeGreaterThan(0);
+    for (const bound of bounds) expect(bound).toBeLessThanOrEqual(300);
+  });
+
   test("no time waits not at all", () => {
-    expect(step("", 1765600000, ["a".repeat(40)]).slept).toEqual([]);
+    expect(step("", 1765600000, [self]).slept).toEqual([]);
   });
 
   test("never more than 20 minutes, whatever the clock says", () => {

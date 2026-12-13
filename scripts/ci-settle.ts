@@ -4,12 +4,14 @@
  * (about 80% of a main run's cost) run at most once in BATCH_MS, on the newest commit, as Google's
  * TAP and Chromium's builders batch post-submit testing: a push that lands less than BATCH_MS
  * after the last run that went ahead waits until BATCH_MS after it (`mainBatch`). If main moves
- * on while it waits, it stands down: it cancels its own run, and the newer commit's run tests its
- * change with the rest of the batch. The newest push always goes ahead at the end of its wait, so
+ * on while it waits, it stands down: once every other job of its run has finished, so the commit
+ * keeps its own result for everything but the browser, it marks the run (scripts/main-batch.ts)
+ * and cancels it before its real-browser jobs start, and the newer commit's run tests its change
+ * with the rest of the batch. The newest push always goes ahead at the end of its wait, so
  * every commit is tested at most BATCH_MS and one run after it landed.
  *
- * A stood-down run ends `cancelled`, which every guard already reads as untested, not as a
- * verdict: main is green (scripts/main-is-green.ts) and the culprit search
+ * A stood-down run ends `cancelled` (or red, if one of its other jobs failed), which every guard
+ * already reads as untested, not as a verdict: main is green (scripts/main-is-green.ts) and the culprit search
  * (scripts/main-red-revert.ts) pass over it, and a red batch names every commit in it as a
  * suspect, from the last green run up to the red one. Nothing ships from a commit that stood down:
  * a later commit in its batch can hide a break in it, so what ships is the batch's own commit, once

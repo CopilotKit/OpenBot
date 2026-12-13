@@ -12,11 +12,12 @@
  * A matching run still in progress is waited for, up to the deadline. Anything else fails, naming
  * what it found.
  *
- * A commit whose run stood down for a batch (cancelled: scripts/ci-settle.ts, mainBatch) is never
- * green on its own. The batch run that covers it, main's next push run that was not cancelled,
+ * A commit whose run stood down for a batch (cancelled, with the mark scripts/main-batch.ts reads:
+ * scripts/ci-settle.ts, mainBatch) is never green on its own. The batch run that covers it, main's next push run that was not cancelled,
  * tested its change only together with the later commits, and a later commit can hide a break in
  * this one (a fix, a revert). So it names the batch's commit to ship instead. A release cut still
  * goes from it while the batch has not failed (cutVerdict), as the release PR runs CI on its tree.
+ * A cancelled run without the mark (a time limit, a person) is no batch's, and red as before.
  *
  *   bun scripts/main-green.ts <sha>
  *
@@ -26,6 +27,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { GH } from "./gh";
+import { type JobWithSteps, stoodDown } from "./main-batch";
 
 export type Run = {
   id: number;
@@ -38,7 +40,12 @@ export type Run = {
   html_url: string;
   created_at?: string;
 };
-export type Job = { name: string; status: string; conclusion: string | null };
+export type Job = {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  steps?: JobWithSteps["steps"];
+};
 
 export type Verdict =
   | { state: "green"; why: string }
@@ -94,7 +101,11 @@ export function verdict(
       why: `main's CI is still running: ${running.html_url}`,
     };
   const done = mainCi.find((run) => run.status === "completed");
-  if (done?.conclusion === "cancelled" && done.created_at) {
+  if (
+    done?.conclusion === "cancelled" &&
+    done.created_at &&
+    stoodDown(jobsOf(done))
+  ) {
     const batch = coveringRun(done, pushRuns());
     const alone = `main's CI at ${sha} stood down for a batch, so this commit was never tested on its own: a later commit in the batch can hide a break in it.`;
     if (batch?.status !== "completed")

@@ -111,6 +111,26 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
     ...change,
   });
 
+  // Its `settle` job's mark, as the jobs API lists it (scripts/main-batch.ts).
+  const marked = (run: Run): Job[] =>
+    run.id === stoodDown.id
+      ? [
+          {
+            name: "settle",
+            status: "completed",
+            conclusion: "cancelled",
+            steps: [
+              { name: "Wait for main's batch", conclusion: "success" },
+              { name: "Stood down for main's batch", conclusion: "success" },
+              {
+                name: "Cancel this run's real-browser jobs",
+                conclusion: "cancelled",
+              },
+            ],
+          },
+        ]
+      : [];
+
   test("the fixture's run has the time it was created", () => {
     expect(stoodDown.created_at).toBeTruthy();
   });
@@ -119,93 +139,78 @@ describe("a commit whose run stood down for a batch never ships on its own; its 
   // one, so the batch's pass says nothing about this commit's own tree.
   test("the batch run passed: not green, naming the batch's commit to ship", () => {
     const batch = later(3, {});
-    const result = verdict(
-      shaOf(list),
-      list,
-      () => [],
-      () => [batch],
-    );
+    const result = verdict(shaOf(list), list, marked, () => [batch]);
     expect(result).toMatchObject({ state: "red", batch: "passed" });
     expect(result.why).toContain(batch.head_sha);
     expect(result.why).toContain(batch.html_url);
   });
 
   test("a newer commit that stood down too is the same batch: the run after it decides", () => {
-    const result = verdict(
-      shaOf(list),
-      list,
-      () => [],
-      () => [later(2, { conclusion: "cancelled" }), later(5, {})],
-    );
+    const result = verdict(shaOf(list), list, marked, () => [
+      later(2, { conclusion: "cancelled" }),
+      later(5, {}),
+    ]);
     expect(result).toMatchObject({ state: "red", batch: "passed" });
     expect(result.why).toContain(later(5, {}).html_url);
   });
 
   test("the batch run still going, or not started: not green either, with nothing to wait for", () => {
     expect(
-      verdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(3, { status: "in_progress", conclusion: null })],
-      ),
+      verdict(shaOf(list), list, marked, () => [
+        later(3, { status: "in_progress", conclusion: null }),
+      ]),
     ).toMatchObject({ state: "red", batch: "running" });
-    expect(
-      verdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [],
-      ),
-    ).toMatchObject({ state: "red", batch: "running" });
+    expect(verdict(shaOf(list), list, marked, () => [])).toMatchObject({
+      state: "red",
+      batch: "running",
+    });
   });
 
   test("the batch run failed: red", () => {
     expect(
-      verdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(3, { conclusion: "failure" })],
-      ),
+      verdict(shaOf(list), list, marked, () => [
+        later(3, { conclusion: "failure" }),
+      ]),
     ).toMatchObject({ state: "red", batch: "failed" });
+  });
+
+  // Found by review of this change: main run 48914787285, whose Chromium shard hit its time limit
+  // (GitHub concludes that `cancelled`), read as a stand-down let a release cut go on.
+  test("a cancelled run without the mark, a time limit's, is red, and stops a release cut", () => {
+    const timedOut = (): Job[] => [
+      {
+        name: "app (real browser, Chromium) (shard 3 of 8)",
+        status: "completed",
+        conclusion: "cancelled",
+      },
+    ];
+    const result = verdict(shaOf(list), list, timedOut, () => [later(3, {})]);
+    expect(result.state).toBe("red");
+    expect("batch" in result).toBe(false);
+    expect(
+      cutVerdict(shaOf(list), list, timedOut, () => [later(3, {})]).go,
+    ).toBe(false);
   });
 
   test("an earlier run never covers it", () => {
     expect(
-      verdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(-3, {})],
-      ),
+      verdict(shaOf(list), list, marked, () => [later(-3, {})]),
     ).toMatchObject({ state: "red", batch: "running" });
   });
 
   test("a release cut goes on while the batch runs or once it passed, and stops once it failed", () => {
+    expect(cutVerdict(shaOf(list), list, marked, () => [later(3, {})]).go).toBe(
+      true,
+    );
     expect(
-      cutVerdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(3, {})],
-      ).go,
+      cutVerdict(shaOf(list), list, marked, () => [
+        later(3, { status: "in_progress", conclusion: null }),
+      ]).go,
     ).toBe(true);
     expect(
-      cutVerdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(3, { status: "in_progress", conclusion: null })],
-      ).go,
-    ).toBe(true);
-    expect(
-      cutVerdict(
-        shaOf(list),
-        list,
-        () => [],
-        () => [later(3, { conclusion: "failure" })],
-      ).go,
+      cutVerdict(shaOf(list), list, marked, () => [
+        later(3, { conclusion: "failure" }),
+      ]).go,
     ).toBe(false);
   });
 });

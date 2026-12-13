@@ -184,13 +184,15 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): at most once in 20 minutes, on the newest commit. A
-  # push to main less than 20 minutes after the last run that went ahead waits until 20 minutes
-  # after it. If main moves on while it waits (read over git, not the API), this run stands down: it
+  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): at most once in 20 minutes, on
+  # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
+  # until 20 minutes after it. If main moves on while it waits (read over git, not the API), this
+  # run stands down: once every other job it started has finished, so each commit keeps its own
+  # result for everything but the browser, it marks itself (`Stood down for main's batch`) and
   # cancels itself, and the newer commit's run tests this one's change with the rest of the batch.
-  # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts), and
-  # nothing ships from it: what ships is the batch's own commit, once its run passed
-  # (scripts/main-green.ts).
+  # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
+  # release-ci-gate.ts), and only a marked one counts as part of a batch: nothing ships from it,
+  # and what ships is the batch's own commit, once its run passed (scripts/main-green.ts).
   #
   # Every other check starts at once, as before. A pull request, a push with no reason to wait, the
   # release's call and a run by hand skip this job and wait for nothing: `changes` worked out the
@@ -201,13 +203,14 @@ jobs:
     if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
     # Depot's 2 cores: it sleeps.
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 25 # at most 20 minutes of waiting
+    timeout-minutes: 40 # at most 20 minutes of waiting, then the rest of the run's checks
     permissions:
-      # To cancel this run when main moved on, and at its first failure (.github/actions/stop-on-failure).
+      # To read this run's jobs and cancel it when main moved on, and at its first failure
+      # (.github/actions/stop-on-failure).
       actions: write
     steps:
-      # The rate-limit policy for the one request a run that stands down makes, and the retry for
-      # its reads of main's tip.
+      # The rate-limit policy for the requests a run that stands down makes, and the retry for its
+      # reads of main's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -217,12 +220,11 @@ jobs:
             scripts/retry.sh
           sparse-checkout-cone-mode: false
       - name: Wait for main's batch
+        id: wait
         env:
           UNTIL: ${{ needs.changes.outputs.settle_until }}
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
@@ -233,18 +235,15 @@ jobs:
           if (( secs < 0 )); then secs=0; fi
           echo "Main's browser jobs ran less than 20 minutes ago: this run waits $secs seconds, and stands down if main moves on first."
           end=$(( $(date +%s) + secs ))
+          left=$secs
           while :; do
-            tip="$(bash scripts/retry.sh git ls-remote "https://github.com/$REPOSITORY" refs/heads/main 2>/dev/null | cut -f1)" || tip=""
+            # Each read of the tip, its retries included, ends by the end of the wait (30 seconds
+            # at least): a read that hangs never holds the run past it.
+            bound=$(( left > 30 ? left : 30 ))
+            tip="$(timeout "$bound" bash scripts/retry.sh git ls-remote "https://github.com/$REPOSITORY" refs/heads/main 2>/dev/null | cut -f1)" || tip=""
             if [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$SHA" ]; then
               echo "Main moved on to $tip, whose run tests this commit's change with the rest of the batch: this run stands down."
-              echo "Stood down: main moved on to \`$tip\`, whose run tests this commit's change in its batch." >> "$GITHUB_STEP_SUMMARY"
-              if ! bash scripts/gh.sh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" > /dev/null; then
-                echo "::warning::Could not cancel this run, so its browser jobs go ahead."
-                exit 0
-              fi
-              # The cancel ends this job; if it has not in two minutes, the run goes ahead.
-              sleep 120
-              echo "::warning::This run was still going two minutes after it cancelled itself, so its browser jobs go ahead."
+              echo "stood_down=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             now=$(date +%s)
@@ -253,6 +252,46 @@ jobs:
             sleep $(( left < 30 ? left : 30 ))
           done
           echo "Main is still at this commit: its browser jobs go ahead."
+      # Every other job this run started finishes first, so its results stay this commit's: only
+      # the real-browser jobs, which wait for this one, never start. Then the mark the guards read
+      # (scripts/main-batch.ts), and the cancel. A job that fails meanwhile stops the run as it
+      # always does (.github/actions/stop-on-failure), and the run stays red.
+      - name: Stood down for main's batch
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Two reads in a row with every other job finished: a job its needs just let start is
+          # listed by the second.
+          quiet=0
+          while (( quiet < 2 )); do
+            open="$(timeout 60 bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '[.jobs[] | select(.name != "settle" and .status != "completed")] | length')" || open=""
+            if [ "$open" = 0 ]; then quiet=$(( quiet + 1 )); else quiet=0; fi
+            # A minute between reads, as every poll of the API waits (scripts/api-polls.test.ts).
+            if (( quiet < 2 )); then
+              sleep 60
+            fi
+          done
+          echo "Stood down: main moved on, and its newer commit's run tests this commit's change in its batch. Every other check of this commit ran." >> "$GITHUB_STEP_SUMMARY"
+      - name: Cancel this run's real-browser jobs
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! timeout 60 bash scripts/gh.sh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" > /dev/null; then
+            echo "::warning::Could not cancel this run, so its browser jobs go ahead."
+            exit 0
+          fi
+          # The cancel ends this job; if it has not in two minutes, the run goes ahead.
+          sleep 120
+          echo "::warning::This run was still going two minutes after it cancelled itself, so its browser jobs go ahead."
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
