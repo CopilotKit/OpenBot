@@ -140,7 +140,7 @@ export const GetWindowsComputerResponse = zod
       .boolean()
       .optional()
       .describe(
-        "True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, and the caller has none that hasn't failed and none connected by hand. Absent from a server older than it, where an app offers no such button.",
+        "True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, OpenBot can make Windows computers now, and the caller has none that hasn't failed and none connected by hand. Absent from a server older than it, where an app offers no such button.",
       ),
     machine: zod
       .union([
@@ -330,7 +330,7 @@ export const WakeWindowsComputerResponse = zod
       .boolean()
       .optional()
       .describe(
-        "True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, and the caller has none that hasn't failed and none connected by hand. Absent from a server older than it, where an app offers no such button.",
+        "True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, OpenBot can make Windows computers now, and the caller has none that hasn't failed and none connected by hand. Absent from a server older than it, where an app offers no such button.",
       ),
     machine: zod
       .union([
