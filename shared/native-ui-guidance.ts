@@ -15,9 +15,29 @@
  */
 
 /** When to draw, and where. Sent on every run offered the catalog. */
-export const NATIVE_UI_WHEN = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, an analysis or dashboard with several views is drawn there instead, with render_ui and target canvas, as that target's description says; a document, page or anything to keep or share is still an artifact.
+export const NATIVE_UI_WHEN = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
 
 When an interface is useful, draw native A2UI in this conversation with render_ui and target chat, using only the catalog's components and functions. Once you decide to draw, read how with read_ui_guide, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.`;
+
+/**
+ * What the model is told the side canvas is, and when to use it, as the `"canvas"` target's
+ * description: the conversation screen registers it (`app/src/components/channels/canvas.tsx`), the
+ * generative UI guide lists it, and the server repeats it in `render_ui`'s `target` parameter. Kept
+ * here, beside the rule every run carries, so the two say the same thing.
+ *
+ * USED WHEN ASKED, NOT BY DEFAULT (12 Dec 2026, decision D-3, Claude's rule). It used to say "Every
+ * data analysis goes here", and after D-3 moved research and analysis into the conversation this
+ * still sent them to the canvas: on staging candidate 5, PX-53 ("is anything behind on the roadmap?")
+ * went to a canvas nobody asked for, on GPT and on Claude, where drawing it took about four of the
+ * Claude run's seven minutes; Claude.ai answered the same task in the chat in 41 seconds. Claude
+ * draws its visuals in the chat and makes an artifact only for content that is "significant and
+ * self-contained" (support.claude.com/en/articles/9487310); ChatGPT's canvas is trained not to open
+ * for general questions (openai.com/index/introducing-canvas). Read 12 Dec 2026. So the canvas is a
+ * place the person or the Bot's own instructions choose (a business intelligence Bot does), and an
+ * answer otherwise stays in "chat". `shared/tests/answer-placement.test.ts` holds every text to this.
+ */
+export const CANVAS_DESCRIPTION =
+  'A canvas beside the conversation. Draw here only when the person asks to see the answer on the side or in the canvas, or your instructions say to use it. Otherwise draw in "chat": an answer to what they asked, research and analysis included, goes in "chat" however many views it has, and a document, page or anything to keep, save or share is an artifact. One surface per question, with a descriptive surfaceId. Start its root Column with a Title (size "xl") that names the answer; put no Card around the whole surface, the canvas is its frame. For a follow-up that changes the period, grouping or a filter, update the same surface with updateComponents or updateDataModel and target "canvas": never send createSurface again for an id that exists, and never draw the answer twice. If a part was rejected, send the corrected part to the same surface. Keep your reply in the chat to two or three sentences; the figures live in the canvas.';
 
 /** How to make an interface worth using. Given with the guide, before the Bot draws. */
 export const NATIVE_UI_HOW = `How to make the interface worth using:

@@ -35,6 +35,7 @@ import {
   todayGuidance,
   workingGuidance,
 } from "../bot-prompt";
+import * as nativeUi from "../native-ui-guidance";
 import { DELEGATE_TOOL } from "../orchestration";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "../send-file";
 import { SUBAGENT_TOOL } from "../subagent";
@@ -158,6 +159,13 @@ function cases(): [string, string[]][] {
     a.localeCompare(b),
   ))
     if (typeof value === "string") add(`export ${name}`, value);
+
+  // The generative UI rules every run offered the catalog carries over AG-UI, and the canvas
+  // target's description: they say where an answer goes too, so they are pinned with the prompt.
+  for (const [name, value] of Object.entries(nativeUi).sort(([a], [b]) =>
+    a.localeCompare(b),
+  ))
+    if (typeof value === "string") add(`native UI ${name}`, value);
 
   return all;
 }

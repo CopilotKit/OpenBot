@@ -197,9 +197,11 @@ test.each([
     expect(guidanceIn(sent)[0]?.value).toContain(
       "Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
     );
-    // And where the screen offers the canvas, an analysis goes there, as the target's description says.
+    // And where the screen offers the canvas, it is used only when the person asks for the answer on
+    // the side or the Bot's instructions say to; an answer otherwise is drawn here (D-3: PX-53 went to
+    // a canvas nobody asked for while this sent "an analysis with several views" there).
     expect(guidanceIn(sent)[0]?.value).toContain(
-      'Where the generative UI guide lists a "canvas" target, an analysis or dashboard with several views is drawn there instead, with render_ui and target canvas',
+      'Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to',
     );
     // Never under OpenBot's reserved prefix, which OpenBot's Mastra harness keeps from the model.
     expect(NATIVE_UI_GUIDANCE_DESCRIPTION.startsWith("OpenBot ")).toBe(false);
