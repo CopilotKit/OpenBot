@@ -693,6 +693,7 @@ export function decide(
       pr.base,
       () => deps.diff(pr.base, checkout),
       deps,
+      pr.labels.includes("webkit"),
     );
   }
   return decision;
@@ -757,6 +758,7 @@ export function narrowPullRequest(
   base: string,
   changes: () => Change[],
   deps: Pick<Deps, "graph" | "mentions" | "read" | "harness">,
+  wholeCrossBrowser = false,
 ) {
   const { run, reasons } = decision;
   // Only a job that runs because something it reads changed: one with no passing commit to compare
@@ -919,6 +921,15 @@ export function narrowPullRequest(
     } else if (ms > NARROW_BUDGET_MS.browser) {
       reasons.push(
         `Fast path: the real-browser jobs run whole, their ${picked.length} reached files take ${Math.round(ms / 1000)} s.`,
+      );
+    } else if (wholeCrossBrowser && run.app_browser_webkit === true) {
+      // Labelled webkit: the cross-browser list runs whole, in both engines, and covers its own
+      // files; only the Chromium list narrows.
+      run.app_browser = false;
+      const rest = picked.filter((file) => !webkitList.has(file));
+      lists.browser.push(...rest);
+      reasons.push(
+        `Fast path: the cross-browser list runs whole (labelled webkit); the Chromium list runs only the ${rest.length} files the changes reach, in tests (changed files).`,
       );
     } else {
       run.app_browser = false;
