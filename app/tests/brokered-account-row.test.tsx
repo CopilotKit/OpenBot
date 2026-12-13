@@ -2752,7 +2752,7 @@ function AccountProbe() {
       <button onClick={account.recheck} type="button">
         Re-check
       </button>
-      <button onClick={() => account.disconnect()} type="button">
+      <button onClick={account.disconnect} type="button">
         Disconnect
       </button>
     </div>

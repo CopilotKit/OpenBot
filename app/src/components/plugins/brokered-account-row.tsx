@@ -218,10 +218,12 @@ export type BrokeredAccount = {
   connectOnArrival: () => void;
   /** A connect started on arrival answered with a key form, not a sign-in. */
   keyInstead: boolean;
-  /** End the account at Composio, not only here. `done` runs once it has landed. */
-  disconnect: (done?: () => void) => void;
+  /** End the account at Composio, not only here. */
+  disconnect: () => void;
   /** Why the last disconnect was refused, said in the dialog that asked first. */
-  disconnectError: Error | null;
+  disconnectError?: Error | null;
+  /** When the last disconnect that landed was sent, or 0: the dialog that asked closes on it. */
+  disconnectLandedAt?: number;
   connecting: boolean;
   disconnecting: boolean;
   /**
@@ -293,10 +295,12 @@ export type BrokeredAccount = {
   connectingAnother: boolean;
   /** Make one of the person's accounts the one their Bots use when they name none. */
   makeDefault: (accountId: string) => void;
-  /** Disconnect one of the person's accounts and keep the rest. `done` runs once it has landed. */
-  disconnectAccount: (accountId: string, done?: () => void) => void;
+  /** Disconnect one of the person's accounts and keep the rest. */
+  disconnectAccount: (accountId: string) => void;
   /** Why the last disconnect of one account was refused, said in the dialog that asked first. */
-  disconnectAccountError: Error | null;
+  disconnectAccountError?: Error | null;
+  /** When the last disconnect of one account that landed was sent, or 0. */
+  disconnectAccountLandedAt?: number;
   /** Which account a press is in flight for, so only its buttons wait. */
   changingAccount: string | null;
   /** A sign-in through Composio held for OpenBot's step before it, or null. */
@@ -826,11 +830,12 @@ export function useBrokeredAccount(input: {
     },
     keyInstead,
     connecting: connect.isPending,
-    disconnect: (done?: () => void) => {
+    disconnect: () => {
       report(null);
-      disconnect.mutate(serverId, { onSuccess: () => done?.() });
+      disconnect.mutate(serverId);
     },
     disconnectError: disconnect.error,
+    disconnectLandedAt: disconnect.isSuccess ? disconnect.submittedAt : 0,
     disconnecting: disconnect.isPending,
     /*
      * A disconnect this person made, rather than an account that was never there. Held by the
@@ -872,14 +877,14 @@ export function useBrokeredAccount(input: {
       report(null);
       makeDefault.mutate({ serverId, accountId });
     },
-    disconnectAccount: (accountId: string, done?: () => void) => {
+    disconnectAccount: (accountId: string) => {
       report(null);
-      disconnectAccount.mutate(
-        { serverId, accountId },
-        { onSuccess: () => done?.() },
-      );
+      disconnectAccount.mutate({ serverId, accountId });
     },
     disconnectAccountError: disconnectAccount.error,
+    disconnectAccountLandedAt: disconnectAccount.isSuccess
+      ? disconnectAccount.submittedAt
+      : 0,
     changingAccount: makeDefault.isPending
       ? (makeDefault.variables?.accountId ?? null)
       : disconnectAccount.isPending
@@ -1240,12 +1245,40 @@ export function BrokeredAccountRow({
     { all: true } | { id: string; label: string } | null
   >(null);
   const [askingDisconnect, setAskingDisconnect] = useState(false);
+  const disconnectPending =
+    disconnecting && "id" in disconnecting
+      ? account.changingAccount === disconnecting.id
+      : account.disconnecting;
+  const disconnectRefused =
+    (disconnecting && "all" in disconnecting
+      ? account.disconnectError
+      : account.disconnectAccountError) ?? null;
+  const disconnectLandedAt =
+    (disconnecting && "id" in disconnecting
+      ? account.disconnectAccountLandedAt
+      : account.disconnectLandedAt) ?? 0;
+  /*
+   * The dialog closes once its disconnect has landed: a later landing than the one there was when
+   * it opened. A refusal keeps it open, saying why. Read from the account's own state rather than a
+   * callback, so `disconnect` and `disconnectAccount` keep the shape every caller already uses, a
+   * button's onClick among them.
+   */
+  const landedWhenAsked = useRef(0);
   const askDisconnect = (
     which: { all: true } | { id: string; label: string },
   ) => {
+    landedWhenAsked.current =
+      ("id" in which
+        ? account.disconnectAccountLandedAt
+        : account.disconnectLandedAt) ?? 0;
     setDisconnecting(which);
     setAskingDisconnect(true);
   };
+  useEffect(() => {
+    if (disconnectLandedAt > landedWhenAsked.current) {
+      setAskingDisconnect(false);
+    }
+  }, [disconnectLandedAt]);
 
   /*
    * A connection that landed takes its own form off the screen.
@@ -1566,24 +1599,15 @@ export function BrokeredAccountRow({
 
       <ConfirmDialog
         action="Disconnect"
-        error={
-          disconnecting && "all" in disconnecting
-            ? account.disconnectError
-            : account.disconnectAccountError
-        }
+        error={disconnectRefused}
         onConfirm={() => {
           if (!disconnecting) return;
-          const done = () => setAskingDisconnect(false);
-          if ("all" in disconnecting) account.disconnect(done);
-          else account.disconnectAccount(disconnecting.id, done);
+          if ("all" in disconnecting) account.disconnect();
+          else account.disconnectAccount(disconnecting.id);
         }}
         onOpenChange={setAskingDisconnect}
         open={askingDisconnect}
-        pending={
-          disconnecting && "id" in disconnecting
-            ? account.changingAccount === disconnecting.id
-            : account.disconnecting
-        }
+        pending={disconnectPending}
         pendingAction="Disconnecting…"
         title={
           disconnecting && "id" in disconnecting
