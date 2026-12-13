@@ -26,3 +26,8 @@ rules:
       # push run (main's own commit, never a pull request's or a fork's); it checks out main and runs
       # main's own script, and reads the run only through the API.
       - main-red-revert.yml
+      # Main is green sweep runs the moment a watched push run on main finishes, to run the open
+      # pull requests' "main is green" checks again. Its job's `if` admits only a push run (main's
+      # own commit) or a dispatch; it checks out main and runs main's own script, and reads runs
+      # and pull requests only through the API.
+      - main-is-green-sweep.yml
