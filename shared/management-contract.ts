@@ -1135,8 +1135,12 @@ export type CertificateIssued = z.infer<typeof CertificateIssued>;
  * Renewal, on the fleet host over mutual TLS with the install's current certificate: the agent sends
  * a request for a new key of its own, with the same subject as enrollment, before its certificate
  * expires (at two thirds of its life), and the service answers `CertificateIssued`. The certificate
- * it renews from stays valid until it expires or is revoked. The service renews only from the
- * install's newest certificate, and only after half of its life has passed.
+ * it renews from stays valid until it expires or is revoked. The service renews from the install's
+ * newest certificate, or from an older one while no later certificate has been used (an answer lost
+ * on its way, or one the agent could not save), and only after half of its life has passed. The
+ * agent saves a renewed certificate before it uses it, so after a restart it always holds one the
+ * service still renews from. A renewal from a certificate a used successor superseded is refused
+ * with 409.
  *
  *   POST /v1/certificate   body CertificateRenewal   answer 201 CertificateIssued
  */

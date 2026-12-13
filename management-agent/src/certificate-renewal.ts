@@ -6,9 +6,13 @@
  * enrollment. The certificate it renewed from stays valid until it expires or is revoked, so a call
  * already on its way, or one that fails here, still goes through.
  *
- * The new certificate and key are written to the agent's own Secret (enroll.ts), so a restart reads
- * them. Until that write succeeds they are kept in memory and the write is tried again on each
- * heartbeat. An agent whose certificate is mounted from the customer's Secret (no `enrollment`)
+ * The new certificate and key are written to the agent's own Secret (enroll.ts) before the agent
+ * uses them, so a restart always reads a certificate the service still renews from: the one in use,
+ * or the one before it while the new one has never been used (the service allows that, for an
+ * answer lost on its way). When the write fails the agent stays on its current certificate and
+ * renews again later, for a new key; nothing waits on a write that keeps failing. Before it asks
+ * for a certificate it writes the Secret back as it is, so a Secret it cannot write costs no
+ * certificate. An agent whose certificate is mounted from the customer's Secret (no `enrollment`)
  * cannot write it: it says once, when its certificate is due, that a person must replace it.
  */
 // @peculiar/x509 resolves its ASN.1 types through tsyringe, which needs the Reflect metadata API.
@@ -45,8 +49,6 @@ export function renewalDue(certificatePem: string) {
 export class CertificateRenewal {
   /** Not before this time (ms) after a failed attempt. */
   private retryAt = 0;
-  /** Renewed and in use, but not written to the Secret yet. */
-  private unsaved: Credentials | null = null;
   private warnedMounted = false;
 
   constructor(
@@ -83,12 +85,6 @@ export class CertificateRenewal {
 
   private async step() {
     const now = this.clock().getTime();
-    if (this.unsaved) {
-      await this.save(this.unsaved);
-      this.unsaved = null;
-      this.log("renewed certificate written to the agent's Secret");
-      return;
-    }
     if (now < this.retryAt) return;
     const { dueAt, notAfter, serial } = renewalDue(this.agent.credentials.cert);
     if (now < dueAt.getTime()) return;
@@ -101,6 +97,15 @@ export class CertificateRenewal {
       this.warnedMounted = true;
       return;
     }
+    // A Secret the agent cannot write would waste the certificate: find out before asking for one.
+    const existing = await this.secret.read();
+    try {
+      if (existing) await this.secret.write(existing);
+    } catch (error) {
+      throw new Error(
+        `the agent cannot write its Secret, so it asked for no certificate: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     const installId = this.agent.config.installId.toLowerCase();
     const { csrPem, keyPem } = await keyAndRequest(installId);
     const issued = await this.client.renewCertificate(csrPem);
@@ -112,6 +117,15 @@ export class CertificateRenewal {
       cert: issued.certificatePem,
       key: keyPem,
     };
+    // Saved before it is used: a restart reads it. Unsaved, it is never used, and the service still
+    // renews from the current certificate; the failure is logged and retried by renewIfDue.
+    try {
+      await this.save(credentials);
+    } catch (error) {
+      throw new Error(
+        `the renewed certificate ${renewalDue(issued.certificatePem).serial} could not be written to the agent's Secret, so it is not used: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     // In use at once: the new certificate is valid now, and the old one until it expires.
     this.client.useCredentials(credentials);
     this.agent.credentials = credentials;
@@ -122,14 +136,6 @@ export class CertificateRenewal {
       notAfter: renewed.notAfter.toISOString(),
       renewsAt: renewed.dueAt.toISOString(),
     });
-    try {
-      await this.save(credentials);
-    } catch (error) {
-      this.unsaved = credentials;
-      this.log("could not write the renewed certificate yet; retrying", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
   }
 
   /** The Secret's other keys stay as they are. */

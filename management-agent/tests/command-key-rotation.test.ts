@@ -10,7 +10,9 @@
  *    good, across a restart, and a desired state never revokes the key that signed it;
  *  - with unnamed signatures refused, a command that names no key is refused;
  *  - at two thirds of its life the certificate is renewed for a new key, written to the agent's
- *    Secret and used for the next heartbeat; before that nothing is asked, and an agent whose
+ *    Secret and only then used for the next heartbeat; a Secret it cannot write costs no certificate,
+ *    a renewed one it could not write is never used, and the next renewal is never held up by
+ *    either; before that nothing is asked, and an agent whose
  *    certificate is mounted from the customer's Secret says once that a person must replace it.
  *
  * The Kubernetes API is fake-kube-api.ts.
@@ -441,6 +443,82 @@ test(
     await management.tick();
     expect(fleet.renewed).toHaveLength(1);
     expect(fleet.heartbeats.length).toBe(heartbeats + 2);
+  },
+  TIMEOUT_MS,
+);
+
+test(
+  "a renewed certificate is used only once it is in the Secret, and a Secret write that keeps failing never stops the next renewal",
+  async () => {
+    const { fleet, url } = await service();
+    const { kube } = await cluster();
+    const ready = readyAgent(agentConfig(url, fleet.publicKey));
+    const { management, client } = running(ready, kube, url);
+    const memory = memorySecret({
+      "tls.crt": pki.client.cert,
+      "tls.key": pki.client.key,
+      "ca.crt": pki.ca,
+    });
+    // Refuses every write, or only a write that changes the certificate (the one after a renewal).
+    let refuse: "all" | "new certificate" | "none" = "all";
+    const secret: SecretStore = {
+      read: memory.read,
+      write: async (next) => {
+        const changes = next["tls.crt"] !== memory.data()?.["tls.crt"];
+        if (refuse === "all" || (refuse === "new certificate" && changes))
+          throw new Error("secrets is forbidden");
+        await memory.write(next);
+      },
+    };
+    const { dueAt, lifetimeMs } = renewalDue(pki.client.cert);
+    const clock = { now: new Date(dueAt.getTime() + 1000) };
+    const lines: string[] = [];
+    management.renewal = new CertificateRenewal(
+      ready,
+      client,
+      secret,
+      (message, fields) => lines.push(`${message} ${fields?.error ?? ""}`),
+      () => clock.now,
+    );
+    const later = () => {
+      clock.now = new Date(clock.now.getTime() + lifetimeMs / 40);
+    };
+
+    // A Secret it cannot write: no certificate asked for, the current one kept, heartbeats go on.
+    const heartbeats = fleet.heartbeats.length;
+    await management.tick();
+    expect(fleet.renewed).toEqual([]);
+    expect(ready.credentials.cert).toBe(pki.client.cert);
+    expect(fleet.heartbeats.length).toBe(heartbeats + 1);
+    expect(lines.at(-1)).toContain("cannot write its Secret");
+
+    // Only the write of the new certificate fails (the pod stopped before it, say): issued, not used.
+    refuse = "new certificate";
+    later();
+    await management.tick();
+    expect(fleet.renewed).toHaveLength(1);
+    expect(ready.credentials.cert).toBe(pki.client.cert);
+    expect(memory.data()?.["tls.crt"]).toBe(pki.client.cert);
+    expect(lines.at(-1)).toContain("is not used");
+    expect(fleet.heartbeats.length).toBe(heartbeats + 2);
+
+    // Still failing: the agent keeps asking, each time for a new key, never stuck on the old answer.
+    later();
+    await management.tick();
+    expect(fleet.renewed).toHaveLength(2);
+    expect(ready.credentials.cert).toBe(pki.client.cert);
+
+    // The Secret writable again: the next renewal is saved, then used.
+    refuse = "none";
+    later();
+    await management.tick();
+    expect(fleet.renewed).toHaveLength(3);
+    const renewed = fleet.renewed[2] ?? "";
+    expect(ready.credentials.cert).toBe(renewed);
+    expect(memory.data()?.["tls.crt"]).toBe(renewed);
+    expect(memory.data()?.["tls.key"]).toBe(ready.credentials.key);
+    expect(lines.at(-1)).toContain("certificate renewed");
+    expect(fleet.heartbeats.length).toBe(heartbeats + 4);
   },
   TIMEOUT_MS,
 );
