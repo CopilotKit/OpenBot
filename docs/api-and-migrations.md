@@ -95,8 +95,9 @@ bun run api:live:diff /tmp/base-asyncapi.yaml api/asyncapi.yaml
 **Server first.** A new or changed operation lands in three pull requests, in this order: (a) the
 API description alone (the area files, the bundle and the generated clients, no app code that calls
 it); (b) the server change that serves it; (c) the app code that calls it. The required `server
-compatibility` check passes (a), and holds (c), or any app change, until the server serves what its
-code calls ([CONTRIBUTING.md, "Changes the server must
+compatibility` check holds (a) to every server check that reads the description: it waits, pending,
+until (b) is ready and green, then passes, and (a) and (b) land together. It holds (c), or any app
+change, until the server serves what its code calls ([CONTRIBUTING.md, "Changes the server must
 serve"](../CONTRIBUTING.md#changes-the-server-must-serve)).
 
 CI's `API spec` job runs all of these, and also holds the spec to every release of the last 12
