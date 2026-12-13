@@ -584,16 +584,28 @@ export function rulesOf(workflow: Workflow): Rule[] {
   return workflow === "ci" ? [...CI_RULES, SUITE_RULE] : DESKTOP_RULES;
 }
 
-/** Full fixed-list jobs still need the browser files changed outside those lists. No history read. */
+/**
+ * Full fixed-list jobs still need the browser files changed outside those lists. No history read.
+ * `engines` are the cross-browser list's (browserEngines): without WebKit, a changed test that asks
+ * for it still runs there, in `tests (changed files)`.
+ */
 function fullDecision(
   workflow: Workflow,
   why: string,
   deps: Pick<Deps, "read" | "mentions">,
   currentChanges: () => Change[],
+  engines: string[] = ["Chromium", "WebKit"],
 ): Decision {
   const decision = everything(rulesOf(workflow), why);
   if (workflow === "ci") {
-    decideSuite(decision, undefined, () => undefined, deps, currentChanges);
+    decideSuite(
+      decision,
+      undefined,
+      () => undefined,
+      deps,
+      currentChanges,
+      engines.includes("WebKit"),
+    );
   }
   return decision;
 }
@@ -646,6 +658,7 @@ export function decide(
         `${shared.path} is ${harness.has(shared.path) ? "part of the test harness (a preload, or what runs the tests, or a module one imports)" : "on .github/ci-run-everything.json"}: everything runs.`,
         deps,
         () => deps.diff(pr.base, checkout),
+        browserEngines(pr),
       );
     }
   }

@@ -3146,6 +3146,24 @@ describe("the rules name the jobs the workflows run", () => {
     );
     expect(unlabelled.run.app_browser_webkit).toBe(true);
     expect(unlabelled.webkitTests).toEqual([added]);
+    // A file every job reads (a stylesheet) runs everything, in the matrix's engines alone: without
+    // a WebKit label, the new file still runs in WebKit in `tests (changed files)`.
+    const everything = (pr: PullRequest) =>
+      decide(
+        "ci",
+        pr,
+        deps({
+          passed: { m0: ALL_CI },
+          changes: {
+            m0: ["app/src/theme.css", added],
+            main: ["app/src/theme.css", added],
+          },
+          files,
+        }),
+      );
+    expect(everything(PR).run.app_browser_webkit).toBe(true);
+    expect(everything(PR).webkitTests).toEqual([added]);
+    expect(everything(WEBKIT_PR).webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
