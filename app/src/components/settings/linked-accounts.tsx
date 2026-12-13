@@ -440,7 +440,7 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
           {account.handle ? `@${account.handle}` : "this account"} is yours. You
           can connect it again.
           {account.provider === "github"
-            ? " GitHub keeps OpenBot's access until you remove it in GitHub, under Settings, Applications."
+            ? " GitHub keeps OpenBot's access until you remove it from the applications in your GitHub settings."
             : null}
         </p>
       </ConfirmDialog>
