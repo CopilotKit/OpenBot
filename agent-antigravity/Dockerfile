@@ -3,16 +3,18 @@
 #
 # `slim` rather than `alpine`: the SDK's wheel bundles a Go `localharness` binary built against
 # glibc (manylinux_2_17), and musl cannot load it.
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 
-# Dependencies before source, so editing the Bot does not re-resolve the framework.
+# Dependencies before source, so editing the Bot does not reinstall the framework. From the lock
+# only (requirements.txt, compiled by scripts/python-locks.sh): every package at the version and
+# hash it names, and nothing it does not, so a package PyPI releases today never reaches an image.
 COPY agent-antigravity/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-antigravity/src ./src
-COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py /shared/
+COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json /shared/
 
 ENV PORT=4214
 EXPOSE 4214

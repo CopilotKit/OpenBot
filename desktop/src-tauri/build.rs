@@ -53,6 +53,12 @@ fn main() {
                     "restart",
                     "stop",
                     "intelligence",
+                    // The licence banner: when the local backend's evaluation licence ends, and
+                    // Renew, with the agreement and the CopilotKit sign-in it may need.
+                    "licence",
+                    "renew_licence",
+                    "licence_terms",
+                    "licence_sign_in",
                     "update_offer",
                     "check_update",
                     "dismiss_update",
@@ -102,6 +108,17 @@ fn main() {
                     // `src/desktop_connected.rs`.
                     "connection",
                     "sign_out",
+                    // The page refused as not signed in: the desktop decides whether the sign-in
+                    // has really ended, and keeps it unless OpenBot itself refused it.
+                    "sign_in_refused",
+                    // The window signed in at OpenBot's own origin: its sign-in screen signs in in
+                    // the person's browser, and its page says when the code didn't trade for the
+                    // window's session cookie. See `src/connected/window.rs`.
+                    "sign_in_with_browser",
+                    "window_sign_in_failed",
+                    // The window's own page opens one of its own addresses (a hosted sign-in
+                    // renewal) in the person's browser. Its own origin only.
+                    "open_in_browser",
                     "change_connection",
                     "set_organization",
                     // Settings' Move to OpenBot Cloud. See `src/desktop_move.rs`.
@@ -111,6 +128,14 @@ fn main() {
                     // `src/onepassword/` and `src/desktop_onepassword.rs`.
                     "onepassword_available",
                     "onepassword_fill",
+                    // A file the page downloaded, shown in Finder or File Explorer: only one this
+                    // window saved, by its number. See `src/downloads.rs`.
+                    "show_download",
+                    // Settings' Coding agents: Claude Code, Codex and Cursor kept in step on a
+                    // schedule. See `src/desktop_agent_sync.rs`.
+                    "agent_sync",
+                    "set_agent_sync",
+                    "sync_agents_now",
                 ]),
             ),
     )

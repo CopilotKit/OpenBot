@@ -44,7 +44,9 @@
 //! are granted both too (`capabilities/default.json`).
 //!
 //! And where OpenBot runs (`connection`, `sign_out`, `change_connection`, `set_organization`): on
-//! this computer, or at an address the app is connected to (`desktop_connected`). While it is
+//! this computer, or at an address the app is connected to (`desktop_connected`). And
+//! `sign_in_refused`: the page was refused as not signed in, and the desktop decides whether the
+//! sign-in has really ended. While it is
 //! connected, `status` answers the app's own facts only, and what is about an OpenBot on this
 //! computer (`restart`, `stop`, `intelligence`, `ai_connection`, `change_ai_connection`) is refused.
 //!
@@ -58,6 +60,14 @@
 //! refusal's sentence (`onepassword::Refusal::said`): one of the desktop's fixed sentences, or the
 //! OpenBot server's own problem sentence, cleaned. Never a value, a title or an id; and nothing
 //! about a fill is emitted (`desktop_onepassword`).
+//!
+//! And a downloaded file's Show in Finder (`show_download`): a file the window saved for the page,
+//! named by the number the page heard when it was saved (`downloads`), and never a path.
+//!
+//! And the licence banner (`licence`, `renew_licence`, `licence_terms`, `licence_sign_in`): when the
+//! evaluation licence of this computer's backend ends, as the last status read it, and Renew, with
+//! the agreement the person accepts in the banner when CopilotKit asks for it, and the CopilotKit
+//! sign-in when renewal needs one. Refused while connected elsewhere, like `intelligence`.
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -68,9 +78,13 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 42] = [
+pub const PERMISSIONS: [&str; 54] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
+    "openbot-desktop:allow-sign-in-refused",
+    "openbot-desktop:allow-sign-in-with-browser",
+    "openbot-desktop:allow-window-sign-in-failed",
+    "openbot-desktop:allow-open-in-browser",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
     "openbot-desktop:allow-appearance",
@@ -78,6 +92,10 @@ pub const PERMISSIONS: [&str; 42] = [
     "openbot-desktop:allow-restart",
     "openbot-desktop:allow-stop",
     "openbot-desktop:allow-intelligence",
+    "openbot-desktop:allow-licence",
+    "openbot-desktop:allow-renew-licence",
+    "openbot-desktop:allow-licence-terms",
+    "openbot-desktop:allow-licence-sign-in",
     "openbot-desktop:allow-update-offer",
     "openbot-desktop:allow-check-update",
     "openbot-desktop:allow-dismiss-update",
@@ -111,6 +129,10 @@ pub const PERMISSIONS: [&str; 42] = [
     "openbot-desktop:allow-move-to-cloud",
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
+    "openbot-desktop:allow-show-download",
+    "openbot-desktop:allow-agent-sync",
+    "openbot-desktop:allow-set-agent-sync",
+    "openbot-desktop:allow-sync-agents-now",
 ];
 
 /**
@@ -126,7 +148,16 @@ refused (the window stayed dark), and this one is ours to see.
 Async, like every command here: on Windows a sync one deadlocked the window (see the test below).
 */
 #[tauri::command]
-async fn appearance(window: tauri::Window, dark: bool, system: Option<bool>) -> Result<(), String> {
+async fn appearance(
+    window: tauri::Window,
+    webview: tauri::Webview,
+    dark: bool,
+    system: Option<bool>,
+) -> Result<(), String> {
+    // The page reports its appearance as it draws: a page, not the webview's error page.
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(window.app_handle(), &url);
+    }
     let system = system.unwrap_or(false);
     window
         .set_theme(crate::window_theme(dark, system))
@@ -141,7 +172,7 @@ async fn status(
     app: tauri::AppHandle,
     memory: Option<bool>,
 ) -> Result<crate::DesktopStatus, String> {
-    crate::desktop_status(app, memory).await
+    crate::desktop_status_for(app, memory, false).await
 }
 
 #[tauri::command]
@@ -168,20 +199,133 @@ pub async fn stop<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Str
 /// Where OpenBot runs: on this computer, or at an address this app is connected to, with the
 /// organisation picked there. Never a token.
 #[tauri::command]
-async fn connection(app: tauri::AppHandle) -> crate::desktop_connected::Connection {
+async fn connection(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+) -> crate::desktop_connected::Connection {
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(&app, &url);
+    }
     crate::desktop_connected::connection_now(&app, false)
 }
 
 /// Settings' Sign out, while connected: signed out of that OpenBot, and the setup window. The
 /// page asking goes with it.
+///
+/// With the window signed in at OpenBot's own origin, the page has already signed out at OpenBot
+/// itself (Better Auth's sign-out): the window's cookies there are deleted, and nothing more is
+/// asked of OpenBot (`sign_out_after_page`). Through the relay, as it always was.
 #[tauri::command]
-async fn sign_out(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn sign_out<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop_connected::sign_out_now(&app);
+        crate::desktop_connected::sign_out_after_page(&app);
         crate::show_setup(app)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot's sign-in screen in the window, at that OpenBot's own origin: sign in in the person's
+browser (Google refuses a sign-in inside the window), then the window goes to OpenBot's page that
+trades the browser's one-time code for the window's session cookie, and on to `next`, a path on
+that origin (home when none). Resolves once the window is on its way there. Refused with the
+problem's kind first, then its sentence (`sign-in-cancelled: Sign-in didn't finish. …`), and the
+window stays where it was.
+*/
+#[tauri::command]
+pub async fn sign_in_with_browser<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+    next: Option<String>,
+) -> Result<(), String> {
+    if let Ok(url) = webview.url() {
+        crate::desktop_connected::page_alive(&app, &url);
+    }
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opening = opened.clone();
+    let forward = app.clone();
+    let asked = std::time::Instant::now();
+    let signed_in = tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::sign_in_with_browser_now(&app, next.as_deref(), &opening)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        Err(crate::Problem::with(
+            "OpenBot couldn't do that. Try again.",
+            error.to_string(),
+        ))
+    });
+    openbot_desktop_lib::logging::outcome("window sign-in", asked, &signed_in);
+    crate::desktop_connected::come_forward_after_sign_in(
+        &forward,
+        opened.load(std::sync::atomic::Ordering::SeqCst),
+        &signed_in,
+    );
+    signed_in.map_err(|problem| match problem.kind {
+        Some(kind) => format!("{kind}: {}", problem.said),
+        None => problem.said,
+    })
+}
+
+/**
+OpenBot's page, at the window's own origin, opens one of its own addresses in the person's browser:
+a hosted OpenBot's sign-in renewal (`<window origin>/api/auth/hosted/sign-in?returnTo=…`), which the
+window can't open itself. Refused unless the address is on exactly that origin, over https, and the
+page asking is there (`desktop_connected::open_window_address_in_browser`). An older Desktop has no
+such command, and the page renews in the window.
+*/
+#[tauri::command]
+pub async fn open_in_browser<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+    url: String,
+) -> Result<(), String> {
+    let from = webview.url().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::open_window_address_in_browser(&app, from.as_ref(), &url)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot's page at `/desktop/signed-in` could not trade the code for the window's session: OpenBot
+answered 400 (`invalid_code`), any other refusal (`refused`), or nothing (`unreachable`). The
+window's sign-in is let go, and the setup window shows the first screen at that address, saying why,
+with Sign in again. The page asking goes with it.
+*/
+#[tauri::command]
+pub async fn window_sign_in_failed<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    reason: crate::desktop_connected::WindowRefusal,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::window_sign_in_failed_now(&app, reason)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot refused the page as not signed in (a 401 from `/api/me`): whether the sign-in has really
+ended is decided here, where the sign-in is (`desktop_connected::sign_in_refused_now`). Never a
+sign-out of its own.
+
+Answers nothing once OpenBot itself has refused it (`invalid_grant` to a refresh, or 401 to a token
+it has just issued): the sign-in is forgotten and the setup window says why, as when it ends while
+OpenBot shows. The page asking goes with it. Refused, with the sign-in kept, otherwise: the refusal
+starts with `unreachable` when OpenBot could not be asked (no answer, a 5xx, a 429), and with
+`signed-in` when it takes the sign-in, and the page asks again. A page from before this command
+signs out (`sign_out`) as it always did.
+*/
+#[tauri::command]
+pub async fn sign_in_refused<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::sign_in_refused_now(&app)
+    })
+    .await
+    .map_err(|error| format!("{}: {error}", crate::desktop_connected::KEPT_UNREACHABLE))?
 }
 
 /// Settings' Change on where OpenBot runs: the setup window at that choice, after signing out of
@@ -240,10 +384,104 @@ async fn intelligence(
     crate::run_local_eval(app, attempt, action, stack.as_str().to_owned()).await
 }
 
+/// The stack recorded for this installation, as `intelligence` asks it, and an attempt named so it
+/// cannot be mistaken for the setup window's own calls in the CLI's log. Refused while the app is
+/// connected to an OpenBot that runs elsewhere: there is no backend on this computer to ask.
+fn page_stack<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(local_eval::StackId, String), local_eval::Failure> {
+    if crate::desktop_connected::is_connected(app) {
+        return Err(local_eval::Failure::Unavailable);
+    }
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    let stack = local_eval_state::read(&root, None)
+        .ok_or(local_eval::Failure::Unavailable)?
+        .stack_id();
+    Ok((stack, page_attempt()))
+}
+
+fn page_attempt() -> String {
+    format!(
+        "page-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or_default()
+    )
+}
+
+/**
+The licence banner on OpenBot's page: the evaluation licence of this computer's backend, as the
+last `local status` read it (`licence_seen`), or nothing before one has. The page counts the days
+to `expiresAt` itself, so a page left open crosses into the warning on its own.
+
+The setup window warned only while it was on screen, and it is not while OpenBot runs, so a licence
+ran out with nobody told. Refused while connected elsewhere: the licence is that OpenBot's, not ours.
+*/
+#[tauri::command]
+pub async fn licence<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Option<crate::licence_seen::Seen>, local_eval::Failure> {
+    if crate::desktop_connected::is_connected(&app) {
+        return Err(local_eval::Failure::Unavailable);
+    }
+    Ok(crate::licence_seen::last())
+}
+
+/**
+The banner's Renew: `local renew` for the recorded stack (`crate::renew_licence`).
+
+Asked first with no agreement accepted, which renews only where CopilotKit requires no acceptance,
+and answers `eula-acceptance-required` otherwise; then with the version the person accepted in the
+banner, after `licence_terms` named it. Their click is their acceptance; nothing passes one on by
+itself.
+*/
+#[tauri::command]
+pub async fn renew_licence<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    accepted_eula_version: Option<String>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    let (stack, attempt) = page_stack(&app)?;
+    let accepted = accepted_eula_version
+        .as_deref()
+        .map(local_eval::EulaVersion::parse)
+        .transpose()?;
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    crate::renew_licence(root, attempt, stack, accepted).await
+}
+
+/// The evaluation agreement renewal asks the person to accept, for the banner's link and its Accept
+/// and renew: `status` `required`, with its `url` and `version`, as the setup window reads it.
+#[tauri::command]
+pub async fn licence_terms<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<local_eval::Terms, local_eval::Failure> {
+    let (_, attempt) = page_stack(&app)?;
+    let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
+    tauri::async_runtime::spawn_blocking(move || {
+        // The CLI checks its engine before it answers. See `know_cli_engine`.
+        crate::know_cli_engine(&root);
+        local_eval::terms_installed(&attempt)
+    })
+    .await
+    .map_err(|_| local_eval::Failure::Spawn)?
+}
+
+/// The banner's Sign in to renew: the CopilotKit account sign-in the setup window runs
+/// (`sign_in_to_copilotkit`). The CLI opens the approval page in the browser itself; this answers
+/// once the person approved it there (`signedIn`), or it failed.
+#[tauri::command]
+pub async fn licence_sign_in<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
+    let (_, attempt) = page_stack(&app)?;
+    crate::sign_in_to_copilotkit(app, attempt).await
+}
+
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless
 /// this person closed it. Answered from memory; the page never reaches the feed itself.
 #[tauri::command]
-async fn update_offer(app: tauri::AppHandle) -> app_update::Status {
+pub async fn update_offer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> app_update::Status {
     crate::app_update_status(&app)
 }
 
@@ -261,10 +499,12 @@ async fn dismiss_update(app: tauri::AppHandle, version: String) -> Result<(), St
     crate::dismiss_app_update_for(&app, &version).map_err(|problem| problem.said)
 }
 
-/// The banner's Update and restart. Returns only when it failed: on success the app restarts.
+/// Update and restart in the banner, Settings > This computer and the gate for an OpenBot that needs
+/// a newer app. Returns only when it did not install: on success the app restarts. Open from its
+/// disk image, OpenBot asks to move to Applications first (`update_or_move`).
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::install_app_update_now(app)
+pub async fn install_update<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    crate::update_or_move(app)
         .await
         .map_err(|problem| problem.said)
 }
@@ -425,7 +665,7 @@ async fn cancel_plan_sign_in(
     crate::cancel_plan_sign_in_now(app, plan).await
 }
 
-/// Start an xAI sign-in in the browser.
+/// Start an xAI or Cloudflare sign-in in the browser.
 #[tauri::command]
 async fn begin_provider_sign_in(
     app: tauri::AppHandle,
@@ -587,6 +827,49 @@ pub async fn onepassword_fill<R: tauri::Runtime>(
     crate::desktop_onepassword::fill_now(app, sign_in_request_id).await
 }
 
+/// A downloaded file's Show in Finder (or File Explorer): the file this window saved as `id`, which
+/// the page heard in `openbot:download`, selected in its folder. The page never names a path, and
+/// nothing but a file this window downloaded can be shown (`downloads`). Refused with a sentence for
+/// the page when it isn't there any more or the folder didn't open.
+#[tauri::command]
+pub async fn show_download<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: u64,
+) -> Result<(), String> {
+    crate::show_download_now(app, id).await
+}
+
+/// Settings' Coding agents: which of Claude Code, Codex and Cursor are on this computer (only
+/// whether their folder is there), which the person turned on, and how each one's last sync went
+/// (`desktop_agent_sync`). Never a path, a file or a key.
+#[tauri::command]
+async fn agent_sync(app: tauri::AppHandle) -> crate::desktop_agent_sync::View {
+    crate::desktop_agent_sync::view(&app)
+}
+
+/// Turn a coding agent's sync on or off, or choose what it brings. Turning it on is the person's
+/// yes: it syncs at once, then every hour. Refused with a sentence for the page.
+#[tauri::command]
+async fn set_agent_sync(
+    app: tauri::AppHandle,
+    source: String,
+    on: Option<bool>,
+    conversations: Option<bool>,
+    setup: Option<bool>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::set(&app, &source, on, conversations, setup)
+}
+
+/// Sync now: one coding agent, or every one that is on. It runs behind the page; the answer says
+/// which are syncing.
+#[tauri::command]
+async fn sync_agents_now(
+    app: tauri::AppHandle,
+    source: Option<String>,
+) -> Result<crate::desktop_agent_sync::View, String> {
+    crate::desktop_agent_sync::sync_now(&app, source.as_deref())
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -595,6 +878,10 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             restart,
             stop,
             intelligence,
+            licence,
+            renew_licence,
+            licence_terms,
+            licence_sign_in,
             update_offer,
             check_update,
             dismiss_update,
@@ -627,11 +914,19 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             zoom,
             connection,
             sign_out,
+            sign_in_refused,
+            sign_in_with_browser,
+            window_sign_in_failed,
+            open_in_browser,
             change_connection,
             set_organization,
             move_to_cloud,
             onepassword_available,
-            onepassword_fill
+            onepassword_fill,
+            show_download,
+            agent_sync,
+            set_agent_sync,
+            sync_agents_now
         ])
         .build()
 }
@@ -668,7 +963,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 42);
+        assert_eq!(super::PERMISSIONS.len(), 54);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

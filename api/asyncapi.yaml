@@ -98,7 +98,9 @@ channels:
       removal. And, on a socket opened with the capability data-changed, what
       else changed that the person sees, as a hint to read it again
       (dataChanged): their approvals, what needs them, the Bots, a Bot's
-      Activity, the routines, and a Bot's computer. One socket per signed-in
+      Activity, the routines, a Bot's computer, the artifacts shared with
+      them, the components, what a Bot holds, how Bots reach them, and their
+      memory. One socket per signed-in
       person and tab. The server only ever sends; anything a client sends is
       ignored. Nothing is replayed: on opening the socket, and again on a
       resync message, a client reads its conversations afresh over REST, and
@@ -127,6 +129,16 @@ channels:
                 can name the person's own turn (ConversationWork);
                 data-changed, the socket is sent dataChanged; and
                 artifact-activity, the socket is sent artifactActivity.
+            client:
+              type: string
+              maxLength: 200
+              description: >-
+                The app that opens the socket, as the OpenBot-Client header
+                names it on a request (`<kind>/<version>`, such as
+                `web/1.2.8`), since a browser can't set a header on a
+                WebSocket. Optional, and used only to name the app in the
+                server's log when it refuses the socket: nothing is refused
+                for it, and a socket opened without it is answered the same.
         bindingVersion: 0.1.0
     messages:
       conversationActivity:
@@ -147,9 +159,16 @@ channels:
       address (the host of the artifact's link). Signed in the way the
       viewer is: the web app's session on either address, the cookie an
       invitation's code set on the artifacts address, or nothing at all for
-      an artifact anyone with the link can view. A viewer who can't view the
-      artifact is refused before the socket opens, as one that does not
-      exist (404). When the viewer's access ends (the artifact was unshared
+      an artifact anyone with the link can view. On the app's address it also
+      takes an app's access token or an API key, as Authorization: Bearer (or
+      a key in an x-api-key header) on the request that opens the socket, as
+      OpenBot Desktop's window sends its token. The credential opens what it
+      opens on the artifact's REST operations, with the same scope
+      (artifacts:read) in the same organization. A credential that
+      is not good here, because it belongs to another organization, lacks the
+      scope, or has run out, opens what nothing at all opens. A viewer who
+      can't view the artifact is refused before the socket opens, as one
+      that does not exist (404). When the viewer's access ends (the artifact was unshared
       with them, taken off public, deleted, or an admin turned public links
       or outside invitations off), the server sends artifactAccessEnded and
       closes the socket with code 4403. The server only ever sends; anything
@@ -203,10 +222,18 @@ channels:
         $ref: "#/components/messages/ScreenError"
       screenInputError:
         $ref: "#/components/messages/ScreenInputError"
+      screenCursor:
+        $ref: "#/components/messages/ScreenCursor"
+      screenFields:
+        $ref: "#/components/messages/ScreenFields"
       screenFrameReceived:
         $ref: "#/components/messages/ScreenFrameReceived"
       screenViewSize:
         $ref: "#/components/messages/ScreenViewSize"
+      screenLossless:
+        $ref: "#/components/messages/ScreenLossless"
+      screenFieldsWanted:
+        $ref: "#/components/messages/ScreenFieldsWanted"
       screenMouse:
         $ref: "#/components/messages/ScreenMouse"
       screenWheel:
@@ -635,6 +662,8 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenFrame"
       - $ref: "#/channels/botScreen/messages/screenError"
       - $ref: "#/channels/botScreen/messages/screenInputError"
+      - $ref: "#/channels/botScreen/messages/screenCursor"
+      - $ref: "#/channels/botScreen/messages/screenFields"
   receiveBotScreenInput:
     action: receive
     title: Take a person's mouse and keyboard
@@ -648,6 +677,8 @@ operations:
     messages:
       - $ref: "#/channels/botScreen/messages/screenFrameReceived"
       - $ref: "#/channels/botScreen/messages/screenViewSize"
+      - $ref: "#/channels/botScreen/messages/screenLossless"
+      - $ref: "#/channels/botScreen/messages/screenFieldsWanted"
       - $ref: "#/channels/botScreen/messages/screenMouse"
       - $ref: "#/channels/botScreen/messages/screenWheel"
       - $ref: "#/channels/botScreen/messages/screenKey"
@@ -1036,6 +1067,34 @@ components:
       summary: The person's input was not applied, and why.
       payload:
         $ref: "#/components/schemas/ScreenInputError"
+    ScreenCursor:
+      name: screenCursor
+      title: Cursor
+      summary: >-
+        The pointer's shape where the person's mouse is on the page, as the
+        page sets it: a hand over a link, a text cursor over text. Sent while
+        the person has control, each time the shape changes.
+      payload:
+        $ref: "#/components/schemas/ScreenCursor"
+    ScreenFields:
+      name: screenFields
+      title: Text fields
+      summary: >-
+        Where the page's text fields are, and which one has the focus, so a
+        viewer on a touch screen can raise its keyboard when a field is tapped.
+        Sent only to a viewer that asked (fields), once at once and again each
+        time it changes.
+      payload:
+        $ref: "#/components/schemas/ScreenFields"
+    ScreenFieldsWanted:
+      name: screenFieldsWanted
+      title: Fields wanted
+      summary: >-
+        The viewer wants to be told where the page's text fields are (fields).
+        Sent once, only when hello said fields. A viewer that only watches may
+        send it too.
+      payload:
+        $ref: "#/components/schemas/ScreenFieldsWanted"
     ScreenFrameReceived:
       name: screenFrameReceived
       title: Frame received
@@ -1053,6 +1112,15 @@ components:
         the size changes. A viewer that only watches may send it too.
       payload:
         $ref: "#/components/schemas/ScreenViewSize"
+    ScreenLossless:
+      name: screenLossless
+      title: Lossless
+      summary: >-
+        The viewer draws PNG frames too, so a still page may be sent to it
+        lossless. Sent once, only when hello said lossless. A viewer that
+        never sends it is sent JPEG frames only.
+      payload:
+        $ref: "#/components/schemas/ScreenLossless"
     ScreenMouse:
       name: screenMouse
       title: Mouse
@@ -1328,6 +1396,21 @@ components:
             - string
             - "null"
           description: The Bot that wrote the newest message, or null when a person did.
+        lastTurnInitiator:
+          type:
+            - string
+            - "null"
+          x-extensible-enum:
+            - person
+            - routine
+            - task
+          description: >-
+            Who started the turn the newest message belongs to: the person
+            (person), a routine, check-in or goal (routine), or a task a Bot
+            handed the work to (task), as the conversation's lastTurnInitiator
+            in the list says it. Null when the server can't say. Absent from a
+            server older than this, and then the client knows nothing of who
+            started it.
         firstLine:
           type: string
           description: A Bot's reply, its first line as plain text. Only on a Bot's message.
@@ -1440,10 +1523,12 @@ components:
             person hid it, pinned it or changed how it may reach them
             (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
             doing for the person changed, when a piece of its work (a
-            follow-up, a routine or a goal and their runs, a hop to another
-            Bot, a wait on the person) is scheduled, changed, handed over,
-            stopped or finished (getBotActivity); never for each message or
-            step of a turn. `routines`: a routine was made, changed or
+            follow-up, a routine or a goal and their runs, a check-in and its
+            looks, the Chief of Staff's included, a hop to another Bot, a wait
+            on the person) is scheduled, changed, handed over, started,
+            stopped or finished (getBotActivity, listCheckIns,
+            getChiefOfStaff, listProactivityActivity); never for each message
+            or step of a turn. `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
             listRoutineRuns). `computers`: a Bot's computer changed hands
             or is changing them (the Bot, or a person, has control; a
@@ -1454,7 +1539,23 @@ components:
             it. `artifacts`: an artifact was shared with the person or
             unshared, directly or through a team, or one they can see
             changed who it is open to (the artifacts shared with them, and an
-            artifact's sharing, getArtifactSharing).
+            artifact's sharing, getArtifactSharing). `components`: a
+            component the person's Bots draw was added, changed, published or
+            unpublished, held back from a Bot or given back, or given data to
+            read (listComponents, listBotComponents); named with the Bot when
+            only one Bot's components changed. `grants`: what a Bot holds
+            changed, an app's actions or a skill given to it or taken away
+            (listBotGrants), or a request for an app or for a Bot's use of a
+            shared account was made or decided (listAppAccessRequests,
+            listSharedUseRequests, getBotSharedUse). `deliveries`: how the
+            person's Bots reach them outside OpenBot changed, a Slack, Teams
+            or phone destination linked or removed, a phone registered for
+            push notifications or removed, or something sent to them
+            (listDestinations, listDevices, listDeliveries). `memory`: what
+            the person's Bots remember about them changed, a fact formed,
+            changed or forgotten, or a memory source added, read or changed
+            (listMemories, listMemorySources). Which of these a server sends
+            is in its deployment answer (dataChanged in getDeployment).
           items:
             type: string
             x-extensible-enum:
@@ -1465,6 +1566,10 @@ components:
               - routines
               - computers
               - artifacts
+              - components
+              - grants
+              - deliveries
+              - memory
         organizationId:
           type: string
           description: >-
@@ -1614,8 +1719,8 @@ components:
         confirmFrames:
           type: boolean
           description: >-
-            When true, the next frame is sent only after the viewer says it
-            received the last.
+            When true, frames are paced by the viewer saying it received each
+            one: no more are on their way at once than its connection carries.
         viewSize:
           type: boolean
           description: >-
@@ -1624,6 +1729,19 @@ components:
             detail the screen has. Absent or false, frames come at the
             screen's own width and height in pixels, and a view-size is not
             sent.
+        lossless:
+          type: boolean
+          description: >-
+            When true, the viewer may say it draws PNG frames (lossless), and
+            a still page is then sent to it as one PNG frame once it has
+            stopped changing, while the link carries it quickly. Absent or
+            false, every frame is a JPEG, and lossless is not sent.
+        fields:
+          type: boolean
+          description: >-
+            When true, the viewer may ask where the page's text fields are
+            (fields), and is then told each time they change. Absent or false,
+            fields is not sent.
     ScreenFrame:
       type: object
       required:
@@ -1640,9 +1758,18 @@ components:
           contentEncoding: base64
           contentMediaType: image/jpeg
           description: >-
-            The picture, a JPEG in base64. It can have more pixels than width
-            and height, when the viewer asked for a sharper picture
-            (view-size); it always shows the whole screen.
+            The picture, a JPEG in base64, or a PNG when format says png. It
+            can have more pixels than width and height, when the viewer asked
+            for a sharper picture (view-size); it always shows the whole
+            screen.
+        format:
+          type: string
+          x-extensible-enum:
+            - png
+          description: >-
+            png: data is a PNG, a still page sent lossless to a viewer that
+            said it draws PNG (lossless). Absent, data is a JPEG. A format the
+            viewer doesn't know is a frame it doesn't draw.
         width:
           type: number
           description: The screen's width in pixels, which mouse positions are measured in.
@@ -1673,6 +1800,140 @@ components:
         error:
           type: string
           description: Why, in words a person can read.
+    ScreenCursor:
+      type: object
+      required:
+        - type
+        - cursor
+      properties:
+        type:
+          type: string
+          const: cursor
+        cursor:
+          type: string
+          x-extensible-enum:
+            - default
+            - pointer
+            - text
+            - vertical-text
+            - wait
+            - progress
+            - help
+            - context-menu
+            - cell
+            - crosshair
+            - alias
+            - copy
+            - move
+            - no-drop
+            - not-allowed
+            - grab
+            - grabbing
+            - all-scroll
+            - col-resize
+            - row-resize
+            - n-resize
+            - e-resize
+            - s-resize
+            - w-resize
+            - ne-resize
+            - nw-resize
+            - se-resize
+            - sw-resize
+            - ew-resize
+            - ns-resize
+            - nesw-resize
+            - nwse-resize
+            - zoom-in
+            - zoom-out
+          description: >-
+            The shape, as a CSS cursor keyword. A page's own picture of a
+            cursor is sent as the keyword it falls back to, and a pointer the
+            page hides as default. A shape the viewer doesn't know is default.
+    ScreenFieldBox:
+      type: object
+      required:
+        - x
+        - "y"
+        - width
+        - height
+      description: >-
+        A box on the page, in the page's own pixels: what mouse positions and
+        a frame's width and height are measured in.
+      properties:
+        x:
+          type: number
+        "y":
+          type: number
+        width:
+          type: number
+          exclusiveMinimum: 0
+        height:
+          type: number
+          exclusiveMinimum: 0
+    ScreenFields:
+      type: object
+      required:
+        - type
+        - focused
+        - editable
+      properties:
+        type:
+          type: string
+          const: fields
+        focused:
+          description: >-
+            The text field with the focus, or null when the focus is on
+            nothing a person types into.
+          oneOf:
+            - type: "null"
+            - allOf:
+                - $ref: "#/components/schemas/ScreenFieldBox"
+                - type: object
+                  required:
+                    - kind
+                  properties:
+                    kind:
+                      type: string
+                      x-extensible-enum:
+                        - text
+                        - password
+                        - email
+                        - url
+                        - tel
+                        - search
+                        - number
+                        - multiline
+                        - frame
+                      description: >-
+                        What the field takes, so the viewer shows the keyboard
+                        for it. multiline is a text area or an editable region.
+                        frame is a frame from another site, whose fields can't
+                        be read: the focus is somewhere inside it, on a field or
+                        on anything else (a captcha), so a tap there is no
+                        reason to show the keyboard. A kind the viewer doesn't
+                        know is text.
+        editable:
+          type: array
+          maxItems: 100
+          description: >-
+            Every text field a person can type into that is in view, at most
+            100: input fields that take text, text areas and editable regions,
+            not those disabled or read-only. Never a frame from another site,
+            whose fields can't be read and which may hold a captcha instead, so
+            a viewer shows the keyboard on a tap only where there is a field.
+            Each box is the part in view.
+          items:
+            $ref: "#/components/schemas/ScreenFieldBox"
+    ScreenFieldsWanted:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: fields
     ScreenFrameReceived:
       type: object
       required:
@@ -1703,6 +1964,15 @@ components:
           type: number
           exclusiveMinimum: 0
           description: How tall the viewer draws the screen, in the same pixels.
+    ScreenLossless:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: lossless
     ScreenMouse:
       type: object
       required:
@@ -2028,6 +2298,64 @@ components:
           type: string
         organization_id:
           type: string
+        name:
+          type: string
+          description: >-
+            A CUSTOM event's name. Any Bot may send these, built in or
+            connected, and an app ignores a name it doesn't know. OpenBot's
+            own: `openbot.reconnecting`, sent while the Bot waits to ask its
+            model again after a call didn't get through (a rate limit, an
+            overloaded provider, a dropped connection; more than one may come
+            in a row, one per attempt); and `openbot.reconnected`, sent when
+            the call it tried again starts answering. From the first until the
+            second, or until any later event of the run that is not CUSTOM, or
+            until the run ends, the app shows a retry countdown on the turn's
+            live line, "Retrying in 8s · attempt 2/10", read from the value's
+            `retryInMs`, `attempt` and `attempts` and counting down each
+            second to "Retrying now". Without a usable `retryInMs` it shows
+            "Reconnecting…", and without `attempt` and `attempts` it leaves
+            out the attempt. A later version may add the reason the Bot is
+            waiting; an app ignores a field it doesn't know. And
+            `openbot.model-fallback`, sent when the model declined a turn
+            (a provider's safety classifier refused it) and the turn is about
+            to be tried again on another model, the one the provider
+            recommends for the refusal's category: the app draws a note above
+            what the Bot says next, "Claude Opus 5.5 couldn't answer this, so
+            Claude Opus 4.8 answered instead.", and draws it again when the
+            conversation's events are replayed. Also sent, with `category`
+            `retired`, when the model a run is on is one its provider retired
+            and the run moves to the provider's named successor. Sent once,
+            when the conversation moves: with `forConversation` true, later
+            messages stay on the new model until the person picks a model,
+            and the note says so.
+          examples:
+            - openbot.reconnecting
+            - openbot.reconnected
+            - openbot.model-fallback
+        value:
+          description: >-
+            A CUSTOM event's value. For `openbot.reconnecting`, an object with
+            `attempt` (the attempt it waits to make, counted from 1),
+            `attempts` (the most it will make) and `retryInMs` (how long until
+            it tries). For `openbot.reconnected`, an empty object. For
+            `openbot.model-fallback`, an object with `from` (the model that
+            declined), `to` (the model the turn is tried again on) and,
+            where the provider named one, `category` (its word for why, such
+            as `cyber` or `bio`; `retired` when the provider retired `from`
+            and `to` is its named successor, which the app says as "OpenAI
+            retired GPT-5 Mini, so GPT-6.1 Terra answered instead."), and
+            `forConversation` (true when the conversation's later messages
+            stay on `to` until the person picks a model; absent from an
+            OpenBot that moves only the one turn).
+          examples:
+            - attempt: 1
+              attempts: 4
+              retryInMs: 2000
+            - {}
+            - from: claude-opus-5-5
+              to: claude-opus-4-8
+              category: cyber
+              forConversation: true
         metadata:
           type: object
           properties:

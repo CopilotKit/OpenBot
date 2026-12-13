@@ -23,6 +23,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     BOT,
     EARLIER_QUESTION,
     GRANTED_TOOLS,
@@ -30,6 +31,7 @@ from harness_contract import (
     STANDING_ROLE,
     anthropic_environment,
     check_gateway_keys,
+    check_pass_refresh,
     conversation,
     fake_provider,
     missing_from,
@@ -138,6 +140,11 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
         return importlib.reload(main).app
 
     check_gateway_keys(app_for, wire, token=TOKEN)
+    # A pass that runs out part way is renewed once and the call sent again.
+    check_pass_refresh(app_for, wire, token=TOKEN)
+    if wire == "openai":
+        # Every OpenAI call keyed by its thread, for OpenAI's prompt cache.
+        check_prompt_cache_key(app_for, token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])

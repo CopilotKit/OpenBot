@@ -52,8 +52,8 @@ export type Progress = {
   elsewhere?: boolean;
   /**
    * The step waits on the person in this window (`install::GoAhead`): for Continue before the
-   * system's password prompt comes up (`beforePrompt`), or after they closed that prompt, when
-   * Install asks again by itself or on Try again. See `goAheadNow`.
+   * system's password prompt comes up (`beforePrompt`), or after they closed that prompt, for Try
+   * again. See `goAheadNow`.
    */
   asks?: boolean;
   /** With `asks`: the wait is for Continue, before the password prompt. See `goAheadNow`. */
@@ -142,7 +142,7 @@ export type GoAhead = {
   line: string;
   /**
    * The password prompt has not come up yet: it comes only on Continue. Otherwise the person
-   * closed it, and Install asks again by itself or on Try again.
+   * closed it, and Install asks again only on Try again.
    */
   beforePrompt: boolean;
 };
@@ -186,6 +186,16 @@ export function pauseOfferNow(steps: Progress[]): string | null {
       step.detail,
   );
   return offering?.detail ?? null;
+}
+
+/**
+ * What the system's prompt asks the person for on this computer: Windows asks them to approve,
+ * macOS for their password.
+ */
+export function systemPromptAsks(
+  userAgent = navigator.userAgent,
+): "password" | "approval" {
+  return /Windows/.test(userAgent) ? "approval" : "password";
 }
 
 /** Where OpenBot's own icon is, as this computer names it: macOS has a menu bar, Windows a tray. */
@@ -759,7 +769,9 @@ export function installingBehind({
             ? "Waiting for you to pause your Podman."
             : now?.beforePrompt
               ? "Waiting for you to choose Continue."
-              : "Waiting for your password.",
+              : systemPromptAsks() === "approval"
+                ? "Waiting for your approval."
+                : "Waiting for your password.",
           {
             waiting,
             startedAt: since ?? undefined,

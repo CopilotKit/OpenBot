@@ -8,8 +8,10 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's computer starting, in front of the person who opened it, in a real browser.
@@ -78,7 +80,18 @@ const CONTROL: ComputerControlState = {
 };
 
 /** Where the Bot's computer is in its life, as its status route says. */
-let state: "absent" | "starting" | "ready" | "unreachable" = "absent";
+let state: "absent" | "starting" | "ready" | "unreachable" | "failed" =
+  "absent";
+/** Why a `failed` computer can't start, as the status route says it. */
+let failure: {
+  reason: string;
+  reasonCode: string;
+  recoverable: boolean;
+} = {
+  reason: "It stopped each time it started.",
+  reasonCode: "crash_loop",
+  recoverable: true,
+};
 /** How many times the screen asked for the computer to be started. */
 let wakes = 0;
 /** The thread as the runtime has stored it. */
@@ -191,12 +204,19 @@ async function computer(
   route: string,
   request: Request,
 ): Promise<Response | undefined> {
-  if (route === "") return json({ botId: BOT_ID, state });
+  const failed = state === "failed" ? failure : {};
+  if (route === "") return json({ botId: BOT_ID, state, ...failed });
   if (route === "/wake" && request.method === "POST") {
     wakes += 1;
-    // Started and not waited for: a computer already up, starting or broken is left as it is.
+    // Started and not waited for: a computer already up, starting or broken is left as it is. One that can't start
+    // and may if tried again is started afresh; one that would fail the same way is left failed.
     if (state === "absent") state = "starting";
-    return json({ botId: BOT_ID, state });
+    if (state === "failed" && failure.recoverable) state = "starting";
+    return json({
+      botId: BOT_ID,
+      state,
+      ...(state === "failed" ? failure : {}),
+    });
   }
   if (route === "/screenshot")
     return state === "ready"
@@ -213,9 +233,10 @@ async function computer(
           ...(state === "unreachable"
             ? { reason: "The computer did not answer its health check." }
             : {}),
+          ...failed,
         });
   if (route === "/control" && request.method === "GET")
-    return state === "unreachable"
+    return state === "unreachable" || state === "failed"
       ? json(
           {
             type: "about:blank",
@@ -377,7 +398,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -388,7 +409,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -423,7 +444,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -501,16 +522,20 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             // Opening it is what starts it.
             expect(wakes).toBe(1);
             // Said, and said to a screen reader, with a progress bar that names what it is waiting for.
-            expect(await shown.getByRole("status").textContent()).toContain(
-              `Starting ${OWNER} computer`,
-            );
+            await expectSettled(() =>
+              shown.getByRole("status").textContent(),
+            ).toContain(`Starting ${OWNER} computer`);
             const bar = shown.getByRole("progressbar", {
               name: `Starting ${OWNER} computer`,
             });
-            expect(await bar.count()).toBe(1);
+            await expectSettled(() => bar.count()).toBe(1);
             // Indeterminate: a start's progress isn't known, so the bar claims no percentage.
-            expect(await bar.getAttribute("aria-valuenow")).toBeNull();
-            expect(await panel.getByText(/can't/i).count()).toBe(0);
+            await expectSettled(() =>
+              bar.getAttribute("aria-valuenow"),
+            ).toBeNull();
+            await expectSettled(() => panel.getByText(/can't/i).count()).toBe(
+              0,
+            );
             await shoot(page, `opened-${engine}-${theme}-${size}`);
             // Measured once the Computer has finished opening: a sheet sliding in is wider while it slides.
             expect(await fits(page)).toBe(true);
@@ -534,7 +559,7 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
               .getByRole("button", { name: "Open the Bot's screen full size" })
               .click();
             const full = page.getByRole("dialog", { name: "The Bot's screen" });
-            await starting(full).waitFor({ timeout: 5_000 });
+            await starting(full).waitFor();
             await shoot(page, `opened-full-${engine}-${theme}-${size}`);
             await page.keyboard.press("Escape");
             await full.waitFor({ state: "detached" });
@@ -543,8 +568,8 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             computerIsUp();
             await panel
               .getByRole("img", { name: "What the Bot is looking at" })
-              .waitFor({ timeout: 10_000 });
-            expect(await starting(panel).count()).toBe(0);
+              .waitFor();
+            await expectSettled(() => starting(panel).count()).toBe(0);
             await shoot(page, `ready-${engine}-${theme}-${size}`);
           } finally {
             await page.close();
@@ -569,14 +594,14 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             await inUse.waitFor({ state: "attached", timeout: 20_000 });
             // It arrived after the page was styled, so style what it draws with, then it is seen.
             await style(page);
-            expect(await inUse.isVisible()).toBe(true);
-            expect(await sidebar(page).count()).toBe(0);
+            await expectSettled(() => inUse.isVisible()).toBe(true);
+            await expectSettled(() => sidebar(page).count()).toBe(0);
             await computer.click();
             const panel = sidebar(page);
             const shown = starting(panel);
             await shown.waitFor({ timeout: 20_000 });
-            expect(
-              await shown
+            await expectSettled(() =>
+              shown
                 .getByRole("progressbar", {
                   name: `Starting ${OWNER} computer`,
                 })
@@ -590,7 +615,9 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             await panel
               .getByRole("img", { name: "What the Bot is looking at" })
               .waitFor({ timeout: 20_000 });
-            expect(await starting(page.locator("body")).count()).toBe(0);
+            await expectSettled(() =>
+              starting(page.locator("body")).count(),
+            ).toBe(0);
             await shoot(page, `first-step-done-${engine}-${theme}-${size}`);
           } finally {
             await page.close();
@@ -605,18 +632,20 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             const panel = sidebar(page);
             const failed = panel.locator('[data-slot="computer-unreachable"]');
             await failed.waitFor({ timeout: 15_000 });
-            expect(await failed.textContent()).toContain(
+            await expectSettled(() => failed.textContent()).toContain(
               `Can't reach ${OWNER} computer`,
             );
-            expect(await starting(panel).count()).toBe(0);
+            await expectSettled(() => starting(panel).count()).toBe(0);
             // The provider's own words are for an admin, not this screen.
-            expect(await failed.textContent()).not.toContain("health check");
+            await expectSettled(() => failed.textContent()).not.toContain(
+              "health check",
+            );
             // No wheel on a computer with no screen to drive.
-            expect(
-              await panel.locator('[data-slot="control-strip"]').count(),
+            await expectSettled(() =>
+              panel.locator('[data-slot="control-strip"]').count(),
             ).toBe(0);
             const again = failed.getByRole("button", { name: "Try again" });
-            expect(await again.isVisible()).toBe(true);
+            await expectSettled(() => again.isVisible()).toBe(true);
             await shoot(page, `unreachable-${engine}-${theme}-${size}`);
             expect(await fits(page)).toBe(true);
 
@@ -629,18 +658,163 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             await failed
               .getByRole("button", { name: "Try again" })
               .and(failed.locator("button:enabled"))
-              .waitFor({ timeout: 5_000 });
-            expect(await failed.count()).toBe(1);
+              .waitFor();
+            await expectSettled(() => failed.count()).toBe(1);
 
             // Back: the screen takes its place, with no reload.
             computerIsUp();
             await panel
               .getByRole("img", { name: "What the Bot is looking at" })
-              .waitFor({ timeout: 10_000 });
-            expect(await failed.count()).toBe(0);
+              .waitFor();
+            await expectSettled(() => failed.count()).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        /*
+         * A COMPUTER THAT CAN'T START. Seen on a cloud computer that crashed on every start: the screen said "Starting"
+         * for ever. The server now says it has failed, why, and whether starting it again may
+         * work, and the screen says so with Try again only when it may.
+         */
+        test(`a computer that keeps crashing says it can't start, and Try again starts it afresh, in ${engine}, ${theme}, ${size}`, async () => {
+          bootComputer("failed");
+          failure = {
+            reason: "It stopped each time it started.",
+            reasonCode: "crash_loop",
+            recoverable: true,
+          };
+          const page = await conversation(engine, theme, window);
+          try {
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const panel = sidebar(page);
+            const failed = panel.locator('[data-slot="computer-unreachable"]');
+            await failed.waitFor({ timeout: 15_000 });
+            await expectSettled(() => failed.textContent()).toContain(
+              `Can't start ${OWNER} computer`,
+            );
+            await expectSettled(() => failed.textContent()).toContain(
+              "It stopped each time it started.",
+            );
+            // Not a computer on its way up, and opening the screen did not start it again by itself.
+            await expectSettled(() => starting(panel).count()).toBe(0);
+            expect(wakes).toBe(0);
+            await expectSettled(() =>
+              panel.locator('[data-slot="control-strip"]').count(),
+            ).toBe(0);
+            const again = failed.getByRole("button", { name: "Try again" });
+            await expectSettled(() => again.isVisible()).toBe(true);
+            await shoot(page, `cant-start-${engine}-${theme}-${size}`);
+            expect(await fits(page)).toBe(true);
+
+            // Try again starts it afresh: the screen says it is starting, then shows the page.
+            await again.click();
+            await starting(panel).waitFor();
+            expect(wakes).toBe(1);
+            await expectSettled(() => failed.count()).toBe(0);
+            computerIsUp();
+            await panel
+              .getByRole("img", { name: "What the Bot is looking at" })
+              .waitFor();
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a computer that can't write to its own disk says it can't start, with no Try again, in ${engine}, ${theme}, ${size}`, async () => {
+          bootComputer("failed");
+          failure = {
+            reason: "It can't write to its own disk.",
+            reasonCode: "not_writable",
+            recoverable: false,
+          };
+          const page = await conversation(engine, theme, window);
+          try {
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const panel = sidebar(page);
+            const failed = panel.locator('[data-slot="computer-unreachable"]');
+            await failed.waitFor({ timeout: 15_000 });
+            await expectSettled(() => failed.textContent()).toContain(
+              `Can't start ${OWNER} computer`,
+            );
+            await expectSettled(() => failed.textContent()).toContain(
+              "It can't write to its own disk.",
+            );
+            // Started again it would fail the same way: no Try again, and the next step is an admin.
+            await expectSettled(() =>
+              failed.getByRole("button", { name: "Try again" }).count(),
+            ).toBe(0);
+            await expectSettled(() => failed.textContent()).toContain(
+              "Ask an admin to check it.",
+            );
+            await expectSettled(() => starting(panel).count()).toBe(0);
+            await shoot(
+              page,
+              `cant-start-not-writable-${engine}-${theme}-${size}`,
+            );
+            expect(await fits(page)).toBe(true);
+            expect(wakes).toBe(0);
           } finally {
             await page.close();
           }
         }, 90_000);
       }
+
+  /*
+   * ONE CLOCK PER START. The wait for a computer's first picture started over each time the screen went out of sight
+   * and came back (another tab, another window), so a person who looked away now and then was never told a start had
+   * gone on too long. The clock is the page's own, moved on by hand.
+   */
+  for (const engine of engines)
+    test(`a start that runs past its wait is said, though the tab was switched away and back meanwhile, in ${engine}`, async () => {
+      bootComputer("absent");
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: WIDE,
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
+      page.on("pageerror", (error) => console.error(error));
+      await page.clock.install();
+      try {
+        await page.goto(`${origin}/channel/${CONVERSATION}?theme=light`);
+        await page
+          .getByRole("textbox", { name: "Message" })
+          .waitFor({ timeout: 15_000 });
+        await style(page);
+        await page.getByRole("button", { name: "Open Computer" }).click();
+        const panel = sidebar(page);
+        await starting(panel).waitFor({ timeout: 15_000 });
+
+        const visibility = (hidden: boolean) =>
+          page.evaluate((hidden) => {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => (hidden ? "hidden" : "visible"),
+            });
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => hidden,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+
+        // Most of the wait goes by in front of the person, then they look at another tab and come back.
+        await page.clock.fastForward(150_000);
+        await visibility(true);
+        await page.clock.fastForward(10_000);
+        await visibility(false);
+        await starting(panel).waitFor();
+        // The rest of the wait, and no more: the start is said to be taking too long.
+        await page.clock.fastForward(55_000);
+        const stalled = panel.locator('[data-slot="computer-unreachable"]');
+        await stalled.waitFor();
+        await expectSettled(() => stalled.textContent()).toContain(
+          "It's taking longer than usual to start.",
+        );
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });

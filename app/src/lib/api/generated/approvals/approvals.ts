@@ -29,6 +29,7 @@ import type {
   ApprovalRuleNotFoundResponse,
   ApprovalsForbiddenResponse,
   ApprovalsOwnOnlyResponse,
+  ComputerStepConflictResponse,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantNotFoundResponse,
@@ -111,7 +112,7 @@ export const getListApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about before running: the ones still waiting, and the recent ones already decided, newest first, up to the last hundred. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals
  */
 export const listApprovals = async (
@@ -520,7 +521,7 @@ export const getListQuestionsUrl = (
 };
 
 /**
- * Return one page of the questions a person's Bots asked them and still wait on, newest first, up to the last hundred. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the questions a person's Bots asked
  */
 export const listQuestions = async (
@@ -2255,7 +2256,7 @@ export const getListConversationGrantsUrl = (
 };
 
 /**
- * Return one page of the person's "Allow for this conversation" answers still in force, in every conversation, newest first, up to the last hundred. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a person allowed for a conversation
  */
 export const listConversationGrants = async (
@@ -2925,7 +2926,7 @@ export const getRunComputerStepUrl = (
 };
 
 /**
- * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
+ * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
 export const runComputerStep = async (
@@ -2979,7 +2980,7 @@ export const getRunComputerStepMutationOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ComputerStepConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -3034,7 +3035,7 @@ export type RunComputerStepMutationError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
-  | IdempotencyConflictResponse
+  | ComputerStepConflictResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -3054,7 +3055,7 @@ export const useRunComputerStep = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ComputerStepConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -3100,7 +3101,7 @@ export const getListConversationApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps only the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals in one conversation
  */
 export const listConversationApprovals = async (

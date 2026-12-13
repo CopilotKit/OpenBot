@@ -5,6 +5,7 @@ import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { Button } from "@/components/ui/button";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { failureSaid } from "@/lib/load-failure";
+import { invalidateAppConnection } from "@/lib/plugins/mutations";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -46,6 +47,7 @@ export function ConnectAppCard({
     open: openTab,
     waiting,
     stopWaiting,
+    unfinished,
     needsKey,
     blockedUrl,
     pending,
@@ -76,13 +78,14 @@ export function ConnectAppCard({
 
   /*
    * The grants a Bot holds are read per conversation, so the turn that follows has to be asked
-   * against a store that knows about the new account. Invalidated once, on the edge.
+   * against a store that knows about the new account. The app's reads are invalidated once, on the
+   * edge (`invalidateAppConnection`); nothing else on screen changed.
    */
   const was = useRef(connected);
   useEffect(() => {
     if (connected && !was.current) {
       stopWaiting();
-      void queryClient.invalidateQueries();
+      void invalidateAppConnection(queryClient);
     }
     was.current = connected;
   }, [connected, stopWaiting]);
@@ -132,6 +135,10 @@ export function ConnectAppCard({
           {waiting ? (
             <p className="text-muted-foreground text-sm" role="status">
               Finish in the tab that opened, then come back here.
+            </p>
+          ) : unfinished && !pending ? (
+            <p className="text-sm" data-sign-in-unfinished role="status">
+              The sign-in didn't finish, so {title} isn't connected.
             </p>
           ) : null}
           {blockedUrl ? (

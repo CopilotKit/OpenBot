@@ -50,7 +50,7 @@ class ServerSocket extends EventTarget implements WebSocket {
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
-  readyState = 1;
+  readyState: WebSocket["readyState"] = 1;
   onclose: WebSocket["onclose"] = null;
   onerror: WebSocket["onerror"] = null;
   onmessage: WebSocket["onmessage"] = null;

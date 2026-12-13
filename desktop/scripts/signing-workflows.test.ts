@@ -7,9 +7,12 @@
  *
  * Plain file reads only, so it runs on the Windows signing runner as well as the Mac one.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -46,17 +49,27 @@ const workflow = (path: string) => Bun.YAML.parse(read(path)) as Workflow;
 /** A workflow expression, as the YAML holds it. */
 const expression = (body: string) => `\${{ ${body} }}`;
 
-test("the publish workflow hands the Latest decision to both signing runs", () => {
-  const steps = workflow(".github/workflows/publish-release.yml").jobs[
-    "github-release"
-  ]?.steps;
+test("the publish workflow hands the Latest decision to both signing runs, or to its own attach", () => {
+  const job = workflow(".github/workflows/publish-release.yml").jobs[
+    "signed-installers"
+  ];
+  expect(job?.env?.BECOMES_LATEST).toBe(
+    expression("needs.verify.outputs.becomes_latest"),
+  );
   for (const name of [
     "Start signing the Mac build",
     "Start signing the Windows build",
   ]) {
-    const step = steps?.find((candidate) => candidate.name === name);
+    const step = job?.steps?.find((candidate) => candidate.name === name);
     expect(step?.run).toContain('-f make-latest="$BECOMES_LATEST"');
-    expect(step?.env?.BECOMES_LATEST).toBe(
+  }
+  // Installers signed at the cut are attached by the same scripts, with the same decision.
+  for (const script of [
+    "desktop/scripts/publish-signed-windows.sh",
+    "desktop/scripts/publish-signed-mac.sh",
+  ]) {
+    const step = job?.steps?.find((candidate) => candidate.run === script);
+    expect(step?.env?.MAKE_LATEST).toBe(
       expression("needs.verify.outputs.becomes_latest"),
     );
   }
@@ -131,21 +144,24 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   expect(build?.run).toContain("src-tauri/tauri.windows-signing.conf.json");
 
   const update = windows.jobs["sign-update"];
-  expect(update?.needs).toBe("sign");
+  // It needs no job, so its approval is asked for with `sign`'s, and it waits for `sign` itself
+  // (scripts/release-signing-approval.test.ts).
+  expect(update?.needs).toBeUndefined();
   expect(update?.environment).toBe("macos-signing");
-  expect(update?.permissions).toEqual({ contents: "read" });
-  // Only a run that attaches to a release, and only a build with the updater.
+  expect(update?.permissions).toEqual({ contents: "read", actions: "read" });
+  // Only a run that attaches to a release, or signs one at its cut.
   expect(update?.if).toContain("inputs.release-tag != ''");
-  expect(update?.if).toContain("needs.sign.outputs.updater == 'true'");
   const steps = update?.steps ?? [];
   const download = steps.find((step) =>
     step.uses?.startsWith("actions/download-artifact@"),
   );
   // The bytes the signing job verified, Authenticode signature and all.
-  expect(download?.with?.name).toBe(expression("needs.sign.outputs.artifact"));
+  expect(download?.with?.name).toBe(sign?.outputs?.artifact);
+  // Only a build with the updater is signed for it.
   const signing = steps.find((step) =>
     step.run?.includes("desktop/scripts/sign-windows-update.sh"),
   );
+  expect(signing?.if).toBe("steps.updater.outputs.signed == 'true'");
   expect(signing?.env?.TAURI_SIGNING_PRIVATE_KEY).toBe(
     expression("secrets.TAURI_SIGNING_PRIVATE_KEY"),
   );
@@ -160,15 +176,15 @@ test("Windows signing signs its installer for the updater with the Mac's key, th
   }
 
   const publish = windows.jobs.publish;
-  expect(publish?.needs).toEqual(["sign", "sign-update"]);
-  // A pinned build skips sign-update and is still attached.
-  expect(publish?.if).toContain("needs.sign-update.result == 'skipped'");
+  expect(publish?.needs).toEqual(["reuse", "checks", "sign", "sign-update"]);
+  // A pinned build's sign-update signs nothing, and it is still attached.
+  expect(publish?.if).toContain("needs.sign-update.result == 'success'");
   expect(
     publish?.steps?.find(
       (step) =>
         step.with?.name === expression("needs.sign-update.outputs.artifact"),
     )?.if,
-  ).toBe("needs.sign-update.result == 'success'");
+  ).toBe("needs.sign-update.outputs.signed == 'true'");
   expect(read("desktop/scripts/publish-signed-windows.sh")).toContain(
     '"$root/scripts/release-update-feed.sh" "windows-x86_64=$installer"',
   );
@@ -370,5 +386,100 @@ test("the Mac regression job runs the 1Password helper's tests", () => {
     "scripts/onepassword-helper.test.ts",
   ]) {
     expect(run.split(/\s+/)).toContain(file);
+  }
+});
+
+/**
+ * Whether GitHub's `paths` filter starts a run for a change to this file: the last pattern that
+ * matches decides, a `!` pattern excluding and any other including.
+ */
+function watched(patterns: string[], path: string): boolean {
+  let included = false;
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith("!");
+    if (new Bun.Glob(negated ? pattern.slice(1) : pattern).match(path)) {
+      included = !negated;
+    }
+  }
+  return included;
+}
+
+test("the Mac signing checks start for every desktop file they read, and not for the app's own source", () => {
+  const mac = Bun.YAML.parse(
+    read(".github/workflows/desktop-macos-signing.yml"),
+  ) as {
+    on: { pull_request: { paths: string[] }; push: { paths: string[] } };
+  };
+  const filters = {
+    "Mac pull request": mac.on.pull_request.paths,
+    "Mac push": mac.on.push.paths,
+  };
+  // Every desktop file the Mac checks job names in its steps (the updater's wiring among them), and
+  // the update banner whose test it runs.
+  const steps = workflow(".github/workflows/desktop-macos-signing.yml")
+    .jobs.checks?.steps?.map((step) => step.run ?? "")
+    .join("\n");
+  const named = [
+    ...new Set(steps?.match(/desktop\/[A-Za-z0-9_./-]+\.[a-z]+/g) ?? []),
+  ];
+  expect(named).toContain("desktop/src-tauri/src/main.rs");
+  expect(named).toContain("desktop/src-tauri/capabilities/default.json");
+  const readHere = [
+    ...named,
+    "desktop/src/UpdateOffer.tsx",
+    "desktop/src/UpdateOffer.test.tsx",
+    "desktop/scripts/signed-build.ts",
+    "desktop/scripts/test-windows-signing.ps1",
+    "desktop/onepassword-helper/main.go",
+    "desktop/src-tauri/Entitlements.plist",
+    "desktop/src-tauri/Cargo.lock",
+    "desktop/package.json",
+    "desktop/bun.lock",
+  ];
+  // The app's own source: Desktop CI builds and tests it, and nothing here reads it.
+  const source = [
+    "desktop/src/App.tsx",
+    "desktop/src/styles.css",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/tests/setup.rs",
+  ];
+  for (const [name, paths] of Object.entries(filters)) {
+    for (const path of readHere) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: true,
+      });
+    }
+    for (const path of source) {
+      expect({ name, path, watched: watched(paths, path) }).toEqual({
+        name,
+        path,
+        watched: false,
+      });
+    }
+  }
+});
+
+test("the windows-signing label signs any desktop pull request's build, source-only ones too", () => {
+  // A path filter applies to the `labeled` event as well, so a filter that left out the app's source
+  // would stop the label from starting a signed build of a pull request that changes only it
+  // (docs/windows-signing.md).
+  const windows = Bun.YAML.parse(
+    read(".github/workflows/desktop-signing.yml"),
+  ) as { on: { pull_request: { types: string[]; paths: string[] } } };
+  expect(windows.on.pull_request.types).toContain("labeled");
+  for (const path of [
+    "desktop/src/App.tsx",
+    "desktop/src-tauri/src/setup.rs",
+    "desktop/src-tauri/src/main.rs",
+  ]) {
+    expect({
+      path,
+      watched: watched(windows.on.pull_request.paths, path),
+    }).toEqual({
+      path,
+      watched: true,
+    });
   }
 });

@@ -1,0 +1,718 @@
+"""How each model provider is called, read from `model-call-policy.json`, for the Python Bots.
+
+The twin of `shared/model-call-policy.ts`, which the model gateway, the built-in agent and the
+TypeScript engines read. Both read every fact from the file beside them and are held to the same
+cases (`fixtures/model-call-routes.json`): this one by
+`agent-langgraph-agui/tests/test_model_call_policy.py`, that one by
+`shared/tests/model-call-policy.test.ts`. Why the table exists, and how a route is picked, is
+written once, in `model-call-policy.ts`.
+
+A row may name another it `extends`: objects merge key by key, anything else (a list, a value, an
+explicit null) replaces. A wrong or missing file stops the process at import with the path of the
+offending key, as `model_providers.py` does, rather than at the first model call.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+_WHERE = "shared/model-call-policy.json"
+
+WIRES: tuple[str, ...] = (
+    "openai.responses",
+    "openai.chat",
+    "anthropic.messages",
+    "bedrock.invoke_anthropic",
+    "bedrock.converse",
+    "gemini.generate_content",
+)
+CACHE_MODES: tuple[str, ...] = ("automatic", "explicit_marks")
+REASONING_CARRIES: tuple[str, ...] = (
+    "encrypted_item",
+    "signed_block",
+    "signed_block_where_returned",
+    "thought_signature",
+    "where_returned",
+    "none",
+)
+ON_DEMAND_TOOLS: tuple[str, ...] = (
+    "native_tool_search",
+    "native_tool_retrieval",
+    "additional_tools_item",
+    "call_found_tool",
+)
+# How a step with tools off is sent: see OFF_STEPS in model-call-policy.ts.
+OFF_STEPS: tuple[str, ...] = ("tool_choice_none", "keep_and_refuse")
+ROUTE_IDS: tuple[str, ...] = (
+    "openai-api",
+    "chatgpt-plan",
+    "anthropic-api",
+    "claude-plan",
+    "bedrock-claude",
+    "bedrock-other",
+    "gemini-api",
+    "xai-api",
+    "openai-compatible",
+    "compat-claude",
+    "compat-gemini",
+)
+# Where anything no row names goes: the OpenAI way.
+DEFAULT_ROUTE = "openai-compatible"
+
+_REQUIRED = (
+    "label",
+    "provider",
+    "hosts",
+    "cache.key_field",
+    "cache.key_refusable",
+    "cache.session_headers",
+    "cache.marks",
+    "cache.instructions_placement",
+    "cache.lifetime_seconds",
+    "reasoning.field",
+    "tools.defer_field",
+    "context.native_clearing",
+    "context.native_compaction",
+    "continuation",
+    "speed_tier",
+    "price_cliffs",
+    "step_budget.default_max_output_tokens",
+    "sources",
+)
+
+_MISSING = object()
+
+
+def _fail(problem: str) -> RuntimeError:
+    return RuntimeError(f"{_WHERE}: {problem}")
+
+
+def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """`over` on top of `base`: objects merge key by key; a list, a value or a None replaces."""
+    out = dict(base)
+    for key, value in over.items():
+        below = out.get(key)
+        out[key] = (
+            _merged(below, value)
+            if isinstance(value, dict) and isinstance(below, dict)
+            else value
+        )
+    return out
+
+
+def _at(row: dict[str, Any], path: str) -> Any:
+    value: Any = row
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return _MISSING
+        value = value[part]
+    return value
+
+
+def _require_one_of(
+    row: dict[str, Any], path: str, where: str, allowed: tuple[str, ...]
+) -> None:
+    value = _at(row, path)
+    if not isinstance(value, str) or value not in allowed:
+        raise _fail(f"{where}.{path} must be one of {', '.join(allowed)}.")
+
+
+def _require_pattern(value: Any, where: str) -> None:
+    if not isinstance(value, str) or not value:
+        raise _fail(f"{where} must be a pattern.")
+    try:
+        re.compile(value)
+    except re.error as error:
+        raise _fail(f"{where} is not a regular expression: {value}") from error
+
+
+def _require_per_model(row: dict[str, Any], path: str, where: str) -> None:
+    rules = _at(row, path)
+    if not isinstance(rules, list):
+        raise _fail(f"{where}.{path} must be a list.")
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            raise _fail(f"{where}.{path}[{index}] must be an object.")
+        _require_pattern(rule.get("model"), f"{where}.{path}[{index}].model")
+
+
+def _load() -> tuple[
+    dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]
+]:
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{_WHERE} not found at {path}. The file sits beside this loader in shared/; a Bot "
+            "without it has no model-call policy to keep."
+        )
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise _fail(f"not JSON: {error}") from error
+    if not isinstance(policy, dict):
+        raise _fail("must hold an object.")
+
+    raw_routes = policy.get("routes")
+    if not isinstance(raw_routes, dict):
+        raise _fail("routes must be an object.")
+    for route_id in raw_routes:
+        if route_id not in ROUTE_IDS:
+            raise _fail(f"routes has a {route_id} row this module has never heard of.")
+
+    def resolve(route_id: str, seen: tuple[str, ...]) -> dict[str, Any]:
+        row = raw_routes.get(route_id)
+        if not isinstance(row, dict):
+            raise _fail(f"routes is missing its {route_id} row.")
+        parent = row.get("extends")
+        if parent is None:
+            return row
+        if not isinstance(parent, str) or parent not in raw_routes:
+            raise _fail(
+                f"routes.{route_id}.extends names no route: {json.dumps(parent)}."
+            )
+        if parent in seen:
+            raise _fail(
+                f"routes.{route_id}.extends goes round: {' -> '.join((*seen, parent))}."
+            )
+        own = {key: value for key, value in row.items() if key != "extends"}
+        return _merged(resolve(parent, (*seen, parent)), own)
+
+    routes: dict[str, dict[str, Any]] = {}
+    for route_id in ROUTE_IDS:
+        row = resolve(route_id, (route_id,))
+        where = f"routes.{route_id}"
+        for required in _REQUIRED:
+            if _at(row, required) is _MISSING:
+                raise _fail(f"{where}.{required} is missing.")
+        _require_one_of(row, "wire", where, WIRES)
+        _require_one_of(row, "cache.mode", where, CACHE_MODES)
+        _require_one_of(row, "reasoning.carry", where, REASONING_CARRIES)
+        _require_one_of(row, "tools.on_demand", where, ON_DEMAND_TOOLS)
+        _require_one_of(row, "tools.off_step", where, OFF_STEPS)
+        cache = row.get("cache")
+        if (
+            isinstance(cache, dict)
+            and cache.get("mode") == "explicit_marks"
+            and not isinstance(cache.get("marks"), dict)
+        ):
+            raise _fail(
+                f"{where}.cache.marks must say where the marks go: the mode is explicit_marks."
+            )
+        betas = row.get("betas_accepted", _MISSING)
+        if betas is not _MISSING and (
+            not isinstance(betas, dict)
+            or not all(isinstance(taken, str) and taken for taken in betas.values())
+        ):
+            raise _fail(
+                f"{where}.betas_accepted must map each beta to the beta the route takes."
+            )
+        _require_per_model(row, "cache.min_cacheable_tokens", where)
+        _require_per_model(row, "price_cliffs", where)
+        if "model_families" in row:
+            _require_per_model(row, "model_families", where)
+        hosts = row.get("hosts")
+        if not isinstance(hosts, list):
+            raise _fail(f"{where}.hosts must be a list.")
+        for index, host in enumerate(hosts):
+            _require_pattern(host, f"{where}.hosts[{index}]")
+        routes[route_id] = {**row, "id": route_id}
+
+    raw_families = policy.get("families")
+    if not isinstance(raw_families, dict):
+        raise _fail("families must be an object.")
+    families: list[tuple[str, re.Pattern[str]]] = []
+    for family, pattern in raw_families.items():
+        if family.startswith("_"):
+            continue
+        _require_pattern(pattern, f"families.{family}")
+        families.append((family, re.compile(pattern)))
+    names = {name for name, _ in families}
+    for route_id, row in routes.items():
+        family = row.get("family")
+        if family is not None and family not in names:
+            raise _fail(f"routes.{route_id}.family names no family: {family}.")
+
+    room = policy.get("context_room")
+    if not isinstance(room, dict):
+        raise _fail("context_room must be an object.")
+    for key in (
+        "keep_recent_results",
+        "preview_chars",
+        "clear_at_least_tokens",
+        "chars_per_token_fallback",
+    ):
+        value = room.get(key)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not value > 0
+        ):
+            raise _fail(f"context_room.{key} must be a number above zero.")
+    low_share = room.get("low_share")
+    if (
+        isinstance(low_share, bool)
+        or not isinstance(low_share, (int, float))
+        or not 0 < low_share < 1
+    ):
+        raise _fail("context_room.low_share must be a share between 0 and 1.")
+    if not isinstance(room.get("hold_boundary"), bool):
+        raise _fail("context_room.hold_boundary must be true or false.")
+
+    return routes, families, room
+
+
+MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM = _load()
+
+
+def route_policy(route_id: str) -> dict[str, Any]:
+    """One route's policy, its `extends` merged in."""
+    return MODEL_CALL_ROUTES[route_id]
+
+
+def family_of(model: str | None) -> str | None:
+    """The family of the model behind an address (`claude`, `gemini`, `grok`, `gpt`), if any."""
+    model_id = (model or "").strip().lower()
+    if not model_id:
+        return None
+    return next((name for name, pattern in _FAMILIES if pattern.search(model_id)), None)
+
+
+def _host_of(base_url: str | None) -> str | None:
+    text = (base_url or "").strip()
+    if not text:
+        return None
+    try:
+        host = urlsplit(text).hostname
+    except ValueError:
+        return None
+    return host.lower() if host else None
+
+
+def route_for(
+    *,
+    sign_in: str | None = None,
+    base_url: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """The route a call takes, in the order `routeFor` in model-call-policy.ts picks it: a sign-in,
+    then an address a row names (the row for the model's family where rows share it), then the
+    provider's own row when no address is set, then the row for the family behind any other
+    address, else the OpenAI way."""
+    wanted = (sign_in or "").strip().lower()
+    if wanted:
+        for route_id in ROUTE_IDS:
+            if MODEL_CALL_ROUTES[route_id].get("sign_in") == wanted:
+                return MODEL_CALL_ROUTES[route_id]
+    family = family_of(model)
+    host = _host_of(base_url)
+    if host:
+        at_host = [
+            route_id
+            for route_id in ROUTE_IDS
+            if any(
+                re.search(pattern, host)
+                for pattern in MODEL_CALL_ROUTES[route_id]["hosts"]
+            )
+        ]
+        for_family = next(
+            (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") == family), None
+        )
+        for_any = next(
+            (r for r in at_host if MODEL_CALL_ROUTES[r].get("family") is None), None
+        )
+        chosen = (
+            (for_family if family else None)
+            or for_any
+            or (at_host[0] if at_host else None)
+        )
+        if chosen:
+            return MODEL_CALL_ROUTES[chosen]
+    elif not (base_url or "").strip():
+        named = (provider or "").strip().lower() or "openai"
+        for route_id in ROUTE_IDS:
+            row = MODEL_CALL_ROUTES[route_id]
+            if row["provider"] == named and row["hosts"]:
+                return row
+    if family is not None:
+        for route_id in ROUTE_IDS:
+            row = MODEL_CALL_ROUTES[route_id]
+            if row.get("family") == family and not row["hosts"]:
+                return row
+    return MODEL_CALL_ROUTES[DEFAULT_ROUTE]
+
+
+def _first_for(rules: list[dict[str, Any]], model: str | None) -> dict[str, Any] | None:
+    model_id = (model or "").strip().lower()
+    return next((rule for rule in rules if re.search(rule["model"], model_id)), None)
+
+
+def min_cacheable_tokens(route: dict[str, Any], model: str | None) -> int:
+    """The fewest tokens a prefix must hold before this route caches it, for this model."""
+    rule = _first_for(route["cache"]["min_cacheable_tokens"], model)
+    return rule["tokens"] if rule else 0
+
+
+def price_cliff(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
+    """The input size past which this model on this route is billed higher for the whole request."""
+    return _first_for(route["price_cliffs"], model)
+
+
+def model_family(route: dict[str, Any], model: str | None) -> dict[str, Any] | None:
+    """How this model's family is called on a route that serves many vendors, if the route says."""
+    families = route.get("model_families")
+    return _first_for(families, model) if families else None
+
+
+def marks_apply(route: dict[str, Any], model: str | None) -> bool:
+    """Whether this route's cache marks apply to this model (some Bedrock models take none)."""
+    marks = route["cache"].get("marks")
+    if not marks:
+        return False
+    only = marks.get("only_models")
+    if not only:
+        return True
+    return bool(re.search(only, (model or "").strip().lower()))
+
+
+# THE SAMPLING SETTINGS A MODEL TAKES: the twin of `samplingTaken` and `samplingToDrop` in
+# model-call-policy.ts, held to the same cases (fixtures/model-call-routes.json, `sampling`). Why
+# the rule exists is written there.
+
+SAMPLING_PARAMS: tuple[str, ...] = ("temperature", "top_p", "top_k")
+_API_VERSION = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _require_version(value: Any, where: str) -> tuple[int, int]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(isinstance(part, int) and not isinstance(part, bool) and part >= 0 for part in value)
+    ):
+        raise _fail(f"{where} must be [major, minor].")
+    return (value[0], value[1])
+
+
+def _require_sampling_param(value: Any, where: str) -> str:
+    if value not in SAMPLING_PARAMS:
+        raise _fail(f"{where} must be one of {', '.join(SAMPLING_PARAMS)}.")
+    return value
+
+
+def _load_sampling() -> dict[str, dict[str, Any]]:
+    policy = json.loads(
+        Path(__file__).resolve().with_name("model-call-policy.json").read_text(encoding="utf-8")
+    )
+    sampling = policy.get("sampling")
+    if not isinstance(sampling, dict):
+        raise _fail("sampling must be an object.")
+    params = sampling.get("params")
+    if not isinstance(params, list) or sorted(params) != sorted(SAMPLING_PARAMS):
+        raise _fail(f"sampling.params must list {', '.join(SAMPLING_PARAMS)}.")
+    raw_families = sampling.get("families")
+    if not isinstance(raw_families, dict):
+        raise _fail("sampling.families must be an object.")
+    known = {name for name, _ in _FAMILIES}
+    out: dict[str, dict[str, Any]] = {}
+    for family, row in raw_families.items():
+        if family.startswith("_"):
+            continue
+        where = f"sampling.families.{family}"
+        if family not in known:
+            raise _fail(f"{where} names no family.")
+        if not isinstance(row, dict):
+            raise _fail(f"{where} must be an object.")
+        patterns = row.get("version_patterns")
+        if not isinstance(patterns, list) or not patterns:
+            raise _fail(f"{where}.version_patterns must list at least one pattern.")
+        for index, pattern in enumerate(patterns):
+            _require_pattern(pattern, f"{where}.version_patterns[{index}]")
+        none = row.get("takes_none")
+        if not isinstance(none, dict):
+            raise _fail(f"{where}.takes_none must be an object.")
+        if "models" in none:
+            _require_pattern(none["models"], f"{where}.takes_none.models")
+        from_api = none.get("from_api_version")
+        if from_api is not None and (
+            not isinstance(from_api, str) or not _API_VERSION.match(from_api)
+        ):
+            raise _fail(f"{where}.takes_none.from_api_version must be a date, YYYY-MM-DD.")
+        if not isinstance(none.get("when_version_unread"), bool):
+            raise _fail(f"{where}.takes_none.when_version_unread must be true or false.")
+        unless_effort = none.get("unless_effort")
+        effort_fields = none.get("effort_fields", [])
+        if unless_effort is not None and not isinstance(unless_effort, str):
+            raise _fail(f"{where}.takes_none.unless_effort must be an effort's name.")
+        if (
+            not isinstance(effort_fields, list)
+            or not all(isinstance(field, str) and field for field in effort_fields)
+            or (unless_effort is not None and not effort_fields)
+        ):
+            raise _fail(
+                f"{where}.takes_none.effort_fields must list where a request says its effort."
+            )
+        together = row.get("not_together")
+        not_together: dict[str, Any] | None = None
+        if together is not None:
+            if not isinstance(together, dict):
+                raise _fail(f"{where}.not_together must be an object.")
+            pair = together.get("params")
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise _fail(f"{where}.not_together.params must name two settings.")
+            not_together = {
+                "from": _require_version(
+                    together.get("from_version"), f"{where}.not_together.from_version"
+                ),
+                "params": [
+                    _require_sampling_param(param, f"{where}.not_together.params[{index}]")
+                    for index, param in enumerate(pair)
+                ],
+                "drop": _require_sampling_param(
+                    together.get("drop"), f"{where}.not_together.drop"
+                ),
+            }
+            if not_together["drop"] not in not_together["params"]:
+                raise _fail(f"{where}.not_together.drop must be one of its params.")
+        sources = row.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise _fail(f"{where}.sources must say where each fact was read.")
+        out[family] = {
+            "version_patterns": [re.compile(pattern) for pattern in patterns],
+            "none_from": _require_version(
+                none.get("from_version"), f"{where}.takes_none.from_version"
+            ),
+            "none_models": re.compile(none["models"]) if "models" in none else None,
+            "none_from_api_version": from_api,
+            "none_when_unread": none["when_version_unread"],
+            "unless_effort": unless_effort,
+            "effort_fields": list(effort_fields),
+            "not_together": not_together,
+        }
+    return out
+
+
+def _load_sampling_routes() -> frozenset[str]:
+    """The routes that take no sampling whatever the model (a ChatGPT plan's Codex backend)."""
+    policy = json.loads(
+        Path(__file__).resolve().with_name("model-call-policy.json").read_text(encoding="utf-8")
+    )
+    routes = policy["sampling"].get("routes")
+    if routes is None:
+        return frozenset()
+    if not isinstance(routes, dict):
+        raise _fail("sampling.routes must be an object.")
+    out = set()
+    for route_id, row in routes.items():
+        if route_id.startswith("_"):
+            continue
+        where = f"sampling.routes.{route_id}"
+        if route_id not in ROUTE_IDS:
+            raise _fail(f"{where} names no route.")
+        if not isinstance(row, dict) or row.get("takes_none") is not True:
+            raise _fail(f"{where}.takes_none must be true.")
+        sources = row.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise _fail(f"{where}.sources must say where each fact was read.")
+        out.add(route_id)
+    return frozenset(out)
+
+
+_SAMPLING = _load_sampling()
+_SAMPLING_ROUTES = _load_sampling_routes()
+
+
+def _effort_in(sent: Any, fields: list[str]) -> str | None:
+    """The reasoning effort a request sets itself, at the first of `fields` that holds one."""
+    for field in fields:
+        value: Any = sent
+        for part in field.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip().lower()
+    return None
+
+
+def _api_version_date(api_version: str | None) -> str | None:
+    """The date in an API version (`2026-10-21`, or Bedrock's `bedrock-2023-05-31`), if any."""
+    found = re.search(r"\d{4}-\d{2}-\d{2}", api_version or "")
+    return found.group(0) if found else None
+
+
+def sampling_taken(
+    model: str | None,
+    api_version: str | None = None,
+    sent: Any = None,
+    route: str | None = None,
+) -> dict[str, str]:
+    """The sampling settings `model` takes when called with `api_version`: `takes` is `all`,
+    `not_together` or `none`, and `why` says why in a few words. `sent` is the request body, read
+    for a reasoning effort it sets itself; `route` the route it takes (`route_for`). A family the
+    table says nothing about takes all three, unless its route takes none."""
+    if route and route in _SAMPLING_ROUTES:
+        return {"takes": "none", "why": f"route {route}"}
+    family = family_of(model)
+    rule = _SAMPLING.get(family) if family is not None else None
+    if rule is None:
+        return {"takes": "all", "why": "no rule for this family"}
+    model_id = (model or "").strip().lower()
+    date = _api_version_date(api_version)
+    if rule["none_from_api_version"] and date and date >= rule["none_from_api_version"]:
+        return {"takes": "none", "why": f"API version {date}"}
+    if rule["unless_effort"] and _effort_in(sent, rule["effort_fields"]) == rule["unless_effort"]:
+        return {"takes": "all", "why": f"reasoning effort {rule['unless_effort']}"}
+    if rule["none_models"] is not None and rule["none_models"].search(model_id):
+        return {"takes": "none", "why": "named model"}
+    version: tuple[int, int] | None = None
+    for pattern in rule["version_patterns"]:
+        found = pattern.search(model_id)
+        if found:
+            version = (int(found.group(1)), int(found.group(2)) if found.group(2) else 0)
+            break
+    if version is None:
+        takes = "none" if rule["none_when_unread"] else "all"
+        return {"takes": takes, "why": "version not read from the model id"}
+    why = f"{family} {version[0]}.{version[1]}"
+    if version >= rule["none_from"]:
+        return {"takes": "none", "why": why}
+    together = rule["not_together"]
+    if together and version >= together["from"]:
+        return {"takes": "not_together", "why": why}
+    return {"takes": "all", "why": why}
+
+
+def sampling_to_drop(
+    model: str | None, sent: Any, api_version: str | None = None, route: str | None = None
+) -> list[str]:
+    """Which of the settings a request carries `model` refuses, so the caller leaves them out.
+    `sent` is the request body, or any mapping keyed by the settings' names; a setting set to None
+    or left out is not sent. Empty when the model takes everything sent."""
+    present = [
+        param
+        for param in SAMPLING_PARAMS
+        if isinstance(sent, dict) and sent.get(param) is not None
+    ]
+    if not present:
+        return []
+    takes = sampling_taken(model, api_version, sent, route)["takes"]
+    if takes == "none":
+        return present
+    if takes == "not_together":
+        family = family_of(model)
+        together = _SAMPLING[family]["not_together"] if family in _SAMPLING else None
+        if together and all(param in present for param in together["params"]):
+            return [together["drop"]]
+    return []
+
+
+# A MODEL THAT DECLINED, IN ANY PROVIDER'S WORDS: the twin of `refusalInAnswer` and
+# `refusalInError` in model-call-policy.ts, held to the same cases (fixtures/model-refusals.json).
+
+
+def _values_at(value: Any, path: str) -> list[Any]:
+    """The values at `path`: `a.b` walks objects, `a[]` takes every item of a list."""
+    found: list[Any] = [value]
+    for part in path.split("."):
+        is_list = part.endswith("[]")
+        name = part[:-2] if is_list else part
+        nxt: list[Any] = []
+        for item in found:
+            if not isinstance(item, dict) or name not in item:
+                continue
+            inner = item[name]
+            if is_list:
+                if isinstance(inner, list):
+                    nxt.extend(inner)
+            else:
+                nxt.append(inner)
+        found = nxt
+    return found
+
+
+def _text_at(value: Any, path: str | None) -> str | None:
+    if not path:
+        return None
+    found = _values_at(value, path)
+    first = found[0] if found else None
+    return first.strip() if isinstance(first, str) and first.strip() else None
+
+
+def _codes_in(value: Any, into: list[str] | None = None) -> list[str]:
+    into = [] if into is None else into
+    if isinstance(value, list):
+        for item in value:
+            _codes_in(item, into)
+    elif isinstance(value, dict):
+        for name, inner in value.items():
+            if name == "code" and isinstance(inner, (str, int)) and not isinstance(inner, bool):
+                into.append(str(inner))
+            else:
+                _codes_in(inner, into)
+    return into
+
+
+def _routes_for(route: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [route] if route else [MODEL_CALL_ROUTES[route_id] for route_id in ROUTE_IDS]
+
+
+def refusal_in_answer(answer: Any, route: dict[str, Any] | None = None) -> dict[str, str] | None:
+    """The refusal in a provider's answer, stream event or stop, by the table's `answers` shapes."""
+    if not isinstance(answer, dict):
+        return None
+    for policy in _routes_for(route):
+        for shape in (policy.get("refusals") or {}).get("answers", []):
+            if shape.get("verified") is False or not shape.get("path"):
+                continue
+            values = shape.get("values") or []
+            said = _values_at(answer, shape["path"])
+            if not any(isinstance(one, str) and one in values for one in said):
+                continue
+            category = _text_at(answer, shape.get("category_path")) or shape.get("category")
+            explanation = _text_at(answer, shape.get("explanation_path"))
+            found = {"route": policy["id"]}
+            if category:
+                found["category"] = category
+            if explanation:
+                found["explanation"] = explanation
+            return found
+    return None
+
+
+def refusal_in_error(
+    status: int | None, body: str, route: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """The refusal in a provider's error (a status and its body, or an in-stream error event).
+
+    With the tries its shape allows before it stands (`retry`), where it names any."""
+    if not body:
+        return None
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    codes = _codes_in(parsed)
+    for policy in _routes_for(route):
+        for shape in (policy.get("refusals") or {}).get("errors", []):
+            if shape.get("verified") is False:
+                continue
+            statuses = shape.get("status")
+            if status is not None and statuses and status not in statuses:
+                continue
+            by_code = shape.get("code") is None or shape["code"] in codes
+            by_words = shape.get("message") is None or re.search(
+                shape["message"], body, re.IGNORECASE
+            )
+            if not by_code or not by_words:
+                continue
+            if shape.get("message") is None and not codes:
+                continue
+            found: dict[str, Any] = {"route": policy["id"]}
+            if shape.get("category"):
+                found["category"] = shape["category"]
+            if shape.get("retry"):
+                found["retry"] = list(shape["retry"])
+            return found
+    return None

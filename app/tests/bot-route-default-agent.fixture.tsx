@@ -47,3 +47,8 @@ mock.module("@/lib/copilot/stopped-turn", () => ({
 mock.module("@/lib/copilot/bot-activity", () => ({
   useBotActivity: () => {},
 }));
+
+// Reads the runtime's list of Bots, which needs the provider too. bot-not-synced-browser.test.tsx draws it for real.
+mock.module("@/lib/copilot/bot-agent", () => ({
+  useBotAgentReady: () => true,
+}));

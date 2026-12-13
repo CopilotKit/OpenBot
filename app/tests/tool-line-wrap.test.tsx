@@ -47,7 +47,7 @@ test("a long label wraps rather than running past the column, and the detail giv
  * one-line rhythm, with the detail truncated as before.
  */
 const REASON =
-  "budget.xlsx can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV or JSON files.";
+  "budget.xlsx can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV, JSON or HTML files.";
 
 test("a refused or failed step's reason wraps in full instead of being cut off", () => {
   for (const state of [{ refused: true }, { failed: true }]) {

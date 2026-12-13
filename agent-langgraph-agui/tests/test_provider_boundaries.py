@@ -38,6 +38,38 @@ def _openai_response(model, content):
     }
 
 
+def _openai_responses_response(model, content):
+    """A non-streamed Responses API answer, in OpenAI's shape."""
+    return {
+        "id": "resp-openbot-ci",
+        "object": "response",
+        "created_at": 0,
+        "model": model,
+        "status": "completed",
+        "output": [
+            {
+                "id": "msg-openbot-ci",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {"type": "output_text", "text": content, "annotations": []}
+                ],
+            }
+        ],
+        "parallel_tool_calls": False,
+        "tool_choice": "auto",
+        "tools": [],
+        "usage": {
+            "input_tokens": 1,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": 1,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": 2,
+        },
+    }
+
+
 def _install_loopback_socket_guard():
     global _LOOPBACK_SOCKET_GUARD_INSTALLED
     if _LOOPBACK_SOCKET_GUARD_INSTALLED:
@@ -74,7 +106,7 @@ def _google_response(content):
             "candidatesTokenCount": 1,
             "totalTokenCount": 2,
         },
-        "modelVersion": "gemini-2.5-flash",
+        "modelVersion": "gemini-3.8-flash",
     }
 
 
@@ -197,7 +229,7 @@ async def _run_answer_with_httpx2_capture(monkeypatch, response_json, messages=N
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("model", "request_model"),
-    [(None, "gpt-4o-mini"), ("", "gpt-4o-mini"), ("gpt-ci", "gpt-ci")],
+    [(None, "gpt-6-luna"), ("", "gpt-6-luna"), ("gpt-ci", "gpt-ci")],
 )
 async def test_openai_key_without_compatible_endpoint_uses_sdk_default_boundary(
     monkeypatch, model, request_model,
@@ -207,16 +239,24 @@ async def test_openai_key_without_compatible_endpoint_uses_sdk_default_boundary(
         monkeypatch.setenv("BOT_MODEL", model)
     monkeypatch.setenv("OPENAI_BASE_URL", "")
 
+    # The spec file's default (gpt-6-luna) takes tools only on the Responses API, so it goes there.
+    responses = main.requires_responses_api(request_model)
     result, captured = await _run_answer_with_httpx2_capture(
         monkeypatch,
-        _openai_response(request_model, "openai proof"),
+        _openai_responses_response(request_model, "openai proof")
+        if responses
+        else _openai_response(request_model, "openai proof"),
     )
 
-    assert result["messages"][0].content == "openai proof"
+    assert result["messages"][0].text == "openai proof"
     assert os.environ.get("OPENAI_BASE_URL") is None
     assert len(captured) == 1
-    assert captured[0]["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured[0]["headers"]["authorization"] == "Bearer sk-openbot-ci"
+    if responses:
+        assert captured[0]["url"] == "https://api.openai.com/v1/responses"
+        assert captured[0]["body"]["model"] == request_model
+        return
+    assert captured[0]["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured[0]["body"] == {
         "messages": [{"content": "Say hello.", "role": "user"}],
         "model": request_model,
@@ -455,7 +495,10 @@ async def test_anthropic_answers_a_conversation_in_which_a_skill_was_picked(
     )
 
     assert result["messages"][0].content == "anthropic proof"
-    assert captured[0]["body"]["system"] == "You are Ada, Analyst."
+    # One system prompt, marked as the end of the instructions for Anthropic's prompt cache.
+    assert captured[0]["body"]["system"] == [
+        {"type": "text", "text": "You are Ada, Analyst.", "cache_control": {"type": "ephemeral"}}
+    ]
     assert captured[0]["body"]["messages"] == [
         {"role": "user", "content": "Summarise the Q3 filing."},
         {"role": "assistant", "content": "Revenue rose 4%."},
@@ -475,10 +518,12 @@ async def test_openai_keeps_a_skill_turn_beside_the_message_it_was_picked_for(
     monkeypatch,
 ):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openbot-ci")
+    # A model OpenAI serves on Chat Completions, whose `messages` this test reads.
+    monkeypatch.setenv("BOT_MODEL", "gpt-5.2")
 
     result, captured = await _run_answer_with_httpx2_capture(
         monkeypatch,
-        _openai_response("gpt-4o-mini", "openai proof"),
+        _openai_response("gpt-5.2", "openai proof"),
         _HISTORY_WITH_A_SKILL,
     )
 
@@ -522,7 +567,7 @@ async def test_google_provider_reaches_google_genai_boundary(
         {"messages": [{"role": "user", "content": "Say hello."}]}
     )
 
-    assert result["messages"][0].content == "google loopback proof"
+    assert result["messages"][0].text == "google loopback proof"
     assert captured == [
         {
             "path": "/v1beta/models/gemini-3.8-flash:generateContent",
@@ -568,7 +613,7 @@ async def test_google_spec_model_reaches_google_request(
         {"messages": [{"role": "user", "content": "Say hello."}]}
     )
 
-    assert result["messages"][0].content == "google loopback proof"
+    assert result["messages"][0].text == "google loopback proof"
     assert len(captured) == 1
     assert captured[0]["path"] == "/v1beta/models/gemini-spec-model:generateContent"
 
@@ -651,7 +696,7 @@ def test_configured_chatgpt_auth_file_unreadable_fails_before_fallback(
 
 @pytest.mark.parametrize(
     ("configured_model", "request_model"),
-    [(None, "gpt-4o-mini"), ("", "gpt-4o-mini"), ("gpt-5.5", "gpt-5.5")],
+    [(None, "gpt-6-luna"), ("", "gpt-6-luna"), ("gpt-5.5", "gpt-5.5")],
 )
 def test_configured_chatgpt_auth_file_selects_codex_model(
     monkeypatch, tmp_path, configured_model, request_model

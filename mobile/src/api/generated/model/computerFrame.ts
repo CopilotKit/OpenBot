@@ -6,9 +6,13 @@
  * One picture of the screen.
  */
 export interface ComputerFrame {
-  /** The picture, a PNG in base64. */
+  /** The picture in base64: a PNG unless format asked for another kind, which mediaType names. */
   base64: string;
+  /** What kind of picture base64 holds. Absent from a server that answers only PNG. */
+  mediaType?: string;
+  /** The screen's width in the page's own pixels, which a tap on the picture is scaled back to. The picture itself may be narrower when maxWidth was given. */
   width: number;
+  /** The screen's height in the page's own pixels. */
   height: number;
   /** When it was taken. */
   capturedAt: string;

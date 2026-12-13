@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { useComputerControl } from "@/lib/computers/use-control";
 import {
   FINAL_SIGN_IN,
@@ -48,7 +48,7 @@ export function useCardsFirst({
     botId ?? "",
     Boolean(botId) && computers,
   );
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const signIns = useQuery({
     ...pendingSignInRequestsQueryOptions(),
     enabled: covers && Boolean(threadId),

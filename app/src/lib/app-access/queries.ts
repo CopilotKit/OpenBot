@@ -1,17 +1,20 @@
 import { queryOptions } from "@tanstack/react-query";
+import { olderOpenBot } from "@/lib/account-deletion/queries";
 import { everyPage } from "@/lib/api/every-page";
 import { listAppAccessRequests } from "@/lib/api/generated/app-access-requests/app-access-requests";
 import {
   getBotApp,
   listBotApps,
   listGiveableApps,
+  readBotApp,
 } from "@/lib/api/generated/bot-grants/bot-grants";
 import type {
   AppAccessRequest as ApiAppAccessRequest,
   AppRestriction,
   BotApp,
 } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { HINTED_STALE_MS, hintsSent } from "@/lib/live/hinted";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -79,6 +82,12 @@ export type AppAccess = {
   /** Why the app is switched off, when state is "disabled"; null otherwise. */
   unavailable: AppUnavailable | null;
   /**
+   * Why nobody can connect the app on this OpenBot, in the server's words, or null where it can be
+   * connected (an OpenBot from before it said answers without it, read as null). The screens then
+   * show this sentence and no button: there is no step anybody can take, so none is offered.
+   */
+  cannotConnect: string | null;
+  /**
    * Whose account a personal-account app's calls use for this person on this Bot: "you", or "owner"
    * when this is somebody else's published Team Bot and its owner has connected the app (calls then
    * run on the owner's account). null when the app is not a personal-account app.
@@ -95,6 +104,14 @@ export type AppAccess = {
   ownerGrants: "any" | "admin";
   /** Whether everything this Bot holds of the app was given by its owner, who may take it back. */
   givenByOwner: boolean;
+  /**
+   * On this Bot once it is shared, whose account a teammate's use of the app goes out on: "owner",
+   * the Bot owner's own (an admin gave this Bot the app and the owner connected it), or "own", each
+   * teammate's own, asked first. Null where no person's own account is used. Undefined from an
+   * OpenBot from before the server said, and a value this browser doesn't know reads the same: the
+   * screens then say nothing about it.
+   */
+  teammatesUse?: string | null;
   /**
    * In `owner_grantable`, whether giving it has to start with connecting the person's own account.
    * False in every other state.
@@ -161,11 +178,15 @@ export type AppAccessInbox = {
  */
 export const appAccessKeys = {
   all: ["plugins", "app-access"] as const,
+  /** Every read of every Bot's apps. */
+  bots: ["plugins", "app-access", "bot"] as const,
   bot: (agentId: string) => ["plugins", "app-access", "bot", agentId] as const,
   app: (agentId: string, app: string) =>
     ["plugins", "app-access", "bot", agentId, "app", app] as const,
   inbox: (app?: string) =>
     ["plugins", "app-access", "inbox", { app: app ?? null }] as const,
+  /** Every inbox read, one app's and the whole deployment's alike. */
+  inboxes: ["plugins", "app-access", "inbox"] as const,
   mine: ["plugins", "app-access", "mine"] as const,
   giveable: ["plugins", "app-access", "giveable"] as const,
 };
@@ -181,11 +202,15 @@ export function appAccessOf(app: BotApp): AppAccess {
     connect: app.connect,
     state: app.state,
     unavailable: app.unavailable,
+    cannotConnect: app.cannotConnect ?? null,
     accountHolder: app.accountHolder,
     asksFirst: app.asksFirst,
     granted: app.granted,
     ownerGrants: app.ownerGrants,
     givenByOwner: app.givenByOwner,
+    ...(app.teammatesUse !== undefined
+      ? { teammatesUse: app.teammatesUse }
+      : {}),
     needsConnect: app.needsConnect,
     connectedAt: app.connectedAt,
     requestKind: app.requestKind,
@@ -296,19 +321,44 @@ export function botAppQueryOptions(
     queryKey: named
       ? ([...appAccessKeys.app(agentId, app), { actions: named }] as const)
       : appAccessKeys.app(agentId, app),
-    queryFn: async ({ signal }): Promise<AppAccess> =>
-      appAccessOf(
-        await getBotApp(
-          organizationId(),
-          agentId,
-          app,
-          named ? { actions: named } : undefined,
-          {
-            signal,
-            fallback: `What ${app} is for this Bot could not be loaded.`,
-          },
-        ),
-      ),
+    queryFn: async ({ signal }): Promise<AppAccess> => {
+      const options = {
+        signal,
+        fallback: `What ${app} is for this Bot could not be loaded.`,
+      };
+      if (!named)
+        return appAccessOf(
+          await getBotApp(organizationId(), agentId, app, undefined, options),
+        );
+      /*
+       * The actions in a body (readBotApp): fifty of them of 300 characters each made an address
+       * past the 8 KB proxies carry. An OpenBot from before readBotApp doesn't serve it, and is asked
+       * the old way, with the actions in the address.
+       */
+      try {
+        return appAccessOf(
+          await readBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            { "Idempotency-Key": idempotencyKey() },
+            options,
+          ),
+        );
+      } catch (error) {
+        if (!olderOpenBot(error)) throw error;
+        return appAccessOf(
+          await getBotApp(
+            organizationId(),
+            agentId,
+            app,
+            { actions: named },
+            options,
+          ),
+        );
+      }
+    },
   });
 }
 
@@ -384,15 +434,18 @@ export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
 export const INBOX_POLL_MS = 30_000;
 
 /**
- * Every waiting request, kept fresh for as long as OpenBot is open: read again on a timer, out of
- * sight too, and when the window comes back to the front. The same key as the whole inbox, so the
- * Admin sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one
- * answer. One watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
+ * Every waiting request, kept fresh for as long as OpenBot is open: read again when the server says a
+ * request was made or decided (its `grants` hint, heard out of sight too, which is when a notice is
+ * worth raising), and when the window comes back to the front. On a server that sends no such hint
+ * it is read on a timer, out of sight too, as before. The same key as the whole inbox, so the Admin
+ * sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one answer. One
+ * watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
  */
 export function liveAppAccessInboxQueryOptions(enabled: boolean) {
   return queryOptions({
     ...appAccessInboxQueryOptions(enabled),
-    refetchInterval: INBOX_POLL_MS,
+    staleTime: HINTED_STALE_MS,
+    refetchInterval: () => (hintsSent("grants") ? false : INBOX_POLL_MS),
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: true,
   });

@@ -1,9 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recorded } from "../../../shared/aimock-recorded";
 import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
 import { normalizeChatCompletionChunk } from "./tool-call-index";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 type ModelCase = {
   name: string;
@@ -180,7 +184,11 @@ test("the bundled Mastra Bot declares and applies run guidance through its nativ
       const body = await request.json();
       prompts.push(
         body.messages
-          .filter((message: { role: string }) => message.role === "system")
+          // A reasoning model (the default, gpt-6-luna) is sent its instructions as `developer`.
+          .filter(
+            (message: { role: string }) =>
+              message.role === "system" || message.role === "developer",
+          )
           .map((message: { content: string }) => message.content),
       );
       return Response.json({
@@ -353,7 +361,7 @@ describe("OpenBot Mastra receiver instructions", () => {
 
   test("delivers the caller's context after OpenBot's, and never OpenBot's machine-only entries", () => {
     // The server forwards whatever context the surface sent (`callerMastraContext` in
-    // server/src/copilot.ts). Every other harness puts it in front of the model; dropping it here
+    // the server). Every other harness puts it in front of the model; dropping it here
     // left a Mastra Bot without, say, the component catalogue the surface asked it to draw from.
     const instructions = buildOpenBotInstructions({
       requestContext: requestContextWith([
@@ -386,6 +394,92 @@ describe("OpenBot Mastra receiver instructions", () => {
     );
   });
 
+  test("never shows the model the run's model route, its pass or the credential that renews it", () => {
+    // The route is for this process's model client only (`runRouteFrom`): its pass and refresh
+    // credential are credentials, and the model is never told them.
+    const route = JSON.stringify({
+      via: "anthropic",
+      token: "obgw_route-pass-secret",
+      refresh: "obgr_route-refresh-secret",
+    });
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "OpenBot model route", value: route },
+        {
+          description: "OpenBot standing role",
+          value: "Follow company policy.",
+        },
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "Follow company policy.",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+    for (const hidden of [
+      "OpenBot model route",
+      "obgw_route-pass-secret",
+      "obgr_route-refresh-secret",
+    ])
+      expect(instructions).not.toContain(hidden);
+  });
+
+  test("tells the model who the person is, after OpenBot's guidance and before the caller's context", () => {
+    // Without it a Mastra Bot summarising the person's own meeting wrote about them by name.
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+        {
+          description: "OpenBot person",
+          value: "You are working with Heidi Lund (heidi@example.test).",
+        },
+        {
+          description: "OpenBot standing role",
+          value: "Follow company policy.",
+        },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "Follow company policy.",
+        "You are working with Heidi Lund (heidi@example.test).",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+  });
+
+  test("in an imported conversation, tells the model its earlier replies are its own", () => {
+    // Without it a Bot asked "what did you suggest?" about an imported reply asked the person to share it.
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+        {
+          description: "OpenBot imported conversation",
+          value: "IMPORTED_MARKER",
+        },
+        {
+          description: "OpenBot person",
+          value: "You are working with Heidi Lund (heidi@example.test).",
+        },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "You are working with Heidi Lund (heidi@example.test).",
+        "IMPORTED_MARKER",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+  });
+
   test("keeps ordinary Mastra calls on the base receiver instruction", () => {
     expect(buildOpenBotInstructions()).toBe(openbotBaseInstructions);
     expect(
@@ -398,9 +492,9 @@ describe("OpenBot Mastra receiver instructions", () => {
 
 describe("OpenBot Mastra model configuration", () => {
   const modelCases: ModelCase[] = [
-    { name: "absent", expected: "gpt-4o-mini" },
-    { name: "empty", value: "", expected: "gpt-4o-mini" },
-    { name: "whitespace", value: "  ", expected: "gpt-4o-mini" },
+    { name: "absent", expected: "gpt-6-luna" },
+    { name: "empty", value: "", expected: "gpt-6-luna" },
+    { name: "whitespace", value: "  ", expected: "gpt-6-luna" },
     {
       name: "custom",
       value: " fixture/custom:model ",
@@ -925,6 +1019,81 @@ describe("OpenBot Mastra hands a tool call back to Gemini", () => {
   }
 });
 
+/**
+ * Gemma 4 on Google's OpenAI-compatible endpoint starts its answer with `<thought>…</thought>`. The
+ * endpoint below answers with what Google really sent (shared/fixtures/reasoning-tags), streamed
+ * or whole as asked, and the Bot's reply is the answer alone. See shared/reasoning-tags.ts.
+ */
+describe("OpenBot Mastra on a model that writes its thinking into its answer", () => {
+  const fixtures = join(
+    import.meta.dir,
+    "..",
+    "..",
+    "..",
+    "shared",
+    "fixtures",
+    "reasoning-tags",
+  );
+  test("gemma-4-31b-it: the reply is the answer, and the call asks for minimal thinking", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const google = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = await request.json();
+        asked.push(body);
+        return body.stream
+          ? new Response(
+              readFileSync(join(fixtures, "gemma-4-31b-it.stream.sse")),
+              { headers: { "content-type": "text/event-stream" } },
+            )
+          : new Response(readFileSync(join(fixtures, "gemma-4-31b-it.json")), {
+              headers: { "content-type": "application/json" },
+            });
+      },
+    });
+    try {
+      const { stdout, stderr, exitCode } = await runProbe(
+        [
+          Bun.argv[0],
+          "--no-env-file",
+          "-e",
+          [
+            'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+            'const agent = mastra.getAgent("openbot");',
+            'const whole = await agent.generate("Reply with the single word OK.");',
+            'const streamed = await agent.stream("Reply with the single word OK.");',
+            "let text = '';",
+            "for await (const piece of streamed.textStream) text += piece;",
+            "console.log(JSON.stringify({ whole: whole.text, streamed: text }));",
+          ].join("\n"),
+        ],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: "openai",
+          BOT_MODEL: "gemma-4-31b-it",
+          OPENAI_API_KEY: "a-gemini-key",
+          OPENAI_BASE_URL: `${google.url.toString().replace(/\/+$/, "")}/v1beta/openai`,
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_BASE_URL: "",
+        },
+        10_000,
+      );
+      if (exitCode !== 0)
+        throw new Error(`probe exited ${exitCode}\n${stdout}\n${stderr}`);
+      const reply = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
+      expect(reply).toEqual({ whole: "OK", streamed: "OK" });
+      expect(asked.length).toBeGreaterThan(0);
+      for (const body of asked) expect(body.reasoning_effort).toBe("minimal");
+    } finally {
+      await google.stop(true);
+    }
+  }, 15_000);
+});
+
 describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
   test("defaults a missing tool-call index to its position in the array", () => {
     const chunk = {
@@ -1006,7 +1175,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
         id: "chatcmpl-gemini",
         object: "chat.completion.chunk",
         created: 0,
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         choices: [
           {
             index: 0,
@@ -1029,7 +1198,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
         id: "chatcmpl-gemini",
         object: "chat.completion.chunk",
         created: 0,
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
       },
     ];
@@ -1090,7 +1259,7 @@ describe("OpenBot Mastra compatible-endpoint tool-call chunks", () => {
           DO_NOT_TRACK: "1",
           NODE_ENV: "test",
           BOT_PROVIDER: "openai",
-          BOT_MODEL: "gemini-2.5-flash",
+          BOT_MODEL: "gemini-3.8-flash",
           OPENAI_BASE_URL: `${provider.url.toString().replace(/\/+$/, "")}/v1`,
           OPENAI_API_KEY: "test-key",
           ANTHROPIC_API_KEY: "",
@@ -1139,7 +1308,11 @@ describe("OpenBot Mastra progress reminder", () => {
     "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
   const REMINDER_IN_TURN = `(A note from the app running this conversation, not a message from the person.) ${REMINDER}`;
 
-  type Sent = { messages: Record<string, unknown>[]; beta: string | null };
+  type Sent = {
+    messages: Record<string, unknown>[];
+    beta: string | null;
+    body: Record<string, unknown>;
+  };
 
   function sse(events: [string, unknown][]) {
     return events
@@ -1150,9 +1323,21 @@ describe("OpenBot Mastra progress reminder", () => {
   }
 
   /** One Claude step, streamed: its words, if any, then a call; or the answer once the job is done. */
-  function claudeStep(model: string, step: number | undefined, line?: string) {
+  function claudeStep(
+    model: string,
+    step: number | undefined,
+    line?: string,
+    plan?: unknown,
+  ) {
     const blocks: Record<string, unknown>[] = [];
     if (line) blocks.push({ type: "text", text: line });
+    if (step !== undefined && plan !== undefined)
+      blocks.push({
+        type: "tool_use",
+        id: `plan_${step}`,
+        name: "update_plan",
+        input: plan,
+      });
     if (step !== undefined)
       blocks.push({
         type: "tool_use",
@@ -1254,7 +1439,10 @@ describe("OpenBot Mastra progress reminder", () => {
     // The shape @ag-ui/mastra gives a run's tools (`buildClientTools`).
     "const clientTools = { read_record: { id: 'read_record', description: 'Read one record of the ledger by its id.',",
     "  inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } };",
-    "let messages = [{ id: 'u1', role: 'user', content: 'Read the ledger from R1 to the end.' }];",
+    "if (process.env.JOB_PLAN) clientTools.update_plan = { id: 'update_plan', description: 'Keep a short checklist of a long job.',",
+    "  inputSchema: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object',",
+    "  properties: { step: { type: 'string' }, status: { type: 'string' } } } } }, required: ['steps'] } };",
+    "let messages = [{ id: 'u1', role: 'user', content: (process.env.JOB_PREAMBLE ?? '') + 'Read the ledger from R1 to the end.' }];",
     "const chunks = [];",
     "const said = [];",
     "for (let run = 0; run <= steps; run += 1) {",
@@ -1291,23 +1479,82 @@ describe("OpenBot Mastra progress reminder", () => {
     steps,
     lines = [],
     refuseSystem = false,
+    refuseCache = false,
+    recordedAt,
+    preamble = "",
+    plan,
   }: {
     model: string;
     steps: number;
     lines?: number[];
+    /** A plan sent beside the first step's call, and never again. */
+    plan?: unknown;
     refuseSystem?: boolean;
+    refuseCache?: boolean;
+    /**
+     * Anthropic's own answers, recorded from it and replayed by aimock at `url`, instead of the
+     * script; each answer's usage kept in `usage`.
+     */
+    recordedAt?: { url: string; usage: Record<string, number>[] };
+    preamble?: string;
   }) {
     const sent: Sent[] = [];
     let step = 0;
     const provider = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
+      idleTimeout: 120,
       async fetch(request) {
         const body = await request.json();
         sent.push({
           messages: body.messages,
           beta: request.headers.get("anthropic-beta"),
+          body,
         });
+        if (recordedAt) {
+          const upstream = await fetch(
+            `${recordedAt.url}${new URL(request.url).pathname}`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "anthropic-version":
+                  request.headers.get("anthropic-version") ?? "2023-06-01",
+                ...(request.headers.get("anthropic-beta")
+                  ? { "anthropic-beta": request.headers.get("anthropic-beta")! }
+                  : {}),
+                "x-api-key": "sk-aimock-replay",
+              },
+              body: JSON.stringify(body),
+            },
+          );
+          const text = await upstream.text();
+          for (const line of text.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const event = JSON.parse(line.slice(5));
+            if (event.type === "message_start")
+              recordedAt.usage.push(event.message.usage);
+          }
+          return new Response(text, {
+            status: upstream.status,
+            headers: {
+              "content-type":
+                upstream.headers.get("content-type") ?? "application/json",
+            },
+          });
+        }
+        // A proxy in front of Claude that does not take a prompt cache mark.
+        if (refuseCache && JSON.stringify(body).includes("cache_control"))
+          return Response.json(
+            {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message: "cache_control: Extra inputs are not permitted",
+              },
+            },
+            { status: 400 },
+          );
         // A proxy in front of Claude that does not take a system message mid-thread.
         if (
           refuseSystem &&
@@ -1332,6 +1579,7 @@ describe("OpenBot Mastra progress reminder", () => {
           step <= steps ? step : undefined,
           // Each line its own words: Mastra keeps one of two identical text parts in a thread.
           lines.includes(step) ? `${LINE} (step ${step})` : undefined,
+          step === 1 ? plan : undefined,
         );
       },
     });
@@ -1350,8 +1598,10 @@ describe("OpenBot Mastra progress reminder", () => {
           OPENAI_API_KEY: "",
           OPENAI_BASE_URL: "",
           JOB_STEPS: String(steps),
+          JOB_PREAMBLE: preamble,
+          JOB_PLAN: plan === undefined ? "" : "1",
         },
-        60_000,
+        recordedAt ? 120_000 : 60_000,
       );
       if (exitCode !== 0)
         throw new Error(`job probe exited ${exitCode}\n${stdout}\n${stderr}`);
@@ -1429,6 +1679,42 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(streamed).not.toContain("hasn't heard");
   }, 60_000);
 
+  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08): reminded once, after the fifth step that leaves it as it was", async () => {
+    const PLAN_REMINDER =
+      "Your plan hasn't been updated in a while. If you've finished a step or moved on to the next, send the plan again with them marked, in the same step as your next call.";
+    const planRemindersIn = (request: Sent) =>
+      request.messages.flatMap((message, index) =>
+        textOf(message.content).includes(PLAN_REMINDER) ? [index] : [],
+      );
+    const steps = 12;
+    const { sent, streamed } = await runJob({
+      model: "claude-opus-5-5",
+      steps,
+      // A line on every step, so only the plan's reminder comes into it.
+      lines: Array.from({ length: steps }, (_, index) => index + 1),
+      plan: {
+        steps: [
+          { step: "Read the ledger", status: "in_progress" },
+          { step: "Total what is overdue", status: "pending" },
+          { step: "Write it up", status: "pending" },
+        ],
+      },
+    });
+    expect(sent).toHaveLength(steps + 1);
+    // Step 1 writes the plan, steps 2 to 6 leave it: requests 0 to 5 carry nothing.
+    for (const request of sent.slice(0, 6))
+      expect(planRemindersIn(request)).toEqual([]);
+    const first = sent[6]!.messages;
+    const [at] = planRemindersIn(sent[6]!);
+    expect(at).toBe(first.length - 1);
+    expect(first[at!]!.role).toBe("system");
+    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_6"');
+    for (const request of sent.slice(7))
+      expect(planRemindersIn(request)).toEqual([at!]);
+    for (const request of sent) expect(remindersIn(request)).toEqual([]);
+    expect(streamed).not.toContain(PLAN_REMINDER);
+  });
+
   test("a line from the model starts the count again", async () => {
     // Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
     const { sent, said, streamed } = await runJob({
@@ -1490,4 +1776,364 @@ describe("OpenBot Mastra progress reminder", () => {
       REMINDER_IN_TURN,
     );
   }, 60_000);
+
+  /*
+   * ANTHROPIC'S PROMPT CACHE. Every step of a job sends the same tools, the same instructions and a
+   * conversation that only grows, and Anthropic reads a prefix back from its cache only where the
+   * request marks it. Found in the waste audit after 1.2.7: this Bot marked none, so every step was
+   * billed in full. Every step now marks the last tool, the instructions, and the conversation by
+   * the request's own top-level mark (index.ts, `withPromptCache`).
+   */
+  test("every Claude step marks the tools, the instructions and the conversation for Anthropic's prompt cache", async () => {
+    const { sent } = await runJob({ model: "claude-sonnet-5-5", steps: 3 });
+    expect(sent).toHaveLength(4);
+    for (const { body } of sent) {
+      expect(body.cache_control).toEqual({ type: "ephemeral" });
+      const tools = body.tools as { name: string; cache_control?: unknown }[];
+      expect(tools.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+      const system = body.system as { text: string; cache_control?: unknown }[];
+      expect(system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+      expect(system.map((block) => block.text).join("")).toContain(
+        "Answer the question you are asked",
+      );
+    }
+  }, 60_000);
+
+  test("a Claude proxy that refuses cache_control: the job carries on unmarked, and is never sent a mark again", async () => {
+    const { sent, said } = await runJob({
+      model: "claude-sonnet-5-5",
+      steps: 3,
+      refuseCache: true,
+    });
+    const markedRequests = sent.map((request) =>
+      JSON.stringify(request.body).includes("cache_control"),
+    );
+    expect(markedRequests).toEqual([true, false, false, false, false]);
+    expect(said.at(-1)).toBe("All read.");
+  }, 60_000);
+
+  /*
+   * Anthropic's own answers to this very job, recorded from its API once
+   * (fixtures/prompt-cache-anthropic.json beside this file) and replayed by aimock: no test calls
+   * Anthropic. Anthropic reads a prompt back from its cache only up to where the request before it
+   * was the same, byte for byte, so the second step must send the first step's prefix unchanged;
+   * the recording's usage is Anthropic's word that this layout was read back. To record it again,
+   * outside CI (a few cents):
+   *
+   *   bun --env-file=.env scripts/record-model-fixtures.ts --provider anthropic \
+   *     --fixture agent-mastra/src/mastra/fixtures/prompt-cache-anthropic.json -- \
+   *     bun test agent-mastra/src/mastra/index.test.ts -t "read it back from its cache"
+   */
+  test("the second step of a job sends the first step's prefix unchanged, and Anthropic read it back from its cache", async () => {
+    const anthropic = await recorded(
+      join(import.meta.dir, "fixtures", "prompt-cache-anthropic.json"),
+    );
+    const usage: Record<string, number>[] = [];
+    const rules = Array.from(
+      { length: 300 },
+      (_, n) =>
+        `Rule ${n + 1}: when asked about ledger section ${n + 1}, read it with read_record, cite the record, and never invent a figure.`,
+    ).join("\n");
+    // A fresh job while recording, so no earlier run warms the cache; a fixed one on replay.
+    const nonce = process.env.OPENBOT_AIMOCK_RECORDING
+      ? crypto.randomUUID()
+      : "replay";
+    try {
+      const { sent } = await runJob({
+        model: "claude-sonnet-5-5",
+        steps: 1,
+        recordedAt: { url: anthropic.url, usage },
+        preamble: `${rules}\nRun ${nonce}.\nUse read_record for each record, one at a time.\n`,
+      });
+      expect(sent.length).toBeGreaterThanOrEqual(2);
+      const [first, second] = sent.map((request) => request.body) as [
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ];
+      expect(second.tools).toEqual(first.tools);
+      expect(second.system).toEqual(first.system);
+      const earlier = first.messages as unknown[];
+      expect((second.messages as unknown[]).slice(0, earlier.length)).toEqual(
+        earlier,
+      );
+      expect(usage.length).toBeGreaterThanOrEqual(2);
+      expect(usage[0]!.cache_creation_input_tokens).toBeGreaterThan(5_000);
+      expect(usage[1]!.cache_read_input_tokens).toBeGreaterThan(5_000);
+    } finally {
+      await anthropic.close();
+    }
+  }, 180_000);
+});
+
+/**
+ * A PASS THAT RUNS OUT PART WAY. Found on staging: an unattended job ran past its run's ten-minute
+ * pass, its next model call got the gateway's 401, and the run ended. The server now sends the
+ * credential that renews the pass in the `OpenBot model route` entry (`"refresh"`), and the gateway
+ * says when it refused a pass because it ran out (`x-openbot-pass: expired`). The Bot renews it
+ * once, sends the call again, and every later call of the run carries the fresh pass
+ * (shared/model-pass.ts). The real Mastra Agent and AI SDK, against a gateway on loopback.
+ */
+describe("OpenBot Mastra renews a run's pass that ran out", () => {
+  const RUN = "obgw_run-token-ran-out";
+  const REFRESH = "obgr_refresh-credential";
+  const FRESH = "obgw_fresh-run-token";
+  /** The engine's own secret (`MANAGED_AGENT_TOKEN`), which the gateway requires on a renewal. */
+  const ENGINE = "test-managed-token";
+  const EXPIRED = {
+    anthropic: {
+      type: "error",
+      error: {
+        type: "authentication_error",
+        message: "OpenBot couldn't tell who sent this model request.",
+      },
+    },
+    openai: {
+      error: {
+        message: "OpenBot couldn't tell who sent this model request.",
+        type: "authentication_error",
+        code: "openbot_gateway_401",
+      },
+    },
+  } as const;
+
+  type Gate = {
+    /** Passes refused as run out; `flagged` false sends the 401 without the header. */
+    expired: string[];
+    flagged?: boolean;
+    refuse?: boolean;
+    delayMs?: number;
+  };
+
+  /**
+   * `calls` model calls of one run (`together` at once), its route carrying `refresh` when given,
+   * in a Bot whose `MANAGED_AGENT_TOKEN` is `engine` (none when undefined). Answers what each call
+   * ended with, the pass each model request carried, each renewal's credential and engine secret,
+   * and the model requests that carried an engine secret, which only a renewal may. As the server
+   * does, the gateway renews only for the engine's own secret.
+   */
+  async function passRun(
+    wire: "openai" | "anthropic",
+    gate: Gate,
+    {
+      calls = 1,
+      together = false,
+      refresh = REFRESH,
+      engine = ENGINE as string | null,
+    } = {},
+  ) {
+    const keys: string[] = [];
+    const passes: string[] = [];
+    const engines: (string | null)[] = [];
+    const leaked: string[] = [];
+    const sent: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const offered =
+          request.headers.get("x-api-key") ??
+          (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+        const secret = request.headers.get("x-openbot-agent-token");
+        if (path === "/api/model-provider/pass") {
+          passes.push(offered);
+          engines.push(secret);
+          if (gate.delayMs) await Bun.sleep(gate.delayMs);
+          if (gate.refuse || offered !== REFRESH || secret !== ENGINE)
+            return Response.json(EXPIRED.openai, { status: 401 });
+          return Response.json({ token: FRESH });
+        }
+        if (secret !== null) leaked.push(path);
+        const body = await request.json();
+        sent.push(JSON.stringify(body));
+        keys.push(offered);
+        if (gate.expired.includes(offered))
+          return Response.json(EXPIRED[wire], {
+            status: 401,
+            headers:
+              gate.flagged === false ? {} : { "x-openbot-pass": "expired" },
+          });
+        if (wire === "anthropic")
+          return Response.json({
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            content: [{ type: "text", text: "hello" }],
+            stop_reason: "end_turn",
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          });
+        return Response.json({
+          id: "chat",
+          object: "chat.completion",
+          created: 0,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: { role: "assistant", content: "hello" },
+            },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        });
+      },
+    });
+    const base = `${server.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
+    const route = JSON.stringify({
+      via: wire,
+      token: RUN,
+      ...(refresh ? { refresh } : {}),
+    });
+    try {
+      const { stdout, stderr, exitCode } = await runProbe(
+        [
+          Bun.argv[0],
+          "--no-env-file",
+          "-e",
+          [
+            'const { RequestContext } = await import(Bun.resolveSync("@mastra/core/request-context", process.cwd() + "/agent-mastra/src/mastra"));',
+            'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+            // One run: one request context, as Mastra's server builds one for each.
+            "const requestContext = new RequestContext();",
+            `requestContext.set("ag-ui", { context: [{ description: "OpenBot model route", value: ${JSON.stringify(route)} }] });`,
+            'const agent = mastra.getAgent("openbot");',
+            "const one = async () => {",
+            '  try { const result = await agent.generate("Say hello", { requestContext, maxRetries: 0 });',
+            "    return result.error ? { error: String(result.error?.message ?? result.error) } : { text: result.text }; }",
+            "  catch (error) { return { error: String(error?.message ?? error) }; }",
+            "};",
+            `const calls = ${calls};`,
+            `const outcomes = ${together} ? await Promise.all(Array.from({ length: calls }, one)) : [];`,
+            `if (!${together}) for (let i = 0; i < calls; i += 1) outcomes.push(await one());`,
+            "console.log(JSON.stringify({ outcomes }));",
+          ].join("\n"),
+        ],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: wire,
+          BOT_MODEL: wire === "anthropic" ? "claude-sonnet-5-5" : "gpt-5.5",
+          ANTHROPIC_API_KEY:
+            wire === "anthropic" ? "deployment-gateway-token" : "",
+          OPENAI_API_KEY:
+            wire === "anthropic" ? "" : "deployment-gateway-token",
+          ANTHROPIC_BASE_URL: wire === "anthropic" ? base : "",
+          OPENAI_BASE_URL: wire === "anthropic" ? "" : base,
+          ...(engine !== null ? { MANAGED_AGENT_TOKEN: engine } : {}),
+        },
+        15_000,
+      );
+      if (exitCode !== 0)
+        throw new Error(`pass probe exited ${exitCode}\n${stdout}\n${stderr}`);
+      const line = stdout
+        .trim()
+        .split("\n")
+        .reverse()
+        .find((candidate: string) => candidate.startsWith("{"));
+      if (!line) throw new Error(`pass probe produced no JSON:\n${stdout}`);
+      const { outcomes } = JSON.parse(line) as {
+        outcomes: { text?: string; error?: string }[];
+      };
+      for (const secret of [RUN, REFRESH, FRESH, ENGINE]) {
+        expect(`${stdout}${stderr}`).not.toContain(secret);
+        // Nor is any of them, or the route entry itself, ever shown to the model.
+        expect(sent.join("\n")).not.toContain(secret);
+      }
+      expect(sent.join("\n")).not.toContain("OpenBot model route");
+      return { outcomes, keys, passes, engines, leaked };
+    } finally {
+      await server.stop(true);
+    }
+  }
+
+  const refused = (outcome: { text?: string; error?: string }) => {
+    expect(outcome.text).toBeUndefined();
+    expect(outcome.error).toContain(
+      "OpenBot couldn't tell who sent this model request.",
+    );
+  };
+
+  for (const wire of ["openai", "anthropic"] as const) {
+    test(`${wire}: renewed once, the call sent again, and the run's next call on the fresh pass`, async () => {
+      const { outcomes, keys, passes, engines, leaked } = await passRun(
+        wire,
+        { expired: [RUN] },
+        { calls: 2, engine: `  ${ENGINE}  ` },
+      );
+      expect(outcomes).toEqual([{ text: "hello" }, { text: "hello" }]);
+      expect(passes).toEqual([REFRESH]);
+      // The renewal carried the engine's own secret, trimmed; no model call did.
+      expect(engines).toEqual([ENGINE]);
+      expect(leaked).toEqual([]);
+      expect(keys).toEqual([RUN, FRESH, FRESH]);
+    }, 20_000);
+
+    for (const engine of [null, "   "])
+      test(`${wire}: a Bot ${engine === null ? "with no" : "with a blank"} MANAGED_AGENT_TOKEN does not renew, and hands back the 401`, async () => {
+        // A refresh credential alone renews nothing (RFC 6749 §6).
+        const { outcomes, keys, passes } = await passRun(
+          wire,
+          { expired: [RUN] },
+          { engine },
+        );
+        refused(outcomes[0]!);
+        expect(passes).toEqual([]);
+        expect(keys).toEqual([RUN]);
+      }, 20_000);
+
+    test(`${wire}: calls that run out together wait on one renewal`, async () => {
+      const { outcomes, keys, passes } = await passRun(
+        wire,
+        { expired: [RUN], delayMs: 200 },
+        { calls: 2, together: true },
+      );
+      expect(outcomes).toEqual([{ text: "hello" }, { text: "hello" }]);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN, RUN, FRESH, FRESH]);
+    }, 20_000);
+
+    test(`${wire}: a 401 that is not a pass running out is handed back as it is`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN],
+        flagged: false,
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a renewal the gateway refuses hands back the original 401`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN],
+        refuse: true,
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a run with no refresh credential is as before`, async () => {
+      const { outcomes, keys, passes } = await passRun(
+        wire,
+        { expired: [RUN] },
+        { refresh: "" },
+      );
+      refused(outcomes[0]!);
+      expect(passes).toEqual([]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a fresh pass refused as run out too is not renewed again`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN, FRESH],
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN, FRESH]);
+    }, 20_000);
+  }
 });

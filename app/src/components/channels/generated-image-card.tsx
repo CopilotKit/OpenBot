@@ -2,9 +2,17 @@ import type {
   GenerateImageResult,
   ImageAspect,
 } from "@openbot/shared/generate-image";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useRouter } from "@tanstack/react-router";
 import { useReducedMotion } from "motion/react";
-import { type CSSProperties, useCallback, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useVisibleChatHeight } from "@/components/gallery/fold";
 import {
   IconAlertTriangle,
   IconDownload,
@@ -16,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { fileSize, kindLabel, type SentFile } from "@/lib/computers/sent-file";
+import { isPlainClick } from "@/lib/link-clicks";
 import { appPagePath } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { AttachmentLightbox, unavailableSentence } from "./attachment-view";
@@ -48,10 +57,39 @@ const ASPECT_SIZE: Record<ImageAspect, readonly [number, number]> = {
 /**
  * The card's width. A sent file's card is up to 24rem across; a tall picture at that width would
  * stand taller than a phone's screen, so a picture is never more than 28rem high and its card narrows
- * with it.
+ * with it, but never below 18rem, the narrowest card its caption and Download button fit in. A
+ * picture narrower than that at 28rem high (1:4, a bookmark) stands centred in its frame.
  */
-function cardWidth(ratio: number): CSSProperties {
-  return { maxWidth: `min(24rem, ${(28 * ratio).toFixed(3)}rem)` };
+const TALLEST_REM = 28;
+const NARROWEST_REM = 18;
+const REM_PX = 16;
+
+/**
+ * AND NEVER TALLER THAN THE CHAT SHOWS. 28rem is taller than what the Chief of Staff's Chat tab shows
+ * under its header in a laptop's window, so the picture is also held to `PICTURE_SHARE` of the
+ * conversation's visible height (`useVisibleChatHeight`), the card and its caption with it inside
+ * the chat (cards-fit-the-chat.test.tsx). A picture held shorter than its card is wide stands centred
+ * in its frame, as a bookmark does.
+ */
+const PICTURE_SHARE = 0.6;
+
+/** How tall a picture may stand, in pixels, in a conversation that shows `visible` of them. */
+function tallestPx(visible: number | null): number {
+  const tallest = TALLEST_REM * REM_PX;
+  return visible === null
+    ? tallest
+    : Math.min(tallest, Math.round(visible * PICTURE_SHARE));
+}
+
+function cardWidth(ratio: number, tallest: number): CSSProperties {
+  return {
+    maxWidth: `min(24rem, max(${NARROWEST_REM}rem, ${(tallest * ratio).toFixed(1)}px))`,
+  };
+}
+
+/** The frame's shape: the picture's own, or the narrowest card's at its tallest. */
+function frameRatio(ratio: number, tallest: number): number {
+  return Math.max(ratio, (NARROWEST_REM * REM_PX) / tallest);
 }
 
 /** What the card says above the reason when no picture was made. */
@@ -95,7 +133,7 @@ export function resetsWhen(iso: string, now: Date = new Date()): string | null {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime()) || at.getTime() <= now.getTime())
     return null;
-  const clock = new Intl.DateTimeFormat(undefined, {
+  const clock = dateTimeFormat({
     hour: "numeric",
     minute: "2-digit",
   }).format(at);
@@ -104,7 +142,7 @@ export function resetsWhen(iso: string, now: Date = new Date()): string | null {
   const days = Math.round((startOf(at) - startOf(now)) / 86_400_000);
   if (days === 0) return `today at ${clock}`;
   if (days === 1) return `tomorrow at ${clock}`;
-  const day = new Intl.DateTimeFormat(undefined, {
+  const day = dateTimeFormat({
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -339,6 +377,8 @@ function Picture({
 }) {
   // Painted in only when it starts out being made; a card drawn finished (a reload) is just there.
   const [paint] = useState(() => made === null);
+  const figure = useRef<HTMLElement>(null);
+  const tallest = tallestPx(useVisibleChatHeight(figure));
   const frame = usePaintPhase(0, paint);
   const picture = usePaintPhase(1, paint);
   const tile = usePaintPhase(2, paint);
@@ -354,14 +394,20 @@ function Picture({
     image?.width && image.height
       ? ([image.width, image.height] as const)
       : natural;
+  // The frame takes the picture's own shape once it has loaded, so a size given wrongly never leaves
+  // an empty band beside it; until then the size given, or the shape asked for.
   const [wide, high] =
+    natural ??
     given ??
     // Only a shape the card knows: anything else is square until it is known.
     (Object.hasOwn(ASPECT_SIZE, aspect ?? "")
       ? ASPECT_SIZE[aspect as ImageAspect]
       : ASPECT_SIZE.square);
   const ratio = wide / high;
-  const aspectRatio = `${wide} / ${high}`;
+  const aspectRatio =
+    frameRatio(ratio, tallest) === ratio
+      ? `${wide} / ${high}`
+      : `${NARROWEST_REM * REM_PX} / ${tallest}`;
   const [loaded, setLoaded] = useState(false);
   const [failedToLoad, setFailedToLoad] = useState(false);
   const landed = useCallback((element: HTMLImageElement) => {
@@ -403,7 +449,8 @@ function Picture({
           : "border-border bg-muted/40",
       )}
       data-generated-image={making ? "making" : "made"}
-      style={cardWidth(ratio)}
+      ref={figure}
+      style={cardWidth(ratio, tallest)}
     >
       <div
         className={cn(
@@ -418,8 +465,15 @@ function Picture({
             <IconPhotoAi className="absolute top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-muted-foreground/40" />
           </div>
         ) : null}
+        {/*
+         * The picture fills the frame, scaled to fit and centred, whatever its own size: the button
+         * that opens it covers the frame, and the picture covers the button. Left to size itself, the
+         * button shrank to the picture's own pixels, so a 64 × 64 picture sat at 64 pixels in the
+         * top left corner of an empty frame (found in use, with a picture imported from ChatGPT).
+         */}
         {image && address ? (
           <AttachmentLightbox
+            fill
             filename={image.name}
             rounded="rounded-none"
             url={address}
@@ -427,14 +481,13 @@ function Picture({
             <img
               alt={askedFor || image.name}
               className={cn(
-                "block w-full object-contain transition-opacity duration-500",
+                "block size-full object-contain transition-opacity duration-500",
                 loaded ? "opacity-100" : "opacity-0",
               )}
               onError={() => setFailedToLoad(true)}
               onLoad={(event) => landed(event.currentTarget)}
               ref={seeIfLoaded}
               src={address}
-              style={{ aspectRatio }}
             />
           </AttachmentLightbox>
         ) : null}
@@ -474,9 +527,19 @@ function Picture({
             </>
           ) : (
             <>
-              {/* `title` because a long prompt is cut, not wrapped, in the narrow column. */}
+              {/*
+               * `title` because a long prompt is cut, not wrapped, in the narrow column. A file's
+               * name (the caption a Bot gave, or what shows when nobody asked in words) wraps
+               * instead: it is what the picture is, and on the narrowest card it is wider than the
+               * line.
+               */}
               <span
-                className="block truncate font-medium text-sm"
+                className={cn(
+                  "block font-medium text-sm",
+                  askedFor && askedFor !== image?.name
+                    ? "truncate"
+                    : "line-clamp-2 break-words",
+                )}
                 title={askedFor || image?.name}
               >
                 {askedFor || image?.name}
@@ -572,7 +635,7 @@ function NotMade({
           ) : null}
           {prompt ? (
             <span
-              className="mt-1.5 line-clamp-2 block text-muted-foreground/80 text-xs"
+              className="mt-1.5 line-clamp-2 text-muted-foreground text-xs"
               title={prompt}
             >
               Asked for: {prompt}
@@ -606,16 +669,7 @@ function FixLink({ url, label }: { url: string; label: string }) {
           <a
             href={path}
             onClick={(event) => {
-              if (
-                !router ||
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
+              if (!router || !isPlainClick(event)) return;
               event.preventDefault();
               void router.navigate({ href: path });
             }}

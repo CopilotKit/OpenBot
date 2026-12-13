@@ -1,6 +1,6 @@
-import { IconChevronRight, IconClock } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -11,7 +11,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { routinesQueryOptions } from "@/lib/routines/queries";
@@ -50,9 +49,6 @@ export function RoutinesConnectionPage() {
       <PageSection>
         <PageRows className="mt-0">
           <Item render={<Link to="/routines" />} size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Your routines</ItemTitle>
               <ItemDescription>

@@ -6,10 +6,12 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useSearch,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { ApiKeysPage } from "@/components/settings/api-keys";
 import { ThemeProvider } from "@/components/theme-provider";
+import { restoreParkedReturn } from "@/lib/auth/return-address";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
@@ -53,6 +55,22 @@ const signRoute = (
   }
 ).update({ id: "/sign", path: "/sign", getParentRoute: () => rootRoute });
 
+// As the app's router does before it is made (router.tsx).
+restoreParkedReturn();
+
+/** Home, saying its name and the words a link handed it (`?ask=`), as the app's home starts its box with them. */
+function Home() {
+  const ask = (useSearch({ strict: false }) as { ask?: unknown }).ask;
+  return (
+    <main className="flex h-dvh flex-col items-center justify-center gap-2">
+      <h1 className="font-medium text-2xl" data-app-home="">
+        Home
+      </h1>
+      {typeof ask === "string" ? <p data-app-ask="">{ask}</p> : null}
+    </main>
+  );
+}
+
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
@@ -68,13 +86,7 @@ const router = createRouter({
       createRoute({
         getParentRoute: () => authedRoute,
         path: "/",
-        component: () => (
-          <main className="flex h-dvh items-center justify-center">
-            <h1 className="font-medium text-2xl" data-app-home="">
-              Home
-            </h1>
-          </main>
-        ),
+        component: Home,
       }),
     ]),
   ]),

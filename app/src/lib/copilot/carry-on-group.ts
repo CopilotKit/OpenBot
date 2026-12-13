@@ -85,10 +85,32 @@ function namesOf(apps: readonly string[]): string {
   return `${apps.slice(0, -1).join(", ")} and ${apps.at(-1)}`;
 }
 
-/** What is sent as the person when the task carries on. Short, and true whoever made them ready. */
+/**
+ * What is sent as the person when the task carries on, only where the server can't carry it on
+ * itself (`Resume`): one released before carryOnConversation. Short, and true whoever made them ready.
+ */
 export function carryOnMessage(...apps: string[]): string {
   return `${namesOf(apps)} ${apps.length > 1 ? "are" : "is"} ready now. Please carry on.`;
 }
+
+/**
+ * The server carrying the Bot on itself, with nothing sent in the person's name: the apps that are
+ * ready and the tool calls their cards were drawn for. True when it did, or will once the turn it is
+ * carrying is over; false when those cards were carried on already. It throws where the server
+ * can't (one before carryOnConversation), and the message is sent as before.
+ *
+ * NOTHING IN A PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). Carried on with a message, the
+ * conversation said "Slack is ready now. Please carry on." in the person's name, and they had typed
+ * nothing (Jerel, dogfooding, 8 Dec: "I didn't send this message"). Claude carries on the same way
+ * after a connect from its card: the call is tried again by itself, with no message and no line added
+ * (https://claude.com/docs/connectors/building/lazy-authentication.md). Here the call has already
+ * answered, so the server starts the Bot's next turn, told in that turn's own message, never stored,
+ * that the apps are ready; the card already says they are, and the Bot's words follow it.
+ */
+export type Resume = (
+  apps: string[],
+  toolCallIds: string[],
+) => Promise<boolean>;
 
 export class CarryOnGroup {
   /** The cards still the latest thing, by their hook, in the order they joined (the transcript's). */
@@ -96,6 +118,8 @@ export class CarryOnGroup {
   private readonly listeners = new Set<() => void>();
   private version = 0;
   private ask: ((text: string) => void) | null = null;
+  /** The server carrying the Bot on, where the conversation has one: see {@link Resume}. */
+  resume: Resume | null = null;
   private checking = false;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -142,18 +166,33 @@ export class CarryOnGroup {
     return { offer: !auto && offerOn === key };
   }
 
-  /** Carry the task on for every card that is ready, in one message. Once per card, ever. */
+  /**
+   * Carry the task on for every card that is ready, at once. Once per card, ever. By the server where
+   * it can (`resume`), with nothing said in the person's name; else in one message, as before.
+   */
   carryOn(): void {
     const ask = this.ask;
     if (!ask) return;
     const { ready, waitedOn } = this.state();
-    const named = waitedOn
+    const carried = waitedOn
       .filter(([, member]) => markCarriedOn(member.toolCallId))
-      .map(([, member]) => member.app);
+      .map(([, member]) => member);
     // A ready card the Bot was not waiting on is settled too, so it is never offered on its own.
     for (const [, member] of ready) markCarriedOn(member.toolCallId);
     this.changed();
-    if (named.length > 0) ask(carryOnMessage(...named));
+    if (carried.length === 0) return;
+    const apps = carried.map((member) => member.app);
+    const resume = this.resume;
+    if (!resume) {
+      ask(carryOnMessage(...apps));
+      return;
+    }
+    // Refused (a server before carryOnConversation): as before. Answered false, it was carried on
+    // already, from another tab or device, and nothing more is sent.
+    void resume(
+      apps,
+      carried.map((member) => member.toolCallId),
+    ).catch(() => ask(carryOnMessage(...apps)));
   }
 
   private state() {

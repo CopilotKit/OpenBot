@@ -17,8 +17,10 @@ import { REGIONS, WHOLE_FILES } from "./targets";
  *   / * end of tokens/src/scheme.ts * /
  *
  * `all` names every token. An entry written `field=token` writes a Rust struct field holding the
- * token as an RGB tuple, for the desktop app's native first paint; otherwise a line is a CSS custom
- * property. The region keeps the start marker's indent.
+ * token as an RGB tuple, for the desktop app's native first paint. One written `--name=token` writes
+ * a CSS custom property under another library's name (OpenBot Mobile's HeroUI Native names);
+ * otherwise a line is a CSS custom property under the token's own name. The region keeps the start
+ * marker's indent.
  */
 
 const START =
@@ -57,6 +59,8 @@ function regionLines(mode: Mode, entries: string, indent: string) {
       : [undefined, entry];
     const value = scheme[mode][token(name as string)];
     if (!field) return `${indent}--${name}: ${value};`;
+    // `--surface=card`: a CSS property under another library's name, holding the scheme's token.
+    if (field.startsWith("--")) return `${indent}${field}: ${value};`;
     const { r, g, b } = opaque(mode, value);
     const hex = (n: number) => `0x${n.toString(16).padStart(2, "0")}`;
     return `${indent}${field}: (${hex(r)}, ${hex(g)}, ${hex(b)}),`;
@@ -88,7 +92,7 @@ export function fillRegions(text: string, file: string) {
   return out.join("\n");
 }
 
-/** The phone app's copy: hex, since React Native draws no `oklch()`. */
+/** OpenBot Mobile's copy: hex, since React Native draws no `oklch()`. */
 function mobileScheme() {
   const palette = (mode: Mode) =>
     TOKENS.map(
@@ -117,10 +121,10 @@ export type Token = keyof typeof scheme.light;
  * phone's home screen or an installed app, and the light page's ground for the colors a phone
  * paints around it. JSON has no comments, so it is written whole rather than as a region.
  */
-function webManifest() {
+function webManifest(staging = false) {
   const background = oklchToHex(scheme.light.background);
   const icon = (size: number, maskable: boolean) => ({
-    src: `/icon-${maskable ? "maskable-" : ""}${size}.png`,
+    src: `/icon-${maskable ? "maskable-" : ""}${size}${staging ? "-staging" : ""}.png`,
     sizes: `${size}x${size}`,
     type: "image/png",
     ...(maskable ? { purpose: "maskable" } : {}),
@@ -177,7 +181,9 @@ ${block(".dark", "dark", [])}
 
 const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/scheme.ts": mobileScheme,
-  "app/public/manifest.webmanifest": webManifest,
+  "app/public/manifest.webmanifest": () => webManifest(),
+  // OpenBot Cloud's staging copy: the same app, its icons in grey (app/scripts/web-icons.ts).
+  "app/public/manifest-staging.webmanifest": () => webManifest(true),
   "app/src/lib/artifacts/tokens.css": artifactTokens,
 };
 

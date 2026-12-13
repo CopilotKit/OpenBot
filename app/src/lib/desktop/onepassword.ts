@@ -3,8 +3,9 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import { inBackground } from "@/lib/in-background";
 import { passwordKeys, type SignInStatus } from "@/lib/passwords/queries";
-import { invokeDesktop } from "./queries";
+import { invokeDesktop, unknownDesktopCommand } from "./queries";
 import { desktopShell } from "./shell";
 
 /**
@@ -29,20 +30,8 @@ export type OnePasswordFilled = {
 /** What the form says when the desktop refused with no words of its own. */
 const NOT_FILLED = "Nothing was filled from 1Password.";
 
-/**
- * Whether a refusal is Tauri's for a command the desktop app doesn't have: "openbot-desktop.<command> not allowed.
- * Command not found" (tauri/src/ipc/authority.rs), or "Command <command> not found" from the webview. That is a
- * desktop app from before 1Password fills.
- */
-function isUnknownCommand(refusal: unknown): boolean {
-  const said =
-    typeof refusal === "string"
-      ? refusal
-      : refusal instanceof Error
-        ? refusal.message
-        : "";
-  return /\b(command|plugin)\b[^.]*\bnot found\b/i.test(said);
-}
+/** A desktop app from before 1Password fills refuses the command as one it doesn't have. */
+const isUnknownCommand = unknownDesktopCommand;
 
 /**
  * Whether this window can fill a sign-in from 1Password. False in a browser, in a desktop app without the command,
@@ -95,8 +84,18 @@ export function fillFromOnePasswordMutationOptions(queryClient: QueryClient) {
         );
       }
     },
-    // Every password query, as the form's other answers do: the request itself and the list of open ones.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: passwordKeys.all }),
+    /*
+     * The fill's answer says only how it went, so the form keeps waiting on this one request's read,
+     * which says what came of it, and no longer on every password list: the saved logins, the open
+     * requests and the unusable ones are read again behind the screen.
+     */
+    onSettled: (_filled, _error, id) => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: passwordKeys.all }),
+      );
+      return queryClient.invalidateQueries({
+        queryKey: passwordKeys.signIn(id),
+      });
+    },
   });
 }

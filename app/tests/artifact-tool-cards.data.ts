@@ -5,13 +5,16 @@ import {
   ARTIFACT_EDIT_TOOL,
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
+  ARTIFACT_MANAGE_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
   ARTIFACT_REWRITE_TOOL,
   ARTIFACT_SHARE_TOOL,
   ARTIFACT_VERSIONS_TOOL,
+  type ArtifactAccessRequestEntry,
   type ArtifactAnswer,
   type ArtifactRef,
 } from "@openbot/shared/artifacts/tools";
@@ -53,6 +56,24 @@ export const CALCULATOR = ref(
   "page",
   7,
 );
+
+/** Two people asking for access to the plan, as the Share dialog lists them. */
+const SAM_ASKS: ArtifactAccessRequestEntry = {
+  id: "req_5d1a",
+  who: "Sam Okafor",
+  email: "sam@example.com",
+  role: "editor",
+  message: "I'm updating the pricing section for Thursday.",
+  createdAt: "2026-12-10T15:04:00.000Z",
+};
+const LEE_ASKS: ArtifactAccessRequestEntry = {
+  id: "req_9b20",
+  who: "Lee Navarro",
+  email: "lee@example.com",
+  role: "viewer",
+  message: null,
+  createdAt: "2026-12-11T08:30:00.000Z",
+};
 
 export type Case = {
   /** What the test and the shots call it. */
@@ -149,6 +170,45 @@ export const CASES = {
     key: "rename-not-found",
     tool: ARTIFACT_RENAME_TOOL,
     args: { id: "missing", title: "Q1 plan" },
+    answer: {
+      ok: false,
+      reason:
+        "There's no artifact missing that the person you work for can open. Nothing was changed. Use artifact_list to find the one they mean.",
+    },
+  },
+  pin: {
+    key: "pin",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: { ok: true, artifact: PLAN, pinned: true },
+  },
+  unpin: {
+    key: "unpin",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: DECK.id, pinned: false },
+    answer: { ok: true, artifact: DECK, pinned: false },
+  },
+  pinRunning: {
+    key: "pin-running",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: undefined,
+  },
+  pinForbidden: {
+    key: "pin-forbidden",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: {
+      ok: false,
+      refused: true,
+      reason:
+        "The person you work for can open this artifact by its link but isn't in its organization, so it can't be pinned for them. Nothing was changed.",
+    },
+  },
+  pinNotFound: {
+    key: "pin-not-found",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: "missing", pinned: true },
     answer: {
       ok: false,
       reason:
@@ -428,6 +488,78 @@ export const CASES = {
     tool: ARTIFACT_CREATE_TOOL,
     args: { kind: "slides", title: "Board update, November" },
     answer: undefined,
+  },
+  deleted: {
+    key: "deleted",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "delete", id: DECK.id },
+    answer: {
+      ok: true,
+      deleted: { id: DECK.id, title: DECK.title, kind: DECK.kind },
+    },
+  },
+  deleteUnattended: {
+    key: "delete-unattended",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "delete", id: DECK.id },
+    answer: {
+      ok: false,
+      refused: true,
+      unattended: true,
+      reason:
+        "Deleting an artifact can't be undone, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't deleted.",
+    },
+  },
+  deleteForbidden: {
+    key: "delete-forbidden",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "delete", id: PLAN.id },
+    answer: {
+      ok: false,
+      refused: true,
+      reason: "Only the artifact's owner can delete it. Nothing was changed.",
+    },
+  },
+  duplicate: {
+    key: "duplicate",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "duplicate", id: PLAN.id },
+    answer: {
+      ok: true,
+      artifact: ref(
+        "d0c0ffee11223344556677889900aabb",
+        "Q4 launch plan (copy)",
+        "document",
+        1,
+      ),
+      duplicatedFrom: { id: PLAN.id, title: PLAN.title, version: 3 },
+    },
+  },
+  accessAsked: {
+    key: "access-asked",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "request_access", id: DECK.id, role: "editor" },
+    answer: {
+      ok: true,
+      requested: {
+        id: DECK.id,
+        role: "editor",
+        title: DECK.title,
+        owner: "Priya Raman",
+      },
+    },
+  },
+  requests: {
+    key: "requests",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "requests", id: PLAN.id },
+    answer: { ok: true, artifact: PLAN, requests: [SAM_ASKS, LEE_ASKS] },
+  },
+  requestDeclined: {
+    key: "request-declined",
+    tool: ARTIFACT_MANAGE_TOOL,
+    args: { action: "decline_request", id: PLAN.id, request_id: SAM_ASKS.id },
+    answer: { ok: true, artifact: PLAN, declined: SAM_ASKS },
   },
 } satisfies Record<string, Case>;
 

@@ -11,4 +11,9 @@ export interface AccountDeletion {
   status: AccountDeletionStatus;
   /** The organizations that stop the account being deleted now. Empty when nothing does. */
   blockers: AccountDeletionBlocker[];
+  /**
+   * Deprecated: the apps no longer show a receipt, and there is nothing to read instead. While status is deleting: the deletion's receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.
+   * @deprecated
+   */
+  receiptId?: string;
 }

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { computerRefusedNow } from "@/lib/computers/access";
 import {
   connectScreen,
   type ScreenSocket,
@@ -18,7 +19,7 @@ import { TERMINAL_THEME } from "./terminal-theme";
 /**
  * The Bot's live shell, drawn by xterm.js.
  *
- * The computer runs one bash for the Bot (agent-computer/src/live-shell.ts). Its commands are typed
+ * The computer runs one bash for the Bot (the computer). Its commands are typed
  * into it, so this shows each one typed and its output as it streams; a person holding the wheel types
  * into the same shell. The socket is the API's `computers/{botId}/terminal` (api/asyncapi.yaml).
  *
@@ -77,6 +78,8 @@ type Props = {
   /** Why the terminal cannot be shown, when retrying will not change it, or the retries are spent. */
   onProblem?: (problem: string | null) => void;
   onReconnecting?: (reconnecting: boolean) => void;
+  /** The server refused this person the Bot's computer (lib/computers/access.ts). Never retried. */
+  onRefused?: () => void;
   /** Bumped by the parent's Retry, which reconnects. */
   retryKey?: number;
   ref?: Ref<LiveTerminalHandle>;
@@ -87,6 +90,7 @@ export function LiveTerminal({
   driving,
   onProblem,
   onReconnecting,
+  onRefused,
   retryKey = 0,
   ref,
 }: Props) {
@@ -98,6 +102,8 @@ export function LiveTerminal({
   problemRef.current = onProblem;
   const reconnectingRef = useRef(onReconnecting);
   reconnectingRef.current = onReconnecting;
+  const refusedRef = useRef(onRefused);
+  refusedRef.current = onRefused;
   const [live, setLive] = useState(false);
 
   useImperativeHandle(ref, () => ({
@@ -232,6 +238,9 @@ export function LiveTerminal({
         }
       },
       disconnected: "The terminal is disconnected. Retry to reconnect.",
+      // A socket the server answered 404 closes as a dropped one does: asked over HTTP before it is retried.
+      refused: () => computerRefusedNow(computerId),
+      onRefused: () => refusedRef.current?.(),
     });
 
     return () => {

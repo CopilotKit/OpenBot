@@ -3,8 +3,9 @@
  * under which identity (the cloud's workload identity for a backup), and where its output goes.
  * The agent fills in the operation's id and waits for the verdict.
  */
+
 import { parseAllDocuments } from "yaml";
-import type { Kube } from "./kube";
+import { JOB, type Kube, type Manifest } from "./kube";
 
 interface Job {
   status?: {
@@ -39,7 +40,7 @@ export function fillJob(template: string, operation: string) {
     throw new Error(
       "A job template must name its namespace and carry the operation id in its name",
     );
-  return { manifest: filled, name, namespace };
+  return { manifest: filled, object: jobs[0] as Manifest, name, namespace };
 }
 
 /** Starts the Job and resolves when it succeeds; rejects when it fails or runs out of time. */
@@ -50,11 +51,10 @@ export async function runJob(
   timeoutSeconds: number,
 ) {
   const job = fillJob(template, operation);
-  await kube.create(job.manifest);
+  await kube.create(job.object);
   const deadline = Date.now() + (timeoutSeconds + 60) * 1000;
   while (Date.now() < deadline) {
-    const status = (await kube.get<Job>(job.namespace, "job", job.name))
-      ?.status;
+    const status = (await kube.get<Job>(job.namespace, JOB, job.name))?.status;
     if ((status?.succeeded ?? 0) > 0) return job;
     const failed = status?.conditions?.find(
       (condition) => condition.type === "Failed" && condition.status === "True",

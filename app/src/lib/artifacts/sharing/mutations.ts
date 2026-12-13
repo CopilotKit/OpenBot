@@ -23,6 +23,8 @@ import type {
   UpdateArtifactPolicyRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import {
   type ArtifactPolicy,
   type ArtifactSharing,
@@ -47,6 +49,26 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 const invalidateArtifacts = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: artifactSharingKeys.all });
 
+/**
+ * The artifact's sharing as the server answered it, in the cache at once, so the Share dialog draws
+ * the change when the server has made it; then everything read about artifacts is read again behind
+ * the screen. Who can see an artifact is never drawn before the server has changed it: until its
+ * answer, the dialog's controls wait, disabled.
+ */
+const sharedAs =
+  (queryClient: QueryClient) =>
+  (sharing: ArtifactSharing | undefined, reference: ArtifactRef) => {
+    if (sharing)
+      queryClient.setQueryData<ArtifactSharing>(
+        artifactSharingKeys.sharing(
+          reference.organizationId,
+          reference.artifactId,
+        ),
+        sharing,
+      );
+    inBackground(invalidateArtifacts(queryClient));
+  };
+
 /** Set who an artifact is open to: only people with access, everyone in the organization, or anyone with the link. */
 export function setArtifactVisibilityMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -60,7 +82,7 @@ export function setArtifactVisibilityMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -80,7 +102,7 @@ export function shareArtifactWithPersonMutationOptions(
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -102,7 +124,7 @@ export function unshareArtifactWithPersonMutationOptions(
         once(),
         { fallback: FALLBACK },
       )) ?? undefined,
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -120,7 +142,7 @@ export function shareArtifactWithTeamMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -139,7 +161,7 @@ export function unshareArtifactWithTeamMutationOptions(
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -159,7 +181,8 @@ export function createArtifactInviteMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: "Couldn't send the invitation. Try again." },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: (created, reference) =>
+      sharedAs(queryClient)(created.sharing, reference),
   });
 }
 
@@ -176,7 +199,7 @@ export function revokeArtifactInviteMutationOptions(queryClient: QueryClient) {
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -195,7 +218,7 @@ export function dismissArtifactAccessRequestMutationOptions(
         once(),
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateArtifacts(queryClient),
+    onSuccess: sharedAs(queryClient),
   });
 }
 
@@ -218,21 +241,32 @@ export function requestArtifactAccessMutationOptions() {
   });
 }
 
-/** Change the organization's artifact policy. Admins only. */
+/**
+ * Change the organization's artifact policy. Admins only. A switch on the policy page shows the
+ * pressed value from the frame it is pressed in, and goes back with the server's reason when it is
+ * refused (`optimistically`).
+ */
 export function updateArtifactPolicyMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (change: ArtifactPolicyChange): Promise<ArtifactPolicy> =>
       updateArtifactPolicy(organizationId(), change, once(), {
         fallback: "Couldn't save the artifact settings. Try again.",
       }),
-    // What every artifact's sharing offers follows the policy, so all of it is read again.
-    onSuccess: () => invalidateArtifacts(queryClient),
+    ...optimistically<ArtifactPolicyChange, ArtifactPolicy>(queryClient, {
+      mutationKey: [...artifactSharingKeys.policy(), "write"],
+      queryKey: artifactSharingKeys.policy(),
+      apply: (policy, change) => ({ ...policy, ...change }),
+      // What every artifact's sharing offers follows the policy, so all of it is read again.
+      refresh: [artifactSharingKeys.all],
+    }),
   });
 }
 
 /**
  * Open an artifact with an invitation's code, on the artifacts address. The answer sets the cookie
- * that lets this browser view it, so everything read about artifacts is read again with it.
+ * that lets this browser view it, so everything read about artifacts is read again with it. The
+ * answer holds nothing the page can draw the artifact from, so the open waits for that read: the
+ * code form stays "Opening…" until the artifact is there, rather than offering Open again.
  */
 export function redeemArtifactInviteMutationOptions(queryClient: QueryClient) {
   return mutationOptions({

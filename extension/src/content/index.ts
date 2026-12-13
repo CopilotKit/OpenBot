@@ -8,17 +8,33 @@ import { contentHello, createContentPort } from "./port";
 type RecorderGlobals = typeof globalThis & {
   __openbotRecorderContent?: boolean;
   __openbotRecorderActive?: string;
+  /** The script already in this frame, woken by the service worker injecting it again (the isolated world's own). */
+  __openbotRecorderResume?: () => void;
 };
+
+/** Takes the flag the service worker set just before this injection: each injection says it afresh. */
+function takeActiveFlag(flags: RecorderGlobals): boolean {
+  const active = Boolean(flags.__openbotRecorderActive);
+  Reflect.deleteProperty(flags, "__openbotRecorderActive");
+  return active;
+}
 
 /**
  * Injected by the service worker into each committed frame of a followed tab. A frame the worker flagged
  * (`__openbotRecorderActive`, set just before this script) starts capturing at once, without waiting for its
  * port, so nothing clicked or typed during the round trip is lost; any other frame starts on
  * `background.capture { active: true }`.
+ *
+ * A frame told it captures nothing and shows no mark (the recording stopped, or its tab is not followed) closes its
+ * port (port.ts says why), so it holds nothing open to the service worker. Injected again (the next Record, or its tab
+ * joining a recording), the script already here opens its port again, and captures at once when flagged.
  */
 function startContentScript() {
   const flags = globalThis as RecorderGlobals;
-  if (flags.__openbotRecorderContent) return;
+  if (flags.__openbotRecorderContent) {
+    flags.__openbotRecorderResume?.();
+    return;
+  }
   flags.__openbotRecorderContent = true;
 
   const port = createContentPort();
@@ -100,12 +116,18 @@ function startContentScript() {
     stopCapture();
     removeMark();
   });
-  if (flags.__openbotRecorderActive) startCapture();
+  if (takeActiveFlag(flags)) startCapture();
+  flags.__openbotRecorderResume = () => {
+    if (takeActiveFlag(flags)) startCapture();
+    port.resume();
+  };
   port.onMessage((message) => {
     if (message.type === "background.capture") {
       if (message.active) startCapture();
       else stopCapture();
       onMark(message);
+      // No recording follows this tab (messages.ts): nothing to capture, no mark, so the line closes.
+      if (message.idle && !message.active) port.park();
     } else onNotice(message);
   });
 }

@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An admin's Requests section in a real browser, in an organization whose apps are open and in one
@@ -137,7 +140,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -165,12 +168,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/access-requests.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -225,9 +228,15 @@ describe.skipIf(!asked)("what approving gives, on an admin's Requests", () => {
                   fullPage: true,
                 });
               }
-              expect(await gmail.textContent()).toContain(SAID[apps].gmail);
-              expect(await notion.textContent()).toContain(SAID[apps].notion);
-              expect(await calendar.textContent()).toContain(NAMED);
+              await expectSettled(() => gmail.textContent()).toContain(
+                SAID[apps].gmail,
+              );
+              await expectSettled(() => notion.textContent()).toContain(
+                SAID[apps].notion,
+              );
+              await expectSettled(() => calendar.textContent()).toContain(
+                NAMED,
+              );
               for (const row of [gmail, notion, calendar])
                 expect(await fits(row)).toEqual({
                   inside: true,

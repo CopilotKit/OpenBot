@@ -9,13 +9,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import {
   approvalInboxResponse,
   conversationApprovalsPath,
   conversationApprovalsResponse,
 } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -167,7 +168,11 @@ function open() {
 
 test("an old conversation whose approvals fell out of the last hundred still shows what the person answered", async () => {
   const view = open();
-  const label = await view.findByText("Allowed once:");
+  // In the turn's "Worked for" line, opened as a person opens it.
+  const label = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText("Allowed once:");
+  });
   const line = label.closest("details");
   expect(line?.querySelector("summary")?.textContent).toContain(
     "Create event on Google Calendar",
@@ -180,11 +185,13 @@ test("somebody who wasn't asked sees no answer in the conversation", async () =>
   signedIn = "someone-else";
   const view = open();
   expect(await view.findByText("Done.")).toBeTruthy();
+  // The turn's "Worked for" line opened, where an answer would be: its rows read the approvals.
+  openWorkedFor(view.container);
   await waitFor(() =>
     expect(asked).toContain(conversationApprovalsPath(OLD_THREAD)),
   );
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
   for (const said of ["Allowed once:", "Always allowed:", "Denied:"])
     expect(view.queryByText(said)).toBeNull();

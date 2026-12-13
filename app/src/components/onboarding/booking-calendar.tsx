@@ -42,13 +42,22 @@ function tokenHex(token: string): string | undefined {
     .join("");
 }
 
+/**
+ * The calendar's colours, or undefined for Calendly's own. A failed read is the same as none: WebKit
+ * throws `InvalidStateError` from `getImageData` when it can't read the pixel back (low on memory,
+ * say), and this runs as the calendar is first drawn, where a throw took the whole page down.
+ */
 function appColors(): BookingCalendarColors | undefined {
-  const background = tokenHex("--card");
-  const text = tokenHex("--card-foreground");
-  const primary = tokenHex("--primary");
-  return background && text && primary
-    ? { background, text, primary }
-    : undefined;
+  try {
+    const background = tokenHex("--card");
+    const text = tokenHex("--card-foreground");
+    const primary = tokenHex("--primary");
+    return background && text && primary
+      ? { background, text, primary }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What Calendly posts to the window it is embedded in: `{ event: "calendly.…", payload }`. */

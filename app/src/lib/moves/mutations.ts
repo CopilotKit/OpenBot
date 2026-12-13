@@ -8,6 +8,8 @@ import {
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
+import { belongsToOrganization } from "@/query-client";
 
 const FALLBACK = "Couldn't move your Bots. Try again.";
 const UNCHECKED = "Not everything arrived here. Try again.";
@@ -117,7 +119,9 @@ async function carryOut(here: string, importId: string): Promise<Import> {
  * MOVE_NOT_ALLOWED before anything moves. A move that stops says why in `MoveStopped`.
  *
  * Bots, conversations, routines, skills and the moves themselves all changed, whether it finished
- * or stopped part of the way, so everything is read again either way.
+ * or stopped part of the way, so everything of this organization's is read again either way. Not
+ * what is the same in every organization (the person's organizations, what the deployment can do,
+ * deleting their account: `belongsToOrganization`), which a move does not touch.
  */
 export function moveHereMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -140,6 +144,12 @@ export function moveHereMutationOptions(queryClient: QueryClient) {
         );
       });
     },
-    onSettled: () => queryClient.invalidateQueries(),
+    // Behind the screen: the move is done (or stopped) when the server says so, which is its answer.
+    onSettled: () =>
+      inBackground(
+        queryClient.invalidateQueries({
+          predicate: (query) => belongsToOrganization(query.queryKey),
+        }),
+      ),
   });
 }

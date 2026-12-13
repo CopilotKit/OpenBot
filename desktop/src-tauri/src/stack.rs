@@ -556,7 +556,7 @@ fn inspect_local_volume(
 }
 
 /// A Bot's profile or workspace volume, created by the supervisor in this namespace.
-/// Matches `supervisor/src/names.ts` names and `labelsFor` in `supervisor/src/docker.ts`;
+/// Matches the supervisor names and `labelsFor` in the supervisor;
 /// all three labels are required, so an older or foreign volume is never claimed.
 fn owned_supervisor_volume(
     engine: &Address,
@@ -580,7 +580,7 @@ fn owned_supervisor_volume(
     .then(|| name.to_owned()))
 }
 
-/// The namespace the selected supervisor will run with, as `supervisor/src/names.ts` reads it.
+/// The namespace the selected supervisor will run with, as the supervisor reads it.
 /// No supervisor, or a namespace it would refuse, owns no volumes.
 fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     let supervisor = config["services"]["supervisor"].as_object()?;
@@ -594,7 +594,7 @@ fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     resolve_namespace(configured).map(str::to_owned)
 }
 
-/// Match supervisor/src/names.ts: trim, default only an empty value, then the same 64-character
+/// Match the supervisor: trim, default only an empty value, then the same 64-character
 /// ASCII identifier grammar.
 fn resolve_namespace(configured: &str) -> Option<&str> {
     let namespace = match configured.trim() {
@@ -753,7 +753,7 @@ fn owned_container(
     let labels = &container["Config"]["Labels"];
     let compose_owned = project
         .is_some_and(|project| labels["com.docker.compose.project"].as_str() == Some(project));
-    // Matches `namesFor` in supervisor/src/names.ts and `labelsFor` in supervisor/src/docker.ts.
+    // Matches `namesFor` in the supervisor and `labelsFor` in the supervisor.
     let supervisor_owned = namespace.is_some_and(|namespace| {
         labels["openbot.supervisor"].as_str() == Some("true")
             && labels["openbot.namespace"].as_str() == Some(namespace)
@@ -1054,6 +1054,170 @@ const DESKTOP_TELEMETRY: &str = include_str!("../telemetry.compose.yml");
 const DESKTOP_TELEMETRY_DISABLED_FILE: &str = ".openbot-desktop-telemetry-disabled.yml";
 const DESKTOP_TELEMETRY_DISABLED: &str = include_str!("../telemetry-disabled.compose.yml");
 
+/**
+The release's health-check timing for an engine that runs `start_interval`: checks at boot speed
+while a service starts, then once a minute (`docker-compose.healthchecks.yml`, beside the Compose
+file in this tree, so the app always carries the one for the release it lays out).
+
+`docker-compose.yml` keeps a check every 5 or 10 seconds, and each check starts a process in its
+container, most of them an interpreter: tens of thousands a day on a machine doing nothing. The
+slower timing cannot be the base because Compose refuses `start_interval` on Docker Engine older
+than 25 (API 1.44), and Podman takes it and ignores it, so there the first check would come a minute
+after the start and Start's `--wait` on the database would run out first. So it is laid over the
+file only for an engine that is known to run it ([`engine_runs_start_interval`]).
+*/
+const HEALTHCHECKS_FILE: &str = ".openbot-healthchecks.yml";
+const HEALTHCHECKS: &str = include_str!("../../../docker-compose.healthchecks.yml");
+
+/// The Docker Engine API that first runs a healthcheck's `start_interval` (Docker Engine 25).
+const START_INTERVAL_API: (u64, u64) = (1, 44);
+
+/// Whether `engine` runs a healthcheck's `start_interval`, so [`HEALTHCHECKS`] may be laid over
+/// the Compose file.
+///
+/// Docker that says its API is 1.44 or newer, and is not Podman answering Docker's API through the
+/// Docker CLI: Podman reports 1.44 from 6.1 on and still ignores the setting. Never Podman, never an
+/// engine that did not answer, never an answer that could not be read: the base timing works on
+/// every engine, and a wrong yes is a minute's wait on every start.
+///
+/// Asked once per engine binary and connection for the life of the app, because the answer decides
+/// the services' configuration and a changed configuration makes Compose recreate them. An engine
+/// that could not be asked is asked again next time.
+fn engine_runs_start_interval(engine: &Address) -> bool {
+    if engine.engine != crate::engine::Engine::Docker {
+        return false;
+    }
+    static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
+        std::sync::Mutex::new(None);
+    let (binary, arguments) = engine.parts();
+    let key = format!("{}\t{}", binary.display(), arguments.join("\t"));
+    if let Some(known) = KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Default::default)
+        .get(&key)
+    {
+        return *known;
+    }
+    let answer = crate::quiet::output_within(
+        engine.command().args([
+            "version",
+            "--format",
+            "{{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
+        ]),
+        std::time::Duration::from_secs(10),
+    );
+    let Some(runs) = answer
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| runs_start_interval(&String::from_utf8_lossy(&output.stdout)))
+    else {
+        return false;
+    };
+    KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(key, runs);
+    runs
+}
+
+/// What `docker version --format '{{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}'`
+/// says about `start_interval`: `None` when it is not an answer to that template at all, which always
+/// carries the `|`, even from an engine that lists no components.
+fn runs_start_interval(said: &str) -> Option<bool> {
+    let line = said.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let (api, components) = line.split_once('|')?;
+    let (major, minor) = api.trim().split_once('.')?;
+    let version = (major.parse::<u64>().ok()?, minor.parse::<u64>().ok()?);
+    Some(version >= START_INTERVAL_API && !components.to_ascii_lowercase().contains("podman"))
+}
+
+/// [`HEALTHCHECKS`] for this installation: only the services its own Compose files give a health
+/// check of their own, or nothing when they give none.
+///
+/// Compose refuses a project in which a file names a service that has no image, which fails every
+/// command given the overlay; an installation being updated still has the previous release's file
+/// while this app backs its database up. And timing laid over a service with no check of its own
+/// would switch on whatever check its image carries. So the overlay follows the files that are there.
+fn healthchecks_overlay(root: &Path, files: &[String]) -> Option<String> {
+    let checked: std::collections::HashSet<String> = files
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+        .flat_map(|text| compose_services_with_healthcheck(&text))
+        .collect();
+    let at = if HEALTHCHECKS.starts_with("services:\n") {
+        0
+    } else {
+        HEALTHCHECKS.find("\nservices:\n")? + 1
+    };
+    let (header, services) = HEALTHCHECKS[at..]
+        .split_once('\n')
+        .map(|(_, rest)| (&HEALTHCHECKS[..at], rest))?;
+    let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in services.lines() {
+        let service = line
+            .strip_prefix("  ")
+            .filter(|rest| !rest.starts_with(' ') && !rest.starts_with('#'))
+            .and_then(|rest| rest.trim_end().strip_suffix(':'));
+        if let Some(name) = service {
+            blocks.push((name, vec![line]));
+        } else if let Some((_, lines)) = blocks.last_mut() {
+            lines.push(line);
+        }
+    }
+    let kept: Vec<&str> = blocks
+        .iter()
+        .filter(|(name, _)| checked.contains(*name))
+        .flat_map(|(_, lines)| lines.iter().copied())
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    Some(format!("{header}services:\n{}\n", kept.join("\n")))
+}
+
+/// The services a Compose file gives a `healthcheck:` that is not `disable: true`, read as text
+/// like [`compose_service_names`].
+fn compose_services_with_healthcheck(text: &str) -> Vec<String> {
+    let names = compose_service_names(text);
+    let mut checked = Vec::new();
+    let mut service: Option<&str> = None;
+    let mut in_check = false;
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("  ") else {
+            if !line.trim().is_empty() {
+                service = None;
+            }
+            continue;
+        };
+        if !rest.starts_with(' ') {
+            let key = rest.split('#').next().unwrap_or(rest).trim_end();
+            service = key
+                .strip_suffix(':')
+                .map(|name| name.trim_matches(['"', '\'']))
+                .filter(|name| names.iter().any(|known| known == name));
+            in_check = false;
+            continue;
+        }
+        let Some(name) = service else {
+            continue;
+        };
+        if let Some(own) = rest
+            .strip_prefix("  ")
+            .filter(|own| !own.starts_with(' ') && !own.starts_with('#'))
+        {
+            in_check = own.split('#').next().unwrap_or(own).trim_end() == "healthcheck:";
+            if in_check {
+                checked.push(name.to_owned());
+            }
+        } else if in_check && rest.trim() == "disable: true" {
+            checked.retain(|known| known != name);
+        }
+    }
+    checked
+}
+
 fn desktop_telemetry_disabled(secrets: &Secrets) -> bool {
     ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"]
         .iter()
@@ -1106,7 +1270,9 @@ fn compose_start_command(
     let macos_podman = os == "macos" && engine.engine == crate::engine::Engine::Podman;
     let harness_ports = harness_port_overlay(root, macos_podman)?;
     let desktop_telemetry = uses_desktop_telemetry(root, secrets);
-    if !macos_podman && harness_ports.is_none() && !desktop_telemetry {
+    // One `docker version` the first time per engine, cached after: see the function.
+    let healthchecks = engine_runs_start_interval(engine);
+    if !macos_podman && harness_ports.is_none() && !desktop_telemetry && !healthchecks {
         return Ok(command);
     }
 
@@ -1116,17 +1282,20 @@ fn compose_start_command(
     let environment = compose_command(engine, root, secrets)
         .args(["config", "--environment"])
         .output();
-    // Only the optional telemetry overrides need the probe here. An older Compose without it, or
-    // one that fails it, starts OpenBot as before: telemetry never blocks Start, opted out or not.
-    let optional_only = desktop_telemetry && !macos_podman && harness_ports.is_none();
+    // Only the optional overlays need the probe here: telemetry, and the health-check timing,
+    // without which the base file's own timing applies. An older Compose without the probe, or one
+    // that fails it, starts OpenBot as before: neither ever blocks Start, opted out or not.
+    let optional_only =
+        (desktop_telemetry || healthchecks) && !macos_podman && harness_ports.is_none();
     if optional_only
         && environment
             .as_ref()
             .map_or(true, |output| !output.status.success())
     {
         log::warn!(
-            "[telemetry] Compose settings unavailable; starting without the desktop telemetry \
-             overrides (opted out: {})",
+            "[compose up] Compose settings unavailable; starting without the optional overlays \
+             (desktop telemetry: {desktop_telemetry}, opted out: {}, health-check timing: \
+             {healthchecks})",
             desktop_telemetry_disabled(secrets)
         );
         return Ok(command);
@@ -1150,8 +1319,25 @@ fn compose_start_command(
         )
     })?;
     let files = compose_files(root, &environment)?;
+    let healthchecks = healthchecks
+        .then(|| healthchecks_overlay(root, &files))
+        .flatten();
     for (index, file) in files.iter().enumerate() {
         command.arg("-f").arg(file);
+        // Straight after the release's own file, so a person's override still has the last word on
+        // any service's health check. Optional: a file that cannot be written leaves the base timing.
+        if index == 0 {
+            if let Some(contents) = healthchecks.as_deref() {
+                if let Err(error) =
+                    append_compose_overlay(&mut command, root, HEALTHCHECKS_FILE, contents)
+                {
+                    log::warn!(
+                        "[compose up] health-check timing unavailable; starting without it: {}",
+                        error.detail.as_deref().unwrap_or(&error.said)
+                    );
+                }
+            }
+        }
         // Desktop defaults precede user overrides, so a server-level opt-out is preserved.
         if index == 0 && desktop_telemetry {
             if let Err(error) = append_compose_overlay(
@@ -1530,7 +1716,9 @@ pub fn start_alone(
     secrets: &Secrets,
 ) -> Result<(), Problem> {
     crate::logging::timed("compose up one service", || {
-        let output = compose_command(engine, root, secrets)
+        // The start command, with the overlays Start's own `up` uses, so the service is made with the
+        // configuration the next full Start compares it to and is not made again then.
+        let output = compose_start_command(engine, root, secrets, std::env::consts::OS)?
             .args(["--profile", alone.profile])
             .args(["up", "-d", "--no-deps", "--no-build", "--pull", "never"])
             .args(["--wait", "--wait-timeout", ALONE_PATIENCE])
@@ -4723,6 +4911,9 @@ The running containers that are this installation's, by name, for the Status lis
 By the Compose project label, which Compose puts on its own containers and the supervisor on the
 Bots' computers, and not by name: an installation running as `openbot` would otherwise claim every
 `openbot-…` container on the engine, another project's `openbot-kite-demo-…` among them.
+
+Two processes however many containers there are: the listing, and one inspection of them all. An
+inspection per container started one process for each Bot's computer, every few seconds.
 */
 pub fn running_containers_of(engine: &Address, root: &Path) -> Vec<String> {
     let project = recorded_project(root);
@@ -4736,32 +4927,38 @@ pub fn running_containers_of(engine: &Address, root: &Path) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut names = Vec::new();
-    for id in listed.split_whitespace() {
-        let Ok(inspect) = engine
-            .command()
-            .current_dir(root)
-            .args(["container", "inspect", id])
-            .output()
-        else {
-            continue;
-        };
-        let inspected: serde_json::Value =
-            serde_json::from_slice(&inspect.stdout).unwrap_or_default();
-        for container in inspected.as_array().into_iter().flatten() {
-            let name = container["Name"]
-                .as_str()
-                .unwrap_or_default()
-                .trim_start_matches('/');
-            if container["State"]["Running"].as_bool() == Some(true)
+    let ids: Vec<&str> = listed.split_whitespace().collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    // One removed since the listing fails the command, and the engine still prints the others.
+    let Ok(inspect) = engine
+        .command()
+        .current_dir(root)
+        .args(["container", "inspect"])
+        .args(&ids)
+        .output()
+    else {
+        return Vec::new();
+    };
+    let inspected: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap_or_default();
+    inspected
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|container| {
+            container["State"]["Running"].as_bool() == Some(true)
                 && container["Config"]["Labels"]["com.docker.compose.project"].as_str()
                     == Some(project.as_str())
-            {
-                names.push(name.to_owned());
-            }
-        }
-    }
-    names
+        })
+        .map(|container| {
+            container["Name"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .to_owned()
+        })
+        .collect()
 }
 
 /// For reading only, where no engine is at hand to decide with: the recorded project, else the
@@ -4899,9 +5096,30 @@ pub fn answering_within(port: u16, path: &str, patience: std::time::Duration) ->
     })
 }
 
-/// Where the app is answering, for the window to be pointed at.
+/**
+Where the app is answering, for the window to be pointed at: `http://127.0.0.1:<port>` whenever it
+answers there, and `http://[::1]:<port>` only when it still doesn't.
+
+WHY. The window's origin is this address, and what the webview keeps for the app (`localStorage`,
+IndexedDB, cookies) is kept by origin: `[::1]` is another origin than `127.0.0.1` at the same port.
+The app is published on both loopbacks (docker-compose.yml), so one late or failed answer at
+`127.0.0.1` (the first page of a server just started) put the window on `[::1]` for that run, with
+none of what the app had kept. When only `[::1]` answered, `127.0.0.1` is asked once more first.
+*/
 pub fn app_url(port: u16) -> Option<String> {
-    answering_at(port, "/")
+    let found = answering_at(port, "/")?;
+    if found.starts_with(&format!("http://{}:", LOOPBACKS[0])) {
+        return Some(found);
+    }
+    let first = format!("http://{}:{port}", LOOPBACKS[0]);
+    let answers_now = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .default_headers(crate::client_version::headers())
+        .build()
+        .ok()
+        .and_then(|client| client.get(format!("{first}/")).send().ok())
+        .is_some_and(|response| response.status().is_success());
+    Some(if answers_now { first } else { found })
 }
 
 /// Wait until the server container answers its health check on both host ports, or say which
@@ -5378,7 +5596,7 @@ logins, is `<bot>`. The personal edition runs no supervisor: every Bot is on the
 profile in `<person>~<bot>` (agent-computer's `seatIdFor`). An installation that moved to it found
 its Bots with no files and signed out of everything. Nothing was lost; it was in the old volumes.
 
-WHAT. The supervisor's own carry-over (`supervisor/src/docker.ts`, `carryOverProfile`) is the rule:
+WHAT. The supervisor's own carry-over (the supervisor, `carryOverProfile`) is the rule:
 copied, never moved, and the old volumes are left exactly as they are; a profile the shared computer
 already has for that Bot wins, whole, because two Chromium profiles cannot be merged; and the copy is
 done by a short-lived container that mounts the volumes, Docker's own way to copy between volumes,
@@ -8013,20 +8231,40 @@ fn main() {
                     println!("{}", container.id);
                 }
             }
+            // Containers removed after this listing, before anything inspects them.
+            for id in std::fs::read_to_string(".fixture-gone").unwrap_or_default().split_whitespace() {
+                println!("{id}");
+            }
             return;
-        } else if actual.len() == 3 && actual[0] == "container" && actual[1] == "inspect" {
-            let Some(container) = fixture_containers().into_iter().find(|container| container.id == actual[2]) else {
-                eprintln!("no such container: {}", actual[2]);
+        } else if actual.len() >= 3 && actual[0] == "container" && actual[1] == "inspect" {
+            // Every container asked about that the engine has, in one array; one it does not have
+            // is said on stderr and fails the command, as Docker and Podman both do.
+            let containers = fixture_containers();
+            let mut found = Vec::new();
+            let mut missing = false;
+            for id in &actual[2..] {
+                let Some(container) = containers.iter().find(|container| &container.id == id) else {
+                    eprintln!("no such container: {id}");
+                    missing = true;
+                    continue;
+                };
+                // Docker reports names with a leading slash; Podman does not.
+                let slash = if args.first().map(String::as_str) == Some("--connection") { "" } else { "/" };
+                let labels: Vec<String> = container.labels.iter().map(|(k, v)| format!("\"{k}\":{}", serde_json_string(v))).collect();
+                let mounts: Vec<String> = container.mounts.iter().map(|m| format!("{{\"Type\":\"volume\",\"Name\":\"{m}\"}}")).collect();
+                found.push(format!(
+                    "{{\"Id\":\"{}\",\"Name\":\"{slash}{}\",\"State\":{{\"Status\":\"{}\",\"Running\":{}}},\"Config\":{{\"Labels\":{{{}}}}},\"Mounts\":[{}]}}",
+                    container.id, container.name, container.status, container.status == "running", labels.join(","), mounts.join(",")
+                ));
+            }
+            if found.is_empty() && missing {
                 std::process::exit(1);
-            };
-            // Docker reports names with a leading slash; Podman does not.
-            let slash = if args.first().map(String::as_str) == Some("--connection") { "" } else { "/" };
-            let labels: Vec<String> = container.labels.iter().map(|(k, v)| format!("\"{k}\":{}", serde_json_string(v))).collect();
-            let mounts: Vec<String> = container.mounts.iter().map(|m| format!("{{\"Type\":\"volume\",\"Name\":\"{m}\"}}")).collect();
-            print!(
-                "[{{\"Id\":\"{}\",\"Name\":\"{slash}{}\",\"State\":{{\"Status\":\"{}\",\"Running\":{}}},\"Config\":{{\"Labels\":{{{}}}}},\"Mounts\":[{}]}}]",
-                container.id, container.name, container.status, container.status == "running", labels.join(","), mounts.join(",")
-            );
+            }
+            print!("[{}]", found.join(","));
+            if missing {
+                std::io::stdout().flush().unwrap();
+                std::process::exit(1);
+            }
             return;
         } else if actual.len() == 3 && actual[0] == "container" && actual[1] == "rm" {
             let containers = fixture_containers();
@@ -8049,6 +8287,35 @@ fn main() {
         }
         print!("{}", std::fs::read_to_string(file).unwrap());
         return;
+    }
+    // An engine that says which Docker API it speaks and what runs it, as `OPENBOT_FAKE_API_VERSION`
+    // gives it (unset: a daemon that is not answering), and a Compose that answers its settings
+    // probe with nothing and refuses an `up` handed a file that is not there.
+    if scenario == "health-overlay" {
+        let actual = if args.first().map(String::as_str) == Some("--connection") { &args[2..] } else { &args[..] };
+        if actual.first().map(String::as_str) == Some("version") {
+            match std::env::var("OPENBOT_FAKE_API_VERSION") {
+                Ok(said) => println!("{said}"),
+                Err(_) => {
+                    eprintln!("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        if actual == ["compose", "config", "--environment"] {
+            return;
+        }
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
+            for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
+                if !std::path::Path::new(&pair[1]).is_file() {
+                    eprintln!("open {}: no such file or directory", pair[1]);
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        panic!("unexpected command: {actual:?}");
     }
     if scenario == "macos-podman-start" {
         let actual = if args.first().map(String::as_str) == Some("--connection") { &args[2..] } else { &args[..] };
@@ -10507,6 +10774,214 @@ fn main() {
         }
     }
 
+    /**
+    The release's health-check timing goes over the Compose file only on an engine that runs
+    `start_interval`: Docker that says API 1.44 or newer and is not Podman behind Docker's API. Docker
+    older than 25 would refuse the whole project, and Podman would wait a minute for the first check,
+    so neither gets it, nor an engine that did not say. A plan's engine started alone gets it too,
+    so the next full Start does not make it again for a changed configuration.
+    */
+    #[test]
+    fn health_check_timing_goes_over_the_file_only_where_the_engine_runs_start_interval() {
+        if crate::test_support::isolated_process(
+            "stack::tests::health_check_timing_goes_over_the_file_only_where_the_engine_runs_start_interval",
+        ) {
+            return;
+        }
+        for (said, laid) in [
+            (Some("1.44|Engine,containerd,runc,docker-init,"), true),
+            (Some("1.51|Engine,"), true),
+            (Some("1.43|Engine,containerd,"), false),
+            (Some("1.41|Engine,"), false),
+            (Some("1.44|Podman Engine,"), false),
+            (Some("not a version"), false),
+            (None, false),
+        ] {
+            let path = PathFixture::with_fake_engine("health-overlay");
+            match said {
+                Some(said) => std::env::set_var("OPENBOT_FAKE_API_VERSION", said),
+                None => std::env::remove_var("OPENBOT_FAKE_API_VERSION"),
+            }
+            let record = path.bin.join("record");
+            std::env::set_var("OPENBOT_TEST_ENGINE_RECORD", &record);
+            let root = temp_root("health-overlay");
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(
+                root.join("docker-compose.yml"),
+                include_str!("../../../docker-compose.yml"),
+            )
+            .unwrap();
+            std::fs::write(root.join(".env"), "OPENBOT_EDITION=team\n").unwrap();
+            let docker = Address::new(crate::engine::Engine::Docker, None);
+            let command = compose_start_command(&docker, &root, &Secrets::new(), "linux").unwrap();
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            if laid {
+                assert_eq!(
+                    args,
+                    [
+                        "compose",
+                        "-f",
+                        "docker-compose.yml",
+                        "-f",
+                        HEALTHCHECKS_FILE
+                    ],
+                    "{said:?}"
+                );
+                assert_eq!(
+                    std::fs::read_to_string(root.join(HEALTHCHECKS_FILE)).unwrap(),
+                    healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap()
+                );
+            } else {
+                assert_eq!(args, ["compose"], "{said:?}");
+                assert!(!root.join(HEALTHCHECKS_FILE).exists(), "{said:?}");
+            }
+            // A plan's engine, started alone the moment somebody signs in to the plan.
+            start_alone(
+                &docker,
+                &root,
+                Alone {
+                    profile: "claude-plan",
+                    service: "agent-claude-plan",
+                },
+                &Secrets::new(),
+            )
+            .unwrap();
+            let asked = std::fs::read_to_string(&record).unwrap();
+            let up = asked
+                .lines()
+                .find(|line| line.contains(" up "))
+                .expect("the plan's engine was started");
+            assert_eq!(
+                up.contains(&format!("-f {HEALTHCHECKS_FILE}")),
+                laid,
+                "{said:?}: {up}"
+            );
+            // Asked once, then known: the answer decides the services' configuration.
+            if said.is_some_and(|said| said.contains('|')) {
+                assert_eq!(
+                    asked
+                        .lines()
+                        .filter(|line| line.contains("\tversion "))
+                        .count(),
+                    1,
+                    "{asked}"
+                );
+            }
+            std::env::remove_var("OPENBOT_TEST_ENGINE_RECORD");
+            std::env::remove_var("OPENBOT_FAKE_API_VERSION");
+            std::fs::remove_dir_all(root).unwrap();
+            drop(path);
+        }
+        // Podman is never asked: whatever API it reports, it does not run the setting. Asked of the
+        // decision alone, because anything further runs the machine's own Podman, and a test that
+        // starts a real engine changes what later tests on the same machine find.
+        assert!(!engine_runs_start_interval(&Address::new(
+            crate::engine::Engine::Podman,
+            None
+        )));
+        // And Podman answering through Docker's API is told apart by what it says.
+        assert_eq!(
+            runs_start_interval("1.44|Podman Engine,Conmon,"),
+            Some(false)
+        );
+    }
+
+    /// The timing names exactly the services `docker-compose.yml` gives a health check: a service
+    /// renamed or added there cannot silently keep the five-second timing, and the overlay never
+    /// names one the file lacks, which Compose would refuse. Laid over an earlier release's file, it
+    /// keeps only that file's checked services.
+    #[test]
+    fn health_check_timing_names_the_services_the_compose_file_checks() {
+        let base = include_str!("../../../docker-compose.yml");
+        let mut checked = compose_services_with_healthcheck(base);
+        checked.sort();
+        let mut timed = compose_service_names(HEALTHCHECKS);
+        timed.sort();
+        assert_eq!(timed, checked);
+        // `worker` and `migrate` switch theirs off, and get no timing.
+        assert!(!checked
+            .iter()
+            .any(|name| name == "worker" || name == "migrate"));
+        for service in &timed {
+            let block: String = HEALTHCHECKS
+                .lines()
+                .skip_while(|line| line.trim_end() != format!("  {service}:"))
+                .skip(1)
+                .take_while(|line| line.starts_with("   ") || line.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            for setting in ["interval: 60s", "start_interval: 1s", "start_period:"] {
+                assert!(
+                    block.contains(setting),
+                    "{service} lacks {setting}: {block}"
+                );
+            }
+        }
+
+        let root = temp_root("health-overlay-older-file");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("docker-compose.yml"), RELEASED_COMPOSE_1_0_2).unwrap();
+        let overlay = healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap();
+        let mut older = compose_services_with_healthcheck(RELEASED_COMPOSE_1_0_2);
+        older.retain(|name| timed.contains(name));
+        older.sort();
+        let mut laid = compose_service_names(&overlay);
+        laid.sort();
+        assert_eq!(laid, older);
+        assert!(!laid.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The overlay as real Compose reads it over this release's file: every timed service comes out
+    /// with a one-minute interval and a one-second start interval, and nothing else about its check
+    /// changes. `config` only, so no engine is needed.
+    #[test]
+    #[ignore = "requires Docker Compose; configuration only, no running engine needed"]
+    fn health_check_timing_renders_through_real_compose() {
+        let root = temp_root("health-overlay-compose");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("docker-compose.yml"),
+            include_str!("../../../docker-compose.yml"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(HEALTHCHECKS_FILE),
+            healthchecks_overlay(&root, &["docker-compose.yml".to_owned()]).unwrap(),
+        )
+        .unwrap();
+        let render = |files: &[&str]| -> serde_json::Value {
+            let mut command = std::process::Command::new("docker");
+            command.current_dir(&root).arg("compose");
+            for file in files {
+                command.args(["-f", file]);
+            }
+            let output = command
+                .args(["--profile", "*", "config", "--format", "json"])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice(&output.stdout).unwrap()
+        };
+        let base = render(&["docker-compose.yml"]);
+        let timed = render(&["docker-compose.yml", HEALTHCHECKS_FILE]);
+        for service in compose_service_names(HEALTHCHECKS) {
+            let before = &base["services"][&service]["healthcheck"];
+            let after = &timed["services"][&service]["healthcheck"];
+            assert_eq!(after["interval"], "1m0s", "{service}: {after}");
+            assert_eq!(after["start_interval"], "1s", "{service}: {after}");
+            assert_eq!(after["test"], before["test"], "{service}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn compose_port_overlay_preserves_discovery_and_explicit_file_selection() {
         let root = temp_root("compose-file-selection");
@@ -11953,6 +12428,9 @@ fn main() {
                 "rm --force migrate-1",
                 "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=worker",
                 "rm --force worker-1",
+                // Whether the engine runs the health checks' start interval. This fake's answer is
+                // not in the template's shape, so it is asked again next time and the timing is left.
+                "version --format {{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
                 "compose up -d --no-build --pull never postgres agent-computer server object-storage",
             ],
             "{log}"
@@ -12000,7 +12478,24 @@ fn main() {
 
     /// The database image an earlier release's Compose file named, which this release's does not.
     const EARLIER_DATABASE: &str = "pgvector/pgvector:pg16";
-    const THIS_DATABASE: &str = "pgvector/pgvector:pg17";
+    /// The database 1.0.3's Compose file named, as it was published: by a tag.
+    const DATABASE_1_0_3: &str = "pgvector/pgvector:pg17";
+
+    /// The database this tree's Compose file runs, as that file names it (by digest since OpenBot
+    /// #3622), read from the file rather than kept here a second time.
+    fn this_database() -> String {
+        let mut in_postgres = false;
+        for line in THIS_RELEASES_COMPOSE.lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") {
+                in_postgres = line.trim_end() == "  postgres:";
+            } else if in_postgres {
+                if let Some(image) = line.trim().strip_prefix("image: ") {
+                    return image.trim().to_string();
+                }
+            }
+        }
+        panic!("this tree's docker-compose.yml names no postgres image");
+    }
 
     /// 1.0.3 as it was published: a server image and a computer image of their own. Its database
     /// is named here by a tag this release's file has moved on from, so an image an earlier
@@ -12008,7 +12503,7 @@ fn main() {
     fn earlier_release() -> Release {
         Release {
             version: "v1.0.3",
-            compose: RELEASED_COMPOSE_1_0_3.replace(THIS_DATABASE, EARLIER_DATABASE),
+            compose: RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, EARLIER_DATABASE),
             images: image_list(
                 "v1.0.3",
                 &[
@@ -12146,7 +12641,16 @@ fn main() {
         engine: &Address,
         label: &str,
     ) -> (PathBuf, PathBuf) {
-        let earlier = earlier_release();
+        running_release_with_images(path, engine, label, &earlier_release())
+    }
+
+    /// `earlier` installed and running on an engine that also holds images that are not OpenBot's.
+    fn running_release_with_images(
+        path: &PathFixture,
+        engine: &Address,
+        label: &str,
+        earlier: &Release,
+    ) -> (PathBuf, PathBuf) {
         let (root, record) = installed_services_root(path, label, &earlier.compose, "");
         std::fs::write(root.join(".fixture-compose-containers"), "").unwrap();
         let others: String = NOT_OPENBOTS
@@ -12165,7 +12669,7 @@ fn main() {
             ),
         )
         .unwrap();
-        lay_out_release(&root, &earlier);
+        lay_out_release(&root, earlier);
         install_release(engine, &root).unwrap();
         up(engine, &root, false, &Secrets::new()).unwrap();
         std::fs::remove_file(&record).unwrap();
@@ -12279,7 +12783,7 @@ fn main() {
                 NOT_OPENBOTS.iter().map(|image| image.to_string()).collect();
             expected.extend([
                 EARLIER_DATABASE.to_string(),
-                THIS_DATABASE.to_string(),
+                this_database(),
                 published("openbot", 'b'),
                 published("openbot-agent-openai-agents", 'b'),
                 shared,
@@ -12295,6 +12799,72 @@ fn main() {
             up(&engine, &root, false, &Secrets::new()).unwrap();
             assert_eq!(crate::superseded_images::remove(&engine, &root), [""; 0]);
             assert_eq!(image_commands(&record), [""; 0], "{name}");
+        }
+    }
+
+    /// FOUND 11 December 2026: the database is pinned by digest now (OpenBot #3622), so a release
+    /// that moves it pulls a new database image, and the earlier one (400 MB and more) stayed on the
+    /// engine for good, because only OpenBot's published images were ever removed. A database the
+    /// earlier release pinned by digest is its own: once the new release has started it is removed
+    /// with the earlier server and computer. One both releases pin stays, and one an earlier release
+    /// named only by a tag (`an_update_removes_the_previous_releases_images…`) stays too. On Docker
+    /// and on Podman.
+    #[test]
+    fn an_update_removes_the_database_image_the_previous_release_pinned_by_digest() {
+        if crate::test_support::isolated_process(
+            "stack::tests::an_update_removes_the_database_image_the_previous_release_pinned_by_digest",
+        ) {
+            return;
+        }
+        let pinned_before = format!(
+            "pgvector/pgvector:0.8.7-pg17-trixie@sha256:{}",
+            "d".repeat(64)
+        );
+        assert_ne!(pinned_before, this_database());
+        let path = PathFixture::with_fake_engine("installed-services");
+        for (name, engine) in ["docker", "podman"]
+            .into_iter()
+            .zip(computer_stop_addresses(&path))
+        {
+            let mut earlier = earlier_release();
+            earlier.compose = RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, &pinned_before);
+            let (root, record) = running_release_with_images(
+                &path,
+                &engine,
+                &format!("pinned-database-{name}"),
+                &earlier,
+            );
+            assert!(engine_images(&root).contains(&pinned_before), "{name}");
+
+            let this = release_with_this_file("v1.0.4", 'b');
+            let mut steps = UpdateToRelease {
+                engine: &engine,
+                root: &root,
+                to: &this,
+            };
+            let ran = crate::upgrade::run(&root, &mut steps);
+            assert!(matches!(ran, crate::upgrade::Ran::Moved), "{name}: {ran:?}");
+            assert_eq!(asked_to_remove(&record), [""; 0], "{name}");
+
+            let removed = crate::superseded_images::remove(&engine, &root);
+            let mut expected_removed = vec![
+                published("openbot-agent-computer", 'a'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-server", 'a'),
+                pinned_before.clone(),
+            ];
+            expected_removed.sort();
+            assert_eq!(removed, expected_removed, "{name}");
+            let left = engine_images(&root);
+            assert!(!left.contains(&pinned_before), "{name}");
+            assert!(left.contains(&this_database()), "{name}");
+            for other in NOT_OPENBOTS {
+                assert!(left.iter().any(|image| image == other), "{name}: {other}");
+            }
+            assert!(
+                !root.join(crate::superseded_images::FILE).exists(),
+                "{name}"
+            );
         }
     }
 
@@ -12617,18 +13187,20 @@ fn main() {
                 assert_eq!(listed_for_removal(&root).len(), 4);
             }
         }
-        // What 1.0.3 and 1.0.4 pulled, without what 1.0.5 runs.
-        assert_eq!(
-            listed_for_removal(&root),
-            [
-                published("openbot-agent-claude-sdk", 'c'),
-                published("openbot-agent-computer", 'a'),
-                published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
-                published("openbot-server", 'a'),
-                published("openbot", 'b'),
-            ]
-        );
+        // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
+        // pinned by digest. What 1.0.5 runs too (the sign-in image, that database) comes off the
+        // list when the removal finds it needed, below, and stays on the engine.
+        let mut expected = vec![
+            published("openbot-agent-claude-sdk", 'c'),
+            published("openbot-agent-computer", 'a'),
+            published("openbot-agent-openai-agents", 'a'),
+            published("openbot-agent-openai-agents", 'b'),
+            published("openbot-server", 'a'),
+            published("openbot", 'b'),
+            this_database(),
+        ];
+        expected.sort();
+        assert_eq!(listed_for_removal(&root), expected);
         assert_eq!(
             crate::superseded_images::remove(&docker, &root),
             [
@@ -12645,6 +13217,7 @@ fn main() {
             published("openbot", 'd'),
             published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
+            this_database(),
         ] {
             assert!(left.contains(&image), "{image} is gone");
         }
@@ -13993,6 +14566,94 @@ fn main() {
         );
     }
 
+    /// An installation with forty Bots' computers beside its own services, some stopped: its
+    /// running containers are listed with one `ps` and one `container inspect` for all of them.
+    /// The Status window inspected each container with a process of its own, every 5 seconds.
+    #[test]
+    fn status_lists_many_containers_with_two_processes() {
+        if crate::test_support::isolated_process(
+            "stack::tests::status_lists_many_containers_with_two_processes",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("postgres-volume");
+        let docker = Address::new(crate::engine::Engine::Docker, None);
+        let (root, record) = project_choice_root(&path, "status-many");
+        std::fs::write(root.join(PROJECT_FILE), r#"{"project":"openbot"}"#).unwrap();
+        let services = [
+            "server",
+            "postgres",
+            "worker",
+            "supervisor",
+            "harness",
+            "sidecar",
+        ];
+        let mut rows: String = services
+            .iter()
+            .enumerate()
+            .map(|(n, service)| {
+                compose_container_row(&format!("svc{n}"), service, "openbot", &root)
+            })
+            .collect();
+        for n in 0..40 {
+            let row = compose_container_row(&format!("bot{n}"), "computer", "openbot", &root)
+                .replace(
+                    "openbot-computer-1",
+                    &format!("openbot-computer-person-{n}"),
+                );
+            // Every fourth Bot's computer has stopped.
+            rows.push_str(&if n % 4 == 0 {
+                row.replace("\trunning\t", "\texited\t")
+            } else {
+                row
+            });
+        }
+        std::fs::write(root.join(".fixture-containers"), rows).unwrap();
+        let listed = running_containers_of(&docker, &root);
+        assert_eq!(listed.len(), 6 + 30);
+        assert!(listed.contains(&"openbot-server-1".to_owned()));
+        assert!(listed.contains(&"openbot-computer-person-39".to_owned()));
+        assert!(!listed.contains(&"openbot-computer-person-0".to_owned()));
+        let commands: Vec<String> = std::fs::read_to_string(&record)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(_, command)| command.to_owned()))
+            .collect();
+        assert_eq!(commands.len(), 2, "{commands:#?}");
+        assert!(commands[0].starts_with("ps --all --quiet"), "{commands:#?}");
+        assert!(
+            commands[1].starts_with("container inspect svc0 ") && commands[1].ends_with(" bot39"),
+            "{commands:#?}"
+        );
+    }
+
+    /// A container removed between the listing and the inspection is left out; the others are
+    /// still listed, as the engine prints them before it says which one it did not find.
+    #[test]
+    fn a_container_gone_before_it_is_inspected_leaves_the_others_listed() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_container_gone_before_it_is_inspected_leaves_the_others_listed",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("postgres-volume");
+        let docker = Address::new(crate::engine::Engine::Docker, None);
+        let (root, _) = project_choice_root(&path, "status-gone");
+        std::fs::write(root.join(PROJECT_FILE), r#"{"project":"openbot"}"#).unwrap();
+        let rows = [
+            compose_container_row("own1", "postgres", "openbot", &root),
+            compose_container_row("own2", "server", "openbot", &root),
+        ]
+        .concat();
+        std::fs::write(root.join(".fixture-containers"), rows).unwrap();
+        // The engine lists `own1`, `own2` and `gone`, and `gone` is removed before the inspection.
+        std::fs::write(root.join(".fixture-gone"), "gone").unwrap();
+        assert_eq!(
+            running_containers_of(&docker, &root),
+            ["openbot-postgres-1", "openbot-server-1"]
+        );
+    }
+
     #[test]
     fn a_legacy_folder_never_adopts_a_source_checkouts_openbot_containers() {
         if crate::test_support::isolated_process(
@@ -14168,6 +14829,66 @@ fn main() {
         // Port 1 needs privilege to bind, so this asks about a port that cannot quietly be
         // somebody else's server.
         assert_eq!(answering_at(1, "/"), None);
+    }
+
+    /// Answer every request on `listener`: `first` to the first, then 200.
+    fn serve_pages(listener: std::net::TcpListener, first: &'static str) {
+        use std::io::{Read, Write};
+        std::thread::spawn(move || {
+            let mut answered = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n")
+                    && stream.read(&mut byte).is_ok_and(|n| n == 1)
+                {
+                    request.push(byte[0]);
+                }
+                let status = if answered == 0 { first } else { "200 OK" };
+                answered += 1;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+    }
+
+    /**
+    The app is published on both loopbacks. One that fails its first page at `127.0.0.1` (a server
+    just started) and answers at `[::1]` still has the window at `127.0.0.1`: another loopback is
+    another origin, without what the webview kept for the app. Before, the window went to `[::1]`.
+    */
+    #[test]
+    fn the_window_stays_on_127_0_0_1_when_it_answers_late_and_the_other_loopback_answered() {
+        let _ports = crate::test_support::hold_ports();
+        let pair = (0..20).find_map(|_| {
+            let ipv4 = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = ipv4.local_addr().ok()?.port();
+            let ipv6 = std::net::TcpListener::bind(("::1", port)).ok()?;
+            Some((ipv4, ipv6, port))
+        });
+        let Some((ipv4, ipv6, port)) = pair else {
+            return; // no IPv6 loopback on this machine
+        };
+        serve_pages(ipv4, "503 Service Unavailable");
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://127.0.0.1:{port}")));
+    }
+
+    /// An app that answers at `[::1]` alone is shown there: nothing at `127.0.0.1` to keep.
+    #[test]
+    fn the_window_goes_to_the_other_loopback_when_127_0_0_1_never_answers() {
+        let _ports = crate::test_support::hold_ports();
+        let Ok(ipv6) = std::net::TcpListener::bind("[::1]:0") else {
+            return; // no IPv6 loopback on this machine
+        };
+        let port = ipv6.local_addr().unwrap().port();
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://[::1]:{port}")));
     }
 
     #[test]

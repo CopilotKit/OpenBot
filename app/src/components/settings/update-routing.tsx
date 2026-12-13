@@ -1,6 +1,6 @@
-import { IconInbox, IconRoute } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import { IconInbox, IconRoute } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,7 +12,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,20 +35,29 @@ import {
 import { transportsQueryOptions } from "@/lib/delivery";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { loadFailure } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
  * How each channel is turned on: Slack and Teams through an OpenTag pairing, text messages through Twilio, push through
- * the OpenBot phone app. Each is a setting where OpenBot runs, read at start-up, so the docs say what to set; the two
+ * OpenBot Mobile. Each is a setting where OpenBot runs, read at start-up, so the docs say what to set; the two
  * sections sit together there. The setup checklist links the same page for Slack and Teams.
  */
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
 
-const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
+/**
+ * The words this screen gives each kind of update. They stay written here, on the screen that shows
+ * them, because the screen guide a Bot reads directions from looks for each label it names in this
+ * file. The chat cards keep the same words in lib/bot-lifecycle/update-words.ts, so their bundle
+ * doesn't take in this screen; tests/update-words-match-screen.test.ts holds the two equal.
+ */
+export const KIND_LABEL: Record<
+  UpdateKind,
+  { title: string; description: string }
+> = {
   progress: {
     title: "Progress",
     description: "Replies and results from work you weren't watching.",
@@ -64,8 +72,7 @@ const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   },
   attention: {
     title: "Something needs you",
-    description:
-      "What your Bots' check-ins found, at most once an hour, every Bot in one message.",
+    description: "What your Bots' proactivity found, every Bot in one message.",
   },
 };
 
@@ -119,11 +126,7 @@ export function UpdateRoutingSection() {
   return (
     <PageSection
       // Said only above the switches: above the empty state it would point at nothing to choose.
-      description={
-        choosing
-          ? "Choose where to receive each type of update when you’re away. All updates remain available in the web app."
-          : undefined
-      }
+      description={choosing ? "Every update also stays in OpenBot." : undefined}
       title="Where updates go"
     >
       {routing.isPending || transports.isPending ? null : routing.error ? (
@@ -162,23 +165,24 @@ export function UpdateRoutingSection() {
       ) : (
         <PageRows>
           {(Object.keys(KIND_LABEL) as UpdateKind[]).map((kind, index) => {
-            const current = routing.data[kind];
+            // The pressed switches from the frame they are pressed in, dimmed until saved.
+            const current =
+              save.isPending && save.variables.kind === kind
+                ? save.variables.transports
+                : routing.data[kind];
             const allowed = (transport: UpdateTransport) =>
               current === "all" || current.includes(transport);
             return (
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconRoute />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{KIND_LABEL[kind].title}</ItemTitle>
                     <ItemDescription>
                       {KIND_LABEL[kind].description}
                     </ItemDescription>
                   </ItemContent>
-                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+                  <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
                     {shown.map((transport) => (
                       <div
                         className="flex items-center gap-2 text-sm"
@@ -201,6 +205,8 @@ export function UpdateRoutingSection() {
                                 next.length === TRANSPORTS.length
                                   ? "all"
                                   : next,
+                              // The one way switched is what is sent, where the server takes it.
+                              toggle: { transport: transport.id, on: checked },
                             });
                           }}
                           size="sm"
@@ -217,6 +223,11 @@ export function UpdateRoutingSection() {
           })}
         </PageRows>
       )}
+      {save.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
     </PageSection>
   );
 }
@@ -260,11 +271,13 @@ export function AppRequestRoutingSection() {
   const desktop = desktopShell() !== null;
   if (!admin) return null;
   const channels = routing.data?.channels ?? [];
+  // The pressed switch from the frame it is pressed in, dimmed until saved.
+  const route = save.isPending ? save.variables.route : routing.data?.route;
   return (
     <PageSection
       description={
         channels.length > 0
-          ? "As an admin, choose where you hear that someone asked for access to an app. Every request also waits in Admin, under Apps."
+          ? "Every request for an app also waits in Admin, under Apps."
           : undefined
       }
       title="Requests for apps"
@@ -303,14 +316,11 @@ export function AppRequestRoutingSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconInbox />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{APP_REQUESTS_ROW.title}</ItemTitle>
               <ItemDescription>{APP_REQUESTS_ROW.description}</ItemDescription>
             </ItemContent>
-            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3 pl-8">
+            <ItemFooter className="flex-wrap justify-start gap-x-6 gap-y-3">
               {channels.map((channel) => (
                 <div
                   className="flex items-center gap-2 text-sm"
@@ -318,18 +328,29 @@ export function AppRequestRoutingSection() {
                 >
                   <Switch
                     aria-label={`${APP_REQUESTS_ROW.title} by ${channel.title}`}
-                    checked={allowedBy(routing.data.route, channel.id)}
+                    checked={allowedBy(route ?? routing.data.route, channel.id)}
                     disabled={save.isPending}
-                    onCheckedChange={(checked) =>
-                      save.mutate(
-                        nextAppRequestRoute(
-                          routing.data.route,
-                          channels.map((each) => each.id),
-                          channel.id,
-                          checked,
-                        ),
-                      )
-                    }
+                    onCheckedChange={(checked) => {
+                      const route = nextAppRequestRoute(
+                        routing.data.route,
+                        channels.map((each) => each.id),
+                        channel.id,
+                        checked,
+                      );
+                      // A way this browser doesn't know can't be named in a change: it goes whole.
+                      const known = (
+                        APP_REQUEST_CHANNELS as readonly string[]
+                      ).includes(channel.id);
+                      save.mutate({
+                        route,
+                        toggle: known
+                          ? {
+                              channel: channel.id as AppAccessRequestChannel,
+                              on: checked,
+                            }
+                          : null,
+                      });
+                    }}
                     size="sm"
                   />
                   <span className="leading-tight whitespace-nowrap">
@@ -341,6 +362,11 @@ export function AppRequestRoutingSection() {
           </Item>
         </PageRows>
       )}
+      {save.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
     </PageSection>
   );
 }

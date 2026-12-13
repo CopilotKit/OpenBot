@@ -2,7 +2,8 @@ import { test as bunTest } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 
 /*
- * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE. NOTHING ELSE DOES.
+ * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE, AND SO DOES ONE WHERE
+ * WEBKIT FAILED A NAVIGATION INSIDE ITSELF (`webKitFailedInside`, below). NOTHING ELSE DOES.
  *
  * Under CI's load (the WebKit job runs eight files at once, each with Chromium and WebKit), WebKit
  * on Linux kills its own web process now and then: a segmentation fault in its compositor thread
@@ -11,7 +12,8 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
  * it hit whichever test had a page open: a home page, an organization that was out of reach. The
  * test then failed with "Target page, context or browser has been closed", for nothing it checks.
  *
- * So the real-browser test files take `test` from here instead of from bun:test. It is bun's own
+ * So the real-browser test files take `test` from here instead of from bun:test, and every file
+ * WebKit runs must (scripts/ci-changes.test.ts fails CI on one that doesn't). It is bun's own
  * `test`, with one difference: when a page's renderer crashed while the test ran, as Playwright
  * reports it (`page.on("crash")`), the test runs again, and the log says so, up to
  * `CRASH_RETRIES` times. A test that fails any other way fails on that go, as it always did.
@@ -28,11 +30,15 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 /** How many times a page's renderer has crashed in this process, as Playwright reported it. */
 let renderersCrashed = 0;
 
-/** Count every crash of a page made in `context`. */
+/** Who is waiting for the next crash: each is told the moment Playwright reports one. */
+const waitingForCrash = new Set<() => void>();
+
+/** Count every crash of a page made in `context`, and tell whoever is waiting for one. */
 function watchContext(context: BrowserContext) {
   context.on("page", (page: Page) => {
     page.on("crash", () => {
       renderersCrashed += 1;
+      for (const told of waitingForCrash) told();
     });
   });
   return context;
@@ -46,6 +52,60 @@ function watchBrowser(browser: Browser) {
   return browser;
 }
 
+/*
+ * A BROWSER A TEST LEFT CLOSED IS LAUNCHED AGAIN FOR THE NEXT TEST, NOT HANDED ON CLOSED.
+ *
+ * A file launches its browser once and every test opens its pages in it. When one test's browser
+ * went away (the browser process crashed, a test or its timeout closed it), every test after it in
+ * the file failed with "Target page, context or browser has been closed", for nothing it checks:
+ * on CI (12 Dec 2026) artifact-page-present-browser's "a deck that asks for full screen itself",
+ * already set aside as flaky, took Chromium down, and "any other press leaves full screen alone",
+ * set aside by no one, failed after it, twice running. Playwright's own runner does the same thing
+ * a different way: after a failure it throws the worker away, browser and all, and starts a new one
+ * for the next test (https://playwright.dev/docs/test-retries, "workers are always shutdown after
+ * a test failure to guarantee pristine environment for following tests",
+ * https://playwright.dev/docs/test-parallel).
+ *
+ * So a browser launched here is handed back as one that launches itself again, with the same
+ * options, the next time a page or context is asked of it while it is closed. A test still fails
+ * when its own browser goes away under it; only the tests after it get a browser that works.
+ */
+let browsersRelaunched = 0;
+
+/** How many browsers a test had left closed were launched again: for this module's own test. */
+export function relaunches(): number {
+  return browsersRelaunched;
+}
+
+function relaunching(first: Browser, launch: () => Promise<Browser>): Browser {
+  let current = first;
+  let launching: Promise<Browser> | undefined;
+  const live = async () => {
+    if (current.isConnected()) return current;
+    launching ??= launch().then((browser) => {
+      current = browser;
+      browsersRelaunched += 1;
+      launching = undefined;
+      console.warn(
+        "The browser was closed by an earlier test, so it was launched again for this one.",
+      );
+      return browser;
+    });
+    return launching;
+  };
+  return new Proxy(first, {
+    get(_target, key) {
+      if (key === "newPage" || key === "newContext")
+        return async (...args: unknown[]) => {
+          const browser = await live();
+          return (browser[key] as (...a: unknown[]) => unknown)(...args);
+        };
+      const value: unknown = Reflect.get(current, key, current);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
+}
+
 /** Patch Playwright's browser types once per process, when a test file asks for a real browser. */
 if (process.env.OPENBOT_APP_BROWSER === "1") {
   const playwright = await import("playwright-core");
@@ -54,8 +114,10 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     if (marked.rendererCrashWatched) continue;
     marked.rendererCrashWatched = true;
     const launch = type.launch.bind(type);
-    type.launch = async (...args: Parameters<typeof type.launch>) =>
-      watchBrowser(await launch(...args));
+    type.launch = async (...args: Parameters<typeof type.launch>) => {
+      const again = async () => watchBrowser(await launch(...args));
+      return relaunching(await again(), again);
+    };
   }
 }
 
@@ -66,6 +128,56 @@ export function rendererCrashes(): number {
 
 /** How many more goes a test gets when the browser's renderer crashed in it: three goes in all. */
 export const CRASH_RETRIES = 2;
+
+/*
+ * WEBKIT FAILING A NAVIGATION INSIDE ITSELF IS THE SAME KIND OF FAULT, AND GETS THE SAME GOES.
+ *
+ * Under the same load, WebKit on Linux now and then fails a reload or a page load with its own
+ * "WebKit encountered an internal error": its network loader's, raised before the page has loaded,
+ * with nothing the page did in it. It hit conversation-switch.test.tsx's reload on CI (#2584, and on
+ * #2669), and did not come back in 192 WebKit reloads of that test under CI's load. It is matched on
+ * WebKit's own words, so any other failure of a navigation (a refused address, a page that never
+ * loads, a timeout) is still the test's.
+ */
+const WEBKIT_INTERNAL_ERROR = "WebKit encountered an internal error";
+
+/** Whether a test failed because WebKit failed a navigation inside itself. */
+export function webKitFailedInside(error: unknown): boolean {
+  return String(error).includes(WEBKIT_INTERNAL_ERROR);
+}
+
+/*
+ * WHETHER A FAILURE WAS A CRASH IS READ FROM PLAYWRIGHT'S OWN CRASH EVENT, NOT FROM A CLOCK.
+ *
+ * Playwright reports a crash (`page.on("crash")`) before it fails the calls the crash broke, so a
+ * failure the crash caused nearly always finds it counted already. A failure that says its page went
+ * away (Playwright's words in `PAGE_GONE`) and finds no crash counted waits for one, and stops the
+ * moment it comes, or after `CRASH_REPORT_MS` with none: then it is the test's. Any other failure is
+ * the test's at once. It used to wait a fixed 100ms for every failure, which a slow machine outran.
+ */
+const PAGE_GONE =
+  /Target crashed|Page crashed|page crashed|Target page, context or browser has been closed/;
+
+/** The longest a failure that says its page went away waits for Playwright to report the crash. */
+const CRASH_REPORT_MS = 3_000;
+
+/** Whether a page's renderer crashed since the count stood at `before`, as `error` failed. */
+async function crashedSince(before: number, error: unknown): Promise<boolean> {
+  if (renderersCrashed !== before) return true;
+  if (!PAGE_GONE.test(String(error))) return false;
+  return new Promise((resolve) => {
+    const told = () => {
+      clearTimeout(none);
+      waitingForCrash.delete(told);
+      resolve(true);
+    };
+    const none = setTimeout(() => {
+      waitingForCrash.delete(told);
+      resolve(renderersCrashed !== before);
+    }, CRASH_REPORT_MS);
+    waitingForCrash.add(told);
+  });
+}
 
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
@@ -80,11 +192,13 @@ export async function survivingRendererCrash(
       await body();
       return;
     } catch (error) {
-      // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
-      await new Promise((done) => setTimeout(done, 100));
-      if (renderersCrashed === before || go === CRASH_RETRIES) throw error;
+      const crashed = await crashedSince(before, error);
+      const failedInside = !crashed && webKitFailedInside(error);
+      if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
       console.warn(
-        `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+        crashed
+          ? `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
+          : `WebKit failed a navigation inside itself during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
       );
     }
   }
@@ -101,15 +215,59 @@ function surviving(body: Body): Body {
 type Options = Parameters<typeof bunTest>[2];
 
 /**
+ * A `test.each` body that survives a renderer crash. It is handed each row's values, so it keeps
+ * the body's own `length`, which is what bun reads to tell whether it takes `done`.
+ */
+function survivingEach(body: (...row: unknown[]) => unknown) {
+  if (typeof body !== "function") return body;
+  const wrapped = (...row: unknown[]) =>
+    survivingRendererCrash(() => body(...row));
+  Object.defineProperty(wrapped, "length", { value: body.length });
+  return wrapped;
+}
+
+/**
  * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
- * through `test.skipIf` and `test.if`. Everything else on it is bun's own.
+ * through `test.skipIf`, `test.if`, `test.each`, `test.serial` and `test.concurrent`. Everything
+ * else on it is bun's own.
+ *
+ * A long file whose tests each open their own page, context or server runs them side by side by
+ * marking its groups `describe.concurrent` (bun's, as Vitest's `describe.concurrent` and
+ * Playwright's `describe.configure({ mode: 'parallel' })`); CI caps them at four at a time
+ * (`--max-concurrency`). A test in such a group that must run alone says so with `test.serial`.
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
   apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
     target(name, surviving(body), options),
-  get: (target, key, receiver) =>
-    key === "skipIf" || key === "if"
-      ? (condition: boolean) => (name: string, body: Body, options?: Options) =>
-          target[key](condition)(name, surviving(body), options)
-      : Reflect.get(target, key, receiver),
+  get: (target, key) =>
+    key === "serial" || key === "concurrent"
+      ? (name: string, body: Body, options?: Options) =>
+          target[key](name, surviving(body), options)
+      : key === "skipIf" || key === "if"
+        ? (condition: boolean) =>
+            (name: string, body: Body, options?: Options) =>
+              target[key](condition)(name, surviving(body), options)
+        : key === "each"
+          ? (table: unknown[]) =>
+              (
+                name: string,
+                body: (...row: unknown[]) => unknown,
+                options?: Options,
+              ) =>
+                (target.each as (rows: unknown[]) => typeof target)(table)(
+                  name,
+                  survivingEach(body) as Body,
+                  options,
+                )
+          : bunsOwn(target, key),
 });
+
+/*
+ * The rest of bun's `test` (`test.skip`, `test.todo`, `test.only`) called on bun's own `test`:
+ * called on this Proxy instead, bun refuses it ("Expected this to be instanceof ScopeFunctions"),
+ * and the whole file fails to load.
+ */
+function bunsOwn(target: typeof bunTest, key: string | symbol): unknown {
+  const value: unknown = Reflect.get(target, key, target);
+  return typeof value === "function" ? value.bind(target) : value;
+}

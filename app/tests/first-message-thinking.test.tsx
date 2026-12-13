@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -13,6 +14,7 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
@@ -136,6 +138,13 @@ let pace: Pace = PACE;
 const CHUNK_MS = 800;
 /** How often the page asked for it, and how often it got it. */
 const chunks = { asked: 0, sent: 0 };
+/** Who is waiting for every one of them the page asked for to have been sent. */
+const allSent: (() => void)[] = [];
+/** Once every placeholder file the page asked for has been sent: when the last one is, not on a poll. */
+const chunksArrived = () =>
+  chunks.sent >= chunks.asked
+    ? Promise.resolve()
+    : new Promise<void>((done) => allSent.push(done));
 /** Steps held until the test lets them go (a `null` in the pace), by name. */
 const held = new Map<keyof Pace, () => void>();
 let made = 0;
@@ -497,13 +506,15 @@ async function reply(request: Request): Promise<Response> {
     chunks.asked += 1;
     await new Promise((done) => setTimeout(done, CHUNK_MS));
     chunks.sent += 1;
+    if (chunks.sent >= chunks.asked)
+      for (const done of allSent.splice(0)) done();
     return new Response("export {};", {
       headers: { "content-type": "text/javascript" },
     });
   }
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -539,7 +550,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -584,10 +595,17 @@ type By = "typing" | "starter";
  * is when the page next took up a task after that, so whatever the page did straight after putting
  * the line in, before it could be drawn, counts too. What is left between `free` and the frame that
  * draws the line is the browser's wait for its next frame, which is what stretches on a loaded
- * runner (eight files at once, Chromium and WebKit each). The bound used to be read off the frames'
- * own timestamps, and Chromium stamps a frame with when it began it: a frame begun just before Send
- * and drawn after the line was in was left out as too early, and the next frame, a starved frame's
- * length later, counted instead, so the more starved the frames, the later the line seemed.
+ * runner (eight files at once, Chromium and WebKit each).
+ *
+ * The next task is not always the page's next moment, though: after a click or a key, the browser
+ * draws first, and the task waits behind that frame, a starved frame's length on a loaded runner. A
+ * frame begins only once the page's task is over, so the first frame read once the line was in
+ * marks the page free just as well, and `read` takes whichever came first.
+ *
+ * The bound used to be read off the frames' own timestamps, and Chromium stamps a frame with when
+ * it began it: a frame begun just before Send and drawn after the line was in was left out as too
+ * early, and the next frame, a starved frame's length later, counted instead, so the more starved
+ * the frames, the later the line seemed.
  */
 async function watchFrames(page: Page, by: By) {
   await page.evaluate(
@@ -648,10 +666,10 @@ async function watchFrames(page: Page, by: By) {
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
-        const words = [
-          ...document.querySelectorAll('[role="log"], [data-speaker]'),
-        ].some((log) => log.textContent?.includes(firstWord));
+        // A conversation with one Bot and a group both write their words into the scroller's log.
+        const words = [...document.querySelectorAll('[role="log"]')].some(
+          (log) => log.textContent?.includes(firstWord),
+        );
         watch.frames.push({ at, path: location.pathname, thinking, words });
         requestAnimationFrame(frame);
       };
@@ -678,6 +696,7 @@ async function busyOnceThinking(page: Page, ms: number) {
       observer.disconnect();
       queueMicrotask(() => {
         const until = performance.now() + ms;
+        // Clock-bound on purpose: the page kept busy for a set time is the input under test.
         while (performance.now() < until) {
           // Busy on purpose.
         }
@@ -707,11 +726,12 @@ async function sendWatched(page: Page, by: By) {
   await page.keyboard.press("Enter");
 }
 
-/** The Bot's words, once drawn: in a conversation's log, or in a group's line for that Bot. */
+/**
+ * The Bot's words, once drawn, in the conversation's log: a conversation with one Bot and a group
+ * are both drawn in the message scroller, whose lines are one `log`.
+ */
 function answerShown(page: Page) {
-  return page
-    .locator('[role="log"], [data-speaker]')
-    .filter({ hasText: ANSWER });
+  return page.getByRole("log").filter({ hasText: ANSWER });
 }
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */
@@ -802,9 +822,21 @@ function read({
   );
   const since = (at: number | null) =>
     at === null ? null : Math.round(at - sent);
+  // Free once the page took up its next task, or began its next frame if it drew first: either way
+  // the work it did once the line was in is over (see `watchFrames`).
+  const drawing =
+    laidOut === null
+      ? undefined
+      : frames.find((frame) => frame.at >= laidOut)?.at;
+  const freed =
+    free === null
+      ? (drawing ?? null)
+      : drawing === undefined
+        ? free
+        : Math.min(free, drawing);
   return {
     laidOutAfterMs: since(laidOut),
-    freeAfterMs: since(free),
+    freeAfterMs: since(freed),
     shownAfterMs: since(first?.at ?? null),
     framesWithout: before
       .slice(Math.max(from, 0))
@@ -880,8 +912,7 @@ describe.skipIf(!asked)(
             if (sent.adds) await addBot(page, sent.adds);
             // Whatever the page fetched while it was open has arrived, as it has by the time
             // somebody has written a message. What it did not ask for, Send has to fetch.
-            while (chunks.sent < chunks.asked)
-              await new Promise((done) => setTimeout(done, 50));
+            await chunksArrived();
             await sendWatched(page, sent.by);
             const seen = read(await framesToWords(page));
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
@@ -889,6 +920,10 @@ describe.skipIf(!asked)(
             expect(seen.shownAfterMs).not.toBeNull();
             // The page's own part, strictly: in, and free to be drawn, within the bound. Every
             // frame from then on shows it (`framesWithout`), however late the browser draws one.
+            if (ownWork(seen) > SHOWN_WITHIN_MS)
+              console.error(
+                `"Thinking" after Send: in at ${seen.laidOutAfterMs} ms, page free at ${seen.freeAfterMs} ms, first drawn at ${seen.shownAfterMs} ms`,
+              );
             expect(ownWork(seen)).toBeLessThanOrEqual(SHOWN_WITHIN_MS);
             expect(seen.framesWithout).toEqual([]);
             expect(seen.goneWithWords).toBe(true);
@@ -937,8 +972,8 @@ describe.skipIf(!asked)(
             .getByRole("alert")
             .filter({ hasText: "Conversations can't be made right now." })
             .waitFor();
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).innerText(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).innerText(),
           ).toBe(DRAFT);
           await page.getByRole("button", { name: STARTER }).waitFor();
           await shoot(

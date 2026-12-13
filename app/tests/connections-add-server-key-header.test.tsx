@@ -148,6 +148,7 @@ describe("Add custom MCP, Key header", () => {
           url: "https://mcp.acme.example/mcp",
           token: "sk-live-123",
           tokenHeader: "x-consumer-api-key",
+          visibility: "private",
         },
       ]),
     );
@@ -171,6 +172,7 @@ describe("Add custom MCP, Key header", () => {
           title: "Acme",
           url: "https://mcp.acme.example/mcp",
           token: "sk-live-123",
+          visibility: "private",
         },
       ]),
     );

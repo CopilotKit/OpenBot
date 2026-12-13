@@ -25,6 +25,8 @@ import type {
   AccountDeletionForbiddenResponse,
   AccountDeletionIncompleteResponse,
   AccountDeletionNotConfirmedResponse,
+  AccountDeletionReceipt,
+  AccountDeletionReceiptNotFoundResponse,
   AccountDeletionSignInOnlyResponse,
   AccountDeletionUnderWayResponse,
   AdminOnlyResponse,
@@ -54,6 +56,7 @@ import type {
   PersonForbiddenResponse,
   PersonNotFoundResponse,
   PersonPage,
+  PersonRemovalConflictResponse,
   PersonResponse,
   Preferences,
   RequestAccountDeletionHeaders,
@@ -705,7 +708,7 @@ export const getRevokePersonAccessUrl = (
 };
 
 /**
- * Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. Removing somebody already removed retires anything left and records nothing new.
+ * Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. While OpenBot has made a Windows computer for the person here, removing them is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first, so no billed machine is left without its owner. Removing somebody already removed retires anything left and records nothing new.
  * @summary Remove a person's access
  */
 export const revokePersonAccess = async (
@@ -754,7 +757,7 @@ export const getRevokePersonAccessMutationOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | PersonNotFoundResponse
-    | PersonConflictResponse
+    | PersonRemovalConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -808,7 +811,7 @@ export type RevokePersonAccessMutationError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | PersonNotFoundResponse
-  | PersonConflictResponse
+  | PersonRemovalConflictResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -827,7 +830,7 @@ export const useRevokePersonAccess = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | PersonNotFoundResponse
-    | PersonConflictResponse
+    | PersonRemovalConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -2768,7 +2771,7 @@ export const getCreateCompanySignInTicketUrl = (
 };
 
 /**
- * Return an address for a browser to link the person's company account at one of the organization's identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to the phone app once the account is linked. The address carries a ticket, never the app's own sign-in. The ticket is the person's, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser's sign-in does: the provider must give the person's own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.
+ * Return an address for a browser to link the person's company account at one of the organization's identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to OpenBot Mobile once the account is linked. The address carries a ticket, never the app's own sign-in. The ticket is the person's, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser's sign-in does: the provider must give the person's own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.
  * @summary Get a ticket to link a company account from an app
  */
 export const createCompanySignInTicket = async (
@@ -2934,7 +2937,7 @@ export const getGetAccountDeletionUrl = () => {
 };
 
 /**
- * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
+ * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. An organization where OpenBot made the person a Windows computer, or their own organization when it holds one made for somebody who has left it, is listed too (windows_computer), until an admin removes or forgets it. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
  * @summary Read what stops the caller's account being deleted
  */
 export const getAccountDeletion = async (
@@ -3120,7 +3123,7 @@ export const getRequestAccountDeletionUrl = () => {
 };
 
 /**
- * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person's plan is cancelled first, at once and with no further charge. The answer may carry a receipt, and the 503 and 409 refusals its id as receiptId: both are deprecated, kept for apps from 1.2.13, and the apps no longer show them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
  * @summary Delete the caller's account
  */
 export const requestAccountDeletion = async (
@@ -3408,3 +3411,211 @@ export const useCancelAccountDeletion = <
     queryClient,
   );
 };
+export const getGetAccountDeletionReceiptUrl = (receiptId: string) => {
+  return `/api/v2/account-deletion-receipts/${encodeURIComponent(String(receiptId))}`;
+};
+
+/**
+ * Deprecated: the apps no longer show a receipt. Once an account is deleted they say so and sign out. Kept for apps from 1.2.13, which open it after deleting an account; there is nothing to use instead. Return the receipt for a deleted account: for each system that held something of the person's, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person's data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.
+ * @deprecated
+ * @summary Read what deleting an account did (deprecated)
+ */
+export const getAccountDeletionReceipt = async (
+  receiptId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AccountDeletionReceipt> => {
+  return apiRequest<AccountDeletionReceipt>(
+    getGetAccountDeletionReceiptUrl(receiptId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetAccountDeletionReceiptQueryKey = (receiptId: string) => {
+  return [`/api/v2/account-deletion-receipts/${receiptId}`] as const;
+};
+
+export const getGetAccountDeletionReceiptQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+  TError =
+    | InvalidRequestResponse
+    | AccountDeletionReceiptNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  receiptId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAccountDeletionReceiptQueryKey(receiptId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAccountDeletionReceipt>>
+  > = ({ signal }) =>
+    getAccountDeletionReceipt(receiptId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: receiptId !== null && receiptId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetAccountDeletionReceiptQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAccountDeletionReceipt>>
+>;
+export type GetAccountDeletionReceiptQueryError =
+  | InvalidRequestResponse
+  | AccountDeletionReceiptNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetAccountDeletionReceipt<
+  TData = Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+  TError =
+    | InvalidRequestResponse
+    | AccountDeletionReceiptNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  receiptId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountDeletionReceipt>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAccountDeletionReceipt<
+  TData = Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+  TError =
+    | InvalidRequestResponse
+    | AccountDeletionReceiptNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  receiptId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountDeletionReceipt>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAccountDeletionReceipt<
+  TData = Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+  TError =
+    | InvalidRequestResponse
+    | AccountDeletionReceiptNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  receiptId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @deprecated
+ * @summary Read what deleting an account did (deprecated)
+ */
+
+export function useGetAccountDeletionReceipt<
+  TData = Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+  TError =
+    | InvalidRequestResponse
+    | AccountDeletionReceiptNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  receiptId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletionReceipt>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetAccountDeletionReceiptQueryOptions(
+    receiptId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

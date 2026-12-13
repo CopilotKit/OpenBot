@@ -1,14 +1,12 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconPlugConnectedX,
-  IconSparkles,
-  IconStar,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, Fragment, useState } from "react";
 import { CONNECT_YOUR_AI_PATH } from "@/components/channels/add-model-key-link";
+import {
+  IconAlertTriangle,
+  IconChevronRight,
+  IconSparkles,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -22,7 +20,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -168,8 +165,17 @@ export function ProviderPage({
   const entry = providers.list.data?.connections.find(
     (connection) => connection.id === id,
   );
-  // Just connected, the list may still be the one read before it: wait for it to be read again.
-  if (providers.pending || (!entry && providers.list.isFetching))
+  /*
+   * Just connected, the list may still be the one read before it: wait for it to be read again.
+   * Coming from a switch of the one in use, too, until that read is in: the switch's answer names
+   * no entry, so the one listed may still say it isn't the default.
+   */
+  if (
+    providers.pending ||
+    (providers.list.isFetching &&
+      (!entry ||
+        (connected === "in-use" && !providers.list.isFetchedAfterMount)))
+  )
     return (
       <PageShell backButton={back} title={nameFromAddress(id)}>
         {null}
@@ -272,6 +278,20 @@ function ProviderDetails({
   const retired = signInRetired(entry);
   // A provider OpenBot no longer offers: nothing changes it or makes it the default; it is removed.
   const gone = providerRetired(entry);
+  /*
+   * A plan inside OpenBot Desktop runs only while it is the default (its engine runs beside the
+   * default alone), so the server lists one beside the default as not answering, and making it the
+   * default is its fix: Make default starts its engine first.
+   */
+  const waitsForDefault =
+    desktop && entry.login === "plan" && entry.problem?.code === "unreachable";
+  const canMakeDefault = entry.ready || waitsForDefault;
+  // The way to fix a connection that can't run, as the Change row names it.
+  const fixLabel = retired
+    ? GOOGLE_SIGN_IN_ENDED.action
+    : isSignIn(entry.login)
+      ? "Sign in again"
+      : "Replace key";
 
   /**
    * After a removal, back to the list. A person whose runs now have no AI, where one is required, is
@@ -317,9 +337,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{GOOGLE_SIGN_IN_ENDED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -347,9 +364,6 @@ function ProviderDetails({
          */
         <PageRows>
           <Item role="alert" size="sm">
-            <ItemMedia variant="icon">
-              <IconAlertTriangle className="text-destructive" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{PROVIDER_RETIRED.title}</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -388,7 +402,7 @@ function ProviderDetails({
                   <ItemTitle>{detail.label}</ItemTitle>
                 </ItemContent>
                 <ItemActions className="min-w-0">
-                  <span className="truncate text-muted-foreground text-sm">
+                  <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
                     {detail.value}
                   </span>
                 </ItemActions>
@@ -439,28 +453,38 @@ function ProviderDetails({
         <PageSection title="Default">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconStar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Make it the default</ItemTitle>
                 <ItemDescription>
-                  {entry.ready
+                  {canMakeDefault
                     ? "Bots use the default when nobody picked a model."
                     : "Fix it before you make it the default."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
-                <Button
-                  disabled={busy || !entry.ready}
-                  onClick={() => makeDefault.mutate({ entry, desktop })}
-                  size="sm"
-                  variant="outline"
-                >
-                  {makeDefault.isPending
-                    ? "Making it the default…"
-                    : "Make default"}
-                </Button>
+                {canMakeDefault ? (
+                  <Button
+                    disabled={busy}
+                    onClick={() => makeDefault.mutate({ entry, desktop })}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {makeDefault.isPending
+                      ? "Making it the default…"
+                      : "Make default"}
+                  </Button>
+                ) : (
+                  // Never a dead end: the fix itself, right where it is asked for.
+                  <Button
+                    render={(props) => (
+                      <Link {...paths.change(entry.id, scope)} {...props} />
+                    )}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {fixLabel}
+                  </Button>
+                )}
               </ItemActions>
             </Item>
           </PageRows>
@@ -475,9 +499,6 @@ function ProviderDetails({
         <PageSection title="Disconnect">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlugConnectedX />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Disconnect {name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -573,14 +594,19 @@ function ImagesRow({ provider }: { provider: string }) {
       </ItemContent>
       <ItemActions className="min-w-0">
         {catalogue.error ? (
-          <span className="truncate text-destructive text-sm" role="alert">
+          <span
+            className="text-end text-pretty text-destructive text-sm"
+            role="alert"
+          >
             {loadFailure(
               catalogue.error,
               "Couldn't check. Try again in a moment.",
             )}
           </span>
         ) : (
-          <span className="truncate text-muted-foreground text-sm">{said}</span>
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
+            {said}
+          </span>
         )}
       </ItemActions>
     </Item>
@@ -652,6 +678,7 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
             signIns: list.signIns,
             connected: list.connections,
             owner: providers.owner,
+            inDesktop: providers.inDesktop && scope === "organization",
           }}
           onBack={() => void navigate(paths.list())}
           onConnected={({ connection }) =>
@@ -791,6 +818,7 @@ export function ChangeProviderPage({
                   provider: entry.provider,
                   login: entry.login,
                   reconnecting: name,
+                  inDesktop: providers.inDesktop && scope === "organization",
                 }
           }
           onBack={() => void navigate(paths.provider(id, scope))}

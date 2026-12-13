@@ -28,6 +28,7 @@ import type {
   UpdateArtifactPolicyRequest,
 } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -60,7 +61,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 beforeEach(() => {
   policy = {
     publicLinks: true,

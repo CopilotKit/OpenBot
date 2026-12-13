@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -6,6 +6,9 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A person whose Bot was taken away mid-conversation is told so, in a real browser.
@@ -255,7 +258,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -282,12 +285,12 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const server: Server = { gone: false, asked: [] };
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -344,10 +347,12 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
               });
             }
 
-            expect(await stopped.textContent()).toBe(SENTENCE);
+            await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
             // What was said before is still there, and nothing sends her to retry or reopen.
-            expect(await page.getByText("1223").count()).toBe(1);
-            expect(await page.getByText(/quit and reopen/).count()).toBe(0);
+            await expectSettled(() => page.getByText("1223").count()).toBe(1);
+            await expectSettled(() =>
+              page.getByText(/quit and reopen/).count(),
+            ).toBe(0);
             // The sentence is the app's own error style, inside the window.
             const drawn = await stopped.evaluate((line) => {
               const rect = line.getBoundingClientRect();

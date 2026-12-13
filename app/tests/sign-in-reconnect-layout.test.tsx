@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Reconnect on apps that sign in, in a real browser: one press reaches the sign-in, and the screen
@@ -130,7 +132,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -141,16 +143,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, in a window `width` wide. */
@@ -168,12 +169,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/sign-in-reconnect.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -239,6 +240,7 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
               .getByRole("button", { name: "Reconnect Gmail" })
               .click();
             // The sign-in is being asked for: the conversation stays, and the card says so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await drawn
               .getByRole("button", { name: "Opening sign-in…" })
               .waitFor({ timeout: 5_000 })
@@ -246,8 +248,8 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await style(page);
             await shoot(page, "card-opening", name);
             expect(new URL(page.url()).pathname).toBe("/");
-            expect(
-              await drawn
+            await expectSettled(() =>
+              drawn
                 .getByRole("button", { name: "Opening sign-in…" })
                 .isDisabled(),
             ).toBe(true);
@@ -280,11 +282,14 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             await tile.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "tiles", name);
-            expect(await tile.textContent()).toContain("Reconnect");
+            await expectSettled(() => tile.textContent()).toContain(
+              "Reconnect",
+            );
             expect(await sideways(page)).toBe(false);
 
             await tile.click();
             // On Notion's page, its sign-in asked for on arrival and saying so.
+            // clock: a look for something that may not come, so it stops looking after this long.
             await page
               .getByRole("button", { name: "Connecting…" })
               .waitFor({ timeout: 5_000 })
@@ -307,18 +312,14 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             "/connections/notion?held=1",
           );
           try {
-            await page
-              .getByText("Your Notion connection needs reconnecting.")
-              .waitFor({ timeout: 15_000 })
-              .catch(() => {});
+            // The withdrawn sign-in, as its Reconnect says: waited for, never let pass unseen.
+            const reconnect = page.getByRole("button", { name: "Reconnect" });
+            await reconnect.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "app-page", name);
             expect(await sideways(page)).toBe(false);
-            const reconnect = page.getByRole("button", { name: "Reconnect" });
-            await reconnect.click({ timeout: 5_000 });
-            await page
-              .getByRole("button", { name: "Connecting…" })
-              .waitFor({ timeout: 5_000 });
+            await reconnect.click();
+            await page.getByRole("button", { name: "Connecting…" }).waitFor();
             await style(page);
             await shoot(page, "app-page-connecting", name);
             expect(await appEvents(page, "notion")).toEqual([

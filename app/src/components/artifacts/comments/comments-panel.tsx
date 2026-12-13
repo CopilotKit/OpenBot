@@ -1,9 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { IconMessageCircle } from "@/components/icons";
-import { PageEmpty } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { onArtifactActivity, onArtifactResync } from "@/lib/artifacts/activity";
+import { newCommentDraft } from "@/lib/artifacts/comments/draft";
 import { createCommentThreadMutationOptions } from "@/lib/artifacts/comments/mutations";
 import {
   type CommentAnchor,
@@ -129,6 +128,7 @@ export function CommentsPanel({
       </div>
       <CommentComposer
         anchor={anchor}
+        draft={newCommentDraft(artifactId)}
         extra={(body, clear) => (
           <SendToBotButton
             defaultBotId={artifactBotId}
@@ -161,16 +161,13 @@ export function CommentsPanel({
           )}
         </p>
       ) : threads.data.length === 0 ? (
-        <PageEmpty
-          icon={IconMessageCircle}
-          title={
-            filter === "resolved" ? "No resolved comments" : "No comments yet"
-          }
-        >
+        // One quiet line, not the app's framed empty state: beside an artifact, a box with a pattern
+        // was one more surface competing with the artifact for the eye.
+        <p className="px-1 text-muted-foreground text-sm">
           {filter === "resolved"
-            ? "Threads show here once they're resolved."
-            : "Select something in the artifact to comment on it, or write about the whole thing above."}
-        </PageEmpty>
+            ? "Resolved threads show here."
+            : "No comments yet. Select something in the artifact to comment on it."}
+        </p>
       ) : (
         <div className="flex flex-col gap-3">
           {threads.data.map((thread) => (

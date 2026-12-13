@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -8,7 +8,10 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { UNREADABLE_REPLY } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * What a person sees when a connected Bot gets something wrong, in a real browser.
@@ -271,7 +274,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -281,7 +284,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -308,7 +311,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -377,11 +380,11 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page,
               `connected-bot-chart-${engine}-${theme}-${window.width}`,
             );
-            expect(
-              await page.getByText("There is no data to chart.").count(),
+            await expectSettled(() =>
+              page.getByText("There is no data to chart.").count(),
             ).toBe(0);
             const failed = page.getByTestId("component-failed");
-            expect(await failed.textContent()).toContain(
+            await expectSettled(() => failed.textContent()).toContain(
               "Couldn't show the bar chart.",
             );
             const told = scene.runs[1]?.messages.find(
@@ -409,12 +412,14 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
               page,
               `connected-bot-fails-${engine}-${theme}-${window.width}`,
             );
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              UNREADABLE_REPLY,
-            );
-            expect(await page.getByText(/already in progress/).count()).toBe(0);
-            expect(
-              await stopped.getByRole("button", { name: "Carry on" }).count(),
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(UNREADABLE_REPLY);
+            await expectSettled(() =>
+              page.getByText(/already in progress/).count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              stopped.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(1);
             await noSidewaysScroll(page);
           } finally {

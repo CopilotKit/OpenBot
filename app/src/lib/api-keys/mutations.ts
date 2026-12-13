@@ -5,7 +5,8 @@ import {
 } from "@/lib/api/generated/api-keys/api-keys";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { type ApiKey, apiKeyKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import { type ApiKey, type ApiKeyList, apiKeyKeys } from "./queries";
 
 const CREATE_FALLBACK = "Couldn't create the API key. Try again.";
 const REVOKE_FALLBACK = "Couldn't revoke the API key. Try again.";
@@ -32,8 +33,19 @@ export function alreadyRevoked(error: unknown): boolean {
   );
 }
 
-function invalidateApiKeys(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: apiKeyKeys.all });
+/** Read the keys again behind the screen: the write is done when the server answers. */
+function refreshApiKeys(queryClient: QueryClient) {
+  inBackground(queryClient.invalidateQueries({ queryKey: apiKeyKeys.all }));
+}
+
+/** The person's keys, changed by `change`, where the list is one the screen draws. */
+function withKeys(
+  queryClient: QueryClient,
+  change: (apiKeys: ApiKey[]) => ApiKey[],
+) {
+  queryClient.setQueryData<ApiKeyList>(apiKeyKeys.list(), (list) =>
+    list?.state === "ready" ? { ...list, apiKeys: change(list.apiKeys) } : list,
+  );
 }
 
 export function createApiKeyMutationOptions(queryClient: QueryClient) {
@@ -49,7 +61,14 @@ export function createApiKeyMutationOptions(queryClient: QueryClient) {
     // The key itself is handed to whoever asked and kept nowhere: it can't be read again, so a
     // copy left in the mutation cache would be the one place it outlived the dialog that showed it.
     gcTime: 0,
-    onSuccess: () => invalidateApiKeys(queryClient),
+    // Listed, newest first, from the server's answer: its record only, never the key itself.
+    onSuccess: ({ apiKey }) => {
+      withKeys(queryClient, (apiKeys) => [
+        apiKey,
+        ...apiKeys.filter((each) => each.id !== apiKey.id),
+      ]);
+      refreshApiKeys(queryClient);
+    },
   });
 }
 
@@ -69,6 +88,11 @@ export function revokeApiKeyMutationOptions(queryClient: QueryClient) {
         throw error;
       }
     },
-    onSettled: () => invalidateApiKeys(queryClient),
+    // Out of the list once the server has revoked it: until then it still works, and says "Revoking…".
+    onSuccess: (_answer, apiKeyId) =>
+      withKeys(queryClient, (apiKeys) =>
+        apiKeys.filter((each) => each.id !== apiKeyId),
+      ),
+    onSettled: () => refreshApiKeys(queryClient),
   });
 }

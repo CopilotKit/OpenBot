@@ -1,7 +1,8 @@
-import { IconChevronRight } from "@/components/icons";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAdminSections } from "@/components/admin/admin-sections";
+import { OpenBotUpdateNotice } from "@/components/admin/openbot-update-notice";
 import { SharedComputersNotice } from "@/components/admin/shared-computers-notice";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -12,7 +13,6 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -24,11 +24,15 @@ import {
   asksForManagement,
   managementQueryOptions,
 } from "@/lib/management/queries";
+import {
+  asksForOpenBotUpdate,
+  openbotUpdateQueryOptions,
+} from "@/lib/openbot-update/queries";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 
 export const Route = createFileRoute("/_authed/admin/")({
   /*
-   * Asks only for what the page would ask for: managed updates and the computer mode each carry the
+   * Asks only for what the page would ask for: managed updates, a newer OpenBot and the computer mode each carry the
    * condition their component sets, because `ensureQueryData` ignores `enabled` and would send reads
    * that the personal edition answers with a 404. A failed capabilities read counts as unknown, as
    * it does in the components.
@@ -53,6 +57,9 @@ export const Route = createFileRoute("/_authed/admin/")({
           ...(asksForManagement({ isPending: false, data: capabilities })
             ? [managementQueryOptions()]
             : []),
+          ...(asksForOpenBotUpdate(capabilities, user?.role)
+            ? [openbotUpdateQueryOptions()]
+            : []),
           ...(isOrganizationAdmin(user?.role) &&
           capabilities?.edition === "team"
             ? [computerModeQueryOptions()]
@@ -66,8 +73,9 @@ export const Route = createFileRoute("/_authed/admin/")({
 
 /**
  * Admin's overview: every Admin page, grouped by the thing a Bot has that it sets for everybody, in
- * the order the sidebar lists them (`useAdminSections()`). Above them, on an OpenBot whose Bots share one
- * computer, the notice that says so: the first page an admin opens is where they learn it.
+ * the order the sidebar lists them (`useAdminSections()`). Above them, on an OpenBot a company runs
+ * itself, the notice that a newer OpenBot is out, and on an OpenBot whose Bots share one computer,
+ * the notice that says so: the first page an admin opens is where they learn both.
  */
 function RouteComponent() {
   const sections = useAdminSections();
@@ -76,7 +84,9 @@ function RouteComponent() {
       description="Manage settings that apply to everyone and every Bot in this organization."
       title="Admin"
     >
-      <SharedComputersNotice />
+      <OpenBotUpdateNotice />
+      {/* Under the update notice when both show; first, it takes the title's gap instead. */}
+      <SharedComputersNotice className="mt-3" />
       {sections.map((section) => (
         <PageSection key={section.title} title={section.title}>
           <PageRows>
@@ -90,9 +100,6 @@ function RouteComponent() {
                   render={(props) => <Link {...item.linkOptions} {...props} />}
                   size="sm"
                 >
-                  <ItemMedia variant="icon">
-                    <item.icon />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{item.title}</ItemTitle>
                     <ItemDescription>{item.description}</ItemDescription>

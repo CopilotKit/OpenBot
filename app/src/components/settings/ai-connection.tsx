@@ -1,6 +1,6 @@
-import { IconChevronRight, IconSparkles } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +17,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -41,6 +40,7 @@ import {
   desktopAiConnectionQueryOptions,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
   ChooseConnection,
@@ -48,7 +48,6 @@ import {
   Details,
   ProviderTile,
 } from "./ai-connection-chooser";
-import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   AiConnectionRows,
   SEVERAL,
@@ -404,9 +403,6 @@ function DesktopAiConnectionRow({
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconSparkles />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{described?.provider ?? "Not chosen yet"}</ItemTitle>
           <ItemDescription>

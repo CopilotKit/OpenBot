@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { artifactRecord, ME, versionContent } from "./artifact-tool-cards.data";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { apiTask } from "./task-report-chip.data";
 
 /**
@@ -130,10 +132,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page's height, tall enough that the whole conversation is laid out at once. */
-const HEIGHT = 9000;
+const HEIGHT = 12000;
 
 async function open(engine: string, theme: Theme, width: number) {
   const browser = browsers.get(engine);
@@ -144,7 +146,7 @@ async function open(engine: string, theme: Theme, width: number) {
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
@@ -209,6 +211,13 @@ async function look(page: Page) {
       "artifact-versions",
       "artifact-share",
       "artifact-export",
+      "artifact-pin",
+      "artifact-deleted",
+      "artifact-duplicate",
+      "artifact-access-asked",
+      "artifact-requests",
+      "artifact-request-declined",
+      "comment-preview",
       "artifact-notice",
     ];
     const counts = Object.fromEntries(
@@ -297,9 +306,19 @@ describe.skipIf(!asked)("a Bot's artifact cards in its conversation", () => {
                 "artifact-versions": 1,
                 "artifact-share": 2,
                 "artifact-export": 1,
-                // The stale write, the two edits, the patch, the two shares not made, and the
-                // rename that wasn't allowed.
-                "artifact-notice": 7,
+                // Pinned, and unpinned.
+                "artifact-pin": 2,
+                "artifact-deleted": 1,
+                "artifact-duplicate": 1,
+                "artifact-access-asked": 1,
+                "artifact-requests": 1,
+                "artifact-request-declined": 1,
+                // A comment started, one deleted, a thread reopened.
+                "comment-preview": 3,
+                // The stale write, the two edits, the patch, the two shares not made, the rename
+                // that wasn't allowed, the pin that wasn't, the two deletes of an artifact and the
+                // delete and the comment of a comment that weren't made.
+                "artifact-notice": 12,
               },
               outside: 0,
               spilled: [],

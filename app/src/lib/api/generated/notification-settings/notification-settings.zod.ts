@@ -146,7 +146,7 @@ export const GetNotificationSettingsResponse = zod
       ),
   })
   .describe(
-    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
+    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
   );
 
 /**
@@ -187,6 +187,26 @@ export const UpdateNotificationSettingsHeader = zod.object({
     ),
 });
 
+export const updateNotificationSettingsBodyRoutingChangesProgressAddMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesProgressRemoveMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesDecisionAddMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesDecisionRemoveMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesQuestionAddMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesQuestionRemoveMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesAttentionAddMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesAttentionRemoveMax = 4;
+
+export const updateNotificationSettingsBodyRoutingChangesAppAccessRequestAddMax = 5;
+
+export const updateNotificationSettingsBodyRoutingChangesAppAccessRequestRemoveMax = 5;
+
 export const updateNotificationSettingsBodyRoutingProgressTwoMax = 4;
 
 export const updateNotificationSettingsBodyRoutingDecisionTwoMax = 4;
@@ -197,97 +217,266 @@ export const updateNotificationSettingsBodyRoutingAttentionTwoMax = 4;
 
 export const updateNotificationSettingsBodyRoutingAppAccessRequestTwoMax = 5;
 
-export const UpdateNotificationSettingsBody = zod.object({
-  routing: zod
-    .object({
-      progress: zod
-        .union([
-          zod.enum(["all"]),
-          zod
-            .array(
-              zod
-                .enum(["push", "slack", "teams", "sms"])
-                .describe(
-                  "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
-                ),
-            )
-            .max(updateNotificationSettingsBodyRoutingProgressTwoMax),
-        ])
-        .optional()
-        .describe(
-          "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
-        ),
-      decision: zod
-        .union([
-          zod.enum(["all"]),
-          zod
-            .array(
-              zod
-                .enum(["push", "slack", "teams", "sms"])
-                .describe(
-                  "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
-                ),
-            )
-            .max(updateNotificationSettingsBodyRoutingDecisionTwoMax),
-        ])
-        .optional()
-        .describe(
-          "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
-        ),
-      question: zod
-        .union([
-          zod.enum(["all"]),
-          zod
-            .array(
-              zod
-                .enum(["push", "slack", "teams", "sms"])
-                .describe(
-                  "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
-                ),
-            )
-            .max(updateNotificationSettingsBodyRoutingQuestionTwoMax),
-        ])
-        .optional()
-        .describe(
-          "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
-        ),
-      attention: zod
-        .union([
-          zod.enum(["all"]),
-          zod
-            .array(
-              zod
-                .enum(["push", "slack", "teams", "sms"])
-                .describe(
-                  "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
-                ),
-            )
-            .max(updateNotificationSettingsBodyRoutingAttentionTwoMax),
-        ])
-        .optional()
-        .describe(
-          "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
-        ),
-      appAccessRequest: zod
-        .union([
-          zod.enum(["all"]),
-          zod
-            .array(
-              zod
-                .enum(["push", "email", "slack", "teams", "sms"])
-                .describe(
-                  "A way OpenBot tells an admin that someone asked for access to an app: push notifications to their phones and browsers (and OpenBot's own notice while it is open), email, Slack, Microsoft Teams, or text messages.",
-                ),
-            )
-            .max(updateNotificationSettingsBodyRoutingAppAccessRequestTwoMax),
-        ])
-        .optional()
-        .describe(
-          "Where an admin hears that someone asked for access to an app, or that a request moved to a different step. all: every way they can be reached, now and any set up later, until they choose. A list: only those ways; an empty list keeps requests in OpenBot (Admin, Apps, Requests). Only admins are told; anyone else's choice is kept and unused.",
-        ),
-    })
-    .describe("The kinds of update to change. At least one."),
-});
+export const UpdateNotificationSettingsBody = zod
+  .object({
+    routingChanges: zod
+      .object({
+        progress: zod
+          .object({
+            add: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingChangesProgressAddMax)
+              .optional()
+              .describe("Ways to turn on."),
+            remove: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesProgressRemoveMax,
+              )
+              .optional()
+              .describe("Ways to turn off."),
+          })
+          .optional()
+          .describe(
+            "Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.",
+          ),
+        decision: zod
+          .object({
+            add: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingChangesDecisionAddMax)
+              .optional()
+              .describe("Ways to turn on."),
+            remove: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesDecisionRemoveMax,
+              )
+              .optional()
+              .describe("Ways to turn off."),
+          })
+          .optional()
+          .describe(
+            "Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.",
+          ),
+        question: zod
+          .object({
+            add: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingChangesQuestionAddMax)
+              .optional()
+              .describe("Ways to turn on."),
+            remove: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesQuestionRemoveMax,
+              )
+              .optional()
+              .describe("Ways to turn off."),
+          })
+          .optional()
+          .describe(
+            "Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.",
+          ),
+        attention: zod
+          .object({
+            add: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingChangesAttentionAddMax)
+              .optional()
+              .describe("Ways to turn on."),
+            remove: zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesAttentionRemoveMax,
+              )
+              .optional()
+              .describe("Ways to turn off."),
+          })
+          .optional()
+          .describe(
+            "Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.",
+          ),
+        appAccessRequest: zod
+          .object({
+            add: zod
+              .array(
+                zod
+                  .enum(["push", "email", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot tells an admin that someone asked for access to an app: push notifications to their phones and browsers (and OpenBot's own notice while it is open), email, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesAppAccessRequestAddMax,
+              )
+              .optional()
+              .describe("Ways to turn on."),
+            remove: zod
+              .array(
+                zod
+                  .enum(["push", "email", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot tells an admin that someone asked for access to an app: push notifications to their phones and browsers (and OpenBot's own notice while it is open), email, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(
+                updateNotificationSettingsBodyRoutingChangesAppAccessRequestRemoveMax,
+              )
+              .optional()
+              .describe("Ways to turn off."),
+          })
+          .optional()
+          .describe(
+            "Ways to turn on and off for hearing about requests for apps. Every way not named keeps what it has, as UpdateRouteChange does.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The ways to turn on or off for each kind of update named. At least one kind.",
+      ),
+    routing: zod
+      .object({
+        progress: zod
+          .union([
+            zod.enum(["all"]),
+            zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingProgressTwoMax),
+          ])
+          .optional()
+          .describe(
+            "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
+          ),
+        decision: zod
+          .union([
+            zod.enum(["all"]),
+            zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingDecisionTwoMax),
+          ])
+          .optional()
+          .describe(
+            "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
+          ),
+        question: zod
+          .union([
+            zod.enum(["all"]),
+            zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingQuestionTwoMax),
+          ])
+          .optional()
+          .describe(
+            "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
+          ),
+        attention: zod
+          .union([
+            zod.enum(["all"]),
+            zod
+              .array(
+                zod
+                  .enum(["push", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot reaches a person outside it: push notifications to their phones and browsers, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingAttentionTwoMax),
+          ])
+          .optional()
+          .describe(
+            "Where one kind of update may go. all: every way the person can be reached, now and any set up later. A list: only those ways; an empty list keeps that kind in OpenBot.",
+          ),
+        appAccessRequest: zod
+          .union([
+            zod.enum(["all"]),
+            zod
+              .array(
+                zod
+                  .enum(["push", "email", "slack", "teams", "sms"])
+                  .describe(
+                    "A way OpenBot tells an admin that someone asked for access to an app: push notifications to their phones and browsers (and OpenBot's own notice while it is open), email, Slack, Microsoft Teams, or text messages.",
+                  ),
+              )
+              .max(updateNotificationSettingsBodyRoutingAppAccessRequestTwoMax),
+          ])
+          .optional()
+          .describe(
+            "Where an admin hears that someone asked for access to an app, or that a request moved to a different step. all: every way they can be reached, now and any set up later, until they choose. A list: only those ways; an empty list keeps requests in OpenBot (Admin, Apps, Requests). Only admins are told; anyone else's choice is kept and unused.",
+          ),
+      })
+      .optional()
+      .describe("The kinds of update to change. At least one."),
+  })
+  .describe(
+    "What changes: routing sets a kind's whole route; routingChanges turns single ways on or off for a kind, worked out from its route as stored now, so a way turned on or off on another device since stays as it was left. A kind named in both has its route set from routing, then changed by routingChanges. A server older than routingChanges needs routing; getDeployment says listEntryChanges where routingChanges is served.",
+  );
 
 export const updateNotificationSettingsResponseRoutingProgressTwoMax = 4;
 
@@ -406,7 +595,7 @@ export const UpdateNotificationSettingsResponse = zod
       ),
   })
   .describe(
-    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, at most once an hour, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
+    "Where a person's updates go, for every one of their Bots at once. progress: replies and results from work they weren't watching. decision: approvals a Bot needs before it acts. question: what a Bot asked and waits on. attention: what their Bots' check-ins found, every Bot in one message. appAccessRequest, for an admin: someone in the organization asked for access to an app.",
   );
 
 /**
@@ -516,7 +705,7 @@ export const UpdateBotNotificationSettingsResponse = zod.object({
 });
 
 /**
- * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once the OpenBot phone app's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile's project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person's settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the ways OpenBot can reach people here
  */
 

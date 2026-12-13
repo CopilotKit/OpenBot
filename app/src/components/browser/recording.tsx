@@ -2,6 +2,8 @@ import type {
   BrowserApiState,
   LauncherState,
 } from "@openbot/shared/openbot-browser";
+import { type UseMutationOptions, useMutation } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -9,8 +11,6 @@ import {
   IconPlayerRecordFilled,
   IconTrash,
 } from "@/components/icons";
-import { type UseMutationOptions, useMutation } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -18,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -241,7 +240,7 @@ export type Stopped = NonNullable<ReturnType<typeof stoppedRecording>>;
 /** What a recording holds, which the person can go by next time: the browser's own pages (a new tab, its settings)
  * and the sites they leave out are never recorded (@openbot/shared/recorder-disclosure says it in full). */
 const WHAT_IT_RECORDS =
-  "The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.";
+  "The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out.";
 
 /** What a saved recording held: its actions, and its narrated phrases when there were any. */
 function heldIn(stopped: Stopped): string {
@@ -334,9 +333,6 @@ export function StoppedRow({
             : `Saved to your Learning space: ${heldIn(stopped)}.`;
   return (
     <Item size="sm" role="status">
-      <ItemMedia variant="icon">
-        <StoppedIcon stopped={stopped} />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{stopped.title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -408,9 +404,6 @@ export function RecordingRow({
   if (recording.phase !== "idle") {
     return (
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <RecordingMark live={recording.phase === "recording"} />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{recording.recordingTitle}</ItemTitle>
           <ItemDescription role="timer" className="tabular-nums">
@@ -443,9 +436,6 @@ export function RecordingRow({
         />
       }
     >
-      <ItemMedia variant="icon">
-        <IconPlayerRecordFilled className="text-destructive" />
-      </ItemMedia>
       <ItemContent>
         <Input
           aria-label="Task name"
@@ -468,6 +458,30 @@ export function RecordingRow({
   );
 }
 
+/** What a `RecordingBar` says: its button, its popover's title and line, and the button that starts. */
+export type RecordingWords = {
+  button: string;
+  title: string;
+  description: string;
+  start: string;
+};
+
+/** The person's own browser: a recording of what they do there. */
+export const RECORD_WORDS: RecordingWords = {
+  button: "Record",
+  title: "Record a task",
+  description: "Do it once in this browser, and your Bots learn to do it.",
+  start: "Start recording",
+};
+
+/** A Bot's own browser: a recording that shows that Bot how a task is done, a session of teaching it. */
+export const TEACH_WORDS: RecordingWords = {
+  button: "Record",
+  title: "Record a teaching session",
+  description: "Show this Bot how a task is done, once, in its browser.",
+  start: "Start recording",
+};
+
 /**
  * The same controls for the toolbar of a browser shown in the page (hosted OpenBot). Idle, they are one Record button at
  * the toolbar's end, where a browser keeps its own actions, and Record opens a small popover with the task's name and
@@ -477,9 +491,18 @@ export function RecordingRow({
 export function RecordingBar({
   recording,
   children,
+  words = RECORD_WORDS,
+  variant = "default",
 }: {
   recording: Recording;
   children?: ReactNode;
+  /** What the button, its popover and the button that starts say: a Bot's browser says Teach (`TEACH_WORDS`). */
+  words?: RecordingWords;
+  /**
+   * How Record is drawn at rest: solid where it is the toolbar's one action, quiet (`ghost`) where another action
+   * beside it is the one to see, as Take control and Hand back are in a Bot's browser.
+   */
+  variant?: "default" | "ghost";
 }) {
   const [naming, setNaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -512,14 +535,11 @@ export function RecordingBar({
   return (
     <Popover onOpenChange={setNaming} open={naming}>
       <PopoverTrigger
-        className={buttonVariants({ size: "sm" })}
+        className={buttonVariants({ size: "sm", variant })}
         disabled={recording.starting}
       >
-        <IconPlayerRecordFilled
-          className="text-red-500"
-          data-icon="inline-start"
-        />
-        {recording.starting ? "Starting…" : "Record"}
+        <IconPlayerRecordFilled data-icon="inline-start" />
+        {recording.starting ? "Starting…" : words.button}
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -527,14 +547,13 @@ export function RecordingBar({
         initialFocus={field}
       >
         <PopoverHeader>
-          <PopoverTitle>Record a task</PopoverTitle>
+          <PopoverTitle>{words.title}</PopoverTitle>
           <PopoverDescription>
-            {recording.waiting ??
-              "Do it once in this browser, and your Bots learn to do it."}
+            {recording.waiting ?? words.description}
           </PopoverDescription>
         </PopoverHeader>
         <form
-          aria-label="Record a task"
+          aria-label={words.title}
           className="flex flex-col gap-3 [&>[data-slot=narration-switch]]:w-full"
           onSubmit={(event) => {
             event.preventDefault();
@@ -554,7 +573,7 @@ export function RecordingBar({
           />
           {children}
           <Button disabled={!recording.canRecord} size="sm" type="submit">
-            Start recording
+            {words.start}
           </Button>
         </form>
       </PopoverContent>

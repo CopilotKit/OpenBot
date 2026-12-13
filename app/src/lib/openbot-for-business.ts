@@ -1,6 +1,7 @@
 /**
- * OpenBot for Business's page, its Calendly event and the calendar's address. They live in
- * `@openbot/shared/openbot-for-business`, which Desktop's first screen reads too.
+ * OpenBot for Business's page, its Calendly event, the calendar's address and the guide to setting
+ * OpenBot up yourself. They live in `@openbot/shared/openbot-for-business`, which Desktop's first
+ * screen reads too.
  */
 export {
   type AppBusinessPlace,
@@ -9,4 +10,5 @@ export {
   type BookingCalendarColors,
   BUSINESS_URL,
   bookingCalendarSrc,
+  SELF_HOSTED_GUIDE_URL,
 } from "@openbot/shared/openbot-for-business";

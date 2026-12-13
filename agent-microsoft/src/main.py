@@ -8,11 +8,12 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+import gemini_signatures
+from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
 
 from agent_framework.anthropic import AnthropicClient
-from agent_framework.openai import OpenAIChatClient
+from agent_framework.openai import OpenAIChatClient, OpenAIChatCompletionClient
 from agent_framework_ag_ui import add_agent_framework_fastapi_endpoint
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -21,12 +22,23 @@ from src.reminders import ProgressReminder, form_for
 
 TOKEN_HEADER = "x-openbot-agent-token"
 
+# A tool call handed back to Gemini 3 without its thought signature is refused; see
+# gemini_signatures.py.
+gemini_signatures.install()
 
-def _client() -> AnthropicClient | OpenAIChatClient:
+
+def _client() -> AnthropicClient | OpenAIChatClient | OpenAIChatCompletionClient:
     """The provider the model screen chose, through Agent Framework's own client for it.
 
     `BOT_PROVIDER` is `anthropic` for an Anthropic key and `openai` otherwise, an OpenAI-compatible
     endpoint included. Each client reads its own key from the environment.
+
+    On `openai`, the model decides the API, by the rule every Bot in the box shares
+    (`openai_api` in shared/model_providers.py). Agent Framework's `OpenAIChatClient` is the
+    Responses API, which only OpenAI serves: Google's OpenAI-compatible endpoint, the one a Gemini
+    key saved in Settings uses, answers `/responses` with 404, as do most other compatible
+    endpoints. So every model that does not need Responses goes through `OpenAIChatCompletionClient`,
+    Chat Completions, which every OpenAI-compatible endpoint serves.
     """
     settings = bot_settings("agent-microsoft")
     provider = settings.provider
@@ -40,7 +52,9 @@ def _client() -> AnthropicClient | OpenAIChatClient:
     # The same "" for OPENAI_BASE_URL, which Compose writes whenever the model screen chose a plain
     # OpenAI key. The SDK only defaults an absent URL; given "", every request fails to connect.
     base_url = (os.environ.get("OPENAI_BASE_URL") or "").strip() or "https://api.openai.com/v1"
-    return OpenAIChatClient(model, base_url=base_url, middleware=middleware)
+    if openai_api(model) == "responses":
+        return OpenAIChatClient(model, base_url=base_url, middleware=middleware)
+    return OpenAIChatCompletionClient(model, base_url=base_url, middleware=middleware)
 
 
 agent = _client().as_agent(

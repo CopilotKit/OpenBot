@@ -2,12 +2,13 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import {
   ChatTranscript,
   sameToolRow,
 } from "@/components/channels/chat-transcript";
 import * as toolActivity from "@/components/channels/tool-activity";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -16,16 +17,39 @@ import { settleReactWork } from "./settle-react-work";
  * the cost that made long conversations stutter.
  */
 
+const originalFetch = globalThis.fetch;
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  // An opened row asks the server about its calls; nothing is served here.
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ error: "not served" }, { status: 404 }),
+    { preconnect: originalFetch.preconnect },
+  );
 });
 
 afterEach(() => {
   cleanup();
+  forgetOpenedLines();
 });
+
+/**
+ * The running turn's line, opened, so its rows are drawn: folded, a turn draws its steps only once
+ * it is opened, running or done (`worked-for.tsx`).
+ */
+function openTurn(view: ReturnType<typeof render>) {
+  const summary = view.container.querySelector(
+    '[data-slot="worked-for"] summary',
+  );
+  if (!summary) throw new Error("no turn line");
+  act(() => {
+    fireEvent.click(summary);
+  });
+}
 
 afterAll(async () => {
   await settleReactWork();
+  globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
 
@@ -90,6 +114,7 @@ test("a rebuilt but identical tool row is the same row", () => {
     inFlight: false,
     latest: false,
     spokeAfter: false,
+    recovered: new Set<string>(),
   };
   expect(
     sameToolRow(
@@ -128,6 +153,19 @@ test("a rebuilt but identical tool row is the same row", () => {
       { ...props, steps: [step("a")] },
     ),
   ).toBe(false);
+  // A rebuilt set says nothing new; a step its turn has now got past does, and the row redraws.
+  expect(
+    sameToolRow(
+      { ...props, steps: [step("a", "done")] },
+      { ...props, recovered: new Set<string>(), steps: [step("a", "done")] },
+    ),
+  ).toBe(true);
+  expect(
+    sameToolRow(
+      { ...props, steps: [step("a", "done")] },
+      { ...props, recovered: new Set(["a"]), steps: [step("a", "done")] },
+    ),
+  ).toBe(false);
 });
 
 test("a finished tool group does not re-render while a reply streams", () => {
@@ -147,6 +185,7 @@ test("a finished tool group does not re-render while a reply streams", () => {
       ),
     },
   );
+  openTurn(view);
   const before = renders.mock.calls.length;
   expect(before).toBeGreaterThan(0);
 
@@ -193,8 +232,10 @@ test("a running tool row redraws as its arguments stream in place", () => {
       ),
     },
   );
+  openTurn(view);
 
   const before = renders.mock.calls.length;
+  expect(before).toBeGreaterThan(0);
   streaming.function.arguments = '{"q":"two"}';
   view.rerender(
     <ChatTranscript

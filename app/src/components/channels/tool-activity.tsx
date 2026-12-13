@@ -5,17 +5,23 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import {
   READ_RESULT_PART,
   withoutPartNote,
 } from "@openbot/shared/read-result-part";
 import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
+import {
+  type SubtaskEndingKind,
+  subtaskEnding,
+} from "@openbot/shared/subtask-ending";
 import {
   answersTheModel,
   connectorName,
@@ -24,6 +30,7 @@ import {
   ownToolLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
+import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -48,9 +55,9 @@ import {
   IconFilePlus,
   IconFileText,
   IconFolder,
-  IconLoader2,
   IconPlug,
   IconSearch,
+  IconSend,
   IconSubtask,
   IconTerminal2,
   IconTool,
@@ -62,12 +69,25 @@ import {
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useOverflows } from "@/hooks/use-overflows";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { readOutcome } from "@/lib/computers/activity";
 import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { reportComputerActivity } from "@/lib/copilot/computer-activity";
+import { readBackWhenCut } from "@/lib/copilot/live-window";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -79,6 +99,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
@@ -106,7 +127,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
-import { ToolLine } from "./tool-line";
+import { ToolLine, useDrawnOnceOpened } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
@@ -131,8 +152,9 @@ export type TranscriptItem = VisibleChatItem | ToolGroup;
  * A coding harness's reads and searches fold too, though the app draws them, because Claude Code
  * folds them: a run of Read, Grep, Glob and plain `ls`, `cat` or `grep` commands is one line saying
  * "Read 3 files and searched for 2 patterns" (its changelog, 2.1.0 to 2.1.89). Its edits, writes,
- * other commands and plan keep their own rows, as they do there. A single call on its own keeps its own line; one browser step is still a group, as it
- * always was, so the row does not change shape when the second step arrives.
+ * other commands and plan keep their own rows, as they do there. A single call on its own keeps its
+ * own line, but one browser step, or one step on an app, is drawn as a group from the start, so the
+ * row does not change shape when the second step arrives (`drawnAsSteps`, chat-transcript.tsx).
  *
  * `isDrawn` says which tools the app draws itself; the transcript reads it from `useDrawnTool`.
  *
@@ -160,6 +182,14 @@ export function groupToolSteps(
     // Nothing happened, and the Bot looks and goes again: not a step to show (`awaitingFreshLook`).
     if (item.kind === "tool" && awaitingFreshLook(item)) continue;
     if (item.kind === "tool" && foldable(item, isDrawn)) {
+      /*
+       * SUBTASKS RUN IN A ROW OF THEIR OWN. A subtask works for minutes, with steps of its own, and
+       * the person follows it and steps into it; folded into a run's line with a search and two app
+       * calls it was a line of progress under that line that couldn't be opened. Subtasks the Bot
+       * starts together are one row of their own (`SubtaskRows`); its other steps are another.
+       */
+      const [head] = run;
+      if (head && isSubtaskCall(head) !== isSubtaskCall(item)) close();
       run.push(item);
       continue;
     }
@@ -220,10 +250,32 @@ const COMPUTER_WORK: ReadonlySet<string> = new Set([
   "computer_write_file",
 ]);
 
+/**
+ * A send that delivered nothing: answered, and not with a file.
+ *
+ * FOLDED WITH THE WORK AROUND IT, as a failed command is. FOUND IN DOGFOODING: a Bot drew a picture
+ * with code, sent it before the file was written ("There's no file at out/kite.png in the
+ * workspace"), tried an absolute path ("/app/out/kite.png isn't a file in the workspace"), wrote the
+ * file and sent it. The two misses stood as amber and red lines of their own between its commands,
+ * right above the file that did arrive, and read as the request having failed. Claude Code and
+ * ChatGPT keep a step that was tried and tried again inside the one line of work ("Ran 3 commands",
+ * "Worked for 20s"); so here a send that sent nothing is a row of that line and one of its issues,
+ * and only a file that arrived is a card in view.
+ *
+ * A send still under way, or held for the person's approval, has no answer yet and keeps its own
+ * line, so an approval never sits behind a fold. A send on its own is still drawn as its own line.
+ */
+function sentNothing(item: ToolItem): boolean {
+  // From the Bot's computer (`computer_send_file`), or by its contents (`send_file`).
+  if (!isSendFileTool(item.toolCall.function.name)) return false;
+  return readOutcome(item.result)?.ok === false;
+}
+
 function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
   if (isBrowserStep(item)) return true;
   const name = item.toolCall.function.name;
   if (COMPUTER_WORK.has(name)) return true;
+  if (sentNothing(item)) return true;
   const args = item.toolCall.function.arguments;
   if (codingLook(name, args) !== null) return true;
   /*
@@ -252,6 +304,11 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
 
 const NOTHING_DRAWN: readonly { name: string }[] = [];
 
+/** Whether a call is a subtask the Bot handed to a subagent. */
+export function isSubtaskCall(item: ToolItem): boolean {
+  return item.toolCall.function.name === SUBAGENT_TOOL;
+}
+
 /**
  * Whether the app draws a tool itself, read from CopilotKit's own renderer registry.
  *
@@ -277,7 +334,7 @@ export function useDrawnTool(): (name: string) => boolean {
   );
   return useMemo(() => {
     const names = new Set(renderers.map((renderer) => renderer.name));
-    return names.has("*") ? () => true : (name) => names.has(name);
+    return names.has("*") ? () => true : (name: string) => names.has(name);
   }, [renderers]);
 }
 
@@ -303,6 +360,20 @@ export function asksThePerson(result: string | undefined): boolean {
  * each of them, and those are different questions with different buttons.
  */
 function cardApp(item: ToolItem): string | null {
+  /*
+   * Read over every row on every render of the transcript, outside any row's boundary, so a throw
+   * here blanked the page (a Read of a picture did, its result a list of parts). A row it cannot
+   * read draws no card and is kept.
+   */
+  try {
+    return cardAppOf(item);
+  } catch (error) {
+    console.error("[transcript] a step's card could not be read", error);
+    return null;
+  }
+}
+
+function cardAppOf(item: ToolItem): string | null {
   if (item.result === undefined) return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
@@ -372,6 +443,8 @@ type StepKind =
   // A command the Bot ran on its computer, and a file it saved there.
   | "command"
   | "saved"
+  // A file it tried to send the person that never arrived. See `sentNothing`.
+  | "send"
   // Part of the work given to a subagent: a fresh run of the same Bot. See `SubtaskStep`.
   | "subtask";
 
@@ -416,14 +489,27 @@ export type StepDetails = {
    * has drawn a run of them as one row. Unset for every other step.
    */
   rereads?: number;
+  /**
+   * The attached file a step read part of, by its id, and how many parts: one for a single read,
+   * more once `foldRereads` has drawn a run of reads of the same file as one row. Unset for every
+   * other step.
+   */
+  attachment?: { id: string; name?: string; parts: number };
   /** A command's terminal block, which its row opens to. See `commandCall`. */
   terminal?: ReturnType<typeof commandCall>;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
     task?: string;
-    /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
+    /**
+     * How it ended, once its call has an answer (`subtaskEnding`): its row's word. Unset while it
+     * works, and after a turn that stopped with no answer for it at all.
+     */
+    ending?: SubtaskEndingKind;
+    /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
+    /** Another of the person's Bots it was given to, by name, as the call named it. */
+    bot?: string;
   };
 };
 
@@ -489,26 +575,118 @@ function readableInputs(
 }
 
 export function stepDetails(step: ToolItem): StepDetails {
-  return detailsOf(step, new Map());
+  return detailsOf(step, NO_FOLDERS);
 }
+
+/** No folder names: one value, so a step read with none is read once (`detailsOf`). */
+export const NO_FOLDERS: FolderNames = new Map();
+
+/** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
+export type AppName = (appId: string) => string;
 
 /**
  * `stepDetails`, naming a folder step's folder from the conversation's folder names. `live`: the
  * steps' turn is still going. Once it is over, a command with no answer was stopped under way.
+ * `appName`: an app step's app, by the name it was added under (`useAppName`).
  */
 export function stepDetailsIn(
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): (step: ToolItem) => StepDetails {
-  return (step) => detailsOf(step, folders, live);
+  return (step) => detailsOf(step, folders, live, appName);
+}
+
+/**
+ * The words beside an app's action, with the app said by its name: `readToolName` names it from its
+ * key ("Googlecalendar"), which only the apps added here know as "Google Calendar".
+ */
+function appDetail(detail: string, appId: string, appName: AppName): string {
+  return detail === appId || detail === connectorName(appId)
+    ? appName(appId)
+    : detail;
+}
+
+/**
+ * EACH STEP READ ONCE FOR AS LONG AS IT STAYS THE SAME. Every draw of a turn's line reads every step
+ * of it (`WorkLine`), and a turn of 1,700 steps was read again in full at every event, its results
+ * decoded and its tools named each time (the nightly soak's sampling profile). A step is read again
+ * only when its call, its result, or what it is read with changes. Kept by call id for each way of
+ * reading it (the folder names, the app names, whether its turn is going), so the line and the rows
+ * that read the same step differently never put each other's out. The oldest let go first past
+ * {@link DETAILS_KEPT}.
+ */
+type KeptDetails = {
+  name: string;
+  args: string;
+  result: string | undefined;
+  details: StepDetails;
+};
+const detailsKept = new WeakMap<
+  FolderNames,
+  WeakMap<AppName, Map<string, KeptDetails>>
+>();
+const DETAILS_KEPT = 8_192;
+
+/** The steps read with these folder and app names, by whether their turn is going and their call. */
+function keptFor(
+  folders: FolderNames,
+  appName: AppName,
+): Map<string, KeptDetails> {
+  let byApps = detailsKept.get(folders);
+  if (!byApps) {
+    byApps = new WeakMap();
+    detailsKept.set(folders, byApps);
+  }
+  let kept = byApps.get(appName);
+  if (!kept) {
+    kept = new Map();
+    byApps.set(appName, kept);
+  }
+  return kept;
 }
 
 function detailsOf(
   step: ToolItem,
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): StepDetails {
-  if (cutOffStep(step.result)) {
+  const kept = keptFor(folders, appName);
+  const key = `${live ? "live" : "over"}\u0000${step.id}`;
+  const known = kept.get(key);
+  const { name, arguments: args } = step.toolCall.function;
+  if (
+    known &&
+    known.name === name &&
+    known.args === args &&
+    known.result === step.result
+  )
+    return known.details;
+  const details = readDetails(step, folders, live, appName);
+  kept.delete(key);
+  if (kept.size >= DETAILS_KEPT) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+  kept.set(key, { name, args, result: step.result, details });
+  return details;
+}
+
+function readDetails(
+  step: ToolItem,
+  folders: FolderNames,
+  live = true,
+  appName: AppName = connectorName,
+): StepDetails {
+  /*
+   * A subtask cut off keeps its own row: it ran, in a thread of its own, and its row still opens to
+   * the steps it took there. It says it was interrupted (`subtaskDetails`).
+   */
+  if (
+    cutOffStep(step.result) &&
+    step.toolCall.function.name !== SUBAGENT_TOOL
+  ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
     const { result: _told, ...underWay } = step;
     // Nor what a command printed: it has no answer, and its terminal would say it is still running.
@@ -516,7 +694,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders);
+    } = readDetails(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -550,6 +728,7 @@ function detailsOf(
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   if (COMPUTER_WORK.has(name))
     return computerStepDetails(step, name, args, live);
+  if (isSendFileTool(name)) return sendStepDetails(step, name, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
     // Running whenever it has no result: whether the turn still is, the step's status says.
@@ -577,10 +756,22 @@ function detailsOf(
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
   const part = answer === undefined ? undefined : withoutPartNote(answer);
   const body = refused ? outcomeForPerson(reason) : part?.text;
+  /*
+   * MORE OF A LONG ANSWER, BY ITS HANDLE. A result too long to show at once is kept whole, and the
+   * Bot reads on in it through `recall_earlier_results` with the handle its note gives. That is the
+   * app's own answer read on, the same step as `read_result_part`: "Read the next part of an
+   * answer", under the app's logo. Never "Reread an earlier result", which it had not read before.
+   */
+  const readsOn =
+    name === READ_RESULT_PART ||
+    (name === RECALL_EARLIER_RESULTS && typeof args.handle === "string");
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
-  const own = answersTheModel(name);
+  const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
+  const shownBody =
+    body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
@@ -589,37 +780,54 @@ function detailsOf(
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
-    ...(body && !own && folderStepBody(name, body)
-      ? {
-          output: unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : (folderStepBody(name, body) ?? ""),
-        }
+    ...(shownBody
+      ? { output: unoffered ? UNOFFERED_TOOL_SENTENCE : shownBody }
       : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
-  if (name === READ_RESULT_PART) {
+  if (readsOn) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
-    const detail = partRead(args, part);
+    // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
+    const detail = partRead(args, part, appName, false);
     return {
       ...outcome,
-      label: readToolName(name, outcome.pending).label,
+      label: readToolName(READ_RESULT_PART, outcome.pending).label,
       ...(detail ? { detail } : {}),
       // What it was given is for the model: the read's tool name and arguments, and a number.
       inputs: [],
       pages: 0,
       ...(app
-        ? { kind: "connector", connector: connectorName(app), appId: app }
+        ? { kind: "connector", connector: appName(app), appId: app }
         : { kind: "tool" }),
     };
   }
-  if (!name.startsWith("mcp__"))
+  if (name === READ_ATTACHMENT_TOOL) {
+    // A part of a file attached to the conversation, named by the file's name the answer carries.
+    const id =
+      typeof args.attachment_id === "string" ? args.attachment_id : step.id;
+    const fileName = attachmentReadName(answer);
     return {
       ...outcome,
+      kind: "file",
+      label:
+        (refused ? ownToolAttempt(name) : null) ??
+        readToolName(name, outcome.pending).label,
+      ...(fileName ? { detail: fileName } : {}),
+      attachment: { id, ...(fileName ? { name: fileName } : {}), parts: 1 },
+      pages: 0,
+    };
+  }
+  if (!name.startsWith("mcp__")) {
+    // A tool search opens to the tools it found, in words, as its line of its own does.
+    const found =
+      name === SEARCH_TOOLS && !refused ? foundToolsInWords(answer) : undefined;
+    return {
+      ...outcome,
+      ...(found ? { output: found } : {}),
       kind: "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
@@ -631,6 +839,7 @@ function detailsOf(
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
+  }
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
@@ -672,16 +881,49 @@ function detailsOf(
       pages: Math.max(urls.length, 1),
     };
   }
+  // Words beside the action that were only the app's name go: the row's logo says it (`AppMark`).
+  const shown = detail ? appDetail(detail, server, appName) : undefined;
   return {
     ...base,
     kind: "connector",
-    ...(detail
-      ? { detail: detail === server ? connectorName(server) : detail }
-      : {}),
+    ...(shown && shown !== appName(server) ? { detail: shown } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: appName(server),
     appId: server,
   };
+}
+
+/**
+ * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
+ * search answers the model, naming each tool by the id it is offered under
+ * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was. Its line
+ * of its own (`ServerToolLine`) and its row in a list open to the same words.
+ */
+export function foundToolsInWords(
+  answer: string | undefined,
+): string | undefined {
+  const names = answer ? toolsFound(answer) : [];
+  if (names.length === 0) return undefined;
+  return names
+    .map((name) => {
+      const { label, detail } = readToolName(name);
+      return `- ${detail ? `${label} on ${detail}` : label}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The name of the attached file a `read_attachment` step read part of, from the server's answer
+ * (`{ attachment_id, name, offset, text, next_offset, total_length }`), or undefined while it runs or
+ * when it was refused. One reading for a step on a line of its own and one folded with others.
+ */
+export function attachmentReadName(
+  answer: string | undefined,
+): string | undefined {
+  const read = objectOf(answer);
+  return typeof read.name === "string" && read.name.trim()
+    ? read.name.trim()
+    : undefined;
 }
 
 /**
@@ -703,18 +945,27 @@ function appOfRead(args: Record<string, unknown>): string | undefined {
   return prefix === "mcp" && server ? server : undefined;
 }
 
-/** The words beside a `read_result_part` step: see `readOf`. */
+/**
+ * The words beside a `read_result_part` step: see `readOf`. `withApp` false leaves the app out, for a
+ * row whose logo says it: "Get transcript, part 2 of 3".
+ */
 function partRead(
   args: Record<string, unknown>,
   part: { part?: number; parts?: number } | undefined,
+  appName: AppName,
+  withApp = true,
 ): string | undefined {
   const whole = readOf(args);
   const read = whole ? readToolName(whole) : undefined;
-  const named = read
-    ? read.detail
-      ? `${read.label} on ${read.detail}`
-      : read.label
+  const app = appOfRead(args);
+  const said = read?.detail
+    ? app
+      ? appDetail(read.detail, app, appName)
+      : read.detail
     : undefined;
+  // `withApp` false: the app is left out where its logo already says it (`AppMark`).
+  const on = withApp || !app || said !== appName(app) ? said : undefined;
+  const named = read ? (on ? `${read.label} on ${on}` : read.label) : undefined;
   const number =
     part?.part ??
     (typeof args.part === "number"
@@ -752,34 +1003,48 @@ function subtaskDetails(
       ? args.task.trim()
       : undefined;
   const answer = step.result === undefined ? undefined : asText(step.result);
-  const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
+  /*
+   * HOW IT ENDED, FROM ONE READING OF EVERY ANSWER A CALL CAN GET (`subtaskEnding`). It used to know
+   * only the subagent's own results and a refusal, and drew anything else "Didn't finish": a person's
+   * Stop, answered by the runtime for every call still open, read as eight failures.
+   */
+  const ending = answer === undefined ? undefined : subtaskEnding(answer);
+  const refused = ending?.kind === "refused";
   const result =
     answer === undefined || refused ? null : readSubagentResult(answer);
   const output = refused
-    ? answer?.slice(REFUSAL_MARKER.length).trim()
+    ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
     : result && "answer" in result
       ? result.answer
       : result && "error" in result
         ? result.error
-        : undefined;
+        : ending?.kind === "failed"
+          ? ending.reason
+          : ending?.kind === "unrecognised"
+            ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+              ownStepBody(step.toolCall.function.name, answer)
+            : undefined;
   return {
     id: step.id,
     kind: "subtask",
     label: "Subtask",
     ...(task ? { detail: task } : {}),
     pending: answer === undefined,
-    failed:
-      !refused &&
-      answer !== undefined &&
-      (result === null || "error" in result),
+    failed: ending?.kind === "failed",
     refused,
+    // Cut off with the server: counted beside what the run did, as every interrupted step is.
+    ...(ending?.kind === "cut-off" ? { interrupted: true } : {}),
     pages: 0,
     inputs: [],
     ...(output ? { output } : {}),
     subtask: {
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
+      ...(ending ? { ending: ending.kind } : {}),
       result,
+      ...(typeof args.bot === "string" && args.bot.trim()
+        ? { bot: args.bot.trim() }
+        : {}),
     },
   };
 }
@@ -867,6 +1132,59 @@ function computerStepDetails(
   };
 }
 
+/**
+ * A send that delivered nothing, as a row of the line of work it folded into (`sentNothing`): what
+ * was tried, the file it was aimed at and why nothing arrived, as its own line said them. The
+ * contents a Bot sent with `send_file` are never read here.
+ */
+function sendStepDetails(
+  step: ToolItem,
+  name: string,
+  args: Record<string, unknown>,
+): StepDetails {
+  const outcome = readOutcome(step.result);
+  const pending = outcome === null;
+  const refused = outcome?.refused === true;
+  const starting = outcome?.ok === false && outcome.starting === true;
+  const failed = outcome?.ok === false && !refused && !starting;
+  // The path on the computer, or the name a file sent with its contents was given.
+  const given = [args.path, args.name]
+    .find(
+      (value): value is string => typeof value === "string" && !!value.trim(),
+    )
+    ?.trim();
+  const reason =
+    refused || failed
+      ? outcomeForPerson(String(outcome?.reason ?? ""))
+      : starting
+        ? STILL_STARTING_DETAIL
+        : "";
+  // The server's sentence already names the file ("There's no file at out/kite.png ..."): once.
+  const file = given?.split(/[\\/]/).pop();
+  const detail =
+    file && reason.includes(file)
+      ? reason
+      : [given, reason].filter(Boolean).join(" · ");
+  const tried = ownToolAttempt(name) ?? "Send a file";
+  return {
+    id: step.id,
+    kind: "send",
+    label: pending
+      ? (ownToolLabel(name, true) ?? "Sending a file")
+      : starting
+        ? `${tried}, not done yet`
+        : refused || failed
+          ? tried
+          : (ownToolLabel(name) ?? "Sent a file"),
+    ...(detail ? { detail } : {}),
+    pending,
+    failed,
+    refused,
+    pages: 0,
+    inputs: [],
+  };
+}
+
 function joinPhrases(phrases: string[]): string {
   if (phrases.length <= 1) return phrases[0] ?? "";
   return `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
@@ -907,6 +1225,10 @@ function rereadsPhrase(count: number, running: boolean): string {
  * it read back was for the model), so the one row stands for all of them. Only rereads next to each
  * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
  * off keeps its own row, so its status still reads beside it.
+ *
+ * A run of reads of one attached file is one row the same way: "Read an attached file", beside it
+ * "notes.txt, in 8 parts". A Bot reads a large file part by part, and each part is not news to the
+ * person, who attached the file.
  */
 export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
   const folded: StepDetails[] = [];
@@ -915,8 +1237,31 @@ export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
     !step.failed &&
     !step.refused &&
     !step.interrupted;
+  const readsOfOneFile = (last: StepDetails, step: StepDetails) =>
+    last.attachment !== undefined &&
+    step.attachment?.id === last.attachment.id &&
+    [last, step].every(
+      (read) => !read.failed && !read.refused && !read.interrupted,
+    );
   for (const step of steps) {
     const last = folded.at(-1);
+    if (last && step.attachment && readsOfOneFile(last, step)) {
+      const parts = (last.attachment?.parts ?? 1) + step.attachment.parts;
+      const name = step.attachment.name ?? last.attachment?.name;
+      const pending = last.pending || step.pending;
+      folded[folded.length - 1] = {
+        ...last,
+        label: readToolName(READ_ATTACHMENT_TOOL, pending).label,
+        ...(name ? { detail: `${name}, in ${parts} parts` } : {}),
+        pending,
+        attachment: {
+          id: step.attachment.id,
+          ...(name ? { name } : {}),
+          parts,
+        },
+      };
+      continue;
+    }
     if (!last || !joins(step) || !joins(last)) {
       folded.push(step);
       continue;
@@ -951,7 +1296,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
-  const files = of("file").length;
+  // An attached file read in parts is one file read, however many parts it took.
+  const files = new Set(
+    of("file").map((step) => step.attachment?.id ?? step.id),
+  ).size;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);
   const patterns = of("pattern").length;
   if (patterns)
@@ -985,14 +1333,18 @@ export function summarise(all: readonly StepDetails[]): string {
   const saved = of("saved").length;
   if (saved)
     phrases.push(saved === 1 ? "saved a file" : `saved ${saved} files`);
+  // A send folds only when it delivered nothing (`sentNothing`), so it is said as what was tried.
+  const tried = of("send").length;
+  if (tried)
+    phrases.push(
+      tried === 1 ? "tried to send a file" : `tried to send ${tried} files`,
+    );
   const connectors = [
     ...new Set(of("connector").map((step) => step.connector ?? "")),
   ].filter(Boolean);
   if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
   else if (connectors.length > 1)
-    phrases.push(
-      `used ${plural(connectors.length, "connector", "connectors")}`,
-    );
+    phrases.push(`used ${plural(connectors.length, "app", "apps")}`);
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
@@ -1000,8 +1352,23 @@ export function summarise(all: readonly StepDetails[]): string {
   const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
   if (rereads) phrases.push(rereadsPhrase(rereads, false));
-  const sentence = joinPhrases(phrases);
+  const sentence = joinPhrases(onceEachVerb(phrases));
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * Two phrases in a row with the same verb say it once, as a person would: "Used 2 apps and 1 tool",
+ * not "Used 2 apps and used 1 tool" (found on a Chief of Staff's first look). Only "used", the one
+ * verb two neighbouring phrases share.
+ */
+export function onceEachVerb(phrases: string[]): string[] {
+  return phrases.map((phrase, index) =>
+    index > 0 &&
+    phrase.startsWith("used ") &&
+    phrases[index - 1]?.startsWith("used ")
+      ? phrase.slice("used ".length)
+      : phrase,
+  );
 }
 
 const KIND_ICONS = {
@@ -1015,6 +1382,7 @@ const KIND_ICONS = {
   directory: IconFolder,
   command: IconTerminal2,
   saved: IconFilePlus,
+  send: IconSend,
   subtask: IconSubtask,
 } as const;
 
@@ -1054,35 +1422,20 @@ const ActivityApps = createContext<readonly ActivityApp[] | undefined>(
   undefined,
 );
 
-export function LiveConnectorStep({
-  appId,
-  label,
-}: {
-  appId: string;
-  label: string;
-}) {
+/**
+ * An app's name as it was added here ("Google Calendar"), read from the apps the transcript looked
+ * up for its icons (`ActivityAppMarks`), or its key in words until they are in.
+ *
+ * ONE NAME FOR AN APP ON EVERY ROW. An app's step was named from its key, so Google Calendar's
+ * finished steps read "Googlecalendar", while its step still running, drawn by a component of its
+ * own, read "Google Calendar". Every step now names its app here, running or done.
+ */
+export function useAppName(): AppName {
   const apps = useContext(ActivityApps);
-  const title =
-    apps?.find((app) => app.id === appId)?.title ?? connectorName(appId);
-  return (
-    <span
-      className="inline-flex min-w-0 items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm leading-snug"
-      data-slot="live-connector-step"
-    >
-      <StepIcon appId={appId} kind="connector" />
-      <span className="min-w-0 break-words">
-        <span className="font-medium text-foreground">{title}</span>
-        <span aria-hidden className="mx-1.5 text-muted-foreground">
-          ·
-        </span>
-        <span className="text-muted-foreground">{label}</span>
-      </span>
-      <IconLoader2
-        aria-hidden
-        className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin"
-      />
-      <span className="sr-only">In progress</span>
-    </span>
+  return useCallback(
+    (appId: string) =>
+      apps?.find((app) => app.id === appId)?.title ?? connectorName(appId),
+    [apps],
   );
 }
 
@@ -1112,32 +1465,76 @@ export function ActivityAppMarks({
  * and a magnifying glass with its handle cut off reads as the letter C.
  */
 function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
+  const appName = useAppName();
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
+  /*
+   * ONE MARK IS BARE. A lone "Looked for a tool" drew its wrench in a gray circle, and the app steps
+   * beside it their logos bare: two kinds of row for one kind of thing. A single mark is drawn as a
+   * step's row draws it (`StepMark`); only marks that overlap need the circle that parts them.
+   */
   if (icons.length === 1) {
     const [mark] = icons;
-    if (mark?.appId) return <StepIcon appId={mark.appId} kind={mark.kind} />;
+    if (mark?.appId)
+      return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
+    if (mark) return <StepIcon kind={mark.kind} />;
   }
+  /*
+   * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
+   * folded line above, "Worked through 8 steps" beside Gmail's, Slack's and Google Calendar's logos,
+   * named none: the same logo told something in one place and nothing in the other.
+   */
   return (
-    <span aria-hidden className="flex items-center">
-      {icons.map(({ kind, appId }, index) => (
-        <span
-          key={appId ?? kind}
-          style={{ zIndex: icons.length - index }}
-          className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
-            index > 0 ? "-ml-1.5" : ""
-          }`}
-        >
-          <StepIcon appId={appId} kind={kind} size="size-4" />
-        </span>
-      ))}
+    <span className="flex items-center">
+      {icons.map(({ kind, appId }, index) => {
+        const style = { zIndex: icons.length - index };
+        const shape = `relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
+          index > 0 ? "-ml-1.5" : ""
+        }`;
+        const icon = (
+          <StepIcon
+            appId={appId}
+            key={appId ?? kind}
+            kind={kind}
+            size="size-4"
+          />
+        );
+        return appId ? (
+          <Tooltip key={appId}>
+            <TooltipTrigger
+              render={
+                <span
+                  aria-label={appName(appId)}
+                  className={shape}
+                  role="img"
+                  style={style}
+                />
+              }
+            >
+              {icon}
+            </TooltipTrigger>
+            <TooltipContent>{appName(appId)}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span aria-hidden className={shape} key={kind} style={style}>
+            {icon}
+          </span>
+        );
+      })}
     </span>
   );
 }
 
+/** The app a call is a step on (`mcp__googlecalendar__list_events`), or none for any other call. */
+export function appOfCall(name: string): string | undefined {
+  return serverStepKind(name) === "connector" ? name.split("__")[1] : undefined;
+}
+
 /** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
 function serverStepKind(name: string): StepKind {
+  // A part of an attached file read: a file, as the folded row draws it.
+  if (name === READ_ATTACHMENT_TOOL) return "file";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";
@@ -1160,6 +1557,21 @@ export function ServerStepIcon({ name }: { name: string }) {
       ]}
     />
   );
+}
+
+/**
+ * The kinds of step a turn's work holds, for its line where it used no app: the wrench of a tool
+ * search, the magnifier of a web search. One mark each, as a folded line draws them.
+ */
+export function WorkStepIcons({ items }: { items: readonly TranscriptItem[] }) {
+  const marks = items.flatMap((item) =>
+    item.kind === "tools"
+      ? item.steps.map(stepDetails)
+      : item.kind === "tool"
+        ? [stepDetails(item)]
+        : [],
+  );
+  return marks.length ? <IconStack marks={marks} /> : null;
 }
 
 export function WorkAppIcons({ names }: { names: string[] }) {
@@ -1190,15 +1602,119 @@ export function StepStatus({
   return null;
 }
 
+/**
+ * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
+ * if they are on several apps, or on none. A turn's folded line names it: "Google Calendar  Worked
+ * through 2 steps".
+ */
+export function onlyApp(items: readonly TranscriptItem[]): string | undefined {
+  const apps = new Set<string>();
+  for (const item of items) {
+    const onApps =
+      item.kind === "tool"
+        ? [appOfCall(item.toolCall.function.name)]
+        : item.kind === "tools"
+          ? item.steps
+              .map(stepDetails)
+              .map((step) =>
+                step.kind === "connector" ? step.appId : undefined,
+              )
+          : [];
+    for (const app of onApps) if (app) apps.add(app);
+  }
+  const [app] = apps;
+  return apps.size === 1 ? app : undefined;
+}
+
+/**
+ * An app's logo on a step's row, which says the app's name when the pointer rests on it, and to a
+ * screen reader.
+ *
+ * THE LOGO SAYS THE APP. Every app step read "List events  Google Calendar", "Search messages
+ * Slack": the app's name again after every action, beside the logo that already said it. The row
+ * now says what was done, and its logo which app it was done on; the name is there on hover for a
+ * logo someone doesn't know.
+ */
+export function AppMark({ appId, name }: { appId: string; name: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span aria-label={name} className="flex shrink-0" role="img" />}
+      >
+        <StepIcon appId={appId} kind="connector" />
+      </TooltipTrigger>
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A step's mark: an app's logo named on hover (`AppMark`), or the icon for its kind of step.
+ *
+ * EVERY ROW DRAWS ITS OWN. Under "Google Calendar  Worked through 2 steps", "List events" drew no
+ * logo (the line had just shown it) while "Looked for a tool" drew its wrench, so one list held two
+ * shapes of row. Every step is one more entry in the list, with its own mark.
+ */
+function StepMark({ step }: { step: StepDetails }) {
+  return step.kind === "connector" && step.appId ? (
+    <AppMark
+      appId={step.appId}
+      name={step.connector ?? connectorName(step.appId)}
+    />
+  ) : (
+    <StepIcon appId={step.appId} kind={step.kind} />
+  );
+}
+
+/**
+ * Whether a step's row opens (`StepRow`): a subtask to its steps, a command to its terminal, and any
+ * other step but a browser one to what it was given and what came back, when it has either.
+ */
+export function stepOpens(step: StepDetails): boolean {
+  if (step.kind === "subtask" || step.terminal) return true;
+  return (
+    step.kind !== "browser" && (step.inputs.length > 0 || Boolean(step.output))
+  );
+}
+
+/**
+ * The apps a row of steps starts and ends on: a list of steps by its first and last, an app's call
+ * on a line of its own by its app. None for any other row, or a step that is no app's.
+ */
+export function rowApps(item: TranscriptItem): {
+  first?: string;
+  last?: string;
+} {
+  const lone =
+    item.kind === "tool"
+      ? item
+      : item.kind === "tools" && item.steps.length === 1
+        ? item.steps[0]
+        : undefined;
+  if (lone) {
+    const app = appOfCall(lone.toolCall.function.name);
+    return { first: app, last: app };
+  }
+  if (item.kind !== "tools") return {};
+  const steps = foldRereads(item.steps.map(stepDetails));
+  const app = (step: StepDetails | undefined) =>
+    step?.kind === "connector" ? step.appId : undefined;
+  return { first: app(steps[0]), last: app(steps.at(-1)) };
+}
+
 /** One step, as a folded line opens to it. Also how a subtask's card lists the steps it took. */
 export function StepRow({
   step,
   active,
-  liveConnector,
+  chevronRoom = false,
 }: {
   step: StepDetails;
   active: boolean;
-  liveConnector?: boolean;
+  /**
+   * A row that doesn't open keeps the chevron's room, so its mark and words line up with the rows
+   * that do, in its list and in the lists beside it.
+   */
+  chevronRoom?: boolean;
 }) {
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
@@ -1206,32 +1722,35 @@ export function StepRow({
    * The step still working shimmers, as the group's own line does while it runs. "In progress" in
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
+   *
+   * ONE ROW, RUNNING OR DONE. An app's step still running was drawn as a box of its own, the app
+   * first and the action after it, where every other row, its own finished steps beside it, says the
+   * action first and the app after, plain. Nothing on the box said more than the row does: it is the
+   * row, shimmering, with "In progress" where "Blocked" or "Didn't work" would be.
    */
   const running = active && step.pending;
-  const line =
-    running && liveConnector && step.appId ? (
-      <LiveConnectorStep appId={step.appId} label={step.label} />
-    ) : (
-      <span className="flex min-w-0 items-center gap-2">
-        <StepIcon appId={step.appId} kind={step.kind} />
-        <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
-          {step.label}
-        </span>
-        {step.href ? (
-          <a
-            href={step.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
-          >
-            {step.detail ?? step.href}
-          </a>
-        ) : step.detail ? (
-          <span className="truncate text-muted-foreground">{step.detail}</span>
-        ) : null}
-        <StepStatus step={step} active={active} />
+  const line = (
+    // Spaced as a line of its own is (`ToolLine`), so a step and a lone call line up in one list.
+    <span className="flex min-w-0 items-center gap-1.5">
+      <StepMark step={step} />
+      <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+        {step.label}
       </span>
-    );
+      {step.href ? (
+        <a
+          href={step.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
+        >
+          {step.detail ?? step.href}
+        </a>
+      ) : step.detail ? (
+        <span className="truncate text-muted-foreground">{step.detail}</span>
+      ) : null}
+      <StepStatus step={step} active={active} />
+    </span>
+  );
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1249,9 +1768,9 @@ export function StepRow({
     );
   // A browser step says everything it has in its line. Anything else opens to what it was given
   // and what came back, which no other place in the transcript shows.
-  if (step.kind === "browser" || (!step.inputs.length && !step.output))
+  if (!stepOpens(step))
     return (
-      <li className="min-w-0">
+      <li className={chevronRoom ? "min-w-0 pl-5" : "min-w-0"}>
         {line}
         {reason}
       </li>
@@ -1283,7 +1802,11 @@ export function StepRow({
             </dl>
           ) : null}
           {step.output && !step.sources ? (
-            <StepOutput output={step.output} verbatim={step.verbatim} />
+            <StepOutput
+              output={step.output}
+              stepId={step.id}
+              verbatim={step.verbatim}
+            />
           ) : null}
         </div>
       </StepFold>
@@ -1299,9 +1822,15 @@ function StepFold({
   line: ReactNode;
   children: ReactNode;
 }) {
+  // What a step got back is drawn once the step is opened, as a line's is (`useDrawnOnceOpened`).
+  const contents = useDrawnOnceOpened(false);
   return (
-    <details className="tool-line min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5">
+    <details className="tool-line min-w-0" onToggle={contents.onToggle}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5"
+        onClick={contents.onSummaryClick}
+      >
         {/* The chevron every line that opens wears (`ToolLine`), a step inside one included. */}
         <span
           aria-hidden
@@ -1311,7 +1840,7 @@ function StepFold({
         </span>
         {line}
       </summary>
-      <div className="mt-1.5 pl-5">{children}</div>
+      {contents.drawn ? <div className="mt-1.5 pl-5">{children}</div> : null}
     </details>
   );
 }
@@ -1330,10 +1859,19 @@ function CommandBlock(props: NonNullable<StepDetails["terminal"]>) {
 export function StepOutput({
   output,
   verbatim,
+  stepId,
 }: {
   output: string;
   verbatim?: boolean;
+  /**
+   * The step's call. Opened, a result this page cut short is read back whole and drawn in its
+   * place (`live-window.ts`); until then its opening is drawn.
+   */
+  stepId?: string;
 }) {
+  useEffect(() => {
+    if (stepId) readBackWhenCut(stepId);
+  }, [stepId]);
   const [open, setOpen] = useState(false);
   const { ref, long } = useOverflows<HTMLDivElement>();
   return (
@@ -1362,6 +1900,7 @@ export function StepOutput({
       </div>
       {long ? (
         <button
+          aria-expanded={open}
           className="mt-1 text-muted-foreground hover:text-foreground"
           onClick={() => setOpen(!open)}
           type="button"
@@ -1411,7 +1950,7 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
           <SubtaskLiveLine key={step.id} step={step} />
         ) : (
           <li className="flex min-w-0 items-center gap-2" key={step.id}>
-            <StepIcon appId={step.appId} kind={step.kind} />
+            <StepMark step={step} />
             <span className="shrink-0 text-foreground/80 tool-line-running">
               {step.label}
             </span>
@@ -1429,8 +1968,9 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
 export function stepsUnderWay(
   items: readonly TranscriptItem[],
   folders: FolderNames,
+  appName?: AppName,
 ): StepDetails[] {
-  const details = stepDetailsIn(folders);
+  const details = stepDetailsIn(folders, true, appName);
   return items.flatMap((item) =>
     item.kind === "tools"
       ? foldRereads(item.steps.map(details)).filter(
@@ -1442,22 +1982,110 @@ export function stepsUnderWay(
   );
 }
 
+/** How many subtasks a conversation lists before the rest are behind "See all". */
+const SUBTASKS_SHOWN = 3;
+
+/**
+ * Subtasks the Bot started, each a row of its own in the conversation: what it was asked, the step
+ * it is on and how many it has taken, opened to the steps it took (`SubtaskStep`).
+ *
+ * A BOT THAT STARTS THIRTY-FIVE OF THEM LISTS THREE. The rest are behind "See all (35)", which opens
+ * a view of every one, each opened as it is here; the conversation keeps its shape however many
+ * the Bot starts.
+ */
+export function SubtaskRows({
+  group,
+  active,
+}: {
+  group: ToolGroup;
+  active: boolean;
+}) {
+  const folders = useContext(FolderNamesContext);
+  const inFlight = useContext(TurnInFlightContext);
+  const appName = useAppName();
+  const [all, setAll] = useState(false);
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
+  const shown = steps.slice(0, SUBTASKS_SHOWN);
+  const rows = (list: readonly StepDetails[]) =>
+    list.map((step) => (
+      <SubtaskStep active={active} key={step.id} step={step} />
+    ));
+  return (
+    <>
+      <ol aria-label="Subtasks" className="space-y-2 py-1 text-sm">
+        {rows(shown)}
+      </ol>
+      {steps.length > shown.length ? (
+        <Dialog onOpenChange={setAll} open={all}>
+          {/* Under the rows, where their words start. */}
+          <div className="flex pl-3">
+            <Button
+              className="text-muted-foreground"
+              onClick={() => setAll(true)}
+              size="xs"
+              variant="ghost"
+            >
+              See all ({steps.length})
+            </Button>
+          </div>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{steps.length} subtasks</DialogTitle>
+            </DialogHeader>
+            <ol
+              aria-label="All subtasks"
+              className="max-h-[70vh] space-y-2 overflow-y-auto text-sm"
+            >
+              {rows(steps)}
+            </ol>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+    </>
+  );
+}
+
+/**
+ * What a line whose steps are all answered says while the Bot works out its next move: "Thinking",
+ * or, while it waits to ask its model again, the retry countdown ("Retrying in 8s · attempt 2/10",
+ * `retryingLine`). The words themselves, so a row redraws only when they change.
+ */
+export type Waiting = string;
+
+/** The same, for a lone call's own line (`ServerToolLine`), which its row draws through a card's path. */
+export const LineWaiting = createContext<Waiting | undefined>(undefined);
+
 export function ToolActivity({
   group,
   active,
-  conversation = false,
   expanded,
+  thinking,
+  recovered,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
-  conversation?: boolean;
   expanded?: boolean;
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered?: ReadonlySet<string>;
+  /**
+   * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
+   * (or counts down a retry), shimmering, its icons kept, in place of a line of its own under it.
+   */
+  thinking?: Waiting;
 }) {
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
-  const steps = group.steps.map(stepDetailsIn(folders, active || inFlight));
+  const appName = useAppName();
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
   // What the line opens to: a run of rereads is one row. See `foldRereads`.
   const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
@@ -1465,7 +2093,10 @@ export function ToolActivity({
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
-  const issues = steps.filter((step) => step.failed || step.refused).length;
+  // A step its finished turn got past is listed as it was, and is not one of the line's issues.
+  const issues = steps.filter(
+    (step) => (step.failed || step.refused) && !recovered?.has(step.id),
+  ).length;
   // Said beside what the run did, unless the line itself already says every step was interrupted.
   const interrupted = steps.every((step) => step.interrupted)
     ? 0
@@ -1481,23 +2112,45 @@ export function ToolActivity({
    * each step under way is a line of its own beneath it: the Bot's own, and each subtask with what it
    * was asked, the step it is on and how many it has taken. Opened, the group lists everything.
    */
+  /*
+   * A RUN OF APP STEPS IS ITS APPS' LINE, RUNNING OR DONE. While it ran, a run of Google Calendar
+   * steps was listed open, one row each, and folded into "Used Google Calendar" only once every step
+   * had its answer. Now it is that line from the start, "Using Google Calendar…", shimmering while a
+   * step is under way, and opened, it lists the steps as it does once they are done.
+   */
+  const apps = [
+    ...new Set(
+      rows.map((step) => (step.kind === "connector" ? step.connector : null)),
+    ),
+  ];
+  const appsOnly = apps.every(Boolean);
+  const using =
+    appsOnly && apps.length === 1
+      ? `Using ${apps[0]}…`
+      : `Using ${plural(apps.length, "app", "apps")}…`;
+  /*
+   * ONLY WHAT THE LINE CAN'T SAY IS DRAWN UNDER IT WHILE IT RUNS: a subtask's progress, and the
+   * command running now. A Bot that called Gmail, Fireflies and Google Calendar at once drew each
+   * of them, icon and words, under the folded line, two or three or four rows that came and went
+   * beneath a line that was meant to be folded; and a read of an answer's next part was named on
+   * the line and again under it. The line names the steps; opened, it lists them.
+   */
   const live = running
-    ? rows.filter((step) => step.pending && !step.interrupted)
+    ? rows.filter(
+        (step) =>
+          step.pending &&
+          !step.interrupted &&
+          (step.kind === "subtask" || step.terminal !== undefined),
+      )
     : [];
-  const showLiveSteps =
-    conversation &&
-    inFlight &&
-    rows.some((step) => step.pending && !step.interrupted) &&
-    rows.every((step) => step.kind === "connector");
   const list = (
-    <ol className="space-y-2 py-1" aria-label="Tool steps">
+    // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
+    // line's isn't, and the same steps read at two sizes in one conversation.
+    <ol className="space-y-2 py-1 text-sm" aria-label="Tool steps">
       {rows.map((step) => (
-        <StepRow
-          key={step.id}
-          step={step}
-          active={active || showLiveSteps}
-          liveConnector={showLiveSteps}
-        />
+        // The chevron's room is kept whether or not any row here opens: a list of one step that
+        // doesn't sits beside lists whose steps do, and their marks and words line up.
+        <StepRow key={step.id} step={step} active={active} chevronRoom />
       ))}
     </ol>
   );
@@ -1506,7 +2159,7 @@ export function ToolActivity({
       toolCallIds={group.steps.map((step) => step.toolCall.id)}
     />
   );
-  if (expanded || showLiveSteps) {
+  if (expanded) {
     return (
       <>
         {list}
@@ -1519,20 +2172,29 @@ export function ToolActivity({
     <>
       <ToolLine
         bare
+        // Its steps are drawn once it is opened: a long turn's run thousands. See `useDrawnOnceOpened`.
+        drawnWhenOpened
         icon={<IconStack marks={steps} />}
         openKey={group.id}
-        live={live.length ? <WorkingNow steps={live} /> : undefined}
+        live={
+          live.length && !appsOnly ? <WorkingNow steps={live} /> : undefined
+        }
         label={
-          running && working
-            ? working === 1
-              ? "Working on a subtask…"
-              : `Working on ${working} subtasks…`
-            : running && current
-              ? `${current.label}…`
-              : summarise(steps)
+          thinking
+            ? thinking
+            : running && working
+              ? working === 1
+                ? "Working on a subtask…"
+                : `Working on ${working} subtasks…`
+              : running && appsOnly
+                ? using
+                : running && current
+                  ? `${current.label}…`
+                  : summarise(steps)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
-        running={running}
+        running={running || thinking !== undefined}
+        announce={thinking !== undefined}
       >
         {list}
       </ToolLine>

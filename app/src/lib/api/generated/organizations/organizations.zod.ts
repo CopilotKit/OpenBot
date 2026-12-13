@@ -185,7 +185,7 @@ export const CreateOrganizationResponse = zod.object({
 });
 
 /**
- * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. role narrows the list, or the search, to the members with any of the roles named, such as owner,admin for who to ask when only an admin can take a step, so nobody reads the whole organization to find them. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and the roles that made it, so changing either starts again without one.
  * @summary List an organization's members
  */
 
@@ -203,6 +203,8 @@ export const listOrganizationMembersQuerySearchMax = 200;
 export const listOrganizationMembersQuerySearchRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const listOrganizationMembersQueryRoleMax = 3;
+
 export const listOrganizationMembersQueryLimitDefault = 50;
 export const listOrganizationMembersQueryLimitMax = 100;
 
@@ -220,6 +222,20 @@ export const ListOrganizationMembersQueryParams = zod.object({
     .optional()
     .describe(
       "The start of a name, a first or last name, or an address, or a part of one, matched without regard to case. Leading and trailing spaces are ignored; empty lists everybody.",
+    ),
+  role: zod
+    .array(
+      zod
+        .enum(["owner", "admin", "member"])
+        .describe(
+          "The person's role as a member of the organization. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The owner is whoever created the organization; `default` has admins and no owner.",
+        ),
+    )
+    .min(1)
+    .max(listOrganizationMembersQueryRoleMax)
+    .optional()
+    .describe(
+      "Only the members with any of these roles, separated by commas, such as owner,admin. Leaving it out lists every member, as before.",
     ),
   limit: zod
     .int()
@@ -384,7 +400,7 @@ export const UpdateOrganizationResponse = zod.object({
 });
 
 /**
- * Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member's list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person's own organization and `default` stay, and are refused. A repeated request with the same Idempotency-Key returns the first result.
+ * Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member's list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person's own organization and `default` stay, and are refused. So is one where OpenBot has made a Windows computer for somebody, with 409, until an admin removes or forgets it: OpenBot would otherwise lose track of a VM that goes on running. A repeated request with the same Idempotency-Key returns the first result.
  * @summary Delete an organization
  */
 
@@ -410,6 +426,110 @@ export const DeleteOrganizationHeader = zod.object({
 });
 
 export const DeleteOrganizationResponse = zod.void();
+
+/**
+ * Return the members of the organization among the people named, by their ids, in the order they joined: what a screen needs to put a name to the people on the rows it shows, such as an audit trail's, without reading the whole organization. Somebody named who isn't a member now is left out. The ids travel in the body, never the address. Any member can read it, as they can the list. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the members again.
+ * @summary Read the members named, by their ids
+ */
+
+export const ReadOrganizationMembersParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const readOrganizationMembersHeaderIdempotencyKeyMax = 128;
+
+export const ReadOrganizationMembersHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(readOrganizationMembersHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const readOrganizationMembersBodyIdsItemMax = 200;
+
+export const readOrganizationMembersBodyIdsItemRegExp = new RegExp("\\S");
+export const readOrganizationMembersBodyIdsMax = 100;
+
+export const ReadOrganizationMembersBody = zod.object({
+  ids: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(readOrganizationMembersBodyIdsItemMax)
+        .regex(readOrganizationMembersBodyIdsItemRegExp),
+    )
+    .min(1)
+    .max(readOrganizationMembersBodyIdsMax)
+    .describe("The people, by their ids, at most 100."),
+});
+
+export const ReadOrganizationMembersResponse = zod.object({
+  members: zod
+    .array(
+      zod
+        .object({
+          removable: zod
+            .boolean()
+            .describe(
+              "Whether this membership can end: an admin can remove them and they can leave. The server's verdict. False for the organization's last owner, who stays in it, for the owner of their own organization, and for somebody this OpenBot's settings keep as an admin of the organization.",
+            ),
+          assignableRoles: zod
+            .array(
+              zod
+                .string()
+                .describe(
+                  "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+                ),
+            )
+            .describe(
+              "The roles the caller may give this member, their current one left out. The server's verdict. Empty when the caller may not change this member's role.",
+            ),
+          id: zod.string().describe("The person's id."),
+          email: zod.string().describe("Their address."),
+          name: zod
+            .string()
+            .nullable()
+            .describe("What OpenBot calls them. Null until they choose."),
+          image: zod
+            .string()
+            .nullable()
+            .describe("Their picture's address, when they have one."),
+          role: zod
+            .string()
+            .describe(
+              "The person's role as a member of the organization, as the server answers it. An owner or an admin governs it: its people, its sign-in and its policy. A member uses it. The list can grow: a client reads a role it doesn't know as a member.",
+            ),
+          joinedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When they became a member."),
+          notOpenedYet: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True for somebody who is a member of the organization where it is kept, at OpenBot by CopilotKit on a hosted OpenBot, and hasn't opened OpenBot yet. Until they do, they have no OpenBot account: id is their id there, and email is empty when none is known. An owner or an admin removes them by that id, as any member (removable says whether they can be). They can't be given another role here until they open OpenBot (assignableRoles is empty). Absent for everybody else.",
+            ),
+          deactivated: zod
+            .boolean()
+            .optional()
+            .describe(
+              "True while a deletion of this person's account (requestAccountDeletion) stopped partway and is still finishing: they can't use OpenBot, nothing runs for them, and the membership ends when the deletion finishes. The server's verdict. False or absent for everybody else.",
+            ),
+        })
+        .describe("One member of an organization."),
+    )
+    .describe(
+      "The members among those named, in the order they joined. Somebody named who isn't a member now is left out.",
+    ),
+});
 
 /**
  * Give a member of the organization another role. An owner or an admin changes anybody between admin and member. Only an owner makes somebody an owner, or changes an owner's role, their own included, and the organization always keeps an owner: the last one cannot step down. A person's own organization keeps exactly its one owner. The members list says which roles the caller may give each member, as assignableRoles. A repeated request with the same Idempotency-Key and body returns the first result.
@@ -511,7 +631,7 @@ export const UpdateOrganizationMemberResponse = zod.object({
 });
 
 /**
- * End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
+ * End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. While OpenBot has made a Windows computer for the person in the organization, ending their membership, or leaving, is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
  * @summary Remove a member, or leave an organization
  */
 
@@ -781,7 +901,7 @@ export const CancelOrganizationInvitationHeader = zod.object({
 export const CancelOrganizationInvitationResponse = zod.void();
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent is the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
  * @summary Read an organization's plan
  */
 
@@ -796,6 +916,8 @@ export const GetOrganizationPlanParams = zod.object({
 
 export const getOrganizationPlanResponseFreeRunsUsedPercentMin = 0;
 export const getOrganizationPlanResponseFreeRunsUsedPercentMax = 100;
+
+export const getOrganizationPlanResponseFreeRunsUsedMin = 0;
 
 export const getOrganizationPlanResponseAddCardUrlMax = 2048;
 
@@ -817,7 +939,21 @@ export const GetOrganizationPlanResponse = zod
       .max(getOrganizationPlanResponseFreeRunsUsedPercentMax)
       .optional()
       .describe(
-        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count of runs is never sent.",
+        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.",
+      ),
+    freeRunsUsed: zod
+      .int()
+      .min(getOrganizationPlanResponseFreeRunsUsedMin)
+      .optional()
+      .describe(
+        "How many of the reading person's free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.",
+      ),
+    freeRunsLimit: zod
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        "How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.",
       ),
     freeRunsAllowance: zod
       .int()

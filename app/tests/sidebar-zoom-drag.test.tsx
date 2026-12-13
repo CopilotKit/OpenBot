@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's edge narrows the sidebar well past where it used to stop, and the sidebar never
@@ -31,8 +35,8 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sidebar-zoom-drag.test.tsx
  *
- * Chromium always, WebKit too (the engine OpenBot Desktop's Mac window draws with) when
- * `OPENBOT_APP_ENGINES` names it. With OPENBOT_APP_SHOTS=<dir> it saves each case as
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
+ * With OPENBOT_APP_SHOTS=<dir> it saves each case as
  * sidebar-zoom-<engine>-<shape>-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -263,16 +267,16 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The shape's sidebar in a window `size` big, with nothing remembered yet. */
 async function open(
@@ -283,7 +287,7 @@ async function open(
 ): Promise<Page> {
   const page = await browser.newPage({ viewport: size, deviceScaleFactor: 2 });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -294,7 +298,7 @@ async function open(
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     // The app's own typeface, so a heading is as wide here as it is in the app.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -331,8 +335,8 @@ async function measured(page: Page) {
 /** The sidebar's edge pressed, dragged `by` pixels in steps as a hand does, and let go. */
 async function drag(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  expect(await rail.isVisible()).toBe(true);
-  const box = await rail.boundingBox();
+  await expectSettled(() => rail.isVisible()).toBe(true);
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   // Its half over the sidebar: the app's sidebar clips what lies past its own edge.
   const x = box.x + box.width / 4;
@@ -352,7 +356,7 @@ async function drag(page: Page, by: number) {
  */
 async function dragReleasedWithLastMove(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  const box = await rail.boundingBox();
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   const x = box.x + box.width / 4;
   const y = box.y + box.height / 2;

@@ -63,6 +63,33 @@ function writes(): Write[] {
   return recorded;
 }
 
+const CHIEF_OF_STAFF_PATH =
+  "/api/v2/organizations/default/people/me/chief-of-staff";
+
+/** The person's Chief of Staff, as the API answers it once set up. */
+const CHIEF_OF_STAFF = {
+  botId: "cos",
+  name: "Chief of Staff",
+  conversationId: "conv_cos",
+  checkInId: "chk_cos",
+  createdAt: "2026-12-07T09:00:00Z",
+  lastRun: null,
+  nextSweepAt: "2026-12-09T15:00:00Z",
+  intervalMinutes: 60,
+  covered: 1,
+};
+
+/** Bot One as the Chief of Staff covers it: reporting to it, or reaching the person directly. */
+const covered = (route: "reports" | "direct") => ({
+  botId: "bot-1",
+  name: "Bot One",
+  owned: true,
+  lastUsedAt: "2026-12-08T10:00:00Z",
+  enabled: true,
+  route,
+  proactive: false,
+});
+
 /** What `GET /api/v2/organizations/default/check-ins` answers now; `serving()` sets it, a test may change it later. */
 let proactiveAnswer: unknown;
 
@@ -72,7 +99,13 @@ function serving({
   routines = () => Response.json({ routine: { id: "r1" } }, { status: 201 }),
   goalDeletes = true,
   edition = "team",
+  chiefOfStaff,
+  goalEventSources,
 }: {
+  /** The sources `deployment` says are matched to a goal's subscriptions; unsaid when left out. */
+  goalEventSources?: string[];
+  /** The person's Chief of Staff and the Bots it covers; none set up when left out. */
+  chiefOfStaff?: { coverage: unknown[] };
   /** What the API's `deployment` says this deployment is. */
   edition?: "team" | "personal";
   proactive?: unknown;
@@ -145,7 +178,18 @@ function serving({
     // The routines and goals the page's lists read: none.
     const schedules = answerScheduleLists(input, init);
     if (schedules) return schedules;
-    if (url === DEPLOYMENT_PATH) return Response.json({ edition });
+    if (url === DEPLOYMENT_PATH)
+      return Response.json({
+        edition,
+        ...(goalEventSources ? { goalEventSources } : {}),
+      });
+    if (chiefOfStaff && url === CHIEF_OF_STAFF_PATH)
+      return Response.json({ chiefOfStaff: CHIEF_OF_STAFF, off: null });
+    if (chiefOfStaff && url.split("?")[0] === `${CHIEF_OF_STAFF_PATH}/coverage`)
+      return Response.json({
+        coverage: chiefOfStaff.coverage,
+        nextCursor: null,
+      });
     return Response.json({});
   }) as unknown as typeof fetch;
 }
@@ -208,18 +252,15 @@ test("a draft the Routines box read fills in the form", async () => {
 });
 
 /**
- * `browserTimeZone` reads `resolvedOptions().timeZone`. One test pins the browser so a draft's
- * zone and the page's own zone are different.
+ * `browserTimeZone` reads the runtime's zone. One test pins it so a draft's zone and the page's own
+ * zone are different.
  */
 function pinBrowserTimeZone(timeZone: string): () => void {
-  const original = Intl.DateTimeFormat.prototype.resolvedOptions;
-  Intl.DateTimeFormat.prototype.resolvedOptions = function (
-    this: Intl.DateTimeFormat,
-  ) {
-    return { ...original.call(this), timeZone };
-  };
+  const original = process.env.TZ;
+  const before = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = timeZone;
   return () => {
-    Intl.DateTimeFormat.prototype.resolvedOptions = original;
+    process.env.TZ = original ?? before;
   };
 }
 
@@ -243,9 +284,7 @@ test("Finish saves 09:00 in the draft's time zone, not the browser's", async () 
     const user = userEvent.setup({ document });
     // The sentence named New York and left the time out. The form shows that zone.
     await view.findByLabelText("When");
-    expect(view.container.textContent).toContain(
-      "your time (America/New_York)",
-    );
+    expect(view.container.textContent).toContain(", Eastern Time.");
     await choose(view, user, "When", "Every day");
     expect(
       ((await view.findByLabelText("Time")) as HTMLInputElement).value,
@@ -273,9 +312,8 @@ test("Finish saves 09:00 in the draft's time zone, not the browser's", async () 
       "Send me yesterday's leads",
     );
     await plain.findByLabelText("When");
-    expect(plain.container.textContent).toContain(
-      "your time (America/Los_Angeles)",
-    );
+    // The browser's own zone goes unsaid.
+    expect(plain.container.textContent).not.toContain("Pacific Time");
     await choose(plain, user, "When", "Every day");
     await user.click(
       await plain.findByRole("button", { name: "Create routine" }),
@@ -328,7 +366,7 @@ test("an outcome on a schedule makes a goal and its routine", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -397,9 +435,30 @@ test("When something happens asks for a source and an event", async () => {
   expect(writes()).toEqual([]);
 });
 
-test("the personal edition, which has no Slack, offers no Slack event", async () => {
-  for (const edition of ["team", "personal"] as const) {
-    serving({ edition });
+/*
+ * FOUND 9 DECEMBER 2026: Slack and Connected app were offered in every team edition, and a goal saved
+ * with either never started: Slack's events reach a goal only through a Slack trigger, and nothing
+ * ever sent a connected app's. Only a source the server matches to subscriptions is offered.
+ */
+test("When something happens offers only the sources the server sends a goal events from", async () => {
+  const cases = [
+    // Today's server, in both editions: GitHub alone.
+    { edition: "team", goalEventSources: ["github"], offered: ["GitHub"] },
+    { edition: "personal", goalEventSources: ["github"], offered: ["GitHub"] },
+    // A server too old to say matches GitHub alone, as every server before it did.
+    { edition: "team", goalEventSources: undefined, offered: ["GitHub"] },
+    // A server that one day sends a connected app's events offers them.
+    {
+      edition: "team",
+      goalEventSources: ["github", "connector"],
+      offered: ["GitHub", "Connected app"],
+    },
+  ] as const;
+  for (const { edition, goalEventSources, offered } of cases) {
+    serving({
+      edition,
+      ...(goalEventSources ? { goalEventSources: [...goalEventSources] } : {}),
+    });
     const view = draw();
     const user = userEvent.setup({ document });
     await choose(view, user, "Starts", "When something happens");
@@ -410,10 +469,12 @@ test("the personal edition, which has no Slack, offers no Slack event", async ()
       ).toBe("success"),
     );
     await user.click(await view.findByLabelText("Source"));
-    expect(await view.findByRole("option", { name: "GitHub" })).toBeTruthy();
-    expect(view.queryByRole("option", { name: "Slack" }) !== null).toBe(
-      edition === "team",
-    );
+    await view.findByRole("option", { name: "GitHub" });
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual([...offered]);
+    // Where the rest come from, on the page itself.
+    expect(view.getByText(/start a goal through a trigger/)).toBeTruthy();
     view.unmount();
     queryClient.clear();
   }
@@ -451,7 +512,8 @@ test("Now, once makes a goal and runs it", async () => {
     "Write the quarterly report",
   );
   await choose(view, user, "Starts", "Now, once");
-  expect(view.queryByLabelText("When")).toBeNull();
+  // No schedule to pick: Starts stands alone on the When line.
+  expect(view.queryByLabelText("Time")).toBeNull();
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).toHaveLength(2));
   await settleReactWork();
@@ -468,10 +530,8 @@ test("When it's done says when a one-off is done", async () => {
   await view.findByLabelText("What to do");
   await choose(view, user, "Starts", "Now, once");
   expect(
-    await view.findByText(
-      "Optional. Leave it empty and it is done when the work is.",
-    ),
-  ).toBeTruthy();
+    (await advanced(view, "Done when (optional)")).getAttribute("placeholder"),
+  ).toBe("Empty: done when the work is");
 });
 
 test("a hidden event does not block a schedule", async () => {
@@ -508,6 +568,7 @@ test("Only tell you offers a schedule only, and no outcome", async () => {
   expect(view.queryByLabelText("Starts")).toBeNull();
   expect(view.queryByText("When something happens")).toBeNull();
   expect(view.queryByText("Now, once")).toBeNull();
+  await openAdvanced(view);
   expect(view.queryByLabelText("Done when (optional)")).toBeNull();
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
@@ -535,6 +596,47 @@ test("How often sets the interval", async () => {
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
   expect(writes()[0][2]).toMatchObject({ intervalMinutes: 240 });
+});
+
+/*
+ * "No dead control that does nothing" (David, 2026-12-09): a Bot that reports to the Chief of Staff
+ * looks on its schedule, so an Only tell you for it offers no how often of its own and sends none.
+ * The same Bot reaching the person directly keeps its own.
+ */
+test("Only tell you for a Bot that reports to the Chief of Staff looks on its schedule, and sends no how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("reports")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  const change = await view.findByRole("button", { name: "Change" });
+  expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
+  expect(view.queryByRole("combobox", { name: "How often" })).toBeNull();
+  await user.click(view.getByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][1]).toBe(
+    "/api/v2/organizations/default/check-ins?refuseExisting=true",
+  );
+  expect(writes()[0][2]).toMatchObject({ botId: "bot-1" });
+  expect(writes()[0][2]).not.toHaveProperty("intervalMinutes");
+});
+
+test("Only tell you for a Bot that reaches the person directly keeps its own how often", async () => {
+  serving({ chiefOfStaff: { coverage: [covered("direct")] } });
+  const view = draw();
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
+  await choose(view, user, "It should", "Only tell you");
+  await choose(view, user, "How often", "Every 4 hours");
+  expect(view.queryByRole("button", { name: "Change" })).toBeNull();
+  await user.click(await view.findByRole("button", { name: "Create routine" }));
+  await waitFor(() => expect(writes()).not.toHaveLength(0));
+  await settleReactWork();
+  expect(writes()[0][2]).toMatchObject({
+    botId: "bot-1",
+    intervalMinutes: 240,
+  });
 });
 
 test("a long instruction that only tells you is refused on What to do", async () => {
@@ -579,7 +681,7 @@ test("Only tell you is absent when an admin turned check-ins off", async () => {
 
 /** What It should says when Only tell you was picked and an admin then turned check-ins off. */
 const TELL_OFF =
-  "An admin turned check-ins off, so it can't only tell you. Choose Act for you to go on.";
+  "An admin turned proactivity off, so it can't only tell you. Choose Act for you to go on.";
 
 /**
  * An admin turns check-ins off while the form is open; the next read says so. Only the served
@@ -605,6 +707,7 @@ test("a stale Only tell you is held until the person chooses", async () => {
   expect(does.getAttribute("aria-invalid")).toBe("true");
   // It doesn't turn into an acting routine on its own.
   expect(view.queryByLabelText("Starts")).toBeNull();
+  await openAdvanced(view);
   expect(view.queryByLabelText("Done when (optional)")).toBeNull();
   // Create can still be pressed: it writes nothing, and takes the person to It should.
   await user.click(view.getByRole("button", { name: "Create routine" }));
@@ -662,13 +765,13 @@ test("switching back to Act for you brings Starts back", async () => {
   expect(view.queryByLabelText("Starts")).toBeNull();
   await choose(view, user, "It should", "Act for you");
   expect(await view.findByLabelText("Starts")).toBeTruthy();
-  expect(await view.findByLabelText("Done when (optional)")).toBeTruthy();
+  expect(await advanced(view, "Done when (optional)")).toBeTruthy();
   expect(view.queryByLabelText("How often")).toBeNull();
 });
 
 /**
  * A Bot's default check-in, as `GET /api/v2/organizations/default/check-ins` sends it: no Name, no link. OpenBot
- * seeds one for a Bot (`server/src/memory/defaults.ts`).
+ * seeds one for a Bot (the server).
  */
 const unnamedCheckIn = {
   id: "s1",
@@ -701,7 +804,7 @@ test("an unnamed Only tell you is made beside the Bot's default check-in, named 
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
-  expect(view.queryByText(/This Bot already checks in on this/)).toBeNull();
+  expect(view.queryByText(/This Bot already watches this/)).toBeNull();
   expect(writes().map(([method, path]) => `${method} ${path}`)).toEqual([
     "POST /api/v2/organizations/default/check-ins?refuseExisting=true",
   ]);
@@ -720,7 +823,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   expect(
     await view.findByText(
-      "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+      "This Bot already watches this. Give this one a different name, or change that one on its row.",
     ),
   ).toBeTruthy();
   expect(
@@ -733,7 +836,7 @@ test("Only tell you does not take over a check-in the Bot already has", async ()
   await waitFor(() =>
     expect(
       view.queryByText(
-        "This Bot already checks in on this. Give this one a different name, or change that one on its row.",
+        "This Bot already watches this. Give this one a different name, or change that one on its row.",
       ),
     ).toBeNull(),
   );
@@ -745,7 +848,7 @@ test("a named Only tell you is made beside it", async () => {
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
-  await user.type(await view.findByLabelText("Name"), "Inbox");
+  await user.type(await advanced(view, "Name"), "Inbox");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
@@ -762,10 +865,10 @@ test("acting instead lets that Name through", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await choose(view, user, "It should", "Act for you");
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
@@ -782,11 +885,11 @@ test("a stale Name error goes once check-ins are off", async () => {
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
-  await view.findByText(/This Bot already checks in on this/);
+  await view.findByText(/This Bot already watches this/);
   await checkInsTurnOff([watchingInbox]);
   // No check-in can be made now, so Name has nothing to clash with.
   await waitFor(() =>
-    expect(view.queryByText(/This Bot already checks in on this/)).toBeNull(),
+    expect(view.queryByText(/This Bot already watches this/)).toBeNull(),
   );
   expect(view.getByLabelText("Name").getAttribute("aria-invalid")).not.toBe(
     "true",
@@ -820,7 +923,7 @@ test("after a partial save, Create routine gives way to Go to Routines", async (
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -855,7 +958,7 @@ test("a refused schedule takes the goal back, says why, and Create works again",
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -960,7 +1063,7 @@ test("after a partial save, a submit does not make a second goal", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -1030,7 +1133,7 @@ test("after a partial save, Go to Routines points at the chosen Bot", async () =
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -1062,7 +1165,7 @@ test("from the Routines page, Go to Routines points at it", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -1081,7 +1184,7 @@ async function partialSave(
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -1126,7 +1229,7 @@ test("after a partial save, Go to Routines stays on the Bot it was saved for", a
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -1175,6 +1278,21 @@ const NO_MORE_THAN_2000 = "Keep it to 2000 characters or fewer.";
  * The last character is typed because a paste alone goes unseen here: React DOM loads before the
  * test registers its DOM, so it falls back to noticing a change on the next key, not on `input`.
  */
+/** Opens Advanced settings, where Done when, Posts in and Name are, when it is closed. */
+async function openAdvanced(view: ReturnType<typeof draw>) {
+  const trigger = await view.findByRole("button", {
+    name: "Advanced settings",
+  });
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    fireEvent.click(trigger);
+}
+
+/** A field under Advanced settings, opening it first. */
+async function advanced(view: ReturnType<typeof draw>, label: string) {
+  await openAdvanced(view);
+  return view.findByLabelText(label);
+}
+
 async function setValue(element: HTMLElement, value: string) {
   const user = userEvent.setup({ document, delay: null });
   await user.click(element);
@@ -1245,7 +1363,7 @@ test("the instruction limit follows Done when: filling it lifts the routine limi
   await setValue(await view.findByLabelText("What to do"), "a".repeat(2001));
   await refuse(view, user, NO_MORE_THAN_2000);
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a link.",
   );
   await expectCleared(view, NO_MORE_THAN_2000);
@@ -1256,9 +1374,9 @@ test("the instruction limit follows Done when: emptying it brings the routine li
   const view = draw();
   const user = userEvent.setup({ document });
   await setValue(await view.findByLabelText("What to do"), "a".repeat(2001));
-  await setValue(await view.findByLabelText("Done when (optional)"), "A link.");
+  await setValue(await advanced(view, "Done when (optional)"), "A link.");
   expect(view.queryByText(NO_MORE_THAN_2000)).toBeNull();
-  await setValue(await view.findByLabelText("Done when (optional)"), "");
+  await setValue(await advanced(view, "Done when (optional)"), "");
   expect(await view.findByText(NO_MORE_THAN_2000)).toBeTruthy();
   await user.click(await createButton(view));
   await settleReactWork();
@@ -1372,7 +1490,7 @@ test("Done when follows It should: Only tell you does not measure it", async () 
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Send it");
   await setValue(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "a".repeat(3001),
   );
   await refuse(view, user, "Keep it under 3000 characters.");
@@ -1392,7 +1510,7 @@ test("Name follows Bot: another Bot has no such check-in", async () => {
 });
 
 const SAME_CHECK_IN_TEXT =
-  "This Bot already checks in on this. Give this one a different name, or change that one on its row.";
+  "This Bot already watches this. Give this one a different name, or change that one on its row.";
 
 /**
  * A field's message is what the answers say now, shown once the person worked on that field or
@@ -1452,7 +1570,7 @@ test("Done when drawn again after Only tell you clears its message once it is sh
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Send it");
   await setValue(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "a".repeat(3001),
   );
   await refuse(view, user, DONE_WHEN_TOO_LONG);
@@ -1460,7 +1578,7 @@ test("Done when drawn again after Only tell you clears its message once it is sh
   await expectCleared(view, DONE_WHEN_TOO_LONG);
   await choose(view, user, "It should", "Act for you");
   expect(await view.findByText(DONE_WHEN_TOO_LONG)).toBeTruthy();
-  await setValue(await view.findByLabelText("Done when (optional)"), "A link.");
+  await setValue(await advanced(view, "Done when (optional)"), "A link.");
   await expectCleared(view, DONE_WHEN_TOO_LONG);
 });
 
@@ -1487,7 +1605,7 @@ test("an empty What to do keeps its message while other answers change", async (
   await refuse(view, user, SAY_WHAT);
   await choose(view, user, "Starts", "Now, once");
   await expectStill(view, SAY_WHAT);
-  await user.type(await view.findByLabelText("Done when (optional)"), "Done.");
+  await user.type(await advanced(view, "Done when (optional)"), "Done.");
   await expectStill(view, SAY_WHAT);
   await choose(view, user, "It should", "Only tell you");
   await expectStill(view, SAY_WHAT);

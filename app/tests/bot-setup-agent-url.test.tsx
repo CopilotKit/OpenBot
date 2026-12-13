@@ -25,6 +25,7 @@ import {
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { botSetupRoutes } from "./bot-setup-route";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -116,7 +117,8 @@ const server = setupServer(
     patches.push(body);
     stored = {
       ...stored,
-      name: body.name,
+      // As the server keeps it: a field the change leaves out stays as stored.
+      name: body.name ?? stored.name,
       // Empty or absent leaves the stored address as it is.
       ...(body.endpoint ? { endpoint: body.endpoint } : {}),
     };
@@ -140,7 +142,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 let router: ReturnType<typeof createRouter>;
 
@@ -284,7 +286,7 @@ test("the Agent URL is read-only to anyone who can't manage the Bot, and a Bot t
 
   // Nothing to connect, and what runs it is not the person's concern: no section, no "Built in".
   const builtIn = draw({ ...BOT, endpoint: null, builtIn: true });
-  expect(await builtIn.findByRole("link", { name: /^Name/ })).toBeTruthy();
+  expect(await builtIn.findByLabelText("Name")).toBeTruthy();
   expect(builtIn.queryByRole("heading", { name: "Connection" })).toBeNull();
   expect(builtIn.queryByText("Built in")).toBeNull();
 });
@@ -293,13 +295,13 @@ test("renaming a Bot whose stored address the rules now refuse does not send tha
   // Saved before the deployment closed private addresses: still stored, and refused if sent again.
   const local = { ...BOT, endpoint: "http://127.0.0.1:8000/ag-ui" };
   const view = draw(local);
-  await openRow(await view.findByRole("link", { name: /^Name/ }));
-
+  // Name is a field on Setup itself, saved with the form's one Save.
   await replaceAndSave(await view.findByLabelText("Name"), "Sales Desk");
 
   expect(within(view.baseElement).queryByRole("alert")).toBeNull();
   expect(patches).toHaveLength(1);
-  // Empty leaves the stored address where it is (api/openapi.yaml, BotEndpoint).
-  expect(patches[0]).toMatchObject({ name: "Sales Desk", endpoint: "" });
+  // No address at all: absent leaves the stored one where it is (api/openapi.yaml, BotEndpoint).
+  expect(patches[0]).toMatchObject({ name: "Sales Desk" });
+  expect(patches[0]?.endpoint).toBeUndefined();
   expect(stored.endpoint).toBe(local.endpoint);
 });

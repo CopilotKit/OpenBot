@@ -20,9 +20,25 @@ Every run starts `messages` with two system messages:
 1. the Bot's role, id `standing-role:<bot id>`;
 2. the guidance on the apps and tools it may use, id `granted-tools:<bot id>`, when it has any.
 
+When [Automatic Learning](automatic-learning.md) has Skills for the Bot, a third system message
+follows, id `openbot:learned-skills`, with their catalog, also sent as the context entry
+`OpenBot learned skills`. The run then carries two more tools, `copilotkit_load_skill` and
+`copilotkit_read_skill_file`, which OpenBot answers itself.
+
 The conversation follows. OpenBot's tools arrive in `tools`. When your agent calls one, it ends its
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
 changes what the next run sends.
+
+When a run ends in words alone, OpenBot checks whether the work is done, the way Claude Code's Stop
+hook does. If the reply hands a step back to the person that your agent could take with its own
+tools, says it will take a step and makes no call to take it, or asks the person something it could
+settle itself, OpenBot sends one more run in the same turn with a user message that says what is
+left. With nobody watching, such as a routine, a task
+or a subagent, a part of the job left undone with nothing named as blocking it is sent back too. A
+question only the person can answer, a refusal, or a blocker your agent names ends the turn as it is.
+OpenBot sends back at most twice in a row, and counts again after any tool call. The message is for
+your agent only: it is not stored in the conversation, so the next turn doesn't carry it. Your agent
+needs nothing to take it.
 
 An endpoint can instead declare that it takes both as AG-UI context, with
 `custom["openbot.runGuidance"] = { "version": 1 }` in the AG-UI capabilities it serves at
@@ -32,6 +48,15 @@ then sends the endpoint the two as context entries, `OpenBot standing role` and
 that declares nothing gets the system messages above, as it always has. A Mastra server connected
 as **Mastra** serves its declaration at `GET <address>/<agent id>/capabilities`, which OpenBot reads
 through `@ag-ui/mastra` with the Bot's key.
+
+On a long job, OpenBot keeps what it sends your endpoint inside the model's context window by
+clearing old tool results to a short note your model can read back with `recall_earlier_results`.
+It doesn't know which model your endpoint runs, so it starts clearing at 100,000 input tokens. To
+have it clear at the same point as for its own Bots, declare your model's window in the same
+capabilities, in tokens: `custom["openbot.contextWindow"] = { "tokens": 1000000 }`. OpenBot then
+clears at 150,000 input tokens on any window of 183,000 tokens or more, and earlier on a smaller
+one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
+long job sends the whole conversation, so this also bounds what each step costs.
 
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
@@ -279,6 +304,43 @@ app.include_router(router)
 
 Your flow then reads the role and the guidance in `self.state.messages`. Choose **CrewAI** in New Bot.
 
+### A conversational CrewAI Agent
+
+An `Agent(conversational=True)` served with `add_crewai_flow_fastapi_endpoint(..., conversational=True)`
+needs more than the route above. That path drops every system message of a run, not only the first.
+CrewAI also runs an Agent's tools itself, while the tools OpenBot gives a Bot are run by the server.
+The Bot asks for one and the run ends. Finally, the adapter gives each earlier message of the thread a
+new id in its snapshots, so the app shows the conversation twice.
+
+OpenBot's own CrewAI Bot is built this way, and
+[`agent-crewai/src/main.py`](../agent-crewai/src/main.py) handles all three. It keeps the run's system
+messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
+hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
+whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
+Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
+`agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
+
+Handing a call back needs a few more things that the file also does:
+
+- **The tool's name.** CrewAI shows the model `sanitize_tool_name(name)`, so `showBarChart` reaches
+  it as `show_bar_chart`, and the model calls it by that. The call goes back under the server's name.
+- **Its schema.** CrewAI offers tools in strict mode, which closes every object, so an open-ended one
+  (an artifact's `content`, a patch's `value`) could only ever be sent `{}`. Offer OpenBot's tools
+  with their own schema and `strict` off, as the Bot did before. Don't build a Pydantic model from
+  the schema either: CrewAI's `create_model_from_schema` fails the run on a `format: email` field
+  unless `email-validator` is installed, and on tuple-style `items`.
+- **Its arguments.** A model may still send `null` for an optional property it means to leave out.
+  The `null`s the tool's own schema did not allow are taken out of the handed-back call.
+- **The words with it.** CrewAI keeps a step that called tools with no content. The words the model
+  streamed in that step are the reply's content, so a line on a long job reaches the person.
+- **The client.** Name the provider (`LLM(model=..., provider="openai")`). Given `openai/<model>`,
+  CrewAI sends a model it has not heard of (a Gemini model on a gateway, `qwen/qwen3-8b` on a local
+  server) to LiteLLM, which offers it no tools at all.
+
+A `developer` message is an instruction too: ag-ui-crewai seeds it into the session, whose messages
+have no such role, so the state's validator leaves it out there.
+
 ## Claude Agent SDK
 
 `ag-ui-claude-sdk` sends Claude only the last message of a run, so the system messages never reach
@@ -287,6 +349,10 @@ it. Save this file beside your server, and write `SystemMessagesAdapter(` where 
 as they are.
 
 ```python
+import hashlib
+import os
+import tempfile
+
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 
@@ -295,24 +361,41 @@ class SystemMessagesAdapter(ClaudeAgentAdapter):
 
     The adapter sends Claude only the last message of a run, so the system messages a
     client sends never reach it. This puts them ahead of your own system_prompt on every
-    run, and sets snapshot to False so a resumed conversation is told this run's
-    instructions rather than the ones its first request recorded.
+    run. The prompt goes to Claude Code in a file, because the SDK passes a prompt string
+    as one command-line argument and a long one stops Claude Code from starting
+    ("Argument list too long"). --system-prompt-snapshot off has a resumed conversation
+    read this run's instructions rather than the ones its first request recorded.
     """
+
+    prompts = tempfile.mkdtemp(prefix="system-prompts-")
 
     def build_options(self, input_data=None, **kwargs):
         options = super().build_options(input_data, **kwargs)
         messages = input_data.messages if input_data else []
         system = dict.fromkeys(m.content for m in messages if m.role == "system")
         prompt = "\n\n".join(p for p in [*system, options.system_prompt] if p)
-        options.system_prompt = {"type": "custom", "prompt": prompt, "snapshot": False}
+        thread = input_data.thread_id if input_data else ""
+        name = hashlib.sha256(thread.encode()).hexdigest()
+        path = os.path.join(self.prompts, f"{name}.md")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(prompt)
+        options.system_prompt = {"type": "file", "path": path}
+        options.extra_args = {**options.extra_args, "system-prompt-snapshot": "off"}
         return options
 ```
 
-It puts the run's system messages ahead of your own `system_prompt`, on every run. Claude Code
-records a session's system prompt on its first request and sends it again when the session is
-resumed, so `"snapshot": False` is what lets a changed role reach a conversation that already
-started ([Claude Agent SDK: modifying system prompts](https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts)).
-Choose **Claude Agent SDK** in New Bot.
+It puts the run's system messages ahead of your own `system_prompt`, on every run, in one file per
+conversation in a folder only your server's user can read. The prompt goes in a file because
+`ag-ui-claude-sdk` adds every context entry the app sends to it, and the Python SDK passes a prompt
+string to Claude Code as a single command-line argument. Linux refuses one longer than 128 KB, and
+Windows a command line longer than about 32 KB, so Claude Code would not start. Anthropic's docs say
+to load a large prompt from a file
+([Claude Agent SDK: modifying system prompts](https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts),
+[`SystemPromptFile`](https://code.claude.com/docs/en/agent-sdk/python#systempromptfile)). Claude
+Code records a session's system prompt on its first request and reuses it when the session is
+resumed, so `--system-prompt-snapshot off` is what lets a changed role reach a conversation that
+already started ([CLI reference](https://code.claude.com/docs/en/cli-reference); Claude Code 2.1.257
+or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Agent SDK** in New Bot.
 
 ## Agno
 
@@ -413,6 +496,20 @@ agent_app = create_strands_app(
 
 `strands_agent` is your Strands `Agent`, and the other arguments are your own. Choose **AWS Strands**
 in New Bot.
+
+### AWS Strands Harness
+
+OpenBot also publishes Amazon's Strands agent harness as a Bot, the image
+`ghcr.io/copilotkit/openbot-agent-strands-harness`. It is the Strands agent with Amazon's harness
+assembled on it, which keeps a long conversation inside the model's context by itself. It already
+hands OpenBot's role and tool guidance to the model, so it needs no snippet. Run it, and choose
+**AWS Strands Harness** in New Bot with its address (it listens on port 4217).
+
+The harness's own tools (shell, file edits, web fetch and search, subagents) are off, and so are its
+own memory, skills and sessions: a Bot acts only through the tools OpenBot grants it, under OpenBot's
+approvals and audit, and its memory and skills come from OpenBot. Its model is OpenBot's, through
+the server, unless `STRANDS_HARNESS_MODEL` names one it reaches itself, as `provider/name` or an
+Amazon Bedrock model id, with the credentials of the process it runs in.
 
 ## A2A agents through the AG-UI A2A middleware
 

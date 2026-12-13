@@ -3,10 +3,12 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -51,8 +53,21 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
   queryClient.clear();
 });
+
+/**
+ * Until a line in the turn reads `words`, the turn's "Worked for" line opened as a person opens it:
+ * a finished turn's steps are drawn once it is.
+ */
+async function lineSays(view: ReturnType<typeof render>, words: string) {
+  return waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText(words);
+  });
+}
 
 afterAll(async () => {
   await settleReactWork();
@@ -111,9 +126,9 @@ test("the tools a live conversation showed by identifier read as what they did",
     ...step("list_bots", "Finance Bot: yours"),
     ...step("remember_personal_fact", '{"id":"m1"}'),
   ]);
-  expect(await view.findByText("Used a skill")).toBeTruthy();
-  expect(await view.findByText("Checked existing Bots")).toBeTruthy();
-  expect(await view.findByText("Saved a memory")).toBeTruthy();
+  expect(await lineSays(view, "Used a skill")).toBeTruthy();
+  expect(await lineSays(view, "Checked existing Bots")).toBeTruthy();
+  expect(await lineSays(view, "Saved a memory")).toBeTruthy();
   for (const identifier of [
     "copilotkit_load_skill",
     "list_bots",
@@ -130,22 +145,48 @@ test("while one is still running, its line says what it is doing", async () => {
     ],
     true,
   );
-  expect(await view.findByText("Saving a memory")).toBeTruthy();
+  expect(await lineSays(view, "Saving a memory")).toBeTruthy();
   expect(view.queryByText("remember_personal_fact")).toBeNull();
 });
 
 /*
- * A DRAWN INTERFACE IS A STEP TOO. The runtime offers `render_ui` when a conversation can draw
- * generated interfaces, so no OpenBot registration names it, and a live conversation read
- * "render_ui" above the trip budget its Bot had just drawn.
+ * A DRAWN INTERFACE IS THE ANSWER, NOT A STEP. The runtime offers `render_ui` when a conversation
+ * can draw generated interfaces, and a live conversation once read "render_ui" above the trip budget
+ * its Bot had just drawn. CopilotKit now hides the call itself ("the surface activity owns the
+ * UX") with a renderer that draws an empty fragment, which left an empty row, and a stray gap, above
+ * every drawn answer. The call has no row at all: the interface is what the person sees.
  */
-test("drawing an interface reads as what the Bot did, not the tool's identifier", async () => {
+test("a drawing that drew is not a row of its own, and never reads as the tool's identifier", async () => {
   const view = draw([
     { id: "u1", role: "user", content: "Build a weekend trip budget." },
-    ...step("render_ui", '{"rendered":true}'),
+    ...step("render_ui", '{"status":"rendered","applied":2,"rejected":[]}'),
   ]);
-  expect(await view.findByText("Drew an interface")).toBeTruthy();
+  await view.findByText("After render_ui.");
+  expect(
+    view.container.querySelector('[data-message-id="call-render_ui"]'),
+  ).toBeNull();
+  expect(view.queryByText("Drew an interface")).toBeNull();
   expect(view.queryByText("render_ui")).toBeNull();
+});
+
+/*
+ * READING HOW TO DRAW IS A STEP TOO. A run carries an index of what it can draw rather than the
+ * whole guide, and a Bot reads the guide with `read_ui_guide` just before it draws. Offered by the
+ * server beside `render_ui`, no OpenBot registration names it either, and its line would read
+ * "read_ui_guide" above the interface. What it asked and read was written for the model.
+ */
+test("reading the drawing guide reads as getting ready to draw, not the tool's identifier", async () => {
+  const view = draw([
+    { id: "u1", role: "user", content: "Make me a moving checklist." },
+    ...step("read_ui_guide", "## Generative UI\nCall `render_ui` to show UI."),
+    ...step("render_ui", '{"status":"rendered","applied":2,"rejected":[]}'),
+  ]);
+  expect(await lineSays(view, "Got ready to draw")).toBeTruthy();
+  // The drawing itself is the interface, not a line (above).
+  expect(view.queryByText("Drew an interface")).toBeNull();
+  expect(view.queryByText("read_ui_guide")).toBeNull();
+  // The guide it read is the model's, never shown to the person.
+  expect(view.queryByText(/Call `render_ui` to show UI/)).toBeNull();
 });
 
 /*
@@ -199,7 +240,7 @@ test("a call to a name with no label reads in words from its first frame", async
     ],
     true,
   );
-  expect(await view.findByText("Web search")).toBeTruthy();
+  expect(await lineSays(view, "Web search")).toBeTruthy();
   expect(view.queryByText("web_search")).toBeNull();
 });
 
@@ -208,11 +249,12 @@ test("once a call to a name with no label is answered, it still reads in words",
     { id: "u1", role: "user", content: "Search the web for OpenBot." },
     ...step("web_search", "Error: no tool by that name."),
   ]);
-  expect(await view.findByText("Web search")).toBeTruthy();
+  expect(await lineSays(view, "Web search")).toBeTruthy();
   expect(view.queryByText("web_search")).toBeNull();
 });
 
-test("while the interface is still being drawn, its line says so in words", async () => {
+// While it is drawn, the surface shows its own progress; the call never reads as its identifier.
+test("while the interface is still being drawn, the call is not a row and never reads as the tool's identifier", async () => {
   const view = draw(
     [
       { id: "u1", role: "user", content: "Build a weekend trip budget." },
@@ -220,6 +262,9 @@ test("while the interface is still being drawn, its line says so in words", asyn
     ],
     true,
   );
-  expect(await view.findByText("Drawing an interface")).toBeTruthy();
+  await view.findByText("Build a weekend trip budget.");
+  expect(
+    view.container.querySelector('[data-message-id="call-render_ui"]'),
+  ).toBeNull();
   expect(view.queryByText("render_ui")).toBeNull();
 });

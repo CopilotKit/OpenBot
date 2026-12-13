@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
-import { EditSkill } from "@/components/skills/edit-skill";
+import { SkillPage } from "@/components/manage/skill-page";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { learningKeys } from "@/lib/learning/queries";
 import { skillKeys } from "@/lib/skills/queries";
@@ -186,13 +186,13 @@ test("a deployment with genuinely no skills still says so on the admin page", as
 
 test("opening a skill to edit says it failed to load, not that it no longer exists", async () => {
   const client = failingQueryClient();
-  const view = renderAlone(client, () => <EditSkill slug="triage" />);
+  const view = renderAlone(client, () => (
+    <SkillPage editing place="you" slug="triage" />
+  ));
   await waitForFailedRead(client);
 
   expect(
     await view.findByText("Couldn't load this skill. Try again in a moment."),
   ).toBeTruthy();
-  expect(
-    view.queryByText("This skill was deleted, or it isn't yours to edit."),
-  ).toBeNull();
+  expect(view.queryByText("Skill not found")).toBeNull();
 });

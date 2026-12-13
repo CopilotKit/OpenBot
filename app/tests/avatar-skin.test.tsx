@@ -55,16 +55,18 @@ const avatars = {
 };
 
 describe.each(Object.entries(avatars))("%s", (_, Avatar) => {
+  // Both are drawn in SVG; the orb is the one in a Bot's palette.
   test("is an orb where Bots are orbs", () => {
     const view = renderAs("orb", <Avatar />);
-    expect(view.container.querySelector("[data-variant]")).not.toBeNull();
-    expect(view.container.querySelector("svg")).toBeNull();
+    expect(
+      view.container.querySelector(".bot-orb[data-palette]"),
+    ).not.toBeNull();
   });
 
   test("is a face where they are not", () => {
     const view = renderAs("face", <Avatar />);
     expect(view.container.querySelector("svg")).not.toBeNull();
-    expect(view.container.querySelector("[data-variant]")).toBeNull();
+    expect(view.container.querySelector(".bot-orb")).toBeNull();
   });
 });
 
@@ -83,14 +85,12 @@ test("a group shows two orbs", () => {
       size={32}
     />,
   );
-  expect(view.container.querySelectorAll("[data-variant]")).toHaveLength(2);
+  expect(view.container.querySelectorAll(".bot-orb")).toHaveLength(2);
 });
 
 test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", () => {
   const color = (view: ReturnType<typeof render>) =>
-    view.container
-      .querySelector<HTMLElement>("[data-variant]")
-      ?.style.getPropertyValue("--c1");
+    view.container.querySelector<HTMLElement>(".bot-orb")?.dataset.palette;
   const own = color(
     renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
   );

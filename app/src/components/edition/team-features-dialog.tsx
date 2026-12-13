@@ -24,7 +24,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BrandName } from "@/components/edition/brand-name";
+import { Trademarked } from "@/components/edition/brand-name";
 import { BusinessOrb } from "@/components/edition/business-orb";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { BookingCalendar } from "@/components/onboarding/booking-calendar";
@@ -32,6 +32,7 @@ import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -39,6 +40,7 @@ import type { NavigationItem } from "@/lib/navigation";
 import {
   type AppBusinessPlace,
   BUSINESS_URL,
+  SELF_HOSTED_GUIDE_URL,
 } from "@/lib/openbot-for-business";
 import { cn } from "@/lib/utils";
 import {
@@ -86,16 +88,60 @@ export const TEAM_FEATURES = TEAM_FEATURE_GROUPS.flatMap(
   (group) => group.features,
 );
 
+/**
+ * What the dialog is about. Every entry opens it as OpenBot for Business, except OpenBot Cloud's
+ * sign-in screen, whose Self-hosted choice opens it as Self-hosted OpenBot: where OpenBot Cloud is
+ * the choice beside it, the dialog says where self-hosting runs and how to set it up without a
+ * call, and offers the same calendar for a demo or an onboarding session.
+ */
+export type TeamFeaturesView = "business" | "self-hosted";
+
+/**
+ * The dialog's title as Self-hosted OpenBot: OpenBot run by the company itself, with the trademark
+ * sign after OpenBot as the sign-in screen marks it.
+ */
+export const SELF_HOSTED_DIALOG_TITLE = "Self-hosted OpenBot";
+
+/** Self-hosted OpenBot's line under its title: where it runs. */
+export const SELF_HOSTED_SUMMARY =
+  "Run it in your own cloud or on-prem, on AWS, Azure, Google Cloud or Kubernetes.";
+
+/**
+ * Over the calendar, as Self-hosted OpenBot: beside setting it up yourself, the call is a demo or
+ * an engineer to set it up with.
+ */
+export const SELF_HOSTED_BOOKING_TITLE = "Book a demo or an onboarding session";
+export const SELF_HOSTED_BOOKING_LINE =
+  "Pick a time with one of our engineers.";
+
+/**
+ * The line, with "on-prem" and "Google Cloud" each held on one line, so neither breaks at a line's
+ * end.
+ */
+function selfHostedSummaryWords() {
+  return SELF_HOSTED_SUMMARY.split(/(on-prem|Google Cloud)/).map((part, at) =>
+    at % 2 === 1 ? (
+      <span className="whitespace-nowrap" key={part}>
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 /*
  * Open or closed, for the one dialog the signed-in layout mounts. Module state so any entry in any
  * skin (the navigation, the home page's link, a Bot's computer line, the self-host banner) can open
  * it without a provider of its own.
  *
- * With where it was opened from, which its calendar is tagged with and counts (`BookingCalendar`).
- * The calendar is drawn only while the dialog is open, so it reads the entry that opened it.
+ * With where it was opened from, which its calendar is tagged with and counts (`BookingCalendar`),
+ * and what it is about. Both are drawn only while the dialog is open, so they read the entry that
+ * opened it.
  */
 let open = false;
 let openedFrom: AppBusinessPlace = "account_menu";
+let openedAs: TeamFeaturesView = "business";
 const listeners = new Set<() => void>();
 
 function setOpen(next: boolean) {
@@ -103,8 +149,12 @@ function setOpen(next: boolean) {
   for (const listener of listeners) listener();
 }
 
-export function openTeamFeatures(from: AppBusinessPlace) {
+export function openTeamFeatures(
+  from: AppBusinessPlace,
+  as: TeamFeaturesView = "business",
+) {
   openedFrom = from;
+  openedAs = as;
   setOpen(true);
 }
 
@@ -115,7 +165,9 @@ function subscribe(listener: () => void) {
 
 /**
  * The OpenBot for Business page: where it runs, what it adds, and the calendar to book a demo, side
- * by side. Every OpenBot for Business entry in the app opens this, never the website.
+ * by side. Every OpenBot for Business entry in the app opens this, never the website. Opened as
+ * Self-hosted OpenBot, its first column says where it runs, links the guide to set it up, and sums
+ * up the list in three sentences.
  */
 export function TeamFeaturesDialog() {
   const isOpen = useSyncExternalStore(subscribe, () => open);
@@ -136,43 +188,119 @@ export function TeamFeaturesDialog() {
          * What it is beside where to book it. Where there is room for both, each column scrolls on
          * its own; on a phone they stack and scroll as one, the calendar after the list.
          */}
-        <div className="flex min-h-0 flex-col overflow-y-auto sm:grid sm:grid-cols-[3fr_2fr] sm:overflow-hidden">
+        <div
+          className={cn(
+            "flex min-h-0 flex-col overflow-y-auto sm:grid sm:overflow-hidden",
+            // Self-hosted OpenBot's column is three short groups: an even split keeps its lines
+            // a comfortable length and gives the calendar the room.
+            openedAs === "self-hosted"
+              ? "sm:grid-cols-2"
+              : "sm:grid-cols-[3fr_2fr]",
+          )}
+        >
           <div
-            className="flex flex-col gap-6 p-6 outline-none sm:min-h-0 sm:overflow-y-auto sm:p-8"
+            className={cn(
+              "flex flex-col gap-6 p-6 outline-none sm:min-h-0 sm:overflow-y-auto sm:p-8",
+              // Self-hosted OpenBot's name and line level with the calendar's heading and line.
+              openedAs === "self-hosted" && "sm:pt-14",
+            )}
             ref={list}
             tabIndex={-1}
           >
-            <DialogHeader className="gap-3">
-              <DialogTitle className="flex items-center gap-2">
-                <OpenBotLogo className="size-6" />
-                <BrandName>OpenBot for Business</BrandName>
-              </DialogTitle>
-            </DialogHeader>
-            {TEAM_FEATURE_GROUPS.map((group) => (
-              <section className="flex flex-col gap-3" key={group.title}>
-                <h3 className="font-medium text-muted-foreground text-xs">
-                  {group.title}
-                </h3>
-                <ul className="flex flex-col gap-2.5">
-                  {group.features.map((feature) => (
-                    <li className="flex items-center gap-3" key={feature.title}>
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
-                        <feature.icon aria-hidden="true" className="size-4" />
-                      </span>
-                      {feature.title}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-            <p className="text-muted-foreground text-sm">
-              {BUSINESS_FEATURES_MORE}
-            </p>
+            <WhatItIs />
           </div>
           <BookDemo />
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The first column. As OpenBot for Business: the name, then the full list. As Self-hosted OpenBot:
+ * the name, a line saying where it runs, the guide to set it up yourself, and then each group of
+ * the list in its one sentence beside its icon, all on one left edge in that order.
+ */
+function WhatItIs() {
+  const [as] = useState(() => openedAs);
+  if (as === "self-hosted") {
+    return (
+      <>
+        {/* Where there are two columns, the close button is over the calendar's, not this one. */}
+        <DialogHeader className="gap-1 sm:pr-0">
+          <DialogTitle className="flex items-center gap-2">
+            <OpenBotLogo className="size-6" />
+            <Trademarked>{SELF_HOSTED_DIALOG_TITLE}</Trademarked>
+          </DialogTitle>
+          <DialogDescription className="text-balance">
+            {selfHostedSummaryWords()}
+          </DialogDescription>
+          {/*
+           * Setting it up yourself, right after the line it acts on, on the column's one left
+           * edge. An anchor, not Button: Base UI gives a rendered anchor role="button", and this
+           * is a link. A new tab: in OpenBot Desktop, the person's browser.
+           */}
+          <a
+            className={cn(
+              buttonVariants({ variant: "secondary" }),
+              "mt-4 w-fit",
+            )}
+            href={SELF_HOSTED_GUIDE_URL}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Set it up yourself
+            <IconArrowUpRight aria-hidden="true" />
+          </a>
+        </DialogHeader>
+        <ul className="mt-4 flex flex-col gap-7">
+          {BUSINESS_FEATURE_GROUPS.map((group) => {
+            const GroupIcon = FEATURE_ICONS[group.icon];
+            return (
+              <li className="flex gap-3" key={group.title}>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <GroupIcon aria-hidden="true" className="size-4" />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <h3 className="font-medium text-sm">{group.title}</h3>
+                  <p className="text-pretty text-muted-foreground text-sm">
+                    <Trademarked>{group.summary}</Trademarked>
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </>
+    );
+  }
+  return (
+    <>
+      <DialogHeader className="gap-3">
+        <DialogTitle className="flex items-center gap-2">
+          <OpenBotLogo className="size-6" />
+          <Trademarked>OpenBot for Business</Trademarked>
+        </DialogTitle>
+      </DialogHeader>
+      {TEAM_FEATURE_GROUPS.map((group) => (
+        <section className="flex flex-col gap-3" key={group.title}>
+          <h3 className="font-medium text-muted-foreground text-xs">
+            {group.title}
+          </h3>
+          <ul className="flex flex-col gap-2.5">
+            {group.features.map((feature) => (
+              <li className="flex items-center gap-3" key={feature.title}>
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
+                  <feature.icon aria-hidden="true" className="size-4" />
+                </span>
+                <Trademarked>{feature.title}</Trademarked>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-muted-foreground text-sm">{BUSINESS_FEATURES_MORE}</p>
+    </>
   );
 }
 
@@ -185,6 +313,7 @@ export function TeamFeaturesDialog() {
  */
 function BookDemo() {
   const [place] = useState(() => openedFrom);
+  const [as] = useState(() => openedAs);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   // Calendly shows its own confirmation in the frame; there is nothing more to say here.
@@ -197,10 +326,10 @@ function BookDemo() {
       <BusinessOrb orb={false} />
       <div className="relative flex flex-col gap-1">
         <h3 className="font-medium text-base" id="book-a-demo-title">
-          Book a demo
+          {as === "self-hosted" ? SELF_HOSTED_BOOKING_TITLE : "Book a demo"}
         </h3>
         <p className="text-muted-foreground text-sm text-pretty">
-          {BOOK_A_DEMO_LINE}
+          {as === "self-hosted" ? SELF_HOSTED_BOOKING_LINE : BOOK_A_DEMO_LINE}
         </p>
       </div>
       <div className="relative">

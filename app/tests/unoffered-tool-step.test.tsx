@@ -3,10 +3,12 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
+import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -57,6 +59,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
   queryClient.clear();
 });
 
@@ -142,11 +146,17 @@ test("the same call among other steps opens to the same sentence and counts as a
     { id: "a2", role: "assistant", content: "Done." },
   ]);
   expect(await view.findByText("1 issue")).toBeTruthy();
+  // Opened: the line, then the step in it.
+  openEveryFold(view.container);
   expectOneSentence(view.container);
 });
 
 test("any other answer that starts with Error is still the tool's own words", async () => {
   const view = draw(lone("Error: the page did not load."));
-  expect(await view.findByText("Error: the page did not load.")).toBeTruthy();
+  // Opened, as a person reads it: the turn's line, then the step.
+  await waitFor(() => {
+    openEveryFold(view.container);
+    expect(view.getByText("Error: the page did not load.")).toBeTruthy();
+  });
   expect(view.container.textContent).not.toContain(SENTENCE);
 });

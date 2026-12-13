@@ -1,0 +1,18 @@
+name: Unlisted
+on:
+  schedule:
+    - cron: "0 3 * * *"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/secrets-preflight
+        with:
+          required: SOME_KEY
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY != '' }}
+      - run: echo "uses both"
+        env:
+          SOME_KEY: ${{ secrets.SOME_KEY }}
+          OTHER_KEY: ${{ secrets.OTHER_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

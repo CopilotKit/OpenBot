@@ -10,6 +10,7 @@ import type {
   AppTeamGrantsInput,
   BotApp,
   BotAppActionsInput,
+  BotAppActionsRead,
   BotAppGiven,
   BotAppPage,
   BotAppTakenBack,
@@ -22,7 +23,10 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   GiveableAppPage,
+  TeamGrantsChange,
 } from "../model";
 
 export const getListBotGrantsResponseMock = (): BotGrantPage => ({
@@ -67,6 +71,29 @@ export const getListBotGrantsResponseMock = (): BotGrantPage => ({
     },
   ],
   nextCursor: null,
+});
+
+export const getReadBotGrantsResponseMock = (): BotGrantsReadResult => ({
+  bots: [
+    {
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      grants: [
+        {
+          id: "skill:weekly-report",
+          kind: "skill",
+          ref: "weekly-report",
+          action: null,
+          skill: {
+            slug: "weekly-report",
+            title: "Weekly report",
+            summary: "Sums up the week's work.",
+          },
+        },
+      ],
+      nextCursor: null,
+    },
+    { botId: "writer", grants: [], nextCursor: null },
+  ],
 });
 
 export const getBatchUpdateBotGrantsResponseMock =
@@ -203,6 +230,27 @@ export const getGetBotAppResponseMock = (): BotApp => ({
   restrictedBy: null,
 });
 
+export const getReadBotAppResponseMock = (): BotApp => ({
+  id: "notion",
+  title: "Notion",
+  logo: null,
+  source: "catalogue",
+  account: "personal",
+  connect: "oauth",
+  state: "not_connected",
+  unavailable: null,
+  accountHolder: "you",
+  asksFirst: false,
+  granted: true,
+  ownerGrants: "any",
+  givenByOwner: false,
+  needsConnect: false,
+  connectedAt: null,
+  requestKind: null,
+  pendingRequest: null,
+  restrictedBy: null,
+});
+
 export const getGiveBotAppResponseMock = (): BotAppGiven => ({
   given: ["notion/notion-fetch", "notion/notion-search"],
 });
@@ -242,6 +290,10 @@ export const getReplaceAppTeamGrantsResponseMock = (): AppTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
 });
 
+export const getUpdateAppTeamGrantsResponseMock = (): AppTeamGrants => ({
+  teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
 export const getListGiveableAppsResponseMock = (): GiveableAppPage => ({
   apps: [
     { id: "notion", title: "Notion", logo: null, account: "personal" },
@@ -273,6 +325,36 @@ export const getListBotGrantsMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getListBotGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadBotGrantsMockHandler = (
+  overrideResponse?:
+    | BotGrantsReadResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+        >[0],
+      ) => Promise<BotGrantsReadResult> | BotGrantsReadResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BotGrantsRead>(
+    "*/api/v2/organizations/:organizationId/bot-grants/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BotGrantsRead>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotGrantsResponseMock(),
         { status: 200 },
       );
     },
@@ -540,6 +622,45 @@ export const getGetBotAppMockHandler = (
   );
 };
 
+export const getReadBotAppMockHandler = (
+  overrideResponse?:
+    | BotApp
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; botId: string; appId: string },
+            BotAppActionsRead
+          >
+        >[0],
+      ) => Promise<BotApp> | BotApp),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; botId: string; appId: string },
+    BotAppActionsRead
+  >(
+    "*/api/v2/organizations/:organizationId/bots/:botId/apps/:appId/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; botId: string; appId: string },
+          BotAppActionsRead
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotAppResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGiveBotAppMockHandler = (
   overrideResponse?:
     | BotAppGiven
@@ -725,6 +846,45 @@ export const getReplaceAppTeamGrantsMockHandler = (
   );
 };
 
+export const getUpdateAppTeamGrantsMockHandler = (
+  overrideResponse?:
+    | AppTeamGrants
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; appId: string },
+            TeamGrantsChange
+          >
+        >[0],
+      ) => Promise<AppTeamGrants> | AppTeamGrants),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; appId: string },
+    TeamGrantsChange
+  >(
+    "*/api/v2/organizations/:organizationId/apps/:appId/team-grants",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; appId: string },
+          TeamGrantsChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateAppTeamGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListGiveableAppsMockHandler = (
   overrideResponse?:
     | GiveableAppPage
@@ -756,6 +916,7 @@ export const getListGiveableAppsMockHandler = (
 };
 export const getBotGrantsMock = () => [
   getListBotGrantsMockHandler(),
+  getReadBotGrantsMockHandler(),
   getBatchUpdateBotGrantsMockHandler(),
   getTranslateBotGrantsMockHandler(),
   getReplayBotGrantsMockHandler(),
@@ -763,10 +924,12 @@ export const getBotGrantsMock = () => [
   getDeleteBotGrantMockHandler(),
   getListBotAppsMockHandler(),
   getGetBotAppMockHandler(),
+  getReadBotAppMockHandler(),
   getGiveBotAppMockHandler(),
   getTakeBackBotAppMockHandler(),
   getApproveBotAppMockHandler(),
   getGetAppTeamGrantsMockHandler(),
   getReplaceAppTeamGrantsMockHandler(),
+  getUpdateAppTeamGrantsMockHandler(),
   getListGiveableAppsMockHandler(),
 ];

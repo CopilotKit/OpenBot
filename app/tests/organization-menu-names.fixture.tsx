@@ -13,6 +13,7 @@ import {
   accountMenuClassName,
   accountMenuItemClassName,
 } from "@/components/app-sidebar/account-label";
+import { HelpMenu } from "@/components/app-sidebar/help-menu";
 import { Strip } from "@/components/layout/strip";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
 import {
@@ -41,13 +42,21 @@ import { queryClient } from "@/query-client";
  * The account menu as the sidebar's strip opens it, as a page of its own for
  * organization-menu-names.test.tsx to bundle and load in a browser: the strip at the window's left
  * edge with the account's avatar at its foot, and the menu it opens to its right, with the real
- * account row, the real organization rows and the menu's own spacing (`StripAccount` in
- * components/app-sidebar/section-strip.tsx). The person works in "Acme", their own organization is
- * `?organization=<name>` below it, and each `?also=<name>` is one more they share.
+ * account row, the real organization row and its switcher, Help, and the menu's own spacing
+ * (`StripAccount` in components/app-sidebar/section-strip.tsx). The person works in "Acme"; right
+ * under it in the switcher is `?organization=<name>`, which they share, then their own
+ * organization, then each `?also=<name>`, one more they share.
+ *
+ * What a choice in the switcher does is kept on the window, for the test to read:
+ * `__switchedTo` (an organization's id) and `__newOrganization`.
  */
 const params = new URLSearchParams(location.search);
-const own = params.get("organization") ?? "Sam Rivera's organization";
+const tested = params.get("organization") ?? "Northwind";
 const shared = params.getAll("also");
+const chosen = window as unknown as {
+  __switchedTo?: string;
+  __newOrganization?: boolean;
+};
 
 setCurrentOrganization("org_acme");
 queryClient.setQueryData(deploymentCapabilitiesQueryOptions().queryKey, {
@@ -59,7 +68,13 @@ queryClient.setQueryData(deploymentCapabilitiesQueryOptions().queryKey, {
 queryClient.setQueryData(ownOrganizationsQueryOptions().queryKey, {
   organizations: [
     { id: "org_acme", slug: "acme", name: "Acme", personal: false },
-    { id: "org_own", slug: "own", name: own, personal: true },
+    { id: "org_tested", slug: "tested", name: tested, personal: false },
+    {
+      id: "org_own",
+      slug: "own",
+      name: "Sam Rivera's organization",
+      personal: true,
+    },
     ...shared.map((name, index) => ({
       id: `org_${index}`,
       slug: `shared-${index}`,
@@ -104,17 +119,23 @@ function StripWithAccount() {
                   }
                   invitationsWaiting={0}
                   itemClassName={accountMenuItemClassName}
-                  onNew={() => {}}
-                  switching={{ pending: false, run: () => {} }}
+                  onNew={() => {
+                    chosen.__newOrganization = true;
+                  }}
+                  switching={{
+                    pending: false,
+                    run: (organizationId) => {
+                      chosen.__switchedTo = organizationId;
+                    },
+                  }}
                 />
                 <DropdownMenuItem className={accountMenuItemClassName}>
                   <IconSettings />
                   Settings
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className={accountMenuItemClassName}
-                  variant="destructive"
-                >
+                <HelpMenu itemClassName={accountMenuItemClassName} />
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className={accountMenuItemClassName}>
                   <IconLogout />
                   Sign out
                 </DropdownMenuItem>

@@ -13,9 +13,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { NOT_RUN_AFTER_FAILURE } from "@openbot/shared/approval-outcomes";
 import { NOT_ASKED, NOT_DRAWN } from "@openbot/shared/tool-steps";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { GALLERY as CHARTS } from "@/components/gallery/charts";
 import { GALLERY as DECISIONS } from "@/components/gallery/decisions";
 import { GALLERY as TABLES } from "@/components/gallery/table";
@@ -45,6 +46,7 @@ import {
   CHECK_COMPONENT,
   checkResponse,
 } from "./components-api";
+import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -364,7 +366,11 @@ beforeEach(() => {
     pageParams: [""],
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(async () => {
   await settleReactWork();
   for (const component of GALLERY)
@@ -487,10 +493,13 @@ test("a form's fields typed in one step go one at a time, in order, and stop at 
     staleRefs: true,
   });
   expect(answers["type-headquarters"]).toBe(NOT_RUN_AFTER_FAILURE);
-  // And the person reads it in their words, on the step's line.
-  expect(
-    await view.findByText(/Not done\. A step before it didn't work\./),
-  ).toBeTruthy();
+  // And the person reads it in their words, on the step's line, with the turn's line opened.
+  await waitFor(() => {
+    openEveryFold(view.container);
+    expect(
+      view.getByText(/Not done\. A step before it didn't work\./),
+    ).toBeTruthy();
+  });
 });
 
 const SEARCH: Call = {

@@ -15,6 +15,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { EventEncoder } from "@ag-ui/encoder";
 import type { Env } from "./models.ts";
 import { type RunOptions, runAgent } from "./run.ts";
+import { type Leaving, leavingState } from "./shutdown.ts";
 
 export const TOKEN_HEADER = "x-openbot-agent-token";
 
@@ -51,6 +52,11 @@ export type ServerOptions = Omit<RunOptions, "emit" | "signal"> & {
   env?: Env;
   /** For tests: the fetch that reads a ChatGPT plan's model list. */
   fetch?: typeof fetch;
+  /**
+   * Whether the engine is leaving, and the runs it is streaming, shared with its way out
+   * (shutdown.ts). Absent, the engine keeps its own and never leaves by itself.
+   */
+  leaving?: Leaving;
 };
 
 /**
@@ -91,10 +97,23 @@ async function planModels(
 
 export function createEngine(options: ServerOptions = {}): Server {
   const env = options.env ?? process.env;
+  const leaving = options.leaving ?? leavingState();
   return createServer(async (request, response) => {
+    /*
+     * Leaving, every answer closes its connection: the server's next dial opens a new one through
+     * the Service, to a pod that is staying (shutdown.ts).
+     */
+    if (leaving.stopping) response.shouldKeepAlive = false;
     const path = new URL(request.url ?? "/", "http://engine").pathname;
     if (path === "/health" && request.method === "GET") {
-      return json(response, 200, { ok: true, harness: "langgraph-ts" });
+      // Leaving, no balancer still checking sends it anything new.
+      return leaving.stopping
+        ? json(response, 503, {
+            ok: false,
+            harness: "langgraph-ts",
+            stopping: true,
+          })
+        : json(response, 200, { ok: true, harness: "langgraph-ts" });
     }
     const expected = env.MANAGED_AGENT_TOKEN?.trim() ?? "";
     const offered = String(request.headers[TOKEN_HEADER] ?? "").trim();
@@ -130,7 +149,7 @@ export function createEngine(options: ServerOptions = {}): Server {
     response.writeHead(200, {
       "content-type": encoder.getContentType(),
       "cache-control": "no-cache",
-      connection: "keep-alive",
+      connection: leaving.stopping ? "close" : "keep-alive",
       "x-accel-buffering": "no",
     });
     // The caller going away stops the run and its model calls.
@@ -141,7 +160,18 @@ export function createEngine(options: ServerOptions = {}): Server {
     const emit = (event: BaseEvent) => {
       if (!response.writableEnded) response.write(encoder.encode(event));
     };
-    await runAgent(input, { ...options, env, emit, signal: controller.signal });
+    // Counted, so a leaving engine waits for it (shutdown.ts).
+    leaving.runs += 1;
+    try {
+      await runAgent(input, {
+        ...options,
+        env,
+        emit,
+        signal: controller.signal,
+      });
+    } finally {
+      leaving.runs -= 1;
+    }
     response.end();
   });
 }

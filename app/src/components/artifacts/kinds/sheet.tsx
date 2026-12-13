@@ -24,6 +24,13 @@ import type { KindViewProps } from "./types";
 
 const ROW_NUMBER_WIDTH = 48;
 const PAGE = 500;
+/** How each arrow key moves the chosen cell: rows, then columns. */
+const ARROW_STEPS: Partial<Record<string, readonly [number, number]>> = {
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+};
 
 const DEFAULT_WIDTH: Record<Column["type"], number> = {
   text: 160,
@@ -103,7 +110,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
             ? `${columnName(selected.column)}${selected.row + 2}`
             : "fx"}
         </span>
-        <span aria-hidden="true" className="h-5 w-px bg-border" />
+        <span aria-hidden="true" className="h-5 w-(--hairline) bg-border" />
         {selected && chosenColumn ? (
           <span className="min-w-0 flex-1 truncate font-mono text-xs">
             {formula ??
@@ -148,7 +155,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
           <thead>
             <tr>
               <th
-                className="sticky top-0 left-0 z-30 border-r border-b border-border bg-muted"
+                className="sticky top-0 left-0 z-30 border-r border-b border-border bg-card"
                 scope="col"
               >
                 <span className="sr-only">Row</span>
@@ -166,7 +173,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                         : undefined
                     }
                     className={cn(
-                      "sticky top-0 border-r border-b border-border bg-muted p-0 text-xs font-medium text-muted-foreground",
+                      "sticky top-0 border-r border-b border-border bg-card p-0 text-xs font-medium text-muted-foreground",
                       index < frozen ? "z-30" : "z-20",
                     )}
                     key={column.key}
@@ -175,7 +182,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                   >
                     <button
                       className={cn(
-                        "flex h-9 w-full items-center gap-1.5 px-2 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        "flex h-9 w-full items-center gap-1.5 px-2 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                         align === "right" && "flex-row-reverse",
                         align === "center" && "justify-center",
                       )}
@@ -192,10 +199,10 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, shown).map((row) => (
+            {rows.slice(0, shown).map((row, rowIndex, visible) => (
               <tr key={row.position}>
                 <th
-                  className="sticky left-0 z-10 border-r border-b border-border bg-muted px-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
+                  className="sticky left-0 z-10 border-r border-b border-border bg-card px-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
                   scope="row"
                 >
                   {row.position + 2}
@@ -206,8 +213,14 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                     raw !== null && typeof raw === "object" ? raw : undefined;
                   const isSelected =
                     selected?.row === row.position && selected.column === index;
+                  // One cell is in the Tab order at a time: the selected one, or the first until
+                  // one is chosen. The arrow keys move the selection, and focus with it.
+                  const inTabOrder = selected
+                    ? isSelected
+                    : rowIndex === 0 && index === 0;
                   return (
                     <td
+                      data-cell={`${rowIndex}:${index}`}
                       data-selected={isSelected || undefined}
                       className={cn(
                         "relative h-8 cursor-cell truncate border-r border-b border-border px-2",
@@ -215,6 +228,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                         ALIGN_CLASS[alignOf(column)],
                         isSelected &&
                           "outline-2 -outline-offset-2 outline-ring",
+                        "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                       )}
                       key={column.key}
                       onClick={() =>
@@ -224,8 +238,33 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
                           setSelected({ row: row.position, column: index });
+                          return;
                         }
+                        const step = ARROW_STEPS[event.key];
+                        if (!step) return;
+                        event.preventDefault();
+                        const nextRow = Math.min(
+                          Math.max(rowIndex + step[0], 0),
+                          visible.length - 1,
+                        );
+                        const nextColumn = Math.min(
+                          Math.max(index + step[1], 0),
+                          sheet.columns.length - 1,
+                        );
+                        const target = visible[nextRow];
+                        if (!target) return;
+                        setSelected({
+                          row: target.position,
+                          column: nextColumn,
+                        });
+                        event.currentTarget
+                          .closest("table")
+                          ?.querySelector<HTMLElement>(
+                            `[data-cell="${nextRow}:${nextColumn}"]`,
+                          )
+                          ?.focus();
                       }}
+                      tabIndex={inTabOrder ? 0 : -1}
                       style={index < frozen ? { left: left(index) } : undefined}
                       title={extra?.formula ?? extra?.note}
                     >
@@ -293,7 +332,7 @@ export function SheetView({
               <tr>
                 {first.columns.slice(0, 6).map((column) => (
                   <th
-                    className="border-r border-b border-border bg-muted px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
+                    className="border-r border-b border-border bg-card px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
                     key={column.key}
                   >
                     {column.label}

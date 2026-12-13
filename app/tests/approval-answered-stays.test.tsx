@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -13,9 +14,11 @@ import {
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -160,9 +163,15 @@ function draw(messages: Message[]) {
   );
 }
 
-/** The folded line that says what the person answered, found by the words it starts with. */
+/**
+ * The folded line that says what the person answered, found by the words it starts with, in the
+ * turn's "Worked for" line, opened as a person opens it to read what the turn did.
+ */
 async function answerLine(view: ReturnType<typeof draw>, said: string) {
-  const label = await view.findByText(`${said}:`);
+  const label = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText(`${said}:`);
+  });
   const line = label.closest("details");
   if (!line) throw new Error(`"${said}:" is not a line that opens`);
   return line;
@@ -178,7 +187,7 @@ function summaryOf(line: HTMLDetailsElement): string {
 
 for (const [status, decision, said] of [
   ["completed", "allow_once", "Allowed once"],
-  ["completed", "allow_always", "Always allowed"],
+  ["completed", "allow_always", APPROVAL_CHOICES.allow_always.done],
   ["completed", "deny", "Denied"],
 ] as const)
   test(`opened again, an approval answered ${said} is still in the conversation`, async () => {
@@ -219,7 +228,7 @@ test("answered in the conversation, the card folds into the answer's line and st
   // The inbox's next read says it was decided, and the card gives way to its line.
   await waitFor(() => expect(inbox[0]?.decision).toBe("allow_once"));
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
   const line = await answerLine(view, "Allowed once");
   expect(summaryOf(line)).toBe("Allowed once: Create event on Google Calendar");
@@ -243,8 +252,65 @@ test("a request a rule decided, with no answer from the person, draws no answer 
   const view = draw(turn("Event created."));
   expect(await view.findByText("Done.")).toBeTruthy();
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
-  for (const said of ["Allowed once:", "Always allowed:", "Denied:"])
-    expect(view.queryByText(said)).toBeNull();
+  // Nowhere, the turn's "Worked for" line opened included.
+  openWorkedFor(view.container);
+  for (const said of [
+    APPROVAL_CHOICES.allow_once.done,
+    APPROVAL_CHOICES.allow_always.done,
+    APPROVAL_CHOICES.deny.done,
+  ])
+    expect(view.queryByText(`${said}:`)).toBeNull();
+});
+
+/*
+ * "ALWAYS ALLOW HERE" WAS SAVED FOR THIS BOT, AND SAID NOTHING OF IT. The server keeps an Always
+ * allow as a rule under the Bot that asked, in every conversation (the API's `ApprovalDecision`),
+ * and "here" read as this conversation or this page. Each answer now names how far it
+ * reaches, from the one place that holds both its words and its reach (shared/approval-choices.ts),
+ * and the answered line names the Bot, since a conversation can hold more than one.
+ */
+test("each answer on the card names how far it reaches, and Always allow names the Bot it was given to", async () => {
+  queryClient.setQueryData(agentListQueryOptions(false).queryKey, [
+    { id: "personal-assistant", name: "Research Bot", mine: true },
+  ] as never);
+  queryClient.setQueryData(agentListQueryOptions(true).queryKey, []);
+  inbox = [request("pending", null)];
+  const view = draw(turn());
+  const card = within(
+    await view.findByRole("region", { name: "Waiting for your approval" }),
+  );
+  // Every answer the card offers, by the words and reach the shared place gives it.
+  const reaches = {
+    this_action: "once",
+    this_conversation: "this conversation",
+    this_bot: "this Bot",
+  } as const;
+  for (const choice of [
+    "allow_once",
+    "allow_conversation",
+    "allow_always",
+  ] as const) {
+    const words = APPROVAL_CHOICES[choice];
+    const reach = words.reach as keyof typeof reaches;
+    expect(words.label).toContain(reaches[reach]);
+    expect(card.getByRole("radio", { name: words.label })).toBeTruthy();
+  }
+  expect(APPROVAL_CHOICES.allow_always.reach).toBe("this_bot");
+  fireEvent.click(
+    card.getByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  );
+  fireEvent.click(
+    card.getByRole("button", { name: APPROVAL_CHOICES.allow_always.label }),
+  );
+  // What the server is asked to save is the answer whose reach is this Bot.
+  await waitFor(() => expect(inbox[0]?.decision).toBe("allow_always"));
+  await act(() =>
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
+  );
+  const line = await answerLine(view, "Always allowed for Research Bot");
+  expect(summaryOf(line)).toBe(
+    "Always allowed for Research Bot: Create event on Google Calendar",
+  );
 });

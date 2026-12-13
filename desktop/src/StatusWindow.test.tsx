@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,17 +25,18 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 
 /** What the native side says to this window, by name, as `listen` hears it. */
-const listeners = new Map<string, Set<() => void>>();
+type Heard = (event: { payload: unknown }) => void;
+const listeners = new Map<string, Set<Heard>>();
 mock.module("@tauri-apps/api/event", () => ({
-  listen: async (name: string, listener: () => void) => {
+  listen: async (name: string, listener: Heard) => {
     const heard = listeners.get(name) ?? new Set();
     heard.add(listener);
     listeners.set(name, heard);
     return () => heard.delete(listener);
   },
 }));
-function said(name: string) {
-  for (const listener of listeners.get(name) ?? []) listener();
+function said(name: string, payload: unknown = null) {
+  for (const listener of listeners.get(name) ?? []) listener({ payload });
 }
 
 const { diagnostics, formatBytes, StatusWindow, totalMemory } = await import(
@@ -241,6 +250,112 @@ test("once a start finishes elsewhere, the services row follows without Refresh"
       view.getByRole("region", { name: "OpenBot's services" }),
     ).queryByRole("button", { name: "Start" }),
   ).toBeNull();
+});
+
+/** Every read of the status this window asked for, each of which starts the engine's `stats`. */
+const statusReads = () =>
+  invokeCalls.filter((call) => call.command === "desktop_status");
+
+/** What the window does over `ms` of the fake clock, a few seconds at a time. */
+async function passes(ms: number) {
+  for (let left = ms; left > 0; left -= 5_000) {
+    await act(async () => {
+      jest.advanceTimersByTime(Math.min(5_000, left));
+    });
+  }
+}
+
+/** Lets the reads already asked for answer. */
+async function settled() {
+  for (let turn = 0; turn < 5; turn++) await act(async () => {});
+}
+
+/**
+ * The window started 10 to 20 engine processes every 5 seconds, and on Windows kept on while it
+ * was closed to the tray: the webview never said it was hidden. It reads every 30 seconds while it
+ * shows, memory and all, nothing at all while the native side says it is closed or minimized, and
+ * once, at once, when it is shown again.
+ */
+test("the window reads every 30 seconds while it shows, never while it is hidden, and at once when shown", async () => {
+  invokeHandler = answers();
+  jest.useFakeTimers();
+  try {
+    render(<StatusWindow />);
+    await settled();
+    expect(statusReads()).toHaveLength(1);
+
+    // Ten minutes open: one read every 30 seconds.
+    await passes(10 * 60_000);
+    expect(statusReads()).toHaveLength(1 + 20);
+
+    // Closed to the tray. The page itself is still told it is visible, as on Windows.
+    await act(async () => said("status:shown", false));
+    const hidden = statusReads().length;
+    const cliCalls = () =>
+      invokeCalls.filter((call) => call.command === "run_local_eval").length;
+    const cliBefore = cliCalls();
+    await passes(10 * 60_000);
+    // A start finishing elsewhere while it is hidden is read when it is shown, not now.
+    await act(async () => said("status:refresh"));
+    await passes(60_000);
+    expect(statusReads()).toHaveLength(hidden);
+    expect(cliCalls()).toBe(cliBefore);
+
+    // Shown again from the tray: everything is read at once, then every 30 seconds.
+    await act(async () => said("status:shown", true));
+    await settled();
+    expect(statusReads()).toHaveLength(hidden + 1);
+    expect(cliCalls()).toBe(cliBefore + 1);
+    await passes(30_000);
+    expect(statusReads()).toHaveLength(hidden + 2);
+    // Every read measures memory: the window shows it.
+    expect(
+      statusReads().every(
+        (call) => (call.args as { memory?: boolean })?.memory === true,
+      ),
+    ).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+/**
+ * On a Mac the webview says itself when the window is minimized or hidden (Page Visibility), and
+ * that stops the reads too; shown again, the window reads at once, and only once when the native
+ * side says so as well.
+ */
+test("a page the webview says is hidden reads nothing, and one read when it shows again", async () => {
+  invokeHandler = answers();
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  const turn = async (to: DocumentVisibilityState) => {
+    visibility = to;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  jest.useFakeTimers();
+  try {
+    render(<StatusWindow />);
+    await settled();
+    expect(statusReads()).toHaveLength(1);
+    await turn("hidden");
+    await passes(5 * 60_000);
+    expect(statusReads()).toHaveLength(1);
+    // Restored: the webview and the native side both say so.
+    await turn("visible");
+    await act(async () => said("status:shown", true));
+    await settled();
+    expect(statusReads()).toHaveLength(2);
+    await passes(30_000);
+    expect(statusReads()).toHaveLength(3);
+  } finally {
+    jest.useRealTimers();
+    visibility = "visible";
+  }
 });
 
 /**
@@ -523,4 +638,133 @@ test("every label and value on the Status window is in plain words, and the tech
     expect(copied).toContain("local-e0cf90debea88453ad454b93");
     cleanup();
   }
+});
+
+/** A promise settled from outside, to hold an answer of the native side. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+/** The App row's state, its buttons and whether each can be pressed, as a person sees them. */
+function appRow(view: ReturnType<typeof render>) {
+  const app = view.getByRole("region", { name: "App" });
+  return {
+    state: app.querySelector(".status-state")?.textContent,
+    buttons: within(app)
+      .queryAllByRole("button")
+      .map((button) => ({
+        name: button.textContent,
+        disabled: (button as HTMLButtonElement).disabled,
+      })),
+  };
+}
+
+/**
+ * Stop here only asks the native side, which stops on a thread of its own and answers at once.
+ * Before, the row went straight back to Running with Stop pressable, and nothing said a stop was
+ * under way until it was over. The native side says it is stopping (`stopping`) until it is done,
+ * and the row says so the whole time.
+ */
+test("Stop says Stopping OpenBot… at once and keeps saying it until the stop is over", async () => {
+  let now: Record<string, unknown> = running;
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") return now;
+    if (command === "stop_openbot_from_status") {
+      now = { ...running, stopping: true };
+      return null;
+    }
+    return answers()(command, args);
+  };
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  await waitFor(() => expect(app.textContent).toContain("Running · 400 MB"));
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Stop" }));
+  // The window has read the status again since: the stop is still under way.
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await settled();
+  expect(view.getByText("Stopping OpenBot…")).toBeTruthy();
+  expect(appRow(view)).toEqual({
+    state: "Stopping",
+    buttons: [
+      { name: "Restart", disabled: true },
+      { name: "Stop", disabled: true },
+    ],
+  });
+  // The stop is over: the native side says so, and the row says Stopped with Start.
+  now = stopped;
+  await act(async () => said("status:refresh"));
+  await waitFor(() => expect(appRow(view).state).toBe("Stopped"));
+  expect(view.queryByText("Stopping OpenBot…")).toBeNull();
+  expect(appRow(view).buttons).toEqual([{ name: "Start", disabled: false }]);
+});
+
+/**
+ * Start here asks the main window's Start, which runs there and answers this window at once. The
+ * row stays Starting, with nothing to press, until the native side says the start is over: running,
+ * or, when it didn't start, Stopped with Start again.
+ */
+test("Start says Starting OpenBot… until the start is over, whichever way it went", async () => {
+  let now: Record<string, unknown> = stopped;
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") return now;
+    if (command === "start_openbot_from_status") return null;
+    return answers()(command, args);
+  };
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  await waitFor(() => expect(appRow(view).state).toBe("Stopped"));
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await settled();
+  expect(view.getByText("Starting OpenBot…")).toBeTruthy();
+  expect(appRow(view)).toEqual({
+    state: "Starting",
+    buttons: [{ name: "Start", disabled: true }],
+  });
+  // The main window's start didn't go: told so, the row offers Start again.
+  await act(async () => said("status:refresh"));
+  await waitFor(() =>
+    expect(appRow(view).buttons).toEqual([{ name: "Start", disabled: false }]),
+  );
+  expect(appRow(view).state).toBe("Stopped");
+  expect(view.queryByText("Starting OpenBot…")).toBeNull();
+  // Pressed again, and this time OpenBot comes up: the row says Running.
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(appRow(view).state).toBe("Starting"));
+  now = running;
+  await act(async () => said("status:refresh"));
+  await waitFor(() => expect(appRow(view).state).toBe("Running · 400 MB"));
+  expect(view.queryByText("Starting OpenBot…")).toBeNull();
+});
+
+/** Refresh reads everything, memory and the services' readiness: it says so while it does. */
+test("Refresh says Refreshing… while it reads, and Refresh again once it has", async () => {
+  invokeHandler = answers();
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  await view.findByRole("region", { name: "App" });
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
+  );
+  await settled();
+  const held = deferred<unknown>();
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") {
+      await held.promise;
+      return running;
+    }
+    return answers()(command, args);
+  };
+  await userEvent.click(view.getByRole("button", { name: "Refresh" }));
+  const pending = view.getByRole("button", { name: "Refreshing…" });
+  expect((pending as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => held.resolve(null));
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
+  );
 });

@@ -1,7 +1,7 @@
 // Real recordings cut where a person's browser cuts them: a recording that began during a run, and a page that reloads
 // in the middle of a run and replays its Thread. The agent events wait for a run's start, never invent its end, and
 // record each run and each event once.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapturedEvent } from "@openbot/shared/recorder-masking";
 import type { AgentObservation } from "../src/background/agent/observation";
 import {
@@ -14,6 +14,9 @@ import {
   sinkEvents,
   withoutSeq,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const typeOf = (observation: AgentObservation) =>
   observation.kind === "event"

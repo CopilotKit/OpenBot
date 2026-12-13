@@ -50,8 +50,9 @@ export type OrganizationSettingsResult = Common & {
 
 export type PeopleResult = Common & {
   kind: "people";
-  action: "invite" | "change_role" | "remove";
-  person: { name: string; email: string; role: "admin" | "member" | null };
+  action: "invite" | "change_role" | "remove" | "cancel_invitation";
+  /** Who the change is about. Always there from a server that knows the change; read as optional. */
+  person?: { name: string; email: string; role: "admin" | "member" | null };
   delivery?: "emailed" | "link";
   /** The invitation made, for its link. */
   invitationId?: string;
@@ -59,7 +60,14 @@ export type PeopleResult = Common & {
 
 export type TeamsResult = Common & {
   kind: "teams";
-  action: "create" | "rename" | "move" | "add_member" | "remove_member";
+  action:
+    | "create"
+    | "rename"
+    | "move"
+    | "add_member"
+    | "remove_member"
+    | "leave"
+    | "delete";
   team: {
     id: string | null;
     name: string;
@@ -73,19 +81,116 @@ export type AdminToolResult =
   | PeopleResult
   | TeamsResult;
 
+/** A member as the Members list on Organization settings shows them. */
+export type ListedMember = {
+  name: string;
+  email: string;
+  role: "owner" | "admin" | "member";
+};
+
+/** An invitation nobody has accepted, as the Invitations list shows it. */
+export type ListedInvitation = {
+  email: string;
+  role: "admin" | "member";
+  status: string;
+  /** Who sent it, by name or address. */
+  invitedBy: string;
+  expiresAt: string;
+};
+
+/**
+ * One page of `manage_people`'s lists: the members, or the invitations waiting. A read, so it carries
+ * no change: what it found, the search it was asked, and whether there's another page.
+ */
+export type PeopleListResult = {
+  kind: "people";
+  action: "list_members" | "list_invitations";
+  organization: string;
+  screens: AdminScreen[];
+  members: ListedMember[];
+  invitations: ListedInvitation[];
+  search: string | null;
+  /** Set when there is another page. */
+  nextCursor: string | null;
+};
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
+const ROLES = new Set(["owner", "admin", "member"]);
+
+/** A list read, drawn by its own path: it has no summary, so it is never read as a change. */
+function peopleListOf(
+  parsed: Record<string, unknown>,
+): PeopleListResult | undefined {
+  const action = parsed.action;
+  if (action !== "list_members" && action !== "list_invitations")
+    return undefined;
+  const rows = (value: unknown) =>
+    Array.isArray(value) ? value.filter(isObject) : [];
+  return {
+    kind: "people",
+    action,
+    organization:
+      typeof parsed.organization === "string" ? parsed.organization : "",
+    screens: Array.isArray(parsed.screens)
+      ? (parsed.screens as AdminScreen[])
+      : [],
+    members: rows(parsed.members).flatMap((one): ListedMember[] =>
+      typeof one.email === "string"
+        ? [
+            {
+              name: typeof one.name === "string" ? one.name : one.email,
+              email: one.email,
+              // A role a newer server sends that this app doesn't know reads as the least it could be.
+              role: ROLES.has(String(one.role))
+                ? (one.role as ListedMember["role"])
+                : "member",
+            },
+          ]
+        : [],
+    ),
+    invitations: rows(parsed.invitations).flatMap((one): ListedInvitation[] =>
+      typeof one.email === "string"
+        ? [
+            {
+              email: one.email,
+              role: one.role === "admin" ? "admin" : "member",
+              status: typeof one.status === "string" ? one.status : "",
+              invitedBy: typeof one.invitedBy === "string" ? one.invitedBy : "",
+              expiresAt: typeof one.expiresAt === "string" ? one.expiresAt : "",
+            },
+          ]
+        : [],
+    ),
+    search:
+      typeof parsed.search === "string" && parsed.search.trim()
+        ? parsed.search.trim()
+        : null,
+    nextCursor:
+      typeof parsed.nextCursor === "string" && parsed.nextCursor
+        ? parsed.nextCursor
+        : null,
+  };
+}
+
 /**
  * The result, when `value` is one: an object, or the JSON text of one, as a tool result arrives in
- * the transcript. Anything else is undefined and the card's caller draws its fallback.
+ * the transcript. Anything else is undefined and the card's caller draws its fallback. A list of
+ * `manage_people`'s has no change in it, and is read as the list it is.
  */
-export function adminResultOf(value: unknown): AdminToolResult | undefined {
+export function adminResultOf(
+  value: unknown,
+): AdminToolResult | PeopleListResult | undefined {
   const parsed = objectOf(value);
   if (!parsed) return undefined;
   const kind = parsed.kind;
   if (kind !== "organization_settings" && kind !== "people" && kind !== "teams")
     return undefined;
+  if (kind === "people") {
+    const list = peopleListOf(parsed);
+    if (list) return list;
+  }
   const view = changeViewOf(parsed);
   if (!view) return undefined;
   return {

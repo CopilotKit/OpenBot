@@ -17,9 +17,11 @@ import {
   listOrganizationInvitations,
   listOrganizationMembers,
   listOrganizations,
+  readOrganizationMembers,
 } from "@/lib/api/generated/organizations/organizations";
-import { renewalRequired } from "@/lib/auth/renewal";
+import { idempotencyKey } from "@/lib/api/request";
 import { knownRole } from "@/lib/auth/roles";
+import { signInRefused } from "@/lib/auth/signed-out";
 import { ClientError, client } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -27,6 +29,7 @@ import {
   tellDesktopTheOrganization,
 } from "@/lib/desktop/organization";
 import { editionOf } from "@/lib/edition-guard";
+import { embedConfig } from "@/lib/embed/config";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -75,6 +78,9 @@ export const organizationKeys = {
   /** Its owners and admins, who a member is told to go to: under `members`, so a role change refreshes it. */
   admins: (organizationId: string) =>
     ["organizations", "members", organizationId, "admins"] as const,
+  /** The members among some people, by id: under `members`, so what refreshes them refreshes it. */
+  named: (organizationId: string, ids: readonly string[]) =>
+    ["organizations", "members", organizationId, "named", ids] as const,
   sentInvitations: (organizationId: string) =>
     ["organizations", "sent-invitations", organizationId] as const,
   /** One search of the sent invitations, a page at a time, under `sentInvitations`. */
@@ -181,13 +187,8 @@ async function ownOrganizations(
       throw error;
     });
   } catch (error) {
-    // Not signed in is an answer, as it is for the current user.
-    if (
-      error instanceof ClientError &&
-      error.status === 401 &&
-      !renewalRequired(error)
-    )
-      return null;
+    // Not signed in is an answer, as it is for the current user: in OpenBot's own words only.
+    if (signInRefused(error, queryClient)) return null;
     // An OpenBot that keeps one organization has no list of them. A refusal is not that.
     if (noSuchAddress(error)) return ONLY;
     throw error;
@@ -355,8 +356,27 @@ export function offersOrganizations(
 }
 
 /**
+ * The organizations a person may choose from here. Embedded, only the one they work in: an embedded
+ * sign-in is pinned to the organization the host app's assertion names, and OpenBot refuses any
+ * other, so nothing offers to switch to one.
+ */
+export function organizationsOnOffer(
+  mine: OwnOrganizations,
+  embedded: boolean,
+): OwnOrganizations {
+  if (!embedded) return mine;
+  return {
+    ...mine,
+    organizations: mine.organizations.filter(
+      (one) => one.id === mine.currentId,
+    ),
+  };
+}
+
+/**
  * The person's organizations for the account menu and the organization screens, or undefined when
  * OpenBot lists none. The personal edition has one person and one organization, so it never asks.
+ * Embedded, the one they work in alone (`organizationsOnOffer`).
  */
 export function useOrganizationChoices(): OwnOrganizations | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
@@ -365,7 +385,7 @@ export function useOrganizationChoices(): OwnOrganizations | undefined {
     enabled: capabilities.data?.edition === "team",
   });
   return capabilities.data?.edition === "team" && offersOrganizations(mine.data)
-    ? mine.data
+    ? organizationsOnOffer(mine.data, embedConfig() !== undefined)
     : undefined;
 }
 
@@ -377,26 +397,82 @@ const INVITATIONS_FALLBACK =
 const INVITATION_FALLBACK =
   "Couldn't load that invitation. Try again in a moment.";
 
-/** Every member of an organization, in the order they joined. Any member can read it. */
-export function organizationMembersQueryOptions(organizationId: string) {
+/** How many people one readOrganizationMembers names: the API's most. */
+const NAMED_AT_ONCE = 100;
+
+/** An OpenBot from before readOrganizationMembers: the address is another operation's, or none. */
+function beforeMembersRead(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    (error.status === 405 ||
+      (error.status === 404 &&
+        (error.code === undefined || error.code === "NOT_FOUND")))
+  );
+}
+
+/**
+ * The members among these people, by id, in the order they joined: what Admin, Audit names the
+ * people on the rows it shows by. Read by their ids, a hundred at a time (readOrganizationMembers),
+ * never the whole organization. Somebody who isn't a member now is left out. An OpenBot from before
+ * that operation is read the old way, a page at a time, until everybody asked for is found.
+ */
+export function organizationMembersNamedQueryOptions(
+  organizationId: string,
+  ids: readonly string[],
+) {
+  const wanted = [...new Set(ids)].sort();
   return queryOptions({
-    queryKey: organizationKeys.members(organizationId),
-    queryFn: ({ signal }): Promise<OrganizationMemberSummary[]> =>
-      everyPage(async (cursor) => {
-        const page = await listOrganizationMembers(
-          organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: MEMBERS_FALLBACK },
-        );
-        return { items: page.members, nextCursor: page.nextCursor };
-      }),
+    queryKey: organizationKeys.named(organizationId, wanted),
+    queryFn: async ({ signal }): Promise<OrganizationMemberSummary[]> => {
+      const found: OrganizationMemberSummary[] = [];
+      for (let start = 0; start < wanted.length; start += NAMED_AT_ONCE) {
+        try {
+          const page = await readOrganizationMembers(
+            organizationId,
+            { ids: wanted.slice(start, start + NAMED_AT_ONCE) },
+            { "Idempotency-Key": idempotencyKey() },
+            { signal, fallback: MEMBERS_FALLBACK },
+          );
+          found.push(...page.members);
+        } catch (error) {
+          if (!beforeMembersRead(error)) throw error;
+          return membersAmongEveryPage(organizationId, wanted, signal);
+        }
+      }
+      return found;
+    },
+    staleTime: 60_000,
   });
+}
+
+/** The members among `ids`, read from the whole list a page at a time, as an older OpenBot answers. */
+async function membersAmongEveryPage(
+  organizationId: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+): Promise<OrganizationMemberSummary[]> {
+  const wanted = new Set(ids);
+  const found: OrganizationMemberSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listOrganizationMembers(
+      organizationId,
+      { limit: 100, ...(cursor ? { cursor } : {}) },
+      { signal, fallback: MEMBERS_FALLBACK },
+    );
+    for (const member of page.members)
+      if (wanted.delete(member.id)) found.push(member);
+    cursor = page.nextCursor;
+  } while (cursor && wanted.size > 0);
+  return found;
 }
 
 /**
  * An organization's owners, then its admins, each in the order they joined: who a member is told to
- * go to when only an admin can take a step. Any member can read the members. A role the app doesn't
- * know is read as a member's (`knownRole`), so it is never named as an admin.
+ * go to when only an admin can take a step. Any member can read the members. Asked of the server by
+ * role, so an organization of thousands is one request; an OpenBot from before the role filter
+ * answers everybody, and the filter here narrows it as it always did. A role the app doesn't know is
+ * read as a member's (`knownRole`), so it is never named as an admin.
  */
 export function organizationAdminsQueryOptions(organizationId: string) {
   return queryOptions({
@@ -405,7 +481,11 @@ export function organizationAdminsQueryOptions(organizationId: string) {
       const members = await everyPage(async (cursor) => {
         const page = await listOrganizationMembers(
           organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
+          {
+            limit: 100,
+            role: ["owner", "admin"],
+            ...(cursor ? { cursor } : {}),
+          },
           { signal, fallback: MEMBERS_FALLBACK },
         );
         return { items: page.members, nextCursor: page.nextCursor };
@@ -639,11 +719,13 @@ export function receivedInvitationQueryOptions(invitationId: string) {
 
 /**
  * How many invitations are waiting for the person's answer, for the account menu. Zero where
- * OpenBot lists no organizations, which never asks. Null when they could not be read: how many is
+ * OpenBot lists no organizations, and embedded, which never ask. Null when they could not be read: how many is
  * not known, which is not none, and the invitations page says why.
  */
 export function useWaitingInvitationCount(): number | null {
-  const offered = useOrganizationChoices() !== undefined;
+  // Embedded, an invitation leads to another organization, which the sign-in is not let into.
+  const offered =
+    useOrganizationChoices() !== undefined && embedConfig() === undefined;
   const invitations = useQuery({
     ...receivedInvitationsQueryOptions(),
     enabled: offered,

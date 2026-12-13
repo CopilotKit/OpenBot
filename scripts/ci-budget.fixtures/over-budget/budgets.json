@@ -1,0 +1,19 @@
+{
+  "limits": {
+    "pull request jobs": 10,
+    "time limit": 30,
+    "slowest job": 9,
+    "run": 14,
+    "matrix legs": {}
+  },
+  "Over": {
+    "run": 14,
+    "jobs": {
+      "plan": 1,
+      "tests (shard N of N)": 7,
+      "slow": 12,
+      "*": 5,
+      "build / app (*)": 9
+    }
+  }
+}

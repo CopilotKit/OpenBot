@@ -1,7 +1,9 @@
-import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { type ComponentType, Fragment, type ReactNode, useState } from "react";
+import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -24,7 +26,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,7 +37,7 @@ import {
 import { type ApiKey, apiKeyListQueryOptions } from "@/lib/api-keys/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   ONLY_ORGANIZATION,
   useOrganizationChoices,
@@ -48,7 +49,7 @@ import { copyText } from "./linked-accounts";
 /** The longest name the API takes (`CreateApiKeyRequest.name`). */
 const NAME_LIMIT = 32;
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const day = dateTimeFormat({ dateStyle: "medium" });
 
 /** What a key is called on screen. The API allows a key with no name; the screen never makes one. */
 function keyName(apiKey: ApiKey): string {
@@ -103,15 +104,22 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<NewApiKey | null>(null);
   const ready = list.data?.state === "ready";
-  const createButton = (size: "sm" | "lg", variant: "default" | "outline") => (
-    <Button onClick={() => setCreating(true)} size={size} variant={variant}>
+  // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
+  const createButton = () => (
+    <Button onClick={() => setCreating(true)} size="sm" variant="outline">
       <IconPlus />
       Create key
     </Button>
   );
   return (
     <PageShell
-      action={ready ? createButton("lg", "default") : undefined}
+      action={
+        ready ? (
+          <PageAddButton onClick={() => setCreating(true)}>
+            Create key
+          </PageAddButton>
+        ) : undefined
+      }
       description="Create a key so a script or another program can use OpenBot as you."
       title="API keys"
     >
@@ -133,10 +141,16 @@ export function ApiKeysPage() {
             so it has no API keys.
           </PageEmpty>
         ) : list.data.state === "browser-only" ? (
-          <BrowserOnly />
+          <BrowserOnly
+            icon={IconKey}
+            path="/settings/api-keys"
+            title="API keys are managed in your browser"
+          >
+            Create API keys from OpenBot in your browser.
+          </BrowserOnly>
         ) : list.data.apiKeys.length === 0 ? (
           <PageEmpty
-            action={createButton("sm", "outline")}
+            action={createButton()}
             icon={IconKey}
             title="No API keys yet"
           >
@@ -167,10 +181,21 @@ export function ApiKeysPage() {
 }
 
 /**
- * Where keys are managed when this window can't: OpenBot in a browser. In OpenBot Desktop a button
- * opens this page there; anywhere else there is nothing to press, so it is only said.
+ * Where something only a person signed in on the web may manage (API keys, where they're signed in)
+ * is managed when this window can't: OpenBot in a browser. In OpenBot Desktop a button opens the
+ * page (`path`) there; anywhere else there is nothing to press, so it is only said.
  */
-function BrowserOnly() {
+export function BrowserOnly({
+  children,
+  icon,
+  path,
+  title,
+}: {
+  children: ReactNode;
+  icon: ComponentType<{ className?: string }>;
+  path: string;
+  title: string;
+}) {
   /*
    * The address of the OpenBot this window is connected to, which is where a browser finds this
    * page. The window's own address is the desktop app's, and means nothing to a browser.
@@ -180,9 +205,7 @@ function BrowserOnly() {
     enabled: desktopShell() !== null,
   }).data;
   const address =
-    connection?.mode === "connected"
-      ? `${connection.address}/settings/api-keys`
-      : null;
+    connection?.mode === "connected" ? `${connection.address}${path}` : null;
   return (
     <PageEmpty
       action={
@@ -203,10 +226,10 @@ function BrowserOnly() {
           </Button>
         ) : undefined
       }
-      icon={IconKey}
-      title="API keys are managed in your browser"
+      icon={icon}
+      title={title}
     >
-      Create API keys from OpenBot in your browser.
+      {children}
     </PageEmpty>
   );
 }
@@ -227,9 +250,6 @@ function ApiKeyRow({ apiKey }: { apiKey: ApiKey }) {
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconKey />
-        </ItemMedia>
         <ItemContent className="min-w-0">
           <ItemTitle>
             <span className="truncate">{name}</span>

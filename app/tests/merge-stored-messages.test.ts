@@ -231,4 +231,31 @@ describe("mergeStoredMessages", () => {
     ];
     expect(mergeStoredMessages(local, behind)).toBe(local);
   });
+
+  /*
+   * The store trails a run by seconds (Intelligence writes a run's messages as it takes in its
+   * events), so a read can come while it holds less of a reply than the screen does, even when the
+   * screen holds that reply in pieces. Its copy waits until it has at least as much.
+   */
+  test("a store behind an answer the screen holds in pieces never cuts it short", () => {
+    const pieces = piecesOf(STORED_ANSWER);
+    const inPieces = pieces.filter((_, index) => index % 2 === 0).join("");
+    const local: Message[] = [
+      question,
+      { id: "answer-1", role: "assistant", content: inPieces },
+    ];
+    const behind = (length: number): Message[] => [
+      question,
+      {
+        id: "answer-1",
+        role: "assistant",
+        content: STORED_ANSWER.slice(0, length),
+      },
+    ];
+    expect(mergeStoredMessages(local, behind(60))).toBe(local);
+    // Caught up, and the store's copy is the answer.
+    expect(mergeStoredMessages(local, behind(STORED_ANSWER.length))).toEqual(
+      behind(STORED_ANSWER.length),
+    );
+  });
 });

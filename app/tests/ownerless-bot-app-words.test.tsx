@@ -126,7 +126,10 @@ function serving(options: {
         },
       });
     if (path === APP_SETUP_PATH) return appSetupResponse();
-    if (method === "GET" && path === botAppPath(BOT, GMAIL))
+    if (
+      (method === "GET" && path === botAppPath(BOT, GMAIL)) ||
+      (method === "POST" && path === `${botAppPath(BOT, GMAIL)}/read`)
+    )
       return botAppResponse(gmail);
     if (method === "GET" && path === botAppsPath(BOT))
       return botAppsResponse(apps);

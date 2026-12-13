@@ -14,7 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -236,30 +236,30 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
 });
 
 /*
- * Found in review: switching panels unmounted the one left, so going back lost what was typed in its
- * search and where it was scrolled, and the Bots panel took its top three again on every visit.
+ * Found in review: switching panels unmounted the one left, so going back lost where it was
+ * scrolled.
  */
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
   const { view, user } = renderApp("/");
-  const search = await view.findByRole("textbox", {
-    name: "Search conversations",
+  const heading = await view.findByRole("heading", {
+    level: 2,
+    name: "Conversations",
   });
-  await user.type(search, "Lisbon");
-  await user.click(view.getByRole("button", { name: "Bots" }));
+  const panel = heading.closest('[data-slot="section-panel"]');
+  expect(panel).not.toBeNull();
+  await user.click(view.getByRole("link", { name: "Bots" }));
   await view.findByRole("heading", { level: 2, name: "Bots" });
   expect(
     view.queryByRole("heading", { level: 2, name: "Conversations" }),
   ).toBeNull();
   await user.click(view.getByRole("button", { name: "Chats" }));
-  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  const back = await view.findByRole("heading", {
+    level: 2,
+    name: "Conversations",
+  });
   expect(view.queryByRole("heading", { level: 2, name: "Bots" })).toBeNull();
-  expect(
-    (
-      view.getByRole("textbox", {
-        name: "Search conversations",
-      }) as HTMLInputElement
-    ).value,
-  ).toBe("Lisbon");
+  // The same panel, kept mounted out of sight: not a new one drawn from scratch.
+  expect(back.closest('[data-slot="section-panel"]')).toBe(panel);
 });
 
 test("a panel the person closed stays closed, in storage too, after a page with no panel", async () => {
@@ -271,6 +271,24 @@ test("a panel the person closed stays closed, in storage too, after a page with 
   await act(() => router.navigate({ to: "/" }));
   await waitFor(() => expect(sidebarState(view)).toBe("collapsed"));
   expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("collapsed");
+});
+
+test("one open bar, beside the open section, and it goes with the section opened next", async () => {
+  const { view, user } = renderApp("/routines");
+  const routines = await view.findByRole("link", { name: "Routines" });
+  const bars = () => [
+    ...view.container.querySelectorAll('[data-slot="strip-open-bar"]'),
+  ];
+  expect(bars()).toHaveLength(1);
+  expect(routines.contains(bars()[0] ?? null)).toBe(true);
+
+  await user.click(view.getByRole("link", { name: "Bots" }));
+  await waitFor(() =>
+    expect(
+      view.getByRole("link", { name: "Bots" }).contains(bars()[0] ?? null),
+    ).toBe(true),
+  );
+  expect(bars()).toHaveLength(1);
 });
 
 test("clicking the open Conversations icon hides its panel, and clicking it again shows it", async () => {
@@ -291,11 +309,11 @@ test("clicking the open Conversations icon hides its panel, and clicking it agai
  */
 test("on Routines, Bots and then Routines lights Routines and folds the panel away", async () => {
   const { view, router, user } = renderApp("/routines");
-  await user.click(await view.findByRole("button", { name: "Bots" }));
+  await user.click(await view.findByRole("link", { name: "Bots" }));
   await view.findByRole("heading", { level: 2, name: "Bots" });
   expect(
-    view.getByRole("button", { name: "Bots" }).getAttribute("aria-pressed"),
-  ).toBe("true");
+    view.getByRole("link", { name: "Bots" }).hasAttribute("data-active"),
+  ).toBe(true);
   expect(sidebarState(view)).toBe("expanded");
   await user.click(view.getByRole("link", { name: "Routines" }));
   expect(router.state.location.pathname).toBe("/routines");
@@ -303,43 +321,89 @@ test("on Routines, Bots and then Routines lights Routines and folds the panel aw
   expect(routines.hasAttribute("data-active")).toBe(true);
   expect(routines.getAttribute("aria-current")).toBe("page");
   expect(
-    view.getByRole("button", { name: "Bots" }).getAttribute("aria-pressed"),
-  ).toBe("false");
+    view.getByRole("link", { name: "Bots" }).hasAttribute("data-active"),
+  ).toBe(false);
   expect(sidebarState(view)).toBe("collapsed");
   // And back again: Bots lights and shows its panel once more.
-  await user.click(view.getByRole("button", { name: "Bots" }));
+  await user.click(view.getByRole("link", { name: "Bots" }));
   expect(
-    view.getByRole("button", { name: "Bots" }).getAttribute("aria-pressed"),
-  ).toBe("true");
+    view.getByRole("link", { name: "Bots" }).hasAttribute("data-active"),
+  ).toBe(true);
   expect(sidebarState(view)).toBe("expanded");
 });
 
 test("on Routines, with Bots opened by way of Conversations, Routines lights Routines again", async () => {
   const { view, user } = renderApp("/routines");
   await user.click(await view.findByRole("button", { name: "Chats" }));
-  await user.click(view.getByRole("button", { name: "Bots" }));
+  await user.click(view.getByRole("link", { name: "Bots" }));
   await view.findByRole("heading", { level: 2, name: "Bots" });
   await user.click(view.getByRole("link", { name: "Routines" }));
   expect(
     view.getByRole("link", { name: "Routines" }).hasAttribute("data-active"),
   ).toBe(true);
   expect(
-    view.getByRole("button", { name: "Bots" }).getAttribute("aria-pressed"),
+    view.getByRole("link", { name: "Bots" }).hasAttribute("data-active"),
+  ).toBe(false);
+  expect(sidebarState(view)).toBe("collapsed");
+});
+
+/*
+ * Reported from dogfooding: Bots on the strip opened only its panel and left the page alone, so the
+ * Bots page (yours, shared with you, included with OpenBot) had no way in from the strip. It now opens
+ * that page with the panel beside it, as Claude's Projects and ChatGPT's GPTs open their full page.
+ * bots-rail-page-browser.test.tsx proves it in a real browser.
+ */
+test("Bots on the strip opens the Bots page with the Bots panel beside it", async () => {
+  const { view, router, user } = renderApp("/");
+  await user.click(await view.findByRole("link", { name: "Bots" }));
+  await view.findByRole("heading", { level: 2, name: "Bots" });
+  expect(router.state.location.pathname).toBe("/bots");
+  const bots = view.getByRole("link", { name: "Bots" });
+  expect(bots.hasAttribute("data-active")).toBe(true);
+  expect(bots.getAttribute("aria-current")).toBe("page");
+  expect(sidebarState(view)).toBe("expanded");
+  // Pressed again on its page with its panel showing, it folds the panel away, as Conversations does.
+  await user.click(bots);
+  expect(sidebarState(view)).toBe("collapsed");
+  expect(router.state.location.pathname).toBe("/bots");
+  await user.click(bots);
+  expect(sidebarState(view)).toBe("expanded");
+});
+
+/*
+ * Found while making Bots a link: a panel opened from the strip came back with the page it was opened
+ * on. Conversations opened on Routines, then another page, then Routines again showed Conversations'
+ * panel over Routines, with Routines' icon dark.
+ */
+test("a panel opened over a page is gone once the page changes, even on coming back to it", async () => {
+  const { view, router, user } = renderApp("/routines");
+  await user.click(await view.findByRole("button", { name: "Chats" }));
+  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  await act(() => router.navigate({ to: "/memory" }));
+  await act(() => router.navigate({ to: "/routines" }));
+  const routines = view.getByRole("link", { name: "Routines" });
+  expect(routines.hasAttribute("data-active")).toBe(true);
+  expect(
+    view.getByRole("button", { name: "Chats" }).getAttribute("aria-pressed"),
   ).toBe("false");
   expect(sidebarState(view)).toBe("collapsed");
 });
 
-test("Bots on the strip shows the Bots panel and stays on the page", async () => {
-  const { view, router, user } = renderApp("/");
-  await user.click(await view.findByRole("button", { name: "Bots" }));
+test("from a Bot's page, Bots on the strip goes back to the Bots page", async () => {
+  const { view, router, user } = renderApp("/bots/research");
   await view.findByRole("heading", { level: 2, name: "Bots" });
-  expect(router.state.location.pathname).toBe("/");
-  expect(
-    view.getByRole("button", { name: "Bots" }).getAttribute("aria-pressed"),
-  ).toBe("true");
-  // Pressed again with its panel showing, it folds the panel away, as Conversations does.
-  await user.click(view.getByRole("button", { name: "Bots" }));
-  expect(sidebarState(view)).toBe("collapsed");
+  await user.click(view.getByRole("link", { name: "Bots" }));
+  expect(router.state.location.pathname).toBe("/bots");
+  // The panel stays: the press went to the page, it did not fold the panel.
+  expect(sidebarState(view)).toBe("expanded");
+});
+
+test("a panel the person closed opens beside the Bots page when Bots is pressed", async () => {
+  window.localStorage.setItem(SIDEBAR_STORAGE_KEY, "collapsed");
+  const { view, router, user } = renderApp("/");
+  await user.click(await view.findByRole("link", { name: "Bots" }));
+  expect(router.state.location.pathname).toBe("/bots");
+  expect(sidebarState(view)).toBe("expanded");
 });
 
 /** The version as the strip draws it, outside any menu: what a screenshot of the page shows. */
@@ -364,14 +428,17 @@ test("on OpenBot Cloud the strip shows the release the server runs, with no menu
   await view.findByRole("button", { name: "Chats" });
   await waitFor(() => expect(stripVersion(view)).toBe("main-20261113-9"));
   expect(view.queryByRole("menu")).toBeNull();
-  // The account menu still says it too, at the top of its account row.
+  // The account menu still says it too, under Help.
   await user.click(view.getByRole("button", { name: "Maya Chen" }));
-  await view.findByRole("menu");
-  expect(
-    document.querySelector(
-      '[data-slot="account-row"] [data-slot="openbot-version"]',
-    )?.textContent,
-  ).toBe("main-20261113-9");
+  const menu = await view.findByRole("menu");
+  await user.click(within(menu).getByRole("menuitem", { name: "Help" }));
+  await waitFor(() =>
+    expect(
+      document.querySelector(
+        '[data-slot="help-version"] [data-slot="openbot-version"]',
+      )?.textContent,
+    ).toBe("main-20261113-9"),
+  );
 });
 
 test("on OpenBot Cloud a release's number reads with its v, on a page with no panel too", async () => {

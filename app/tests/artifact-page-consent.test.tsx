@@ -27,6 +27,7 @@ import {
   type FakeArtifactServer,
   fakeArtifactServer,
 } from "./artifact-pages-api";
+import { answerBotsList } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -46,10 +47,45 @@ afterAll(async () => {
 
 const realFetch = global.fetch;
 let server: FakeArtifactServer;
+
+type Listed = { id: string; name: string; avatarSeed: string };
+const FEW: Listed[] = [
+  { id: "atlas", name: "Atlas", avatarSeed: "atlas" },
+  { id: "scout", name: "Scout", avatarSeed: "scout" },
+];
+/**
+ * Hundreds of Bots, as the server pages them (50 at most to a page): Atlas made the artifact, and
+ * Zephyr is the last made and the last by name, so on no first page.
+ */
+const MANY: Listed[] = [
+  ...Array.from({ length: 240 }, (_, index) => {
+    const n = String(index + 1).padStart(3, "0");
+    return { id: `bot-${n}`, name: `Helper ${n}`, avatarSeed: n };
+  }),
+  { id: "atlas", name: "Atlas", avatarSeed: "atlas" },
+  { id: "zephyr", name: "Zephyr", avatarSeed: "zephyr" },
+];
+let botsServed: Listed[] = FEW;
+/** Every read of the Bots list, by method, address and query. */
+let botReads: string[] = [];
+
 beforeEach(() => {
   queryClient.clear();
   server = fakeArtifactServer();
-  global.fetch = server.fetch as typeof fetch;
+  botsServed = FEW;
+  botReads = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const bots = answerBotsList(input, init, {
+      visible: botsServed,
+      pageSize: 50,
+    });
+    if (bots) {
+      const url = new URL(String(input), "http://openbot.test");
+      botReads.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+      return bots;
+    }
+    return server.fetch(input, init);
+  }) as typeof fetch;
 });
 afterEach(() => {
   global.fetch = realFetch;
@@ -117,13 +153,53 @@ test("for apps it asks which Bot's apps, the artifact's Bot first", async () => 
   await view.findByRole("dialog", { name: "Let this page use your apps?" });
   await waitFor(() =>
     expect(
-      view.getByRole("combobox", { name: "Use the apps of" }).textContent,
+      view.getByRole("button", { name: "Use the apps of" }).textContent,
     ).toContain("Atlas"),
   );
   await person.click(view.getByRole("button", { name: "Allow" }));
   await waitFor(() =>
     expect(answers).toEqual([{ allow: true, botId: "atlas" }]),
   );
+});
+
+test("with hundreds of Bots it never reads the whole list, and another Bot past the first page is found by typing", async () => {
+  botsServed = MANY;
+  const answers: ConsentAnswer[] = [];
+  const { view, person } = draw(
+    <Asker
+      info={{ capability: "apps", defaultBotId: "atlas" }}
+      onAnswer={(answer) => answers.push(answer)}
+    />,
+  );
+  await person.click(view.getByRole("button", { name: "Ask" }));
+  await view.findByRole("dialog", { name: "Let this page use your apps?" });
+  // The artifact's Bot first, read by id though it is past the first page.
+  const choice = view.getByRole("button", { name: "Use the apps of" });
+  await waitFor(() => expect(choice.textContent).toContain("Atlas"));
+
+  await person.click(choice);
+  const box = await view.findByRole("combobox", { name: "Search your Bots" });
+  await person.type(box, "zeph");
+  await person.click(
+    await view.findByRole("option", { name: "Zephyr" }, { timeout: 2000 }),
+  );
+  await waitFor(() =>
+    expect(
+      view.getByRole("button", { name: "Use the apps of" }).textContent,
+    ).toContain("Zephyr"),
+  );
+  await person.click(view.getByRole("button", { name: "Allow" }));
+  await waitFor(() =>
+    expect(answers).toEqual([{ allow: true, botId: "zephyr" }]),
+  );
+  // Atlas by id, a first page and the search: not one page of the whole list past the first.
+  const pastFirst = botReads.filter((read) => {
+    const [method, address = ""] = read.split(" ");
+    const query = new URL(address, "http://openbot.test").searchParams;
+    return method === "GET" && query.has("cursor") && !query.has("search");
+  });
+  expect(pastFirst).toEqual([]);
+  expect(botReads.some((read) => read.includes("search=zeph"))).toBe(true);
 });
 
 test("closing the question without answering is a no", async () => {

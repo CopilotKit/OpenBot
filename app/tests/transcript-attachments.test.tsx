@@ -169,6 +169,16 @@ function anchoredRows(container: HTMLElement): (string | null)[] {
   ).map((row) => row.getAttribute("data-message-id"));
 }
 
+/**
+ * A conversation open on screen, and then `message` sent in it. Only a send is an anchor: what a
+ * conversation opens with, or what arrives with its history, never is (`useSentHere`).
+ */
+function sendInto(message: Message) {
+  const view = renderTranscript([]);
+  view.rerender(<ChatTranscript messages={[message]} />);
+  return view;
+}
+
 test("an image attachment renders as an img carrying the attachment url", () => {
   const url = attachmentUrl("att-image");
   const { getByRole } = renderTranscript([
@@ -308,7 +318,7 @@ test("a turn that is only an attachment anchors the scroller on itself", () => {
   const message = userMessage([
     imagePart(attachmentUrl("att-image"), "shot.png"),
   ]);
-  const { container } = renderTranscript([message]);
+  const { container } = sendInto(message);
 
   expect(anchoredRows(container)).toEqual([`${message.id}:attachments`]);
 });
@@ -318,7 +328,7 @@ test("two files sent together anchor their turn exactly once", () => {
     imagePart(attachmentUrl("att-image"), "one.png"),
     imagePart(attachmentUrl("att-image"), "two.png"),
   ]);
-  const { container } = renderTranscript([message]);
+  const { container } = sendInto(message);
 
   // Two files are ONE row now, so there is only one thing that could be an anchor. Kept anyway:
   // the assertion that survives the grouping is the one worth having if the grouping is ever undone.
@@ -330,7 +340,7 @@ test("a caption and its attachment anchor their turn exactly once", () => {
     textPart("does this look right?"),
     imagePart(attachmentUrl("att-image"), "shot.png"),
   ]);
-  const { container } = renderTranscript([message]);
+  const { container } = sendInto(message);
 
   // ONE, and it is the PICTURES, which is the row the caption now sits under. A second anchor among
   // rows appended together makes the scroller give up and jump to the end, which would quietly cost
@@ -652,7 +662,7 @@ test("an image is not probed, its own load already answers", async () => {
  * ONLY 404 MEANS THE FILE IS GONE, AND THE PROBE USED TO READ EVERY OTHER FAILURE AS ONE.
  *
  * `!response.ok` is every status outside 200-299, and exactly one of them says what the tile then
- * says. The route this asks (`server/src/channels/attachments.ts`) deliberately collapses "no such
+ * says. The route this asks (the server) deliberately collapses "no such
  * row", "channel deleted" and "not yours" into 404 so that probing ids learns nothing — that is the
  * status, and the only status, that means "there is no file here for you".
  *

@@ -3,6 +3,10 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { frameBrief } from "@openbot/shared/orchestration";
+import {
+  TURN_ORIGIN_ACTIVITY,
+  turnOriginMessageId,
+} from "@openbot/shared/turn-origin";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -19,6 +23,7 @@ import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import type { TranscriptItem } from "@/components/channels/tool-activity";
 import { foldTurnWork } from "@/components/tasks/turn-work";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -85,7 +90,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const NARRATION = "Let me read the venue's listing first.";
 const ANSWER = "Doors open at 7:00 p.m. tonight, and the show starts at 8.";
@@ -174,7 +179,8 @@ test("a finished turn folds its steps and what it said on the way into one Worke
   const view = draw();
 
   await waitFor(() =>
-    expect(workedFor(view.container)?.textContent).toContain("Worked for 52s"),
+    // Its one app named first, and what was done carrying on from the name, in lower case.
+    expect(workedFor(view.container)?.textContent).toContain("worked for 52s"),
   );
   const row = workedFor(view.container);
   if (!row) throw new Error("No Worked for row.");
@@ -184,7 +190,6 @@ test("a finished turn folds its steps and what it said on the way into one Worke
   ).toBe(1);
   const fold = row.querySelector("details");
   expect(fold?.open).toBe(false);
-  expect(fold?.textContent).toContain(NARRATION);
   // The answer stands on its own, after the row.
   const answer = view.getByText(ANSWER);
   expect(row.contains(answer)).toBe(false);
@@ -192,9 +197,10 @@ test("a finished turn folds its steps and what it said on the way into one Worke
     row.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 
-  // It opens to the steps.
-  await userEvent.click(view.getByText("Worked for 52s"));
+  // It opens to the steps and the line said on the way, drawn once it is opened.
+  await userEvent.click(view.getByText("worked for 52s"));
   expect(fold?.open).toBe(true);
+  await waitFor(() => expect(fold?.textContent).toContain(NARRATION));
 });
 
 test("a turn the server has not listed says how many steps it took", async () => {
@@ -202,7 +208,7 @@ test("a turn the server has not listed says how many steps it took", async () =>
   const view = draw();
   await waitFor(() =>
     expect(workedFor(view.container)?.textContent).toContain(
-      "Worked through 1 step",
+      "worked through 1 step",
     ),
   );
   expect(view.getByText(ANSWER)).toBeTruthy();
@@ -242,6 +248,102 @@ test("a step the app draws as its own card folds too, and what is drawn for the 
   const folds = foldTurnWork(items, false);
   expect([...folds.inside]).toEqual(["bash"]);
   expect(folds.at.get("bash")?.askId).toBe("brief");
+});
+
+/*
+ * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08). A task started by Work on it
+ * keeps no message of the person's: its thread opens with the app's line naming the item. That line
+ * starts the turn, and the server names the turn by the instruction it answered, which the line is
+ * written under, so the work still folds into one row the server times.
+ */
+test("a task started by Work on it, with no message of the person's, folds its work under the turn the server names", () => {
+  const turnId = "openbot-instruction:task-task-1";
+  const items: TranscriptItem[] = [
+    {
+      kind: "activity",
+      id: turnOriginMessageId(turnId),
+      message: {
+        id: turnOriginMessageId(turnId),
+        role: "activity",
+        activityType: TURN_ORIGIN_ACTIVITY,
+        content: {
+          kind: "item",
+          itemId: "item-1",
+          title: "Check tonight's doors time",
+        },
+      },
+    },
+    {
+      kind: "text",
+      id: "picking-up",
+      role: "assistant",
+      text: "I'm picking up tonight's doors time.",
+    },
+    // A call drawn as a plain line is a run of lines, as `groupToolSteps` makes it.
+    {
+      kind: "tools",
+      id: "group:call-fetch",
+      steps: [
+        {
+          kind: "tool",
+          id: "call-fetch",
+          toolCall: {
+            id: "call-fetch",
+            type: "function",
+            function: {
+              name: "mcp__web__fetch",
+              arguments: '{"url":"https://venue.example/tonight"}',
+            },
+          },
+          result: "Doors 7:00 p.m.",
+        },
+      ],
+    },
+    { kind: "text", id: "answer", role: "assistant", text: ANSWER },
+  ] as TranscriptItem[];
+  const folds = foldTurnWork(items, false);
+  const [work] = [...folds.at.values()];
+  expect(work?.askId).toBe(turnId);
+  expect([...folds.inside]).toEqual(["picking-up", "group:call-fetch"]);
+});
+
+test("a card the Bot drew for the person stays out of a task's fold, whichever Bot called its tool", () => {
+  // A call the app draws as its own card stands alone; one drawn as a plain line is a run of lines.
+  const items = [
+    { kind: "text", id: "brief", role: "user", text: "How do I import?" },
+    {
+      kind: "tools",
+      id: "group:look",
+      steps: [
+        {
+          kind: "tool",
+          id: "look",
+          toolCall: {
+            id: "look",
+            type: "function",
+            function: { name: "search_tools", arguments: "{}" },
+          },
+          result: "",
+        },
+      ],
+    },
+    {
+      kind: "tool",
+      id: "guide",
+      toolCall: {
+        id: "guide",
+        type: "function",
+        function: {
+          name: "mcp__openbot-settings__how_do_i",
+          arguments: '{"task":"import from ChatGPT"}',
+        },
+      },
+      result: '{"answers":[]}',
+    },
+    { kind: "text", id: "answer", role: "assistant", text: ANSWER },
+  ] as TranscriptItem[];
+  const folds = foldTurnWork(items, false);
+  expect([...folds.inside]).toEqual(["group:look"]);
 });
 
 test("a run of steps holding one still waiting on the person stays out of the fold, so its approval card is there to answer", () => {

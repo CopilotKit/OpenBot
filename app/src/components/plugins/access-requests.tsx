@@ -1,4 +1,3 @@
-import { IconInbox } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -10,7 +9,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -50,7 +48,7 @@ import { queryClient } from "@/query-client";
  * the screen's own banner is a long way from the button that was pressed.
  *
  * WHAT A GRANT GIVES FOLLOWS THE ORGANIZATION'S APPS SETTING (`useAppsOpen`), as the server's one
- * press does (`ownersOnePress` in openbot-backend). Open, the default: every action the app offers,
+ * press does (`ownersOnePress` on the server). Open, the default: every action the app offers,
  * each write still behind its approvals. Locked down: the app's read-only actions and nothing else,
  * and an app with none is refused with a sentence pointing at the Bot's page. The row says which
  * before the press, and links to that page where it can. A request a Bot's card filed for actions it
@@ -218,9 +216,6 @@ function AccessRequestRow({
       size="sm"
       tabIndex={marked ? -1 : undefined}
     >
-      <ItemMedia variant="icon">
-        <IconInbox />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{askedFor(request)}</ItemTitle>
         {/*

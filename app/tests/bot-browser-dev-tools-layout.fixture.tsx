@@ -1,0 +1,28 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createRoot } from "react-dom/client";
+import { ComputerView } from "@/components/computer/computer-view";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { WatchedQueryClient } from "./watched-query-client";
+
+/**
+ * A Bot's screen as the Computer beside a conversation draws it, as a page of its own for
+ * bot-browser-dev-tools-layout.test.tsx to bundle and load in Chromium and WebKit: the real `ComputerView`, which the
+ * test opens full size and opens Developer tools in. What the server answers comes from the test's routes.
+ */
+setCurrentOrganization("default");
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <QueryClientProvider
+      client={
+        new WatchedQueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
+      }
+    >
+      <div style={{ width: 380 }}>
+        <ComputerView active computerId="reports" name="Reports" />
+      </div>
+    </QueryClientProvider>,
+  );

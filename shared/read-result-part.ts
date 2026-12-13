@@ -4,7 +4,7 @@ export const READ_RESULT_PART = "read_result_part";
 /**
  * How OpenBot's note after one part of a long answer begins. The server writes it after each part
  * it shows a Bot: how long the whole answer is, which part this is, and the exact call that reads
- * the next one (`partNote`, server/src/plugins/result-parts.ts in the backend).
+ * the next one (`partNote`, the server).
  */
 export const PART_NOTE_OPENING = "[OpenBot: this answer is ";
 

@@ -8,7 +8,7 @@
 //!   fine on a laptop somebody is debugging and they are not fine as the default a product ships.
 //!   Every one of them is generated here.
 //! - **A real `KEY_ENCRYPTION_KEY`.** `.env.example` carries a valid public key, and
-//!   `server/src/config.ts` only throws on it under `NODE_ENV=production`. A desktop install is not
+//!   the server only throws on it under `NODE_ENV=production`. A desktop install is not
 //!   production, so it would land in the warn branch and encrypt the credential vault with a key
 //!   printed in a public repository, objected to by a `console.warn` nobody running a window reads.
 //! - **The personal edition, always.** This app runs OpenBot for one person, so it writes
@@ -1030,7 +1030,7 @@ pub fn compose(
     }
     /*
      * No Learning container named: the server assigns this Intelligence's own (auto-assign, in
-     * server/src/learning/auto-assign.ts), after checking it is there.
+     * the server), after checking it is there.
      *
      * Written empty rather than left out, so it is ours and `write` takes out a line somebody else
      * left. A CLI set up against hosted Intelligence writes `"openbot"` into this same file; against
@@ -1095,7 +1095,7 @@ pub fn compose(
     );
     /*
      * Where a vendor sends the person back after they approve an app connected over its own OAuth
-     * (`redirectUriFor` in server/src/plugins/oauth.ts). Unset, the server refuses every such
+     * (`redirectUriFor` in the server). Unset, the server refuses every such
      * connection and tells the person to ask an admin for this setting, which on their own computer
      * is nobody.
      *
@@ -1134,7 +1134,7 @@ pub fn compose(
      * One computer, and every Bot on it is this person's.
      *
      * The personal edition refuses a supervisor (`personalEditionRequirements` in
-     * server/src/config.ts), so both addresses are written empty: the host's, and the one
+     * the server), so both addresses are written empty: the host's, and the one
      * `docker-compose.yml` gives the server's container, which defaults to the supervisor only while
      * it is unset. Empty rather than left out, because `write` keeps a line it does not own and an
      * earlier Start wrote the supervisor's address here.
@@ -2221,6 +2221,61 @@ HTTPS_PROXY=http://proxy:8080
     }
 
     /**
+    An installation a Desktop from before the codes set up, whose token is in the window's history
+    as part of an entry address: the first Start of this Desktop gives the server a new one, and
+    every Start after it keeps that one. Every other minted secret is kept throughout, the
+    encryption key above all.
+    */
+    #[test]
+    fn a_token_that_went_in_an_address_is_replaced_once_and_the_rest_kept() {
+        let name = crate::install_token::NAME;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-env-install-token-{}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let start = |kept: &BTreeMap<String, String>| {
+            compose(
+                &intelligence(),
+                &Model::default(),
+                &engine_status(None),
+                &Ports::default(),
+                &pinned(),
+                None,
+                kept,
+            )
+        };
+        let minted_by = |env: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+            MINTED
+                .iter()
+                .map(|key| ((*key).to_string(), env[*key].clone()))
+                .collect()
+        };
+        // What a Desktop from before the codes minted and stored.
+        let before = minted_by(&start(&BTreeMap::new()));
+
+        // This Desktop's first Start: the token goes, the rest stays.
+        let mut kept = before.clone();
+        assert!(crate::install_token::kept_for_start(&root, &mut kept));
+        let first = start(&kept);
+        assert_ne!(
+            first.get(name),
+            before.get(name),
+            "the token in history still opens it"
+        );
+        for key in MINTED.iter().filter(|key| **key != name) {
+            assert_eq!(first.get(*key), before.get(*key), "{key} changed");
+        }
+        crate::install_token::mark_kept_out_of_addresses(&root).unwrap();
+
+        // Every Start after it keeps the new one.
+        let mut kept = minted_by(&first);
+        assert!(!crate::install_token::kept_for_start(&root, &mut kept));
+        assert_eq!(start(&kept).get(name), first.get(name));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /**
     The artifacts store's root credentials: minted by the first Start, in a shape an S3 signature
     and the store both take (hex, 20 and 40 characters), kept by every Start after it, and put in
     the credential store, never in `.env`. The store's data outlives a Start, so a key minted again
@@ -3091,7 +3146,7 @@ HTTPS_PROXY=http://proxy:8080
 
     /// After the person approves an app in their browser, Composio sends them back to the app's
     /// own address, which the server takes from the first of `TRUSTED_ORIGINS` (`appUrl` in
-    /// server/src/config.ts). That was `http://localhost:3010`: `localhost` may resolve to the
+    /// the server). That was `http://localhost:3010`: `localhost` may resolve to the
     /// address the engine did not publish, and OpenBot names this machine by number everywhere
     /// else. The first is 127.0.0.1, and the other two names are still trusted.
     #[test]

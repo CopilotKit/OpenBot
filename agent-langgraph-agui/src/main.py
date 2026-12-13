@@ -15,7 +15,7 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings
-from run_model_key import RunModelKey
+from run_model_key import RunModelKey, run_prompt_cache_key
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from fastapi import FastAPI, Request
@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_images, chatgpt_models, progress_updates
+from . import chatgpt_images, chatgpt_models, model_retries, progress_updates, prompt_cache
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -187,16 +187,38 @@ def _chatgpt_auth_file(store: str) -> Path:
     return path
 
 
-def _retries(run) -> dict:
-    """The model client's own retries, switched off for a run the server retries itself.
+# The header a caller that retries its own model calls sends OpenBot's model gateway.
+OWN_RETRIES_HEADER = "x-openbot-retries"
 
-    Each provider's integration retries a failed call on its own (`max_retries`, two by default for
-    OpenAI and Anthropic). A delegated task's turn is retried by the server, which sorts the failure
-    first and waits as long as the provider asked. Left on under that, one rate limit is asked
-    again several times over, without the wait. So a run that carries `openbotSendOnce` asks once
-    and hands the failure back. Every other run keeps the integration's own retries.
+
+def _retries(provider: str, *, headers: bool = True) -> dict:
+    """The model client's own retries, switched off: this engine asks again itself.
+
+    Each provider's integration retries a failed call on its own (`max_retries`: two for OpenAI and
+    Anthropic, five more for Gemini), and cannot tell a passing 429 from an account out of credit,
+    so out of credit was asked again before the person was told. A step is asked again in
+    `model_retries` instead, by the same rules as every other engine, and nowhere else; a run the
+    server retries itself (`openbotSendOnce`) is asked once there.
+
+    `langchain-google-genai` reads `max_retries=0` as "Google's default" and 1 as one attempt.
+
+    AND EVERY CALL SAYS SO (`x-openbot-retries: own`), so OpenBot's model gateway, wherever a base
+    URL points at it, passes the provider's answer through rather than asking it again as well: the
+    gateway retries by the same shared policy for a caller that doesn't say this. As the TypeScript
+    engine does (`ownRetriesFetch` in agent-langgraph-ts/src/models.ts). A provider reached directly
+    ignores the header. Not on the ChatGPT plan's client (`headers=False`), whose backend is
+    chatgpt.com and never the gateway, nor on a provider the gateway never serves (Bedrock, Cohere).
     """
-    return {"max_retries": 0} if getattr(run, "send_once", False) is True else {}
+    kwargs = {"max_retries": 1 if provider == "google_genai" else 0}
+    # Only the integrations that can reach the gateway, each by its own keyword for extra headers.
+    name = {
+        "openai": "default_headers",
+        "anthropic": "default_headers",
+        "google_genai": "additional_headers",
+    }.get(provider)
+    if headers and name:
+        kwargs[name] = {OWN_RETRIES_HEADER: "own"}
+    return kwargs
 
 
 def _model(plan_models=None):
@@ -244,13 +266,33 @@ def _model(plan_models=None):
         # renewed; the store holds the refresh token, and this provider renews from it. A Bot given
         # only the access token works until lunchtime and then reports an auth error nobody can
         # explain.
+        #
+        # ONE SESSION PER CONVERSATION, OR NOTHING IS CACHED. The plan's backend reads a call back
+        # from its prompt cache only when the call shares a `session-id` header with the one that
+        # wrote it ("ChatGPT derives cache affinity from the Responses session-id header",
+        # openai/codex `codex-rs/core/src/client.rs`). The integration sends one since
+        # langchain-openai 1.8.3 (langchain-ai/langchain#41949), a random one per instance unless
+        # told otherwise, and this engine makes an instance per step, so every step would be a
+        # session of its own. So each call carries its thread's key as its session, the key every
+        # OpenAI call of the run already carries (`run_model_key.prompt_cache_key`): the same on
+        # every step and run of a conversation, another for another conversation, and never the
+        # thread's id itself. And as its `prompt_cache_key` too, since Codex sends the two equal.
+        # Measured on Cloud on 9 Dec 2026 through OpenBot's model gateway, which sent no session
+        # and the instructions at the top level, as this engine did before 1.8.3: a plan's calls
+        # read 9.4% of their input from the cache, and 89% of them read nothing.
+        session = run_prompt_cache_key()
         return _ChatOpenAICodex(
             model=model,
             token_provider=ChatGptTokenStore(path=store_path),
+            **(
+                {"session_id": session, "model_kwargs": {"prompt_cache_key": session}}
+                if session
+                else {}
+            ),
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
-            **_retries(run),
+            **_retries("openai", headers=False),
         )
 
     _normalize_openai_base_url()
@@ -271,7 +313,7 @@ def _model(plan_models=None):
         provider,
         **_google_genai_kwargs(provider),
         **_provider_kwargs(provider, model, run.effort),
-        **_retries(run),
+        **_retries(provider),
     )
 
 
@@ -366,20 +408,35 @@ async def answer(state: MessagesState):
         # Put in after the system turns are moved up, so a reminder stays where it was put.
         if form == progress_reminder.SYSTEM and places:
             model = progress_reminder.in_place(model)
-        try:
-            sent = progress_reminder.with_reminders(messages, places, form)
-            return {"messages": [await bind_tools(model).ainvoke(sent)]}
-        except Exception as error:
-            # A proxy that takes no system message mid-thread: reminded in the person's turn instead.
-            if not (
-                form == progress_reminder.SYSTEM
-                and places
-                and progress_reminder.refuses_system_reminder(error)
-            ):
+        for _ in range(3):
+            # On Claude, the tools, the instructions and the conversation so far are marked for
+            # Anthropic's prompt cache, so each step reads what the step before it wrote.
+            cache = prompt_cache.caches_prompt(model)
+            asked = prompt_cache.with_cached_instructions(messages) if cache else messages
+            try:
+                sent = progress_reminder.with_reminders(asked, places, form)
+                # A passing failure (a dropped connection, a server error, an overload, a passing
+                # 429) is asked again there, and the person sees "Reconnecting…" meanwhile.
+                answered = await model_retries.ask(
+                    bind_tools(model, cache), sent, retries=not current_tools().send_once
+                )
+                return {"messages": [answered]}
+            except Exception as error:
+                # A proxy that takes no cache mark: asked again unmarked, for good.
+                if cache and prompt_cache.refuses_prompt_cache(error):
+                    prompt_cache.stop_prompt_cache(model)
+                    continue
+                # A proxy that takes no system message mid-thread: reminded in the person's turn.
+                if (
+                    form == progress_reminder.SYSTEM
+                    and places
+                    and progress_reminder.refuses_system_reminder(error)
+                ):
+                    progress_reminder.stop_system_reminders(model)
+                    form = progress_reminder.TURN
+                    continue
                 raise
-            progress_reminder.stop_system_reminders(model)
-            sent = progress_reminder.with_reminders(messages, places, progress_reminder.TURN)
-            return {"messages": [await bind_tools(model).ainvoke(sent)]}
+        raise RuntimeError("The model refused every way this Bot knows to ask it.")
     except (AuthenticationError, PermissionDeniedError, _ChatGPTOAuthRefreshError) as error:
         # Typed provider boundary only. A callback or harness 401 is a different credential. A
         # 403 for an account out of credit (xAI answers so) is not a sign-in problem at all.

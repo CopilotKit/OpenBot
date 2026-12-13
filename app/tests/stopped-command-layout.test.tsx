@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -7,7 +7,10 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A command the person stopped reads as stopped, not running, then and after the conversation is
@@ -328,7 +331,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -340,7 +343,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -367,7 +370,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -425,7 +428,7 @@ async function expectStopped(page: Page) {
   expect(text).toContain(COMMAND);
   expect(text).toContain("Not completed");
   expect(text).not.toContain("Running");
-  expect(await card.locator(".tool-line-running").count()).toBe(0);
+  await expectSettled(() => card.locator(".tool-line-running").count()).toBe(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth,
@@ -462,12 +465,15 @@ describe.skipIf(!asked)("a command the person stopped", () => {
             await page.keyboard.type(ASKED);
             await page.getByRole("button", { name: "Send message" }).click();
 
-            // Under way: the line says so and shimmers, and Stop is offered.
-            await page
-              .getByText("Running a command")
-              .first()
-              .waitFor({ timeout: 30_000 });
-            expect((await readLine(page)).shimmers).toBe(1);
+            // Under way: the turn's one line shimmers, reading what the Bot said ("I'll build the
+            // report now."), and Stop is offered. The command's own line is inside it.
+            const turnLine = page
+              .locator('[data-slot="worked-for"][data-running] summary')
+              .first();
+            await turnLine.waitFor({ timeout: 30_000 });
+            await expectSettled(() =>
+              turnLine.locator(".tool-line-running").count(),
+            ).toBe(1);
             await shoot(page, name("running"));
 
             const stop = page.getByRole("button", { name: "Stop the Bot" });

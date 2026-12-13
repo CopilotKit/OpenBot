@@ -7,7 +7,7 @@
  * alternatives (joined with OR), the way `eventType` has always taken several.
  */
 
-/** What an action does, as the boundary sees it (`intent` in `server/src/computer/policy.ts`). */
+/** What an action does, as the boundary sees it (`intent` in the server). */
 export const AUDIT_INTENTS = [
   "activate",
   "type",
@@ -69,6 +69,8 @@ export type AuditFilters = {
   actorUserId?: string;
   /** What started the run, any of them: `person`, `routine`, `handoff` and the rest. */
   initiatorKind?: string[];
+  /** What signed the call in, any of them: `session`, `api-key`, `app-token`. */
+  credentialKind?: string[];
   /** Apps, by {@link appKey}: an app's tool calls, whichever broker it came through. */
   app?: string[];
   /** Tools, by the name the trail records (`GMAIL_SEND_EMAIL`), any of them. */
@@ -90,6 +92,7 @@ export const AUDIT_FILTER_KEYS = [
   "bot",
   "actorUserId",
   "initiatorKind",
+  "credentialKind",
   "eventType",
   "app",
   "tool",
@@ -105,6 +108,7 @@ export type AuditFilterKey = (typeof AUDIT_FILTER_KEYS)[number];
 const LISTS = new Set<AuditFilterKey>([
   "eventType",
   "initiatorKind",
+  "credentialKind",
   "app",
   "tool",
   "intent",
@@ -162,7 +166,7 @@ const BROKERS = /^(composio|arcade)-/i;
  *
  * The broker an app came through is how it was connected, not which app it is, and the person asking
  * "what did Bots do in Gmail" means every one of them. The same normalisation runs in SQL in
- * `server/src/audit-filters.ts`; a test holds the two together.
+ * the server; a test holds the two together.
  */
 export function appKey(server: string): string {
   return server

@@ -1,8 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptedChanges, check } from "./asyncapi-diff";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The breaking-change check, held to real changes to the real file: each test edits a copy of
@@ -186,7 +189,11 @@ test.skipIf(!installed)(
       ),
     ).toEqual([
       // Every value after it moves up one, and the last place goes.
-      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
+      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/10",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/9",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/8",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/7",
+      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/5",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/4",
       "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/3",

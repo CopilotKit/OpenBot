@@ -592,7 +592,8 @@ describe("Tasks is OpenBot's own lists under OpenDuet's headings", () => {
       expect(sent).toContainEqual({
         method: "POST",
         path: `${CHECK_IN_ITEMS_PATH}/s-1/work-on`,
-        body: null,
+        // The server starts the Bot on it: nothing goes in the person's name.
+        body: { startInConversation: true },
       }),
     );
     fireEvent.click(await view.findByRole("button", { name: /^Dismiss / }));

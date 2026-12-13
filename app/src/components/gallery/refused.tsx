@@ -1,3 +1,5 @@
+import { statusWash } from "@/components/ui/status-tint";
+
 /**
  * Visible component refusal, using the same blocked-action semantics as computer policy refusals.
  */
@@ -12,7 +14,7 @@ export function RefusedCard({
   return (
     <div
       data-slot="gallery-frame"
-      className="my-2 w-full max-w-2xl rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3"
+      className={`my-2 w-full max-w-2xl rounded-xl border border-destructive/30 px-4 py-3 ${statusWash.destructive}`}
       data-testid="component-refused"
       role="status"
     >

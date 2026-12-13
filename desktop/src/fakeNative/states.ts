@@ -91,8 +91,35 @@ const CONNECTED_PROBLEMS: Record<string, Problem> = {
     kind: "app-too-old-security",
   },
   "#connect-session-ended": {
-    said: "Your sign-in to openbot.example.com has ended. Sign in again to keep going.",
+    said: "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.",
     kind: "session-ended",
+  },
+  // Offline, or that OpenBot not answering: the sign-in is kept, and the window reconnects.
+  "#connect-offline": {
+    said: "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+    kind: "unreachable",
+  },
+};
+
+// The window signed in at OpenBot's own address, and its page couldn't trade the browser's code for
+// its session (`window_sign_in_failed`): the code went stale or was used, OpenBot refused it, or
+// nothing answered. The window holds no sign-in then, and the shell puts setup back with a notice:
+// the connect screen at that address, saying which.
+const WINDOW_NOTICES: Record<string, { kind: string; message: string }> = {
+  "#connect-window-expired": {
+    message:
+      "Your sign-in at openbot.example.com didn't go through. Sign in again to keep going.",
+    kind: "sign-in-expired",
+  },
+  "#connect-window-refused": {
+    message:
+      "OpenBot couldn't sign you in at openbot.example.com. Try again, or ask whoever runs your OpenBot.",
+    kind: "sign-in-failed",
+  },
+  "#connect-window-unreachable": {
+    message:
+      "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+    kind: "unreachable",
   },
 };
 
@@ -108,6 +135,9 @@ function createStates(where: Where): States {
   const updatingRelaunch = where.hash === "#updating";
   const connectedProblem = Object.hasOwn(CONNECTED_PROBLEMS, where.hash)
     ? CONNECTED_PROBLEMS[where.hash]
+    : undefined;
+  const windowNotice = Object.hasOwn(WINDOW_NOTICES, where.hash)
+    ? WINDOW_NOTICES[where.hash]
     : undefined;
   // The same, for a minimum raised because of a security problem.
   const localSecurity = where.hash === "#local-app-too-old-security";
@@ -145,6 +175,11 @@ function createStates(where: Where): States {
   const imageListGone = where.hash === "#image-list-gone";
   // A relaunch whose saved connection is a Google sign-in for Gemini, which Gemini no longer takes.
   const googleSignInEnded = where.hash === "#google-sign-in-ended";
+  // A relaunch whose evaluation licence ended, its backend stopped, as on a dogfooding Mac 30 days
+  // after setup. CopilotKit asks for the agreement again, so the renewal OpenBot asks for on its
+  // own is refused until the person accepts it in the window.
+  const licenceEnded = where.hash === "#licence-ended";
+  let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
     where.hash === "#start" ||
@@ -156,6 +191,7 @@ function createStates(where: Where): States {
     launcherAhead ||
     imageListGone ||
     googleSignInEnded ||
+    licenceEnded ||
     Boolean(move);
   const MOVE_PREVIEW = {
     counts: [
@@ -389,6 +425,14 @@ function createStates(where: Where): States {
       };
     if (connectedProblem && command === "show_connected")
       throw connectedProblem;
+    if (windowNotice && command === "connection")
+      return {
+        mode: "connected",
+        address: "https://openbot.example.com",
+        signedIn: false,
+      };
+    if (windowNotice && command === "take_connection_notice")
+      return windowNotice;
     if (
       (runningTooOld || runningFails || (move && !moveFirst)) &&
       command === "already_running"
@@ -437,7 +481,9 @@ function createStates(where: Where): States {
       case "already_configured":
         return relaunch
           ? {
-              values: googleSignInEnded ? { BOT_MODEL: "gemini-3-pro" } : {},
+              values: googleSignInEnded
+                ? { BOT_MODEL: "gemini-3.1-pro-preview" }
+                : {},
               saved: googleSignInEnded
                 ? {
                     modelApiKeys: none,
@@ -550,15 +596,42 @@ function createStates(where: Where): States {
             name: "Google Gemini",
             summary: "Use a Google AI Studio key for the Gemini API.",
             logins: ["endpoint"],
-            mark: "google-color",
+            mark: null,
             caution: null,
           },
           {
             id: "xai",
-            name: "xAI",
-            summary: "Use an xAI API key or sign in to your xAI account.",
+            name: "Grok",
+            summary: "Use a Grok API key or sign in to your Grok account.",
             logins: ["endpoint", "oauth"],
-            mark: "xai",
+            mark: null,
+            caution: null,
+          },
+          {
+            id: "openrouter",
+            name: "OpenRouter",
+            summary:
+              "Use an OpenRouter API key for models from many providers.",
+            logins: ["endpoint"],
+            mark: "openrouter",
+            caution: null,
+          },
+          {
+            id: "openai-compatible",
+            name: "Any OpenAI-compatible endpoint",
+            summary:
+              "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+            logins: ["endpoint"],
+            mark: null,
+            caution: null,
+          },
+          {
+            id: "litellm",
+            name: "LiteLLM",
+            summary:
+              "Use your own LiteLLM proxy for models from many providers.",
+            logins: ["endpoint"],
+            mark: "litellm",
             caution: null,
           },
           {
@@ -572,18 +645,18 @@ function createStates(where: Where): States {
           },
           {
             id: "privatemode",
-            name: "Privatemode",
+            name: "Privatemode AI",
             summary:
-              "Use a Privatemode API key for models run in confidential computing.",
+              "Use a Privatemode AI API key for models run in confidential computing.",
             logins: ["endpoint"],
             mark: "privatemode",
             caution: null,
           },
           {
-            id: "openai-compatible",
-            name: "Any OpenAI-compatible endpoint",
+            id: "bedrock",
+            name: "Amazon Bedrock",
             summary:
-              "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.",
+              "Use an Amazon Bedrock API key for models in your AWS account.",
             logins: ["endpoint"],
             mark: null,
             caution: null,
@@ -652,6 +725,20 @@ function createStates(where: Where): States {
         };
       case "set_up_local_eval":
         return setUp;
+      // `local renew`: refused for the agreement until the person accepted it in the window.
+      case "renew_local_eval":
+        if (typeof args?.acceptedEulaVersion !== "string")
+          return {
+            outcome: "blocked",
+            stack: null,
+            reason: "eula-acceptance-required",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            checksPassed: false,
+          };
+        licenceRenewed = true;
+        return { ...status("unknown", "unknown"), checksPassed: false };
       case "local_eval_download":
         return fake?.download;
       case "connect_local_eval":
@@ -687,6 +774,11 @@ function createStates(where: Where): States {
           };
         if (backEndShort)
           return { ...status("ready", "valid"), updateTo: "0.16.0-rc.13" };
+        if (licenceEnded && !licenceRenewed)
+          return {
+            ...status("stopped", "expired"),
+            licenceExpiresAt: "2026-12-09T22:41:39.000Z",
+          };
         // The Status window's services, stopped until the main window's Start brings them up.
         if (where.search === "?started" && !fake?.up)
           return status("stopped", "valid");

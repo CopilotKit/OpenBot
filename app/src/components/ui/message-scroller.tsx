@@ -4,9 +4,9 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller";
-import { IconArrowDown } from "@/components/icons";
 import type * as React from "react";
 import { useCallback, useRef } from "react";
+import { IconArrowDown } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -32,14 +32,69 @@ function MessageScroller({
   );
 }
 
+/**
+ * THE VIEW'S BOTTOM EDGE STAYS ON WHAT IT SHOWED WHEN THE VIEW CHANGES HEIGHT.
+ *
+ * The view's height is what the column leaves it: a card that comes in over the composer (the
+ * offer to turn on notifications, the actions allowed in a conversation, a question's drawer, the
+ * star prompt), the composer growing a line, a phone's keyboard. Each takes its height off the
+ * bottom of the view, and the browser keeps the top where it was, so the last lines the person was
+ * reading went out of view under the card that had just come in: on a phone, the end of the Bot's
+ * answer sat under "Get notified". The scroller follows the end only while it is following, so a
+ * person reading even a few pixels back from the end, or a turn lifted to the top of the view, was
+ * left with it covered.
+ *
+ * So the view moves by what it lost (or gained) at the bottom, and whatever was at its bottom edge
+ * stays there, as an end-anchored chat list keeps its last message in place when the space around it
+ * changes. One mechanism for every card and every change of height, rather than one for each card.
+ * Read in a ResizeObserver, which runs after layout and before paint, so nothing is drawn under the
+ * card for a frame first.
+ *
+ * A VIEW THAT GREW AND STANDS AT THE END IS LEFT THERE. When the view gets taller at the end of the
+ * conversation (a notice above the box goes), the browser has already moved it up to keep the end in
+ * view, since it can't scroll past the end. Moved up again by what it gained, it stood that far short
+ * of the end: a long conversation opened 26 px short of its newest line in Safari, after a notice
+ * went as it opened (Chrome too, in the test).
+ */
+function keepTheBottomEdge(viewport: HTMLDivElement): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  let height = viewport.clientHeight;
+  const observer = new ResizeObserver(() => {
+    const next = viewport.clientHeight;
+    const lost = height - next;
+    const was = height;
+    height = next;
+    // Not laid out before, or hidden now: there was no bottom edge to keep.
+    if (lost === 0 || was === 0 || next === 0) return;
+    const atEnd =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
+    if (lost < 0 && atEnd) return;
+    viewport.scrollTop += lost;
+  });
+  observer.observe(viewport);
+  return () => observer.disconnect();
+}
+
 function MessageScrollerViewport({
   className,
   tabIndex,
+  ref,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Viewport>) {
   // The primitive is always a tab stop so the keyboard can scroll it. One with nothing to scroll,
   // like a conversation that has not started, is a stop between the To: field and the composer.
   const scrollable = useMessageScrollerScrollable();
+  // Released on the call with `null`, as `MessageScrollerContent`'s is: see there.
+  const release = useRef<(() => void) | null>(null);
+  const viewport = useCallback(
+    (element: HTMLDivElement | null) => {
+      release.current?.();
+      release.current = element ? keepTheBottomEdge(element) : null;
+      if (typeof ref === "function") ref(element);
+      else if (ref) ref.current = element;
+    },
+    [ref],
+  );
   return (
     <MessageScrollerPrimitive.Viewport
       data-slot="message-scroller-viewport"
@@ -48,6 +103,7 @@ function MessageScrollerViewport({
         "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent",
         className,
       )}
+      ref={viewport}
       {...props}
     />
   );
@@ -229,7 +285,7 @@ function MessageScrollerButton({
       data-size={size}
       direction={direction}
       className={cn(
-        "absolute inset-s-1/2 -translate-x-1/2 border-border bg-background text-foreground transition-[translate,scale,opacity] duration-200 hover:bg-muted hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:duration-400 data-[active=false]:ease-[cubic-bezier(0.7,0,0.84,0)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full data-[direction=start]:top-4 data-[direction=start]:data-[active=false]:-translate-y-full rtl:translate-x-1/2 data-[direction=start]:[&_svg]:rotate-180",
+        "absolute inset-s-1/2 -translate-x-1/2 border-border bg-background text-foreground transition-[translate,scale,opacity] duration-200 hover:bg-muted hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full data-[direction=start]:top-4 data-[direction=start]:data-[active=false]:-translate-y-full rtl:translate-x-1/2 data-[direction=start]:[&_svg]:rotate-180",
         className,
       )}
       render={render ?? <Button variant={variant} size={size} />}

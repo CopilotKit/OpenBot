@@ -1,6 +1,11 @@
-import { IconUser, IconUsers } from "@/components/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { IconUser, IconUsers } from "@/components/icons";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +28,8 @@ import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   addGroupMemberMutationOptions,
+  type GroupPersonToAdd,
+  groupMemberWriteKeys,
   groupQueryOptions,
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
@@ -46,8 +53,27 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
     removeGroupMemberMutationOptions(queryClient, channelId),
   );
   const [open, setOpen] = useState(false);
-  // Chosen and not yet answered, and the last person added, for a screen reader.
-  const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
+  // Who is being added and who taken out, each row waiting on its own write.
+  const adding = new Set(
+    useMutationState({
+      filters: {
+        mutationKey: groupMemberWriteKeys.add(channelId),
+        status: "pending",
+      },
+      select: (write) =>
+        (write.state.variables as GroupPersonToAdd | undefined)?.userId,
+    }),
+  );
+  const removing = new Set(
+    useMutationState({
+      filters: {
+        mutationKey: groupMemberWriteKeys.remove(channelId),
+        status: "pending",
+      },
+      select: (write) => write.state.variables as string | undefined,
+    }),
+  );
+  // The last person added, for a screen reader.
   const [last, setLast] = useState<OrganizationPerson | null>(null);
   const people = group.data?.people ?? [];
   // Who is in it already, by id and by address, so they are offered as such.
@@ -84,7 +110,9 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
             <div className="overflow-hidden rounded-lg">
               {people.map((person, index) => {
                 const self = person.userId === me?.id;
-                const removable = self ? !person.creator : iCreated;
+                const joining = adding.has(person.userId);
+                const removable =
+                  !joining && (self ? !person.creator : iCreated);
                 return (
                   <Fragment key={person.userId}>
                     {index > 0 ? <Separator /> : null}
@@ -97,7 +125,11 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                           {self ? "You" : (person.name ?? person.email)}
                         </ItemTitle>
                         <ItemDescription>
-                          {person.creator ? "Started this group" : person.email}
+                          {joining
+                            ? "Adding…"
+                            : person.creator
+                              ? "Started this group"
+                              : person.email}
                         </ItemDescription>
                       </ItemContent>
                       {removable ? (
@@ -108,7 +140,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                                 ? "Leave this group"
                                 : `Remove ${person.email}`
                             }
-                            disabled={remove.isPending}
+                            disabled={removing.has(person.userId)}
                             onClick={() => remove.mutate(person.userId)}
                             size="sm"
                             variant="outline"
@@ -132,17 +164,16 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
               }
               autoFocus={false}
               label="People to add to this group"
-              onChoose={(person) => {
-                setAdding((now) => new Set([...now, person.id]));
-                add.mutate(person.email, {
-                  onSuccess: () => setLast(person),
-                  onSettled: () =>
-                    setAdding(
-                      (now) =>
-                        new Set([...now].filter((one) => one !== person.id)),
-                    ),
-                });
-              }}
+              onChoose={(person) =>
+                add.mutate(
+                  {
+                    userId: person.id,
+                    email: person.email,
+                    name: person.name ?? null,
+                  },
+                  { onSuccess: () => setLast(person) },
+                )
+              }
               unavailable={(person) =>
                 inGroup.has(person.id) ||
                 inGroup.has(person.email.toLowerCase()) ||

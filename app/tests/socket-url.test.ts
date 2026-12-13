@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { apiSocketPath, socketUrl } from "../src/lib/socket-url";
 
 const at = (protocol: string, hostname: string, host: string) => ({
@@ -8,6 +9,24 @@ const at = (protocol: string, hostname: string, host: string) => ({
 });
 
 describe("where a socket is opened", () => {
+  afterEach(resetEmbedForTests);
+
+  test("embedded, opens at the configured API host, ignoring the page and any announced port", () => {
+    configureEmbed({
+      apiBaseUrl: "https://openbot.example.com",
+      getAssertion: async () => "",
+    });
+    expect(
+      socketUrl(
+        "/api/v2/organizations/o/conversation-events",
+        at("http:", "localhost", "localhost:3010"),
+        "3001",
+      ),
+    ).toBe(
+      "wss://openbot.example.com/api/v2/organizations/o/conversation-events",
+    );
+  });
+
   test("goes to the server's port rather than the page's, so no proxy carries it", () => {
     expect(
       socketUrl(

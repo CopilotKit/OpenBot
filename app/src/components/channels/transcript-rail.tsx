@@ -36,13 +36,27 @@ export function sameRail(a: RailProps, b: RailProps): boolean {
 }
 
 /**
+ * THE FEWEST TURNS A RAIL IS DRAWN FOR: THREE.
+ *
+ * Two marks are 12px apart, one drawn at full length in `foreground` and the other short and faint,
+ * so a rail of two reads as one stray dash in the margin, beside whatever happens to sit at the
+ * middle of the view (an end-to-end run for 1.2.15 found it beside a turn's folded steps). It was
+ * found twice before, and each time one case of it was taken away: a conversation whose turns are
+ * all in view (`allInView` in chat-transcript.tsx), and a question's answer counted as a turn
+ * (`turnsOf`). A two-turn conversation taller than the view still drew it. With two turns there is
+ * one place to go, the turn above, and scrolling is the way there; from three, the rail is a list of
+ * places, and its marks read as one.
+ */
+export const RAIL_FROM_TURNS = 3;
+
+/**
  * A rail in the margin beside a conversation: a mark per turn, the one being read drawn longer.
  * Hovering or focusing a mark previews its turn — what the person sent, and the start of the
  * reply — and choosing it goes there.
  *
  * Only where the margin is wide enough to hold it clear of the messages (`@4xl` of the scroller,
  * 896px: the transcript's 768px `max-w-3xl` column, and 64px either side for the marks and a gap
- * after them), and only once there is more than one turn to move between.
+ * after them), and only once there are `RAIL_FROM_TURNS` turns to move between.
  */
 export const TranscriptRail = memo(function TranscriptRail({
   turns,
@@ -59,7 +73,7 @@ export const TranscriptRail = memo(function TranscriptRail({
       ?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
 
-  if (turns.length < 2) return null;
+  if (turns.length < RAIL_FROM_TURNS) return null;
 
   return (
     <nav
@@ -106,10 +120,11 @@ const RailMark = memo(function RailMark({
       >
         <span
           className={cn(
-            "h-0.5 rounded-full transition-[width,background-color] duration-150 motion-reduce:transition-none",
+            // Grown with `scale`, not `width`, so running a pointer down the rail lays nothing out.
+            "h-0.5 w-4 origin-left rounded-full transition-[scale,background-color] duration-150 motion-reduce:transition-none",
             current
-              ? "w-4 bg-foreground"
-              : "w-2.5 bg-muted-foreground/40 group-hover:w-4 group-hover:bg-muted-foreground group-focus-visible:w-4",
+              ? "bg-foreground"
+              : "scale-x-[0.625] bg-muted-foreground/40 group-hover:scale-x-100 group-hover:bg-muted-foreground group-focus-visible:scale-x-100",
           )}
         />
       </TooltipPrimitive.Trigger>
@@ -121,7 +136,7 @@ const RailMark = memo(function RailMark({
           sideOffset={8}
         >
           <TooltipPrimitive.Popup
-            className="w-80 origin-(--transform-origin) rounded-xl border bg-popover p-4 text-popover-foreground shadow-md data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none"
+            className="w-80 origin-(--transform-origin) rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0 motion-reduce:animate-none"
             data-slot="rail-preview"
           >
             <p className="truncate font-medium text-sm">{turn.prompt}</p>

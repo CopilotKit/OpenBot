@@ -21,7 +21,14 @@ import {
   RUN_ENDING_RETRY_MS,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
-import { TURN_CUT_OFF, UNREADABLE_REPLY } from "@/lib/copilot/stopped-turn";
+import {
+  BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+  CONNECTION_CUT_OFF,
+  RUN_NOT_STARTED,
+  TURN_CUT_OFF,
+  TURN_INTERRUPTED,
+  UNREADABLE_REPLY,
+} from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -319,6 +326,30 @@ function run(input: RunAgentInput): Response {
       { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
     ];
     record(input.threadId, events);
+    // What it said and read stays in the thread: the work the turn saved.
+    remember(input.threadId, [
+      {
+        id: said,
+        role: "assistant",
+        content: plan.text,
+        toolCalls: [
+          {
+            id: read,
+            type: "function",
+            function: {
+              name: "mcp__composio-hubspot__HUBSPOT_SEARCH_DEALS",
+              arguments: "{}",
+            },
+          },
+        ],
+      },
+      {
+        id: `result-${input.runId}`,
+        role: "tool",
+        toolCallId: read,
+        content: '{"deals":2}',
+      },
+    ]);
     return sse(events);
   }
   const messageId = `reply-${input.runId}`;
@@ -790,18 +821,112 @@ test.each(["a reload", "coming back from another conversation"])(
  * Found with the server killed and started again in the middle of a long turn: the backend ends that
  * run "Runner connection dropped", and the conversation opened again said only that.
  */
-test("a conversation whose server dropped its run says the turn was cut off after a reload, with Carry on", async () => {
+test("a conversation whose server dropped its run says the Bot was interrupted, live and after a reload, with Carry on", async () => {
   plans = [{ kind: "fails", message: "Runner connection dropped" }];
   const live = open();
   await send(live, "Write the plan as six files");
-  await live.findByTestId("transcript-stopped");
+  const shown = await live.findByTestId("transcript-stopped");
+  // FOUND ON OPENBOT CLOUD, 2026-12-01: said to be the backend that stopped answering.
+  expect(within(shown).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+  within(shown).getByRole("button", { name: "Carry on" });
   live.unmount();
   const back = open();
   await settled(back, "Write the plan as six files");
   const restored = await back.findByTestId("transcript-stopped");
-  expect(within(restored).getByRole("alert").textContent).toBe(TURN_CUT_OFF);
+  expect(within(restored).getByRole("alert").textContent).toBe(
+    TURN_INTERRUPTED,
+  );
   within(restored).getByRole("button", { name: "Carry on" });
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-01: a person whose turn was interrupted halfway through a week of
+ * meetings pressed Carry on and asked whether it would pick up in the right place, with what it had
+ * already read. It does: the next run is sent the work the interrupted one saved.
+ */
+test("Carry on after an interrupted turn sends the Bot what the turn already did, and the turn finishes", async () => {
+  plans = [
+    {
+      kind: "worksThenFails",
+      text: "Reading the first meeting.",
+      message: "Runner connection dropped",
+    },
+    { kind: "answers", text: "All five meetings are summarised." },
+  ];
+  const live = open();
+  await send(live, "Summarise last week's customer meetings");
+  const stopped = await live.findByTestId("transcript-stopped");
+  expect(within(stopped).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+  // What it saved stays on screen.
+  await live.findAllByText("Reading the first meeting.");
+
+  const user = userEvent.setup({ document: live.container.ownerDocument });
+  await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
+  await live.findByText("All five meetings are summarised.");
+  expect(live.queryByTestId("transcript-stopped")).toBeNull();
+
+  const resumed = runInputs.at(-1);
+  const sent = JSON.stringify(resumed?.messages ?? []);
+  // The person's ask, the Bot's words, and the result it had already read, in front of it again.
+  expect(sent).toContain("Summarise last week's customer meetings");
+  expect(sent).toContain("Reading the first meeting.");
+  expect(sent).toContain('{\\"deals\\":2}');
+  expect(resumed?.messages.at(-1)).toMatchObject({ role: "user" });
+});
+
+/*
+ * FOUND IN A USER STUDY ON OPENBOT CLOUD, 2026-12-01: a turn was interrupted, the person tried to
+ * dismiss the notice, and it would not go. The notice had nothing to dismiss it with, and Escape did
+ * nothing. Dismissed, it stays dismissed for that turn: on a reload too, where the replay says again
+ * how the run ended. The next turn's notice is shown, and the person can still type to carry on.
+ */
+test.each(["Dismiss", "Escape"])(
+  "an interrupted turn's notice dismissed with %s stays dismissed after a reload, until the next turn",
+  async (how) => {
+    plans = [
+      {
+        kind: "worksThenFails",
+        text: "Reading the first meeting.",
+        message: "Runner connection dropped",
+      },
+      { kind: "fails", message: "Runner connection dropped" },
+    ];
+    const live = open();
+    const user = await send(live, "Summarise last week's customer meetings");
+    const shown = await live.findByTestId("transcript-stopped");
+    expect(within(shown).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+    if (how === "Dismiss")
+      await user.click(within(shown).getByRole("button", { name: "Dismiss" }));
+    else {
+      within(shown).getByRole("button", { name: "Carry on" }).focus();
+      await user.keyboard("{Escape}");
+    }
+    await waitFor(() =>
+      expect(live.queryByTestId("transcript-stopped")).toBeNull(),
+    );
+    // What it saved stays on screen.
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await live.findAllByText("Reading the first meeting.");
+
+    live.unmount();
+    const back = open();
+    await settled(back, "Summarise last week's customer meetings");
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await back.findAllByText("Reading the first meeting.");
+    // The replay says how the run ended again; the notice stays down.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(back.queryByTestId("transcript-stopped")).toBeNull();
+
+    // Typing carries on, and the next turn's notice is shown.
+    await send(back, "Please carry on");
+    const next = await back.findByTestId("transcript-stopped");
+    expect(within(next).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+    within(next).getByRole("button", { name: "Carry on" });
+    expect(JSON.stringify(runInputs.at(-1)?.messages ?? [])).toContain(
+      "Reading the first meeting.",
+    );
+  },
+);
 
 /*
  * A Bot on a Claude plan whose engine went away part way through a reply: the server ends the turn
@@ -883,7 +1008,11 @@ test("a failure that a later run answered is not shown after a reload", async ()
   expect(back.queryByText(REJECTED)).toBeNull();
 });
 
-test("a run the person stopped is not shown as a failure, live or after a reload", async () => {
+/*
+ * A stop is said as a stop, quietly: a status, never an alert, as AI Studio says "You stopped this
+ * response" and Claude Code "Interrupted by user". Nothing said at all left a turn that just ended.
+ */
+test("a run the person stopped is said once as stopped, never as a failure, live and after a reload", async () => {
   plans = [{ kind: "stalls", text: "Reading your inbox" }];
   const live = open();
   const user = await send(live, "Summarise my inbox");
@@ -893,13 +1022,20 @@ test("a run the person stopped is not shown as a failure, live or after a reload
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
   );
-  expect(live.queryByTestId("transcript-stopped")).toBeNull();
+  const said = await live.findByRole("group", { name: "How the turn ended" });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
+  expect(within(said).queryByRole("alert")).toBeNull();
+  within(said).getByRole("status");
+  expect(live.getAllByTestId("transcript-stopped")).toHaveLength(1);
 
   live.unmount();
   const back = open();
   await settled(back, "Summarise my inbox");
   await back.findByText("Reading your inbox");
-  expect(back.queryByTestId("transcript-stopped")).toBeNull();
+  const again = await back.findByRole("group", { name: "How the turn ended" });
+  expect(again.getAttribute("data-ending")).toBe("stopped");
+  expect(within(again).queryByRole("alert")).toBeNull();
+  expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
 });
 
 const UNREACHABLE =
@@ -934,21 +1070,49 @@ test.each(["intelligence", "sse"] as const)(
   },
 );
 
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-03 (Desktop 1.2.0-rc.5 connected to Cloud 1.2.9). A new
+ * conversation with a public Bot the runtime couldn't build: each run was answered 404 "Agent not
+ * found" while the Bot was still listed and read back, and the conversation said OpenBot couldn't
+ * reach its backend and to quit and reopen it. Only a backend that didn't answer is out of reach.
+ */
 test.each([
-  ["the back end cannot be reached at all", "unreachable", "found"],
-  ["the back end answers with a server error", "breaks", "breaks"],
-  ["the run is refused but the Bot is still theirs", "refused", "found"],
-  ["the run is refused and the Bot cannot be read", "refused", "breaks"],
+  [
+    "the back end cannot be reached at all",
+    "unreachable",
+    "found",
+    UNREACHABLE,
+  ],
+  [
+    "the back end answers with a server error",
+    "breaks",
+    "breaks",
+    RUN_NOT_STARTED,
+  ],
+  [
+    "the run is refused but the Bot is still theirs",
+    "refused",
+    "found",
+    BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+  ],
+  [
+    "the run is refused and the Bot cannot be read",
+    "refused",
+    "breaks",
+    RUN_NOT_STARTED,
+  ],
 ] as const)(
-  "a message that is not sent because %s still says the back end couldn't be reached",
-  async (_why, kind, read) => {
+  "a message that is not sent because %s says what happened",
+  async (_why, kind, read, sentence) => {
     transport = "intelligence";
     plans = [{ kind }];
     botRead = read;
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(UNREACHABLE);
+    expect(shown.textContent).toBe(sentence);
+    if (kind !== "unreachable")
+      expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
   },
 );
 
@@ -1020,7 +1184,10 @@ test("a turn whose connection is cut never shows the raw words: it says the Bot 
   const live = open();
   await send(live, "Compare the home page and the pricing page");
   const stopped = await live.findByTestId("transcript-stopped");
-  expect(within(stopped).getByRole("alert").textContent).toBe(TURN_CUT_OFF);
+  // The Bot's connection, not OpenBot's backend, which was answering all along.
+  expect(within(stopped).getByRole("alert").textContent).toBe(
+    CONNECTION_CUT_OFF,
+  );
   expect(live.queryByText(/ECONNRESET|socket connection/)).toBeNull();
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
@@ -1449,7 +1616,14 @@ test("a second step a turn never heard keeps the notice and its Carry on, rather
   }
 }, 30_000);
 
-test("a run that failed on the server while this browser heard only its start still says it stopped, with Carry on", async () => {
+/*
+ * The run failed on the server while this browser heard only its start; the thread kept its RUN_ERROR.
+ * Read back, the turn says why in the run's own words, as it would have had it heard them, not "The
+ * Bot stopped before it finished" (found through a wedged port forward: a reload showed the model
+ * provider's refusal while the live turn said only that the Bot had stopped). And like a failure it
+ * heard, it offers no Carry on: that is for a turn cut off part way, not one the Bot said failed.
+ */
+test("a run that failed on the server while this browser heard only its start says why in its own words, as a failure it heard would", async () => {
   const period = quietRunPeriod.ms;
   quietRunPeriod.ms = 200;
   try {
@@ -1468,9 +1642,11 @@ test("a run that failed on the server while this browser heard only its start st
       { timeout: 15_000 },
     );
     expect(within(shown).getByRole("alert").textContent).toBe(
-      RUN_ENDED_UNHEARD,
+      "Model connection dropped.",
     );
-    within(shown).getByRole("button", { name: "Carry on" });
+    expect(
+      within(shown).queryByRole("button", { name: "Carry on" }),
+    ).toBeNull();
     await waitFor(() =>
       expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     );

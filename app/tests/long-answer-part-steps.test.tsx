@@ -2,16 +2,21 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
 import {
   groupToolSteps,
   ToolActivity,
   type ToolGroup,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 /*
@@ -93,12 +98,29 @@ function drawRow(messages: Message[]) {
     ...messages,
   ]);
   const rows = groupToolSteps(items, nothingDrawn);
-  const group = rows.find((row) => row.kind === "tools") as ToolGroup;
-  return render(
+  // Every step in one line's list, as a turn's folded line opens to them: a subtask is a run of its
+  // own (`SubtaskRows`), and opened among a turn's steps it is one more row.
+  const group: ToolGroup = {
+    kind: "tools",
+    id: "steps",
+    steps: rows.flatMap((row) => (row.kind === "tools" ? row.steps : [])),
+  };
+  const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <ToolActivity active={false} group={group} />
     </QueryClientProvider>,
   );
+  // The turn's line opened, as a person does to see its steps: they are drawn once it is.
+  fireEvent.click(view.container.querySelector("summary") as HTMLElement);
+  return view;
+}
+
+/** Every step opened too, for what each one got back. */
+function openSteps(view: ReturnType<typeof drawRow>) {
+  for (const summary of view.container.querySelectorAll(
+    "ol > li > details:not([open]) > summary",
+  ))
+    fireEvent.click(summary);
 }
 
 /** Each step's own line, as it reads with nothing opened. */
@@ -143,6 +165,7 @@ for (const [who, tool] of [
 ] as const)
   test(`${who}: each part shows the app's own words, never OpenBot's note to the Bot, and says which part it read`, () => {
     const view = drawRow(readInParts(tool));
+    openSteps(view);
     const shown = view.container.textContent ?? "";
     // What the app said, every part of it.
     for (const said of SAID) expect(shown).toContain(said);
@@ -155,8 +178,68 @@ for (const [who, tool] of [
     expect(view.getByText("Used Fireflies")).toBeDefined();
     // Each read says, in words, which answer it read on in and which part.
     expect(lines(view)).toEqual([
-      "Get transcriptFireflies",
-      "Read the next part of an answerGet transcript on Fireflies, part 2 of 3",
-      "Read the next part of an answerGet transcript on Fireflies, part 3 of 3",
+      "Get transcript",
+      "Read the next part of an answerGet transcript, part 2 of 3",
+      "Read the next part of an answerGet transcript, part 3 of 3",
     ]);
+    // Each row draws its app's logo, as every step's row does, and the logo names it.
+    expect(
+      within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
+        "img",
+        { name: "Fireflies" },
+      ),
+    ).toHaveLength(3);
   });
+
+/*
+ * A LONG ANSWER KEPT WHOLE UNDER A HANDLE, READ ON THROUGH `recall_earlier_results`. Every other
+ * part is asked for in one step, by the handle its note gives (the one result budget). The person
+ * reads it as the same step as a part read: the app's words, the app's logo, "Read the next part of
+ * an answer". Never "Reread an earlier result": the Bot had not read it before.
+ */
+const HANDLE = "res_0123456789abcdef01234567";
+
+/** The note after a part of a kept answer, as the server writes it (`keptNote`). */
+function keptNoteAfter(part: number, tool: string): string {
+  return `[OpenBot: this answer is 48,310 characters long (612 lines), more than one result shows, so it is kept whole under handle "${HANDLE}" and comes in 3 parts. This is part ${part} of 3: characters 1 to 29,000. To find something in it instead, call recall_earlier_results with {"handle":"${HANDLE}","tool":"${tool}","search":"words to find"}.]`;
+}
+
+test("a kept answer's other parts, read by its handle, show as the app's answer read on, never as a reread", () => {
+  const tool = "mcp__fireflies__fireflies_get_transcript";
+  const view = drawRow([
+    assistantCall("get", tool, { transcriptId: MEETING }),
+    toolResult(
+      "get",
+      `Title: Platform Incident Review\n${SAID[0]}\n${keptNoteAfter(1, tool)}`,
+    ),
+    assistantCall("part-2", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      part: 2,
+    }),
+    toolResult("part-2", `${SAID[1]}\n${keptNoteAfter(2, tool)}`),
+    assistantCall("part-3", "recall_earlier_results", {
+      handle: HANDLE,
+      tool,
+      part: 3,
+    }),
+    toolResult("part-3", `${SAID[2]}\n${keptNoteAfter(3, tool)}`),
+  ]);
+  openSteps(view);
+  const shown = view.container.textContent ?? "";
+  for (const said of SAID) expect(shown).toContain(said);
+  expect(shown).not.toContain("[OpenBot:");
+  expect(shown).not.toContain(HANDLE);
+  expect(shown).not.toContain("Reread an earlier result");
+  expect(lines(view)).toEqual([
+    "Get transcript",
+    "Read the next part of an answerGet transcript, part 2 of 3",
+    "Read the next part of an answerGet transcript, part 3 of 3",
+  ]);
+  expect(
+    within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
+      "img",
+      { name: "Fireflies" },
+    ),
+  ).toHaveLength(3);
+});

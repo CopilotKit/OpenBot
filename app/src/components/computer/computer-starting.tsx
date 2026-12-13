@@ -34,10 +34,13 @@ import { cn } from "@/lib/utils";
 export function ComputerStarting({
   owner,
   className,
+  said = "The first start takes about a minute.",
 }: {
   /** Whose computer, possessive and lower case: "Sales's", or "the Bot's" without a name. */
   owner: string;
   className?: string;
+  /** The line under the title: how long it takes. A first start by default. */
+  said?: string;
 }) {
   const title = `Starting ${owner} computer`;
   return (
@@ -61,7 +64,7 @@ export function ComputerStarting({
           {title}
         </span>
         <span className="text-muted-foreground text-xs @sm:text-sm">
-          The first start takes about a minute.
+          {said}
         </span>
       </span>
       <Progress
@@ -85,12 +88,16 @@ export function ComputerStarting({
  *
  * Sized by the frame it is in (a container query): in the small frame beside a conversation the
  * icon is left out, so the heading, the sentence and the buttons fit.
+ *
+ * A COMPUTER THAT CAN'T START, for a reason starting it again won't change (it can't write to its own disk, say), gets no Try
+ * again: pressed, it would fail the same way. The way to Computers, or asking an admin, is the next step.
  */
 export function ComputerTrouble({
   title,
   said,
   onRetry,
   retrying = false,
+  recoverable = true,
   className,
 }: {
   title: string;
@@ -99,10 +106,19 @@ export function ComputerTrouble({
   onRetry: () => void;
   /** A Try again is on its way: the button waits for it. */
   retrying?: boolean;
+  /** Whether trying again may work. False draws no Try again. */
+  recoverable?: boolean;
   className?: string;
 }) {
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const admin = isOrganizationAdmin(role);
+  const next = recoverable
+    ? admin
+      ? "Try again, or check it in Computers."
+      : "Try again, or ask an admin if it keeps happening."
+    : admin
+      ? "Check it in Computers."
+      : "Ask an admin to check it.";
   return (
     <Empty
       className={cn("gap-2.5 p-3 @sm:gap-4 @sm:p-4", className)}
@@ -118,32 +134,33 @@ export function ComputerTrouble({
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription className="text-xs/relaxed @sm:text-sm/relaxed">
-          <span>{said}</span>{" "}
-          {admin
-            ? "Try again, or check it in Computers."
-            : "Try again, or ask an admin if it keeps happening."}
+          <span>{said}</span> {next}
         </EmptyDescription>
       </EmptyHeader>
-      <EmptyContent className="flex-row justify-center gap-2">
-        <Button
-          disabled={retrying}
-          onClick={onRetry}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          {retrying ? "Trying again…" : "Try again"}
-        </Button>
-        {admin ? (
-          // A link that looks like a button: it goes somewhere, so it is a link to assistive technology too.
-          <Link
-            className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}
-            to="/admin/computers"
-          >
-            Open Computers
-          </Link>
-        ) : null}
-      </EmptyContent>
+      {recoverable || admin ? (
+        <EmptyContent className="flex-row justify-center gap-2">
+          {recoverable ? (
+            <Button
+              disabled={retrying}
+              onClick={onRetry}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {retrying ? "Trying again…" : "Try again"}
+            </Button>
+          ) : null}
+          {admin ? (
+            // A link that looks like a button: it goes somewhere, so it is a link to assistive technology too.
+            <Link
+              className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}
+              to="/admin/computers"
+            >
+              Open Computers
+            </Link>
+          ) : null}
+        </EmptyContent>
+      ) : null}
     </Empty>
   );
 }

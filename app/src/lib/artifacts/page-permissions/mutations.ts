@@ -5,6 +5,7 @@ import {
   setArtifactPagePermission,
 } from "@/lib/api/generated/artifact-pages/artifact-pages";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { type PagePermissions, pagePermissionKeys } from "./queries";
 
 /**
@@ -31,17 +32,25 @@ export async function setPagePermission(variables: {
   );
 }
 
+/**
+ * The answer is every capability's state as the server now holds it, so it goes into the cache as
+ * it is, and the read runs again behind the screen.
+ */
 export function setPagePermissionMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: setPagePermission,
-    onSuccess: (_answer, variables) =>
-      queryClient.invalidateQueries({
-        queryKey: pagePermissionKeys.artifact(variables.artifactId),
-      }),
+    onSuccess: (answer, variables) => {
+      const queryKey = pagePermissionKeys.artifact(variables.artifactId);
+      queryClient.setQueryData<PagePermissions>(queryKey, answer);
+      inBackground(queryClient.invalidateQueries({ queryKey }));
+    },
   });
 }
 
-/** Forget the answer, so the page asks again the next time it wants the capability. */
+/**
+ * Forget the answer, so the page asks again the next time it wants the capability. Forgotten once
+ * the server says so: until then the answer still holds, and its row still says it.
+ */
 export function resetPagePermissionMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
@@ -55,9 +64,22 @@ export function resetPagePermissionMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't change this page's permissions. Try again." },
       ),
-    onSuccess: (_answer, variables) =>
-      queryClient.invalidateQueries({
-        queryKey: pagePermissionKeys.artifact(variables.artifactId),
-      }),
+    onSuccess: (_answer, variables) => {
+      const queryKey = pagePermissionKeys.artifact(variables.artifactId);
+      queryClient.setQueryData<PagePermissions>(
+        queryKey,
+        (permissions) =>
+          permissions && {
+            ...permissions,
+            [variables.capability]: {
+              ...permissions[variables.capability],
+              decision: null,
+              botId: null,
+              botName: null,
+            },
+          },
+      );
+      inBackground(queryClient.invalidateQueries({ queryKey }));
+    },
   });
 }

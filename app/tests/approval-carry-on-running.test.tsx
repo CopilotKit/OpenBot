@@ -7,7 +7,8 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
-  type ApprovalInboxData,
+  type ApprovalQueueData,
+  type ApprovalSettingsData,
   carryingOnAfterApproval,
 } from "@/lib/approvals";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
@@ -109,9 +110,11 @@ const said = (content: string) =>
 let originalFetch: typeof fetch;
 
 /** Requests the server's turn opened after the first, as the inbox lists them. */
-let later: ApprovalInboxData["requests"] = [];
+let later: ApprovalQueueData["requests"] = [];
+/** The history a carried-on turn that ends at once leaves, set by a test that wants one. */
+let finishedAtOnce: Message[] | null = null;
 
-function inbox(): ApprovalInboxData {
+function inbox(): ApprovalQueueData & Partial<ApprovalSettingsData> {
   return {
     enabled: true,
     requests: [
@@ -175,6 +178,11 @@ beforeAll(() => {
         // As the server does: decided, and handed to the loop that carries the conversation on.
         status = "approved";
         decidedAt = new Date().toISOString();
+        // Or a turn so short it is over before the queue is next read.
+        if (finishedAtOnce) {
+          stored = finishedAtOnce;
+          status = "completed";
+        }
         return NativeResponse.json(
           approvalBody({ ...inbox().requests[0], decision }),
         );
@@ -248,6 +256,7 @@ function mounting() {
   status = "pending";
   decidedAt = null;
   later = [];
+  finishedAtOnce = null;
   stored = [ask, geocode, geocoded, search];
   decisions = [];
   queryClient.setQueryData(channelKeys.list(), {
@@ -279,7 +288,7 @@ function mounting() {
 }
 
 const STOP = '[data-testid="composer-stop"]';
-const WORKING = '.tool-line-running, [data-slot="live-connector-step"]';
+const WORKING = ".tool-line-running";
 
 test("after Allow once, the conversation shows the Bot working until the server's turn ends", async () => {
   const view = mounting();
@@ -299,7 +308,9 @@ test("after Allow once, the conversation shows the Bot working until the server'
 
   // Still going once the action has started.
   status = "consumed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   expect(view.container.querySelector(WORKING)).not.toBeNull();
   /*
    * No Stop: this tab has no run of its own to stop, and the server's turn cannot be reached from
@@ -309,7 +320,9 @@ test("after Allow once, the conversation shows the Bot working until the server'
 
   // The server's turn ends: nothing says the Bot is working any more.
   status = "completed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
 });
 
@@ -358,7 +371,9 @@ async function carriedOnThenEnded(
   );
   stored = history;
   status = "completed";
-  await act(() => queryClient.invalidateQueries({ queryKey: ["approvals"] }));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["approvals", "queue"] }),
+  );
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
 }
 
@@ -377,6 +392,30 @@ test("when the server's turn ends, the conversation shows what it wrote without 
     said(WHOLE),
   ]);
   expect(await view.findByText(WHOLE)).toBeTruthy();
+}, 20_000);
+
+/*
+ * PX-45 in the parity runs on staging: after Allow once on an email, the conversation showed neither
+ * the card the Bot asked next nor its reply until the page was reloaded. The carried-on turn was
+ * over before the queue was next read, so it was never seen going, and the end of "going" was what
+ * read the history again.
+ */
+test("a carried-on turn that ended before the conversation saw it going still shows what it wrote", async () => {
+  const view = mounting();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const allow = await view.findByRole("button", { name: "Allow once" });
+  // The reads opening the conversation makes are over, as above.
+  let reads = -1;
+  while (reads !== historyReads) {
+    reads = historyReads;
+    await act(() => Bun.sleep(2_000));
+  }
+  finishedAtOnce = [ask, geocode, geocoded, search, searched, said(WHOLE)];
+  await user.click(allow);
+  expect(decisions).toEqual(["allow_once"]);
+  expect(
+    await view.findByText(WHOLE, undefined, { timeout: 5_000 }),
+  ).toBeTruthy();
 }, 20_000);
 
 /*

@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
+ * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
  * @summary List audit events
  */
 
@@ -34,12 +34,22 @@ export const listAuditEventsQueryExcludeEventTypeRegExp = new RegExp(
 export const listAuditEventsQueryExcludeCallsMax = 4096;
 
 export const listAuditEventsQueryExcludeCallsRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const listAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const listAuditEventsQueryActorUserIdMax = 4096;
 
 export const listAuditEventsQueryActorUserIdRegExp = new RegExp("^[^\\x00]*$");
 export const listAuditEventsQueryInitiatorKindMax = 4096;
 
 export const listAuditEventsQueryInitiatorKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const listAuditEventsQueryCredentialKindMax = 4096;
+
+export const listAuditEventsQueryCredentialKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
 export const listAuditEventsQueryTargetTypeMax = 4096;
@@ -63,6 +73,15 @@ export const listAuditEventsQueryIntentRegExp = new RegExp("^[^\\x00]*$");
 export const listAuditEventsQueryRuleMax = 4096;
 
 export const listAuditEventsQueryRuleRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQuerySearchMax = 200;
+
+export const listAuditEventsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryOutcomeMax = 4096;
+
+export const listAuditEventsQueryOutcomeRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryStartedByMax = 4096;
+
+export const listAuditEventsQueryStartedByRegExp = new RegExp("^[^\\x00]*$");
 
 export const ListAuditEventsQueryParams = zod.object({
   limit: zod
@@ -102,6 +121,14 @@ export const ListAuditEventsQueryParams = zod.object({
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
     ),
+  changeOutcome: zod
+    .string()
+    .max(listAuditEventsQueryChangeOutcomeMax)
+    .regex(listAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
+    ),
   actorUserId: zod
     .string()
     .max(listAuditEventsQueryActorUserIdMax)
@@ -114,7 +141,15 @@ export const ListAuditEventsQueryParams = zod.object({
     .regex(listAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(listAuditEventsQueryCredentialKindMax)
+    .regex(listAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -184,6 +219,36 @@ export const ListAuditEventsQueryParams = zod.object({
     .datetime({ offset: true })
     .optional()
     .describe("Events before this moment."),
+  search: zod
+    .string()
+    .max(listAuditEventsQuerySearchMax)
+    .regex(listAuditEventsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.",
+    ),
+  outcome: zod
+    .string()
+    .max(listAuditEventsQueryOutcomeMax)
+    .regex(listAuditEventsQueryOutcomeRegExp)
+    .optional()
+    .describe(
+      "Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  startedBy: zod
+    .string()
+    .max(listAuditEventsQueryStartedByMax)
+    .regex(listAuditEventsQueryStartedByRegExp)
+    .optional()
+    .describe(
+      "Events started in any of these ways, separated by commas, as Activity's Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  noBot: zod
+    .boolean()
+    .optional()
+    .describe(
+      "With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
 });
 
 export const listAuditEventsResponseNextCursorMax = 4096;
@@ -207,13 +272,25 @@ export const ListAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()
@@ -254,7 +331,7 @@ export const ListAuditEventsResponse = zod.object({
 });
 
 /**
- * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
+ * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
  * @summary Export audit events as CSV
  */
 
@@ -280,6 +357,11 @@ export const exportAuditEventsQueryExcludeCallsMax = 4096;
 export const exportAuditEventsQueryExcludeCallsRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const exportAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const exportAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const exportAuditEventsQueryActorUserIdMax = 4096;
 
 export const exportAuditEventsQueryActorUserIdRegExp = new RegExp(
@@ -288,6 +370,11 @@ export const exportAuditEventsQueryActorUserIdRegExp = new RegExp(
 export const exportAuditEventsQueryInitiatorKindMax = 4096;
 
 export const exportAuditEventsQueryInitiatorKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const exportAuditEventsQueryCredentialKindMax = 4096;
+
+export const exportAuditEventsQueryCredentialKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
 export const exportAuditEventsQueryTargetTypeMax = 4096;
@@ -311,6 +398,15 @@ export const exportAuditEventsQueryIntentRegExp = new RegExp("^[^\\x00]*$");
 export const exportAuditEventsQueryRuleMax = 4096;
 
 export const exportAuditEventsQueryRuleRegExp = new RegExp("^[^\\x00]*$");
+export const exportAuditEventsQuerySearchMax = 200;
+
+export const exportAuditEventsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const exportAuditEventsQueryOutcomeMax = 4096;
+
+export const exportAuditEventsQueryOutcomeRegExp = new RegExp("^[^\\x00]*$");
+export const exportAuditEventsQueryStartedByMax = 4096;
+
+export const exportAuditEventsQueryStartedByRegExp = new RegExp("^[^\\x00]*$");
 
 export const ExportAuditEventsQueryParams = zod.object({
   eventType: zod
@@ -335,6 +431,14 @@ export const ExportAuditEventsQueryParams = zod.object({
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
     ),
+  changeOutcome: zod
+    .string()
+    .max(exportAuditEventsQueryChangeOutcomeMax)
+    .regex(exportAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
+    ),
   actorUserId: zod
     .string()
     .max(exportAuditEventsQueryActorUserIdMax)
@@ -347,7 +451,15 @@ export const ExportAuditEventsQueryParams = zod.object({
     .regex(exportAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(exportAuditEventsQueryCredentialKindMax)
+    .regex(exportAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -417,12 +529,42 @@ export const ExportAuditEventsQueryParams = zod.object({
     .datetime({ offset: true })
     .optional()
     .describe("Events before this moment."),
+  search: zod
+    .string()
+    .max(exportAuditEventsQuerySearchMax)
+    .regex(exportAuditEventsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Events holding this text anywhere, ignoring case, matched as itself: the event's stored names and ids (its type, what it was about, who or what started it and how they signed in), the words OpenBot's apps say for what it did, every text its payload holds (an app, a tool, a page, a file, a command, a rule, a reason), its Bot's name, and the name or address of the person it ran for. `_`, `-`, `.` and `/` in a stored name also read as spaces, so send email finds GMAIL_SEND_EMAIL. Leading and trailing spaces are ignored, and blank is no filter. It narrows the whole trail, not only the page an app has loaded. A server older than it ignores it, so an app sends it only where getDeployment says auditSearch.",
+    ),
+  outcome: zod
+    .string()
+    .max(exportAuditEventsQueryOutcomeMax)
+    .regex(exportAuditEventsQueryOutcomeRegExp)
+    .optional()
+    .describe(
+      "Events that came out any of these ways, separated by commas, as Activity draws each row: refused (this OpenBot turned it away, or a person or an approval rule denied it), did-not-happen (it was allowed and then failed, stopped or never finished, or its change failed or could not be confirmed), or allowed (everything else). A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  startedBy: zod
+    .string()
+    .max(exportAuditEventsQueryStartedByMax)
+    .regex(exportAuditEventsQueryStartedByRegExp)
+    .optional()
+    .describe(
+      "Events started in any of these ways, separated by commas, as Activity's Started by says it: person, deployment, routine, responsibility, memory, handoff, directory or unknown. Like initiatorKind, except that a change OpenBot made itself and recorded before it said so (a configuration change whose actor is OpenBot, a component a build published) is deployment, not person, and any kind outside those is person. A value outside those matches nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
+  noBot: zod
+    .boolean()
+    .optional()
+    .describe(
+      "With true, also the events about no Bot: those that name no Bot that did it or that it was done to. With bot, an event matches either; alone, only the events about no Bot. False, or leaving it out, changes nothing. A server older than it ignores it, so an app sends it only where getDeployment says auditFacets.",
+    ),
 });
 
 export const ExportAuditEventsResponse = zod.unknown();
 
 /**
- * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it.
+ * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
  * @summary Read what the audit filters can name
  */
 
@@ -432,6 +574,27 @@ export const GetAuditEventVocabularyParams = zod.object({
     .min(1)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getAuditEventVocabularyQueryOmitMax = 256;
+
+export const getAuditEventVocabularyQueryOmitRegExp = new RegExp("^[^\\x00]*$");
+
+export const GetAuditEventVocabularyQueryParams = zod.object({
+  since: zod.iso
+    .datetime({ offset: true })
+    .optional()
+    .describe(
+      "Count the tools' calls and the rules' refusals only from the events after this moment, and add only the rules that refused something since then. Leaving it out counts the whole trail, as before.",
+    ),
+  omit: zod
+    .string()
+    .max(getAuditEventVocabularyQueryOmitMax)
+    .regex(getAuditEventVocabularyQueryOmitRegExp)
+    .optional()
+    .describe(
+      "Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.",
     ),
 });
 
@@ -503,6 +666,117 @@ export const GetAuditEventVocabularyResponse = zod
   .describe("What a filter on the audit trail can name in this organization.");
 
 /**
+ * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
+ * @summary List the Bots an audit filter can name
+ */
+
+export const ListAuditVocabularyBotsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listAuditVocabularyBotsQuerySearchMax = 200;
+
+export const listAuditVocabularyBotsQuerySearchRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const listAuditVocabularyBotsQueryIdMax = 200;
+
+export const listAuditVocabularyBotsQueryIdRegExp = new RegExp("\\S");
+export const listAuditVocabularyBotsQueryLimitDefault = 50;
+export const listAuditVocabularyBotsQueryLimitMax = 100;
+
+export const listAuditVocabularyBotsQueryCursorMax = 4096;
+
+export const listAuditVocabularyBotsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListAuditVocabularyBotsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listAuditVocabularyBotsQuerySearchMax)
+    .regex(listAuditVocabularyBotsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.",
+    ),
+  id: zod
+    .string()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryIdMax)
+    .regex(listAuditVocabularyBotsQueryIdRegExp)
+    .optional()
+    .describe(
+      "Only the Bot with this id: how a page names a Bot it hasn't met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn't have answers an empty page.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryLimitMax)
+    .default(listAuditVocabularyBotsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryCursorMax)
+    .regex(listAuditVocabularyBotsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listAuditVocabularyBotsResponseNextCursorMax = 4096;
+
+export const listAuditVocabularyBotsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListAuditVocabularyBotsResponse = zod.object({
+  bots: zod
+    .array(
+      zod
+        .object({
+          id: zod
+            .string()
+            .describe("The Bot's id, as the bot filter takes it."),
+          name: zod.string(),
+          owner: zod
+            .union([
+              zod
+                .object({
+                  id: zod
+                    .string()
+                    .describe("Their user id, as actorUserId names them."),
+                  name: zod.string().nullable(),
+                  email: zod.string(),
+                })
+                .describe("The person a Bot belongs to."),
+              zod.null(),
+            ])
+            .describe(
+              "Whose it is. Null when nobody owns it, so it is for everyone, or when its owner's account is gone.",
+            ),
+        })
+        .describe("One Bot an audit filter can name, with whose it is."),
+    )
+    .describe("By name, then by id."),
+  nextCursor: zod
+    .string()
+    .max(listAuditVocabularyBotsResponseNextCursorMax)
+    .regex(listAuditVocabularyBotsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
  * Turn a question in English into filters on the audit trail. The deployment's model chooses the filters and never answers the question itself: the events the filters list are the answer. Every filter is checked against what the trail can name (getAuditEventVocabulary), and filters that still fail on the model's second try are refused, never guessed at. A second call that never sees the question reads the filters back in one line. Nothing changes but the trail, which records each question with the filters it became. Only an administrator may ask. A repeated request with the same Idempotency-Key and body returns the first answer without asking the model again.
  * @summary Ask the audit trail a question
  */
@@ -568,6 +842,12 @@ export const AskAuditEventsResponse = zod
         bot: zod.string().optional().describe("One Bot, by id."),
         actorUserId: zod.string().optional(),
         initiatorKind: zod.array(zod.string()).optional(),
+        credentialKind: zod
+          .array(zod.string())
+          .optional()
+          .describe(
+            "How the call was signed in, any of them: session, api-key or app-token.",
+          ),
         app: zod.array(zod.string()).optional(),
         tool: zod.array(zod.string()).optional(),
         effect: zod
@@ -706,13 +986,25 @@ export const ListDeploymentAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()

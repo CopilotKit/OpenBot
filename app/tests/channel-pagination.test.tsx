@@ -20,6 +20,7 @@ import {
   fireEvent,
   render,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
@@ -28,6 +29,7 @@ import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { browserKeys } from "@/lib/browser/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { organizationKeys } from "@/lib/organizations/queries";
@@ -53,7 +55,7 @@ class OfflineWebSocket extends EventTarget implements WebSocket {
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
-  readyState = 0;
+  readyState: WebSocket["readyState"] = 0;
   onclose: WebSocket["onclose"] = null;
   onerror: WebSocket["onerror"] = null;
   onmessage: WebSocket["onmessage"] = null;
@@ -71,6 +73,7 @@ class ScrollObserver implements IntersectionObserver {
   static active = new Set<ScrollObserver>();
   readonly root;
   readonly rootMargin;
+  readonly scrollMargin;
   readonly thresholds = [0];
   private targets = new Set<Element>();
   constructor(
@@ -79,6 +82,7 @@ class ScrollObserver implements IntersectionObserver {
   ) {
     this.root = options.root ?? null;
     this.rootMargin = options.rootMargin ?? "0px";
+    this.scrollMargin = options.scrollMargin ?? "0px";
     ScrollObserver.active.add(this);
   }
   observe(target: Element) {
@@ -183,7 +187,10 @@ function channel(id: string): ChannelSummary {
   };
 }
 
-function renderSidebar() {
+function renderSidebar(
+  channels: ChannelSummary[] = [channel("Recent conversation")],
+  nextCursor: string | null = "older/page",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -225,6 +232,15 @@ function renderSidebar() {
     bots: [],
     lastPingId: null,
   });
+  // The Chief of Staff's count in the menu reads the Tasks list; answered here, nothing waiting.
+  queryClient.setQueryDefaults(tasksListKeys.list, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(tasksListKeys.list, {
+    entries: [],
+    counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+  });
   // The Browser button reads whether there is a browser once; answered here so only channel requests are counted.
   queryClient.setQueryData(browserKeys.state, {
     available: false,
@@ -233,9 +249,7 @@ function renderSidebar() {
     tabs: [],
   });
   queryClient.setQueryData(channelKeys.list(), {
-    pages: [
-      { channels: [channel("Recent conversation")], nextCursor: "older/page" },
-    ],
+    pages: [{ channels, nextCursor }],
     pageParams: [""],
   });
   const routeTree = createRootRoute({
@@ -265,7 +279,9 @@ function activeObserver() {
 test("message emphasis updates mounted rows from the account preferences cache", async () => {
   const view = renderSidebar();
   const agent = await view.findByText("Recent conversation");
-  const thread = view.getByText("New conversation");
+  const row = agent.closest("a");
+  if (!row) throw new Error("The conversation's row is not a link");
+  const thread = within(row).getByText("New conversation");
   expect(thread.className).toContain("text-sm");
   act(() =>
     clients[0]?.setQueryData(userPreferencesQueryOptions("user").queryKey, {
@@ -344,7 +360,80 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   expect(requests.at(-1)).toBe(`${CONVERSATIONS_PATH}?cursor=last-page`);
 });
 
-/** The request a sidebar search makes: the server's search, never the roster's pages. */
+test("New conversation is a header action, and the panel holds conversations only", async () => {
+  const view = renderSidebar();
+  const action = await view.findByRole("button", { name: "New conversation" });
+  expect(action.getAttribute("href")).toBe("/channel/new");
+  expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
+  // Artifacts is a section of its own on the strip (app-navigation.test.tsx), not a row in here.
+  view.getByRole("searchbox", { name: "Search conversations" });
+  const artifacts = view.getAllByRole("link", { name: "Artifacts" });
+  expect(artifacts.map((link) => link.getAttribute("data-slot"))).toEqual([
+    "strip-item",
+  ]);
+});
+
+test("pinned conversations sit under Pinned, the rest under Recents", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Pinned conversation"), pinned: true },
+      channel("Recent conversation"),
+    ],
+    null,
+  );
+  await view.findByText("Recent conversation");
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual([
+    "Pinned",
+    "Recents",
+  ]);
+  const [pinned, recents] = labels.map((label) => label.parentElement);
+  expect(pinned?.textContent).toContain("Pinned conversation");
+  expect(pinned?.textContent).not.toContain("Recent conversation");
+  expect(recents?.textContent).toContain("Recent conversation");
+  expect(recents?.textContent).not.toContain("Pinned conversation");
+});
+
+test("with nothing pinned there is no Pinned label, only Recents", async () => {
+  const view = renderSidebar([channel("Recent conversation")], null);
+  await view.findByText("Recent conversation");
+  const labels = [
+    ...view.container.querySelectorAll('[data-sidebar="group-label"]'),
+  ];
+  expect(labels.map((label) => label.textContent)).toEqual(["Recents"]);
+});
+
+test("a working conversation says what its Bot is doing where its age goes", async () => {
+  const view = renderSidebar(
+    [
+      { ...channel("Busy conversation"), busy: true },
+      {
+        ...channel("Waiting conversation"),
+        work: [
+          {
+            kind: "handoff",
+            key: "hop",
+            botId: "research",
+            botName: "Research Bot",
+            since: "2026-09-15T00:00:00Z",
+          },
+        ],
+      },
+      channel("Idle conversation"),
+    ],
+    null,
+  );
+  const status = (name: string) =>
+    view.getByText(name).closest("a")?.querySelector('[data-slot="status"]')
+      ?.textContent ?? null;
+  await view.findByText("Idle conversation");
+  expect(status("Busy conversation")).toBe("Working");
+  expect(status("Waiting conversation")).toBe("Waiting on Research Bot");
+  expect(status("Idle conversation")).toBeNull();
+});
+
 function searchUrl(q: string, cursor?: string) {
   const params = new URLSearchParams({ q, limit: "20" });
   if (cursor) params.set("cursor", cursor);
@@ -356,7 +445,7 @@ function results(names: string[], nextCursor: string | null = null) {
 }
 
 function searchBox(view: ReturnType<typeof renderSidebar>) {
-  return view.getByRole("textbox", { name: "Search conversations" });
+  return view.getByRole("searchbox", { name: "Search conversations" });
 }
 
 test("two characters search the whole history on the server and page its results, never the roster", async () => {

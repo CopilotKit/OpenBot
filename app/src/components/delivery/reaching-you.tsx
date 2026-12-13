@@ -1,3 +1,6 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useEffect, useId, useState } from "react";
 import {
   IconBrandSlack,
   IconBrandTeams,
@@ -5,9 +8,6 @@ import {
   IconDeviceMobileMessage,
   IconSend,
 } from "@/components/icons";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -30,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -55,8 +54,8 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
-import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /**
  * The phone verification waiting for its code, kept for the tab.
@@ -190,18 +189,17 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         ) : null}
         {connected.isPending || !destinations ? null : destinations.length ===
           0 ? (
-          <PageEmpty icon={IconSend} title="No destinations connected" />
+          <PageEmpty icon={IconSend} title="No destinations connected">
+            Bots reach you here once you link Slack or Microsoft Teams, or
+            connect a phone.
+          </PageEmpty>
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {
-              const Icon = TRANSPORT[binding.transport].icon;
               return (
                 <Fragment key={binding.id}>
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {binding.transport === "slack"
@@ -241,7 +239,6 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         {transports.data ? (
           <PageRows>
             {(Object.keys(TRANSPORT) as Transport[]).map((transport, index) => {
-              const Icon = TRANSPORT[transport].icon;
               const opens = open(transport);
               return (
                 <Fragment key={transport}>
@@ -257,9 +254,6 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
                       <ItemDescription>{summary(transport)}</ItemDescription>

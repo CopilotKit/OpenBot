@@ -17,13 +17,16 @@ export { carryOnMessage } from "./carry-on-group";
  * the turn is paused inside the call, and resuming hands that call its result. An app card is drawn
  * from a call that has already answered — a refusal, or `show_app_access` — and the turn it was in
  * has ended with the Bot saying what it needs. There is nothing open to answer. What carries the
- * task on is simply the next turn, so that is what this sends: one short message, as the person,
- * through the same `ask` a button inside any transcript card uses.
+ * task on is the next turn.
  *
- * A MESSAGE RATHER THAN A HIDDEN RUN, deliberately. It is what the person would have typed, it
- * shows in the transcript so nobody wonders why the Bot started again, and it reaches the Bot with
- * the whole conversation behind it, so the Bot picks up the task it had stopped on. A run with no
- * new message would have the model guessing why it was woken.
+ * STARTED BY THE SERVER, NOTHING IN THE PERSON'S NAME (David, 2026-12-08). The server starts the
+ * Bot's next turn (carryOnConversation) and tells the Bot in that turn's own message, never stored,
+ * that the apps are ready, so it picks up the task with the whole conversation behind it and is never
+ * left guessing why it was woken. The conversation adds nothing: the card already says the app is
+ * ready, and the Bot's words follow it, as Claude goes on after a connect from its card. This used to
+ * be a message sent as the person, "Slack is ready now. Please carry on.", and a person who typed
+ * nothing read it as theirs (Jerel, dogfooding, 8 Dec). A server released before carryOnConversation
+ * still gets that message (`Resume` in carry-on-group.ts).
  *
  * ONCE, AND ONLY WHILE NOTHING ELSE HAS HAPPENED. The card counts as the latest thing only while
  * the person has said nothing since it, has nothing queued, and the Bot is not working (see

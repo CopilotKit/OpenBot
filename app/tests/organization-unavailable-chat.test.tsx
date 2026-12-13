@@ -16,6 +16,7 @@ import {
 } from "./organization-notices-browser";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * While OpenBot moves an organization, or its database is briefly out of reach, the places the sweep
@@ -46,8 +47,12 @@ afterAll(async () => {
   await stop();
 });
 
-const BACKEND_UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+/**
+ * A run the server answered with a fault (500): the backend was reached, so it says the backend
+ * couldn't start the turn, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
+ */
+const SERVER_FAULT =
+  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
 const CHOICES_FAILED = "Couldn't load the choices. Try again in a moment.";
 /** The server's sentence for a person over its limit (429). */
 const TOO_MANY = "Too many call attempts. Try again in a moment.";
@@ -221,6 +226,7 @@ async function drawn(page: Page, words: string) {
   await style(page);
   // The innermost element that says them, waited for: a menu can still be opening.
   const holder = page.getByText(words, { exact: true }).first();
+  // clock: a look for something that may not come, so it stops looking after this long.
   if (
     !(await holder.waitFor({ timeout: 5_000 }).then(
       () => true,
@@ -321,7 +327,7 @@ async function send(page: Page, where: "conversation" | "bot", words: string) {
 async function openBotChoices(page: Page, words: string) {
   await page.getByRole("button", { name: "Add filter" }).click();
   const bot = page.getByRole("menuitem", { name: "Bot", exact: true });
-  await bot.waitFor({ timeout: 8_000 });
+  await bot.waitFor();
   await style(page);
   await bot.click();
   const said = page
@@ -345,9 +351,10 @@ async function botChoicesOpen(page: Page): Promise<boolean> {
 
 const CALM = { red: false, boxedInRed: false, redIcon: false };
 
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "the chat and the audit log's filters while the organization is moved or out of reach",
   () => {
+    endWaitsAfterAll();
     for (const engine of engines)
       for (const look of LOOKS)
         test(`each says the server's sentence calmly, in ${engine}, ${look.width}, ${look.theme}`, async () => {
@@ -439,7 +446,7 @@ describe.skipIf(!asked)(
                 look,
               );
               seen.auditFilters = {
-                says: (await said.innerText({ timeout: 5_000 })).trim(),
+                says: (await said.innerText()).trim(),
                 drawn: await drawn(page, MOVING),
                 open: await botChoicesOpen(page),
               };
@@ -471,7 +478,7 @@ describe.skipIf(!asked)(
               .getByTestId("transcript-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.conversation = await drawn(page, BACKEND_UNREACHABLE);
+            seen.conversation = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }
@@ -496,7 +503,7 @@ describe.skipIf(!asked)(
               .getByTestId("bot-chat-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.botPage = await drawn(page, BACKEND_UNREACHABLE);
+            seen.botPage = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }
@@ -629,9 +636,10 @@ describe.skipIf(!asked)(
  * stayed too. It goes once the organization answers again (lib/held-ends.ts), and the words sent stay
  * in the box to send again. The Bots panel said it under every Bot; it says it once.
  */
-describe.skipIf(!asked)(
+describe.concurrent.skipIf(!asked)(
   "once the organization answers again after a move",
   () => {
+    endWaitsAfterAll();
     /** Northwind held until `release()`, telling a client to ask again in 2 seconds. */
     function holdBriefly(server: FakeServer) {
       hold(server, MOVING);
@@ -690,6 +698,7 @@ describe.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await stopped
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -729,6 +738,7 @@ describe.skipIf(!asked)(
               await band.waitFor({ timeout: 15_000 });
               const says = (await band.innerText()).trim();
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await band
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -768,6 +778,7 @@ describe.skipIf(!asked)(
                 look,
               );
               release();
+              // clock: a look for something that may not come, so it stops looking after this long.
               const cleared = await said
                 .waitFor({ state: "detached", timeout: 12_000 })
                 .then(
@@ -798,6 +809,13 @@ describe.skipIf(!asked)(
             const page = await open(engine, look, server, "/bots-panel");
             try {
               await page.getByText("Risk Analyst").waitFor({ timeout: 15_000 });
+              // Every Bot starts closed: opening one reads its conversations, which the move holds.
+              await page
+                .locator('[data-slot="bot-row"] button', {
+                  hasText: "Risk Analyst",
+                })
+                .first()
+                .click();
               await page
                 .getByText(MOVING, { exact: true })
                 .first()

@@ -15,6 +15,9 @@ import { router } from "@/router";
  * full screen, and the panel they open. Served with the artifacts host's meta tag, it boots the
  * artifacts host's own page instead, as main.tsx does. The server is `artifacts-browser.ts`'s.
  */
+// For a test to navigate as a link elsewhere in the app would, history state included.
+(window as unknown as { appRouter: typeof router }).appRouter = router;
+
 const root = document.getElementById("root");
 const host = artifactsHostOrganization(document);
 if (root && host !== undefined) bootArtifactsHost(root, host);

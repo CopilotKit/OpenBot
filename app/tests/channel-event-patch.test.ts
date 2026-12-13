@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  AgentChannel,
-  ChannelPage,
-  ChannelSummary,
+import {
+  type AgentChannel,
+  type ChannelPage,
+  type ChannelSummary,
+  routineSpokeLast,
 } from "../src/lib/channels/queries";
 import {
   applyChannelEvent,
@@ -87,6 +88,121 @@ describe("an ordinary activity event", () => {
  * The tab that issued the delete moves itself; every other tab only ever hears about it here, so
  * without this the row stays on their roster until something else makes them refetch.
  */
+/*
+ * Who started the turn goes with the message it is about: a routine's clock in the roster
+ * (`routineSpokeLast`) must never outlive the routine's message.
+ */
+describe("who started the newest message's turn", () => {
+  test("rides on the message: a routine's turn marks the row, and a person's next message clears it", () => {
+    const data = cache([channel("a")]);
+    const routine = applyChannelEvent(
+      data,
+      event({
+        channelId: "a",
+        lastMessage: "Your morning digest.",
+        lastMessageAt: "2024-04-01T00:00:00.000Z",
+        lastMessageAgentId: "digest-bot",
+        lastTurnInitiator: "routine",
+      }),
+    );
+    if (routine === "unknown") throw new Error("unknown");
+    const row = routine.pages[0]?.channels[0] as ChannelSummary;
+    expect(row.lastTurnInitiator).toBe("routine");
+    expect(routineSpokeLast(row)).toBe(true);
+
+    const person = applyChannelEvent(
+      routine,
+      event({
+        channelId: "a",
+        lastMessage: "Thanks, and the afternoon?",
+        lastMessageAt: "2024-04-01T00:05:00.000Z",
+        lastMessageAgentId: null,
+        lastTurnInitiator: "person",
+      }),
+    );
+    if (person === "unknown") throw new Error("unknown");
+    expect(
+      routineSpokeLast(person.pages[0]?.channels[0] as ChannelSummary),
+    ).toBe(false);
+  });
+
+  test("a message that says nothing of it, from an older server, leaves the row saying nothing either", () => {
+    const data = cache([
+      channel("a", {
+        lastMessage: "Your morning digest.",
+        lastMessageAt: "2024-04-01T00:00:00.000Z",
+        lastMessageAgentId: "digest-bot",
+        lastTurnInitiator: "routine",
+      }),
+    ]);
+    const patched = applyChannelEvent(
+      data,
+      event({
+        channelId: "a",
+        lastMessage: "Here is the afternoon too.",
+        lastMessageAt: "2024-04-01T00:10:00.000Z",
+        lastMessageAgentId: "digest-bot",
+      }),
+    );
+    if (patched === "unknown") throw new Error("unknown");
+    const row = patched.pages[0]?.channels[0] as ChannelSummary;
+    expect(row.lastTurnInitiator).toBeUndefined();
+    expect(routineSpokeLast(row)).toBe(false);
+  });
+
+  test("a pin, a name or a busy signal leaves it as it was", () => {
+    const data = cache([
+      channel("a", {
+        lastMessageAgentId: "digest-bot",
+        lastTurnInitiator: "routine",
+      }),
+    ]);
+    for (const extra of [
+      { pinned: true },
+      { summary: "Morning digest" },
+      { busy: true },
+    ]) {
+      const patched = applyChannelEvent(
+        data,
+        event({ channelId: "a", ...extra }),
+      );
+      if (patched === "unknown") throw new Error("unknown");
+      expect(patched.pages[0]?.channels[0]?.lastTurnInitiator).toBe("routine");
+    }
+  });
+});
+
+describe("a routine spoke last", () => {
+  test("only with a Bot's message last, in a turn a routine started", () => {
+    expect(
+      routineSpokeLast({
+        lastTurnInitiator: "routine",
+        lastMessageAgentId: "digest-bot",
+      }),
+    ).toBe(true);
+    // A person's message last, whatever the turn.
+    expect(
+      routineSpokeLast({
+        lastTurnInitiator: "routine",
+        lastMessageAgentId: null,
+      }),
+    ).toBe(false);
+    for (const lastTurnInitiator of [
+      "person",
+      "task",
+      "trigger",
+      null,
+      undefined,
+    ])
+      expect(
+        routineSpokeLast({
+          lastTurnInitiator,
+          lastMessageAgentId: "digest-bot",
+        }),
+      ).toBe(false);
+  });
+});
+
 describe("a deleted channel", () => {
   test("is removed from the page that held it", () => {
     const data = cache([channel("a"), channel("b")], [channel("c")]);

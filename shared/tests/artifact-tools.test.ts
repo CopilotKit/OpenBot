@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { ARTIFACT_COMMENT_TOOL_REF } from "../artifacts/comment-tools";
 import {
+  ARTIFACT_MANAGE_TOOL_REF,
   ARTIFACT_SHARE_TOOL_REF,
   ARTIFACT_TOOL_DESCRIPTIONS,
   ARTIFACT_TOOL_PARAMETERS,
@@ -52,6 +54,15 @@ describe("the artifact tools", () => {
     expect(
       rename.safeParse({ id: REF.id, title: "Q4 launch plan, final" }).success,
     ).toBe(true);
+  });
+
+  test("a pin takes the artifact and whether to pin it, and no version: a pin is the person's own", () => {
+    const pin = ARTIFACT_TOOL_PARAMETERS.openbot_artifact_pin;
+    const schema = z.toJSONSchema(pin) as { required?: string[] };
+    expect(schema.required).toEqual(["id", "pinned"]);
+    expect(pin.safeParse({ id: REF.id }).success).toBe(false);
+    expect(pin.safeParse({ id: REF.id, pinned: "yes" }).success).toBe(false);
+    expect(pin.safeParse({ id: REF.id, pinned: false }).success).toBe(true);
   });
 
   test("an edit needs at least one exact pair of old and new text", () => {
@@ -191,6 +202,23 @@ describe("reading an answer back", () => {
     ).toBeNull();
   });
 
+  test("a pin: the artifact and whether it is pinned for the person now, never read as a plain write", () => {
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, pinned: true }),
+    ).toEqual({ ok: true, artifact: REF, pinned: true });
+    expect(
+      readArtifactAnswer(
+        JSON.stringify(
+          JSON.stringify({ ok: true, artifact: REF, pinned: false }),
+        ),
+      ),
+    ).toEqual({ ok: true, artifact: REF, pinned: false });
+    // Not a boolean: not a pin, so it falls through to the plain write and says nothing of a pin.
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, pinned: "yes" }),
+    ).toEqual({ ok: true, artifact: REF });
+  });
+
   test("a page's write carries what its build warned about, each with its place when it has one", () => {
     expect(
       readArtifactAnswer({
@@ -243,10 +271,120 @@ describe("reading an answer back", () => {
     });
   });
 
+  test("the manage tool's answers each read back as what they are, never as a plain write", () => {
+    const request = {
+      id: "req_8f2",
+      who: "Sam Lee",
+      email: "sam@example.com",
+      role: "editor",
+      message: "Need to fix the numbers",
+      createdAt: "2026-12-11T09:00:00.000Z",
+    };
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        deleted: { id: REF.id, title: REF.title, kind: REF.kind },
+      }),
+    ).toEqual({
+      ok: true,
+      deleted: { id: REF.id, title: REF.title, kind: REF.kind },
+    });
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        artifact: { ...REF, title: "Q4 launch plan (copy)", version: 1 },
+        duplicatedFrom: { id: REF.id, title: REF.title, version: 3 },
+      }),
+    ).toMatchObject({
+      duplicatedFrom: { id: REF.id, title: REF.title, version: 3 },
+    });
+    // Asking reveals nothing: an artifact the person can't open is named by its id alone.
+    expect(
+      readArtifactAnswer({
+        ok: true,
+        requested: { id: REF.id, role: "viewer", title: null, owner: null },
+      }),
+    ).toEqual({
+      ok: true,
+      requested: { id: REF.id, role: "viewer", title: null, owner: null },
+    });
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, requests: [request] }),
+    ).toEqual({ ok: true, artifact: REF, requests: [request] });
+    expect(
+      readArtifactAnswer({ ok: true, artifact: REF, declined: request }),
+    ).toEqual({ ok: true, artifact: REF, declined: request });
+    // A delete nobody asked for in a conversation says so, by a field and not by its words.
+    expect(
+      readArtifactAnswer({
+        ok: false,
+        refused: true,
+        unattended: true,
+        reason: "Deleting an artifact can't be undone.",
+      }),
+    ).toMatchObject({ ok: false, refused: true, unattended: true });
+  });
+
   test("anything else is not an answer", () => {
     expect(readArtifactAnswer("Error: the run stopped")).toBeNull();
     expect(readArtifactAnswer(undefined)).toBeNull();
     expect(readArtifactAnswer({ ok: true, artifact: { id: "x" } })).toBeNull();
+  });
+});
+
+describe("the approval card for the manage and comment tools", () => {
+  const target = { artifact: { id: REF.id, title: "Q4 launch plan" } };
+  test.each([
+    [
+      { action: "delete" },
+      target,
+      "delete “Q4 launch plan” and every version of it",
+    ],
+    [
+      { action: "duplicate" },
+      target,
+      "make a private copy of “Q4 launch plan”",
+    ],
+    [
+      { action: "request_access", role: "editor" },
+      { ...target, owner: "Dana Reyes" },
+      "ask Dana Reyes for edit access to “Q4 launch plan”",
+    ],
+    // One the person can't open: no name, no owner.
+    [
+      { action: "request_access" },
+      {},
+      "ask its owner for view access to an artifact",
+    ],
+    [
+      { action: "decline_request" },
+      { ...target, requester: "Sam Lee" },
+      "turn down Sam Lee's request for “Q4 launch plan”",
+    ],
+  ])("%o asks the person to %s", (args, aimed, said) => {
+    expect(
+      approvalPhrase({
+        toolRef: ARTIFACT_MANAGE_TOOL_REF,
+        scope: "openbot",
+        args,
+        target: aimed,
+      }),
+    ).toContain(said);
+  });
+
+  test.each([
+    [{ action: "start" }, "comment on “Q4 launch plan”"],
+    [{ action: "delete" }, "delete your comment on “Q4 launch plan”"],
+    [{ action: "reopen" }, "reopen a comment thread on “Q4 launch plan”"],
+  ])("a comment's %o asks to %s", (args, said) => {
+    expect(
+      approvalPhrase({
+        toolRef: ARTIFACT_COMMENT_TOOL_REF,
+        scope: "openbot",
+        args,
+        target,
+      }),
+    ).toContain(said);
   });
 });
 

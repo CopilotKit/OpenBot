@@ -8,6 +8,7 @@ import {
   ToolActivity,
   type ToolGroup,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 import { outputOf, readOutcome } from "../src/lib/computers/activity";
 
 /*
@@ -17,7 +18,11 @@ import { outputOf, readOutcome } from "../src/lib/computers/activity";
  * never reads the Bot's instructions.
  */
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -58,8 +63,13 @@ function call(
   };
 }
 
+/** Every fold opened, a step's inside its group's too: a fold draws what it holds once opened. */
 function open(container: HTMLElement) {
-  for (const summary of container.querySelectorAll("summary"))
+  for (
+    let summary = container.querySelector("details:not([open]) > summary");
+    summary;
+    summary = container.querySelector("details:not([open]) > summary")
+  )
     fireEvent.click(summary);
 }
 

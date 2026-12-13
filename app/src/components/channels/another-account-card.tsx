@@ -64,7 +64,7 @@ export function AnotherAccountCard({
    * WATCHING THE SERVER WHILE THE SIGN-IN IS OPEN in the other tab, as `ConnectAction` does: the
    * accounts are read every two seconds until the new one is listed, and then the wait ends.
    */
-  const { waiting, stopWaiting } = tab;
+  const { waiting, stopWaiting, unfinished } = tab;
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => {
@@ -75,8 +75,8 @@ export function AnotherAccountCard({
     return () => clearInterval(timer);
   }, [waiting, queryClient, prompt.serverId]);
   useEffect(() => {
-    if (connectedSince && waiting) stopWaiting();
-  }, [connectedSince, waiting, stopWaiting]);
+    if (connectedSince && (waiting || unfinished)) stopWaiting();
+  }, [connectedSince, waiting, unfinished, stopWaiting]);
 
   return (
     <div
@@ -163,8 +163,9 @@ function sentence(
   canAddAnother: boolean,
 ): string {
   /*
-   * An account the app names by no address is "account 2", which starts the sentence with a capital.
-   * FOUND IN THE LIVE JOURNEY: "account 2 is connected." An address is left as the app writes it.
+   * An account the app named nobody by is called by the app and the day it was connected ("Slack
+   * account connected Dec 9, 2026"), and starts the sentence with a capital whatever the app's name
+   * is spelled with. An address or a login is left as the app writes it.
    */
   const first =
     newest && newest.identity === null
@@ -228,6 +229,10 @@ function ConnectAnother({
       ) : tab.waiting ? (
         <p className="text-muted-foreground text-xs" role="status">
           Finish in the tab that opened.
+        </p>
+      ) : tab.unfinished && !tab.pending ? (
+        <p className="text-xs" data-sign-in-unfinished role="status">
+          The sign-in didn't finish, so no {name} account was added.
         </p>
       ) : null}
       <Button

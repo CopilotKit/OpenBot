@@ -290,10 +290,10 @@ export const connectAppBodyValuesMaxOne = 16384;
 
 export const ConnectAppBody = zod.object({
   returnTo: zod
-    .enum(["connections", "apps", "desktop"])
+    .enum(["connections", "apps", "desktop", "mobile", "window"])
     .default(connectAppBodyReturnToDefault)
     .describe(
-      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop. Never an address.",
+      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app's page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.",
     ),
   anotherAccount: zod
     .boolean()
@@ -795,10 +795,10 @@ export const AuthorizeConnectionActionBody = zod.object({
       "The action's name, exactly as getConnectionAuthorizations lists it.",
     ),
   returnTo: zod
-    .enum(["connections", "apps", "desktop"])
+    .enum(["connections", "apps", "desktop", "mobile", "window"])
     .default(authorizeConnectionActionBodyReturnToDefault)
     .describe(
-      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop. Never an address.",
+      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app's page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.",
     ),
 });
 
@@ -897,7 +897,7 @@ export const ListConnectedAccountsResponse = zod.object({
           label: zod
             .string()
             .describe(
-              'What the person and their Bots call it, the identity or "account 2" where there is none.',
+              'What the person and their Bots call it, never a number or an id. The identity, such as "jordan (Acme)" or an email address; where the app named nobody, the app and the day it was connected, such as "Slack account connected Dec 9, 2026". Unique among the person\'s accounts at the app.',
             ),
           isDefault: zod
             .boolean()
@@ -1194,10 +1194,10 @@ export const connectSharedAppBodyValuesMaxOne = 16384;
 
 export const ConnectSharedAppBody = zod.object({
   returnTo: zod
-    .enum(["apps", "desktop"])
+    .enum(["apps", "desktop", "window"])
     .default(connectSharedAppBodyReturnToDefault)
     .describe(
-      "Which of OpenBot's own pages the app sends the administrator back to: apps, the app's page for administrators; desktop, back to OpenBot Desktop. Never an address.",
+      "Which of OpenBot's own pages the app sends the administrator back to: apps, the app's page for administrators; desktop, back to OpenBot Desktop; window, a page that needs no sign-in and closes the window the sign-in ran in (see ConnectionReturnTo). Never an address. A client sends window only where getDeployment says windowConnections.",
     ),
   values: zod
     .record(zod.string(), zod.string().max(connectSharedAppBodyValuesMaxOne))
@@ -1589,10 +1589,10 @@ export const AuthorizeSharedConnectionActionBody = zod.object({
       "The action's name, exactly as getConnectionAuthorizations lists it.",
     ),
   returnTo: zod
-    .enum(["connections", "apps", "desktop"])
+    .enum(["connections", "apps", "desktop", "mobile", "window"])
     .default(authorizeSharedConnectionActionBodyReturnToDefault)
     .describe(
-      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop. Never an address.",
+      "Which of OpenBot's own pages the app sends the person back to: connections, the person's own page for the app; apps, the app's page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app's page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.",
     ),
 });
 

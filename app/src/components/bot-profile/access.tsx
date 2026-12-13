@@ -1,3 +1,7 @@
+import { appName } from "@openbot/shared/app-name";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
 import {
   IconApps,
   IconBox,
@@ -5,9 +9,6 @@ import {
   IconPlug,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -61,17 +62,14 @@ import { skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 
 /**
- * "google-drive" as "Google Drive": the connector key, said the way a person would.
+ * An app's name for a connector key, by the one naming rule (`@openbot/shared/app-name`).
  *
- * ONLY FOR A CONNECTOR THE APP-ACCESS READ DID NOT NAME. Every app it names is drawn by its own
- * display name — "Gmail", where this would have said "Composio Gmail".
+ * ONLY FOR A CONNECTOR THE APP-ACCESS READ DID NOT NAME. Every app that read names is drawn by its
+ * own display name. This used to put the key in words itself, so the Proactivity tab, which reads
+ * only the grants, said "Composio Gmail" and "Openbot Settings" (end-to-end test of Proactivity 2).
  */
 function connectorName(key: string): string {
-  return key
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-    .join(" ");
+  return appName(key);
 }
 
 /**
@@ -103,6 +101,25 @@ function connectorTools(plugins: GrantedPlugins): Map<string, string[]> {
 /** How many apps this Bot holds tools on. For the summary on the Bot's page. */
 export function connectorCount(plugins: GrantedPlugins): number {
   return connectorTools(plugins).size;
+}
+
+/**
+ * The apps this Bot holds tools on, by name, for a summary that names them ("Gmail, Notion"). Each by
+ * the name the app-access read gives it where that read is at hand (`named`), as the Bot's Apps page
+ * draws it, and otherwise by the one naming rule.
+ */
+export function connectorNames(
+  plugins: GrantedPlugins,
+  named?: readonly Pick<AppAccess, "key" | "displayName">[],
+): string[] {
+  const names = new Map(named?.map((app) => [app.key, app.displayName]));
+  return [
+    ...new Set(
+      [...connectorTools(plugins).keys()].map(
+        (key) => names.get(key) ?? connectorName(key),
+      ),
+    ),
+  ];
 }
 
 /**
@@ -140,7 +157,7 @@ export function SkillsSections({ agent }: { agent: AgentProfile }) {
 /**
  * Your own apps, one switch each: the ones you connected that an admin lets owners give, and any you
  * already gave this Bot. Only on your own Bot, for the reason the server gives — see
- * `server/src/plugins/owner-grants.ts`.
+ * the server.
  *
  * WHAT A SWITCH GIVES is what an admin's one press gives: the app's read-only actions. Every call
  * runs on the asking person's own account, even after the Bot is published to the team, so the
@@ -152,12 +169,10 @@ export function SkillsSections({ agent }: { agent: AgentProfile }) {
 function YourApps({ agent }: { agent: AgentProfile }) {
   const giveable = useQuery(giveableAppsQueryOptions());
   const held = useQuery(botAppsQueryOptions(agent.id));
-  const give = useMutation(giveBotAppMutationOptions(queryClient));
-  const takeBack = useMutation(takeBackBotAppMutationOptions(queryClient));
   // What it holds, read by the section below too: while OpenBot holds off, that section says so once.
   const whole = useQuery(agentPluginsQueryOptions(agent.id));
-  const error = give.error ?? takeBack.error;
-  const busy = give.isPending || takeBack.isPending;
+  // The last switch the server refused, said once for the section. Each switch writes on its own.
+  const [error, setError] = useState<Error | null>(null);
   if (giveable.isPending || held.isPending) return null;
   if (
     isHeld([giveable.error, held.error]) &&
@@ -245,17 +260,14 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <Switch
-                      aria-label={`Let ${agent.name} use ${app.displayName}`}
-                      checked={granted}
-                      disabled={busy || locked}
-                      onCheckedChange={(next) => {
-                        give.reset();
-                        takeBack.reset();
-                        const variables = { agentId: agent.id, app: app.key };
-                        if (next) give.mutate(variables);
-                        else takeBack.mutate(variables);
-                      }}
+                    <AppSwitch
+                      agentId={agent.id}
+                      app={app.key}
+                      granted={granted}
+                      label={`Let ${agent.name} use ${app.displayName}`}
+                      locked={locked}
+                      onPress={() => setError(null)}
+                      onRefused={setError}
                     />
                   </ItemActions>
                 </Item>
@@ -265,6 +277,48 @@ function YourApps({ agent }: { agent: AgentProfile }) {
         </PageRows>
       )}
     </PageSection>
+  );
+}
+
+/**
+ * One app's switch on Your apps, with its own write: pressing it leaves every other app's switch as
+ * it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed place
+ * dimmed while the server has not answered, and solid only once the server has said so; a refusal
+ * puts it back, and the section says why.
+ */
+function AppSwitch({
+  agentId,
+  app,
+  granted,
+  locked,
+  label,
+  onPress,
+  onRefused,
+}: {
+  agentId: string;
+  app: string;
+  /** What the server last said. */
+  granted: boolean;
+  locked: boolean;
+  label: string;
+  onPress: () => void;
+  onRefused: (error: Error) => void;
+}) {
+  const give = useMutation(giveBotAppMutationOptions(queryClient));
+  const takeBack = useMutation(takeBackBotAppMutationOptions(queryClient));
+  const pending = give.isPending || takeBack.isPending;
+  return (
+    <Switch
+      aria-label={label}
+      checked={give.isPending ? true : takeBack.isPending ? false : granted}
+      disabled={pending || locked}
+      onCheckedChange={(next) => {
+        onPress();
+        const variables = { agentId, app };
+        if (next) give.mutate(variables, { onError: onRefused });
+        else takeBack.mutate(variables, { onError: onRefused });
+      }}
+    />
   );
 }
 
@@ -282,19 +336,21 @@ function YourApps({ agent }: { agent: AgentProfile }) {
 function YourSkills({ agentId }: { agentId: string }) {
   const page = useQuery(skillListQueryOptions());
   const held = useQuery(agentPluginsQueryOptions(agentId));
-  const grant = useMutation(setPluginGrantMutationOptions(queryClient));
+  // The last switch the server refused, said once for the section. Each switch writes on its own.
+  const [error, setError] = useState<Error | null>(null);
   const skills = (page.data ?? []).filter((skill) => skill.usableOnYourBots);
   const carried = new Set((held.data?.skills ?? []).map((skill) => skill.slug));
   // The section below reads what it holds too, and says once that OpenBot is holding off.
   if (held.data === undefined && isHeld(held.error)) return null;
   return (
     <PageSection
+      count={page.data && held.data ? skills.length : undefined}
       description="Turn on a skill to use it with this Bot. Type / in a conversation to run it."
       title="Your skills"
     >
-      {grant.error ? (
+      {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {failureSaid(grant.error)}
+          {failureSaid(error)}
         </p>
       ) : null}
       {page.isPending || held.isPending ? null : page.error || held.error ? (
@@ -327,27 +383,19 @@ function YourSkills({ agentId }: { agentId: string }) {
             <Fragment key={skill.slug}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 {/* By its title, as What it can use names it below; the section says how to run it. */}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   <ItemDescription>{skill.summary}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <Switch
-                    aria-label={skill.title}
-                    checked={carried.has(skill.slug)}
-                    disabled={grant.isPending}
-                    onCheckedChange={(granted) =>
-                      grant.mutate({
-                        agentId,
-                        granted,
-                        kind: "skill",
-                        ref: skill.slug,
-                      })
-                    }
+                  <SkillSwitch
+                    agentId={agentId}
+                    carried={carried.has(skill.slug)}
+                    label={skill.title}
+                    onPress={() => setError(null)}
+                    onRefused={setError}
+                    slug={skill.slug}
                   />
                 </ItemActions>
               </Item>
@@ -356,6 +404,46 @@ function YourSkills({ agentId }: { agentId: string }) {
         </PageRows>
       )}
     </PageSection>
+  );
+}
+
+/**
+ * One skill's switch on Your skills, with its own write: pressing it leaves every other skill's
+ * switch as it was. It shows the pressed place dimmed until the server answers, and goes back with
+ * the section saying why when the server refuses.
+ */
+function SkillSwitch({
+  agentId,
+  slug,
+  carried,
+  label,
+  onPress,
+  onRefused,
+}: {
+  agentId: string;
+  slug: string;
+  /** What the server last said. */
+  carried: boolean;
+  label: string;
+  onPress: () => void;
+  onRefused: (error: Error) => void;
+}) {
+  const grant = useMutation(setPluginGrantMutationOptions(queryClient));
+  return (
+    <Switch
+      aria-label={label}
+      checked={
+        grant.isPending ? (grant.variables?.granted ?? carried) : carried
+      }
+      disabled={grant.isPending}
+      onCheckedChange={(granted) => {
+        onPress();
+        grant.mutate(
+          { agentId, granted, kind: "skill", ref: slug },
+          { onError: onRefused },
+        );
+      }}
+    />
   );
 }
 
@@ -486,6 +574,7 @@ function Granted({
               `${withAdmins(SHARED_BOT_APPS, admins)} Add apps to your own Bot instead.`
             : "Review the apps this Bot can use, and check which are ready for you. It can't use apps outside this list."
       }
+      count={count}
       title={kind === "apps" ? "Apps it can use" : "Skills it has"}
     >
       {kind === "apps" && apps.error ? (
@@ -575,7 +664,13 @@ function Granted({
                   {/* A line of their own while a request's note is open under the row. */}
                   <ItemActions className="has-data-[slot=request-note]:basis-full">
                     {app.state === "ready" ? (
-                      <ToolCount count={labels.length} />
+                      <>
+                        <ToolCount count={labels.length} />
+                        {/* Somebody else's shared Bot on your own account: Allow it now. */}
+                        {app.asksFirst ? (
+                          <AppAccessAction access={app} agentId={agentId} />
+                        ) : null}
+                      </>
                     ) : (
                       <AppAccessAction access={app} agentId={agentId} />
                     )}
@@ -595,9 +690,6 @@ function Granted({
             <Fragment key={key}>
               {shownStates.length + index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconApps />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{connectorName(key)}</ItemTitle>
                   <ItemDescription>{toolList(labels)}</ItemDescription>
@@ -621,9 +713,6 @@ function Granted({
                 <Separator />
               ) : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconBox />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   <ItemDescription>{skill.summary}</ItemDescription>

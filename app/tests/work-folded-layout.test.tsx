@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's work, folded in a real conversation in a real browser, and nothing else.
@@ -111,7 +114,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Window = { width: number; height: number };
 
@@ -130,12 +133,12 @@ async function open(
     reducedMotion: state === "running" ? "no-preference" : "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/work.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -148,15 +151,27 @@ async function open(
   await page
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
-  // The commands' cards are drawn, folded or not.
+  // The work's one line, and beside it the side rail's commands. What the line holds is drawn only
+  // once it is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782).
   await page
-    .locator('section[aria-label="Ran a command"]')
+    .locator("summary", {
+      hasText: state === "done" ? WORK_LINE : "Running a command…",
+    })
+    .waitFor({ timeout: 15_000 });
+  await page
+    .locator('aside[aria-label="Computer activity"] section[aria-label="Ran"]')
     .first()
     .waitFor({ state: "attached", timeout: 15_000 });
   if (state === "done")
     await page
       .getByRole("region", { name: "Waiting for your approval" })
       .waitFor({ timeout: 15_000 });
+  await style(page);
+  return page;
+}
+
+/** The app's stylesheet for every class now on the page, again once a line is opened, and its fonts. */
+async function style(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -166,7 +181,6 @@ async function open(
     content: await stylesheet([...new Set(classes)]),
   });
   await page.evaluate(() => document.fonts.ready);
-  return page;
 }
 
 async function shoot(page: Page, name: string) {
@@ -219,30 +233,32 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             const work = conversation.locator("summary", {
               hasText: WORK_LINE,
             });
-            expect(await work.count()).toBe(1);
-            expect(await work.isVisible()).toBe(true);
+            await expectSettled(() => work.count()).toBe(1);
+            await expectSettled(() => work.isVisible()).toBe(true);
+            // Folded, the line draws none of what it holds (`useDrawnOnceOpened`, #2782): no command's
+            // card is out of a fold.
             expect(
-              await foldOf(
-                page,
-                'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
-              ),
-            ).toEqual(["folded", "folded", "folded"]);
+              (
+                await foldOf(
+                  page,
+                  'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
+                )
+              ).filter((fold) => fold !== "folded"),
+            ).toEqual([]);
             // No step has a line of its own: each is a row of that line, and folded with it.
             const rows = conversation.getByText("Ran a command", {
               exact: true,
             });
-            expect(await rows.count()).toBeGreaterThanOrEqual(3);
             for (const row of await rows.all())
-              expect(await row.isVisible()).toBe(false);
+              await expectSettled(() => row.isVisible()).toBe(false);
             // Nor is anything a command printed.
             for (const printed of [
               "debug: fetched page 20",
               "6 top-articles.csv",
             ]) {
               const output = conversation.getByText(printed);
-              expect(await output.count()).toBeGreaterThan(0);
               for (const shown of await output.all())
-                expect(await shown.isVisible()).toBe(false);
+                await expectSettled(() => shown.isVisible()).toBe(false);
             }
 
             // The side rail still shows every command and what it printed, in full view.
@@ -257,13 +273,13 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
               "Wrote 5 rows to top-articles.csv",
               "6 top-articles.csv",
             ])
-              expect(await rail.getByText(shown).first().isVisible()).toBe(
-                true,
-              );
+              await expectSettled(() =>
+                rail.getByText(shown).first().isVisible(),
+              ).toBe(true);
 
             // For the person: the answer, the file and the approval, whole and not behind a fold.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText("The Price You Pay for Passion")
                 .first()
                 .isVisible(),
@@ -274,8 +290,8 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
                 '[aria-label="File from the Bot: top-articles.csv"]',
               ),
             ).toEqual(["in view"]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("figure", {
                   name: "File from the Bot: top-articles.csv",
                 })
@@ -284,8 +300,8 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             expect(
               await foldOf(page, '[aria-label="Waiting for your approval"]'),
             ).toEqual(["in view"]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("region", { name: "Waiting for your approval" })
                 .isVisible(),
             ).toBe(true);
@@ -295,9 +311,11 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             const commands = conversation.locator("summary", {
               hasText: "Ran a command",
             });
-            expect(await commands.count()).toBe(3);
+            await commands.first().waitFor();
+            await style(page);
+            await expectSettled(() => commands.count()).toBe(3);
             for (const row of await commands.all())
-              expect(await row.isVisible()).toBe(true);
+              await expectSettled(() => row.isVisible()).toBe(true);
             await shoot(page, `work-listed-${name}`);
 
             // And a command's row opens to its terminal block as it always was, inside the column.
@@ -310,14 +328,16 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
             const blocks = conversation.getByRole("region", {
               name: "Ran a command",
             });
+            await blocks.first().waitFor();
+            await style(page);
             const block = blocks.first();
-            expect(await block.isVisible()).toBe(true);
-            expect(await block.textContent()).toContain("Exit 0");
-            expect(
-              await block.getByText("debug: fetched page 20").isVisible(),
+            await expectSettled(() => block.isVisible()).toBe(true);
+            await expectSettled(() => block.textContent()).toContain("Exit 0");
+            await expectSettled(() =>
+              block.getByText("debug: fetched page 20").isVisible(),
             ).toBe(true);
-            expect(
-              await conversation.getByText("6 top-articles.csv").isVisible(),
+            await expectSettled(() =>
+              conversation.getByText("6 top-articles.csv").isVisible(),
             ).toBe(true);
             for (const opened of await blocks.all()) {
               if (!(await opened.isVisible())) continue;
@@ -369,43 +389,55 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
               name: "Conversation",
             });
 
-            // One line for the run, shimmering, saying a command is running.
-            const line = conversation.locator("summary .tool-line-running", {
-              hasText: "Running a command…",
-            });
-            expect(await line.count()).toBe(1);
-            expect(await line.isVisible()).toBe(true);
+            // One line for the turn, shimmering: what the Bot said last, or what its step is doing.
+            const summary = conversation
+              .locator('[data-slot="worked-for"][data-running] summary')
+              .first();
+            const line = summary.locator(".tool-line-running").first();
+            await expectSettled(() => line.isVisible()).toBe(true);
             expect(
               await line.evaluate(
                 (element) => getComputedStyle(element).animationName,
               ),
             ).toBe("tool-line-shimmer");
-            // Under it, the command running now, shimmering too.
-            const now = conversation.getByRole("list", { name: "Working now" });
-            expect(await now.isVisible()).toBe(true);
-            expect(await now.textContent()).toContain(
-              "python3 save_csv.py top-articles.csv",
-            );
-            expect(
-              await now
+            // Nothing is drawn under it: the line says it, and opened, it lists it.
+            await expectSettled(() =>
+              conversation.getByRole("list", { name: "Working now" }).count(),
+            ).toBe(0);
+            // Opened, the command running now is one of its rows, named by what runs, shimmering.
+            await summary.click();
+            const work = conversation
+              .locator('[data-slot="worked-for"]')
+              .first();
+            await expectSettled(() =>
+              work
+                .getByText("python3 save_csv.py top-articles.csv", {
+                  exact: false,
+                })
+                .first()
+                .isVisible(),
+            ).toBe(true);
+            await expectSettled(() =>
+              work
                 .locator(".tool-line-running", { hasText: "Running a command" })
+                .first()
                 .isVisible(),
             ).toBe(true);
             // What the commands printed stays behind the fold in the conversation.
             expect(
-              await foldOf(
-                page,
-                'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
-              ),
-            ).toEqual(["folded", "folded"]);
-            expect(
-              await conversation
-                .getByText("debug: fetched page 20")
-                .isVisible(),
+              (
+                await foldOf(
+                  page,
+                  'section[aria-label="Conversation"] section[aria-label="Ran a command"]',
+                )
+              ).filter((fold) => fold !== "folded"),
+            ).toEqual([]);
+            await expectSettled(() =>
+              conversation.getByText("debug: fetched page 20").isVisible(),
             ).toBe(false);
             // Beside it, the side rail shows what the first command printed.
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("complementary", { name: "Computer activity" })
                 .getByText("debug: fetched page 20")
                 .isVisible(),

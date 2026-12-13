@@ -26,6 +26,9 @@ from claude_agent_sdk.types import StreamEvent
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.adapter import OpenBotClaudeAgentAdapter
 
+# Only the outer safety net for a wait that would otherwise hang the run, never a bound on how long
+# the work takes: a two-second bound here failed whenever the runner was slow, not when the code was.
+HANG_SECONDS = 60
 
 # Under the bound the slow-turn test sets, and three of them over it.
 SLOW_STEP_SECONDS = 0.1
@@ -242,7 +245,7 @@ def sdk(monkeypatch, tool_name):
 
 
 async def events(adapter, input_data):
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(HANG_SECONDS):
         return [event async for event in adapter.run(input_data)]
 
 
@@ -398,9 +401,9 @@ def test_interrupt_cancels_pending_tool_without_fabricating_a_result(sdk, model_
     async def scenario():
         adapter = OpenBotClaudeAgentAdapter(name="test", model_only=model_only)
         await events(adapter, request())
-        await asyncio.wait_for(sdk[0].hooks_entered.wait(), 2)
-        await asyncio.wait_for(adapter.interrupt("thread-a"), 2)
-        await asyncio.wait_for(adapter.shutdown(), 2)
+        await asyncio.wait_for(sdk[0].hooks_entered.wait(), HANG_SECONDS)
+        await asyncio.wait_for(adapter.interrupt("thread-a"), HANG_SECONDS)
+        await asyncio.wait_for(adapter.shutdown(), HANG_SECONDS)
         assert sdk[0].interrupted
         assert sdk[0].disconnected
         assert not sdk[0].results
@@ -414,7 +417,7 @@ def test_disconnected_event_consumer_cancels_the_sdk_query(sdk):
         stream = adapter.run(request())
         assert (await anext(stream)).type == "RUN_STARTED"
         assert (await anext(stream)).type == "STATE_SNAPSHOT"
-        await asyncio.wait_for(stream.aclose(), 2)
+        await asyncio.wait_for(stream.aclose(), HANG_SECONDS)
         assert sdk[0].interrupted
         assert sdk[0].disconnected
         assert not sdk[0].results
@@ -439,7 +442,7 @@ def test_query_timeout_interrupts_sdk_before_abandoning_client_result(sdk, model
         try:
             first = await events(adapter, request())
             assert first[-1].type == "RUN_FINISHED"
-            await asyncio.wait_for(sdk[0].disconnected_event.wait(), 2)
+            await asyncio.wait_for(sdk[0].disconnected_event.wait(), HANG_SECONDS)
             assert sdk[0].interrupted, (
                 "timeout must send the SDK an interrupt, not only cancel a Python future"
             )
@@ -470,7 +473,7 @@ def test_a_result_after_its_query_ended_is_answered_from_the_thread(sdk, model_o
         try:
             first = await events(adapter, request())
             assert any(event.type == "TOOL_CALL_END" for event in first)
-            await asyncio.wait_for(sdk[0].disconnected_event.wait(), 2)
+            await asyncio.wait_for(sdk[0].disconnected_event.wait(), HANG_SECONDS)
             declined = "The person declined this action when you asked for their approval, so it was not done."
             answer = await events(
                 adapter, request(run="decided", results=[("thread-a-tool-0", declined)])
@@ -589,7 +592,14 @@ def test_person_message_after_a_pending_tool_is_answered_not_dropped(sdk, model_
     asyncio.run(scenario())
 
 
-def test_model_last_step_replaces_pending_query_with_tool_free_replay(sdk):
+def test_model_last_step_carries_on_its_query_and_may_call_nothing(sdk):
+    """The last step of a turn (`openbotAnswerOnly`) is answered by the query that waits on it.
+
+    It used to stop that query and start one with no tools, from the thread flattened into one
+    message: a new Claude Code and the whole conversation sent again, uncached. The query now takes
+    the step's result, and a hook refuses any tool it reaches for, telling the model to answer.
+    """
+
     async def scenario():
         adapter = OpenBotClaudeAgentAdapter(name="model", model_only=True)
         try:
@@ -599,15 +609,34 @@ def test_model_last_step_replaces_pending_query_with_tool_free_replay(sdk):
             final.tools = []
             final.forwarded_props = {"openbotAnswerOnly": True}
             answer = await events(adapter, final)
-            assert len(sdk) == 2
-            assert sdk[0].interrupted
-            assert sdk[0].disconnected
-            assert sdk[1].options.tools == []
-            assert sdk[1].options.allowed_tools == []
-            assert "Collected source" in str(sdk[1].input_messages)
-            assert any(event.type == "TEXT_MESSAGE_CONTENT" for event in answer)
+            assert len(sdk) == 1, "the last step started a new query"
+            assert sdk[0].results["thread-a-tool-0"] == [
+                {"type": "text", "text": "Collected source"}
+            ]
             assert not any(event.type == "TOOL_CALL_START" for event in answer)
             assert answer[-1].type == "RUN_FINISHED"
+        finally:
+            await adapter.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_model_last_step_refuses_every_tool_and_says_to_answer(sdk):
+    async def scenario():
+        adapter = OpenBotClaudeAgentAdapter(name="model", model_only=True)
+        try:
+            await events(adapter, request(tool_count=2))
+            # One call answered, the other still out, so the query waits through the last step.
+            final = request(run="final", results=[("thread-a-tool-0", "Collected source")], tool_count=2)
+            final.tools = []
+            final.forwarded_props = {"openbotAnswerOnly": True}
+            await events(adapter, final)
+            check = sdk[0].options.hooks["PreToolUse"][0].hooks[0]
+            for name in ("mcp__ag_ui__computer_navigate", "ToolSearch"):
+                refused = await check({"tool_name": name}, "late", {})
+                output = refused["hookSpecificOutput"]
+                assert output["permissionDecision"] == "deny"
+                assert "Answer the person now" in output["permissionDecisionReason"]
         finally:
             await adapter.shutdown()
 

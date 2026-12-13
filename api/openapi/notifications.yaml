@@ -591,6 +591,12 @@ paths:
                 value:
                   routing:
                     appAccessRequest: [email]
+              slackOffForProgress:
+                summary: One way turned off for one kind; every other way stays.
+                value:
+                  routingChanges:
+                    progress:
+                      remove: [slack]
       responses:
         '200':
           description: The person's notification settings, as saved.
@@ -736,7 +742,7 @@ paths:
         Return the ways this deployment can reach a person outside OpenBot.
         One appears only once it is set up where OpenBot runs: push is always
         there for browsers (web push, saveWebPushSubscription) and reaches
-        phones once the OpenBot phone app's project is set up, Slack and
+        phones once OpenBot Mobile's project is set up, Slack and
         Microsoft Teams need the
         OpenTag pairing, and text messages need Twilio. A person's settings
         keep their choice for one that is not, for when it is. A missing
@@ -1081,6 +1087,51 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/NotificationTransport'
+    UpdateRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        Ways to turn on and off for one kind of update. Every way not named
+        keeps what it has. A route that is all stays all for a way turned on;
+        turning one off leaves every other way on. Every way on is all again.
+      properties:
+        add:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+        remove:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/NotificationTransport'
+    AppAccessRequestRouteChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        Ways to turn on and off for hearing about requests for apps. Every way
+        not named keeps what it has, as UpdateRouteChange does.
+      properties:
+        add:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn on.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
+        remove:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ways to turn off.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
     UpdateRouting:
       type: object
       description: Where each kind of update may go.
@@ -1141,8 +1192,8 @@ components:
         Where a person's updates go, for every one of their Bots at once.
         progress: replies and results from work they weren't watching.
         decision: approvals a Bot needs before it acts. question: what a Bot
-        asked and waits on. attention: what their Bots' check-ins found, at
-        most once an hour, every Bot in one message. appAccessRequest, for an
+        asked and waits on. attention: what their Bots' check-ins found, every
+        Bot in one message. appAccessRequest, for an
         admin: someone in the organization asked for access to an app.
       required: [routing, appAccessRequestChannels]
       properties:
@@ -1163,8 +1214,32 @@ components:
     UpdateNotificationSettingsRequest:
       type: object
       additionalProperties: false
-      required: [routing]
+      minProperties: 1
+      description: >-
+        What changes: routing sets a kind's whole route; routingChanges turns
+        single ways on or off for a kind, worked out from its route as stored
+        now, so a way turned on or off on another device since stays as it
+        was left. A kind named in both has its route set from routing, then
+        changed by routingChanges. A server older
+        than routingChanges needs routing; getDeployment says listEntryChanges
+        where routingChanges is served.
       properties:
+        routingChanges:
+          type: object
+          description: The ways to turn on or off for each kind of update named. At least one kind.
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            progress:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            decision:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            question:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            attention:
+              $ref: '#/components/schemas/UpdateRouteChange'
+            appAccessRequest:
+              $ref: '#/components/schemas/AppAccessRequestRouteChange'
         routing:
           type: object
           description: The kinds of update to change. At least one.

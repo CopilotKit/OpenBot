@@ -34,6 +34,8 @@ import {
   UserGroupIcon,
   UserIcon,
   UserMultipleIcon,
+  ViewIcon,
+  ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -59,6 +61,7 @@ export type Icon = ForwardRefExoticComponent<
 
 /** An icon from a Hugeicons glyph, with the `icon icon-<name>` classes the web app's carry. */
 function defineIcon(name: string, glyph: IconSvgElement): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load; never during a render.
   const Component = forwardRef<SVGSVGElement, IconProps>(
     ({ className, stroke, ...props }, ref) => (
       <HugeiconsIcon
@@ -99,6 +102,8 @@ export const IconCloudComputing = defineIcon(
 export const IconCode = defineIcon("code", SourceCodeIcon);
 export const IconDeviceDesktop = defineIcon("device-desktop", ComputerIcon);
 export const IconDeviceLaptop = defineIcon("device-laptop", LaptopIcon);
+export const IconEye = defineIcon("eye", ViewIcon);
+export const IconEyeOff = defineIcon("eye-off", ViewOffSlashIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconHistory = defineIcon("history", HistoryIcon);

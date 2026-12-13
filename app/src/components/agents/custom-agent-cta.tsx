@@ -1,6 +1,6 @@
 import { WEB_HARNESSES } from "@openbot/shared/harnesses";
-import { IconChevronRight } from "@/components/icons";
 import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconChevronRight } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /** Every framework the New Bot sheet can connect that has a mark to draw, in the sheet's order. */

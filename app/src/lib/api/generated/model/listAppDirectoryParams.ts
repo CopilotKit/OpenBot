@@ -17,6 +17,10 @@ export type ListAppDirectoryParams = {
    */
   source?: AppDirectorySource;
   /**
+   * Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.
+   */
+  unavailable?: boolean;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

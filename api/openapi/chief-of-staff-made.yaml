@@ -1,0 +1,140 @@
+# Chief of Staff, Made: what the person's Chief of Staff and the Bots it covers finished for them.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# The Made tab on the Chief of Staff's page lists it, newest first, each opening where it lives, as
+# Claude Duet's Make tab lists the briefs, decks and documents it finished. The work itself is not
+# copied: each entry points at the thing, which keeps its own address, sharing and history.
+#
+# Everything here is the caller's own: only the person themselves may read it, by `me` or by their
+# own id. An administrator can't either.
+paths:
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/made:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Chief of Staff]
+      operationId: listChiefOfStaffMade
+      summary: List what the Chief of Staff and its Bots made
+      description: >-
+        Return one page of what the person's Chief of Staff and the Bots it
+        covers finished for them, newest first: each artifact one of those
+        Bots made in a conversation with the person, and that the person
+        owns. A Bot the Chief of Staff no longer covers drops out of the
+        list. A missing cursor starts at the first page and nextCursor null
+        ends the list. Before the person has a Chief of Staff, the list is
+        empty.
+      security:
+        - webSession: []
+        - appOAuth: [check-ins:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was made.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiefOfStaffMadePage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/ChiefOfStaffMadePageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    ChiefOfStaffMadeKind:
+      type: string
+      x-extensible-enum: [artifact]
+      description: >-
+        What an entry is. artifact is an artifact, opened at its own address.
+        More kinds may follow; a client shows one it doesn't know by its
+        title, and opens its conversation when it has one.
+    ChiefOfStaffMade:
+      type: object
+      description: One thing the Chief of Staff or a Bot it covers finished for the person.
+      required: [id, kind, title, botId, conversationId, artifactId, artifactKind, madeAt]
+      properties:
+        id:
+          type: string
+          description: The entry's id, unique in the list.
+        kind:
+          $ref: '#/components/schemas/ChiefOfStaffMadeKind'
+        title:
+          type: string
+          description: What it is called.
+        botId:
+          type: string
+          description: The Bot that made it, the Chief of Staff or one it covers.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The conversation it was made in, when there is one.
+        artifactId:
+          type:
+            - string
+            - 'null'
+          description: For an artifact, its id, which its address is built on. Null for any other kind.
+        artifactKind:
+          oneOf:
+            - $ref: './artifacts.yaml#/components/schemas/ArtifactKindAnswer'
+            - type: 'null'
+          description: For an artifact, what kind of artifact it is. Null for any other kind.
+        madeAt:
+          type: string
+          format: date-time
+          description: When it was last changed, which is when the list puts it.
+    ChiefOfStaffMadePage:
+      type: object
+      required: [made, nextCursor]
+      properties:
+        made:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ChiefOfStaffMade'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page; null on the last. Written in
+            URL-safe base64.
+  examples:
+    ChiefOfStaffMadePageExample:
+      summary: What the Chief of Staff and its Bots made.
+      value:
+        made:
+          - id: artifact:Zk3d9aQm1tY2b8Xc4LpR0w
+            kind: artifact
+            title: Monday brief
+            botId: agent_3f8a2c71-0d4e-4b9a-8e15-7c2d9f0a1b6e
+            conversationId: 5a1e9c3b-7d2f-4e8a-b6c0-2f9d1a4e8c73
+            artifactId: Zk3d9aQm1tY2b8Xc4LpR0w
+            artifactKind: document
+            madeAt: '2026-12-08T08:01:40Z'
+        nextCursor: null

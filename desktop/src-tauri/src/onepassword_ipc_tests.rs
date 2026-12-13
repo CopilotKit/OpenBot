@@ -2473,6 +2473,7 @@ mod onepassword_ipc {
                     mode: openbot_desktop_lib::connected::choice::Mode::Connected,
                     address: Some(address.clone()),
                     organization_id: organization.map(str::to_owned),
+                    window: None,
                 },
             )
             .unwrap();
@@ -2501,6 +2502,7 @@ mod onepassword_ipc {
                     mode: choice::Mode::Connected,
                     address: Some("https://elsewhere.example.com".into()),
                     organization_id: Some("org-elsewhere".into()),
+                    window: None,
                 },
             )
             .unwrap();

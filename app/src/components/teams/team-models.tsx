@@ -1,13 +1,8 @@
-import {
-  IconBrain,
-  IconChevronRight,
-  IconCube,
-  IconSearch,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { allowlistNarrows } from "@/components/admin/controls/model-sections";
 import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconChevronRight, IconCube, IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -29,6 +23,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -39,9 +34,10 @@ import {
   availableModelsQueryOptions,
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
+import { changesAnything, listChange } from "@/lib/list-change";
 import {
+  changeTeamModelsMutationOptions,
   deleteTeamModelsMutationOptions,
-  replaceTeamModelsMutationOptions,
 } from "@/lib/teams/mutations";
 import { type TeamSummary, teamModelsQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
@@ -144,9 +140,6 @@ export function TeamModelsRow({ team }: { team: TeamSummary }) {
         }
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconBrain />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Models</ItemTitle>
           <ItemDescription
@@ -200,8 +193,13 @@ function TeamModelsDialog({
   nameOf: (name: string) => string;
   onClose: () => void;
 }) {
-  const replace = useMutation(replaceTeamModelsMutationOptions(queryClient));
+  const replace = useMutation(changeTeamModelsMutationOptions(queryClient));
   const clear = useMutation(deleteTeamModelsMutationOptions(queryClient));
+  /*
+   * The list as the dialog opened on it, kept as it was: a save sends only what was ticked and
+   * unticked against it, never the list as read again since, which another admin may have changed.
+   */
+  const [opened] = useState<readonly string[]>(() => saved ?? []);
   const [selected, setSelected] = useState<string[]>([...(saved ?? [])]);
   const [search, setSearch] = useState("");
   const offered = new Set(allowed?.map((model) => model.name));
@@ -258,14 +256,18 @@ function TeamModelsDialog({
             </p>
           ) : (
             <>
-              <Input
+              <SearchInput
                 aria-label="Search models"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search models"
                 value={search}
               />
               {rows.length === 0 ? (
-                <PageEmpty icon={IconSearch} title="No matches" />
+                <PageEmpty icon={IconSearch} title="No matches">
+                  {needle
+                    ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                    : null}
+                </PageEmpty>
               ) : (
                 <div className="flex flex-col gap-px">
                   {rows.map((model) => (
@@ -287,18 +289,16 @@ function TeamModelsDialog({
                           />
                         )}
                       </ItemMedia>
-                      <ItemContent
-                        className={model.withdrawn ? "opacity-60" : undefined}
-                      >
+                      <ItemContent>
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             The organization no longer allows it, so nobody runs
                             it. Saving takes it off.
                           </ItemDescription>
                         ) : model.efforts?.length ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             Thinking:{" "}
                             {model.efforts.map(effortLabel).join(", ")}
                           </ItemDescription>
@@ -366,12 +366,19 @@ function TeamModelsDialog({
           </Button>
           <Button
             disabled={busy || chosen.length === 0}
-            onClick={() =>
+            onClick={() => {
+              /*
+               * Only the models ticked and unticked here, against the list the dialog opened with: a
+               * model another admin added or took off since stays as they left it. One the
+               * organization withdrew is unticked here, so saving takes it off, as the row says.
+               */
+              const change = listChange(opened, chosen);
+              if (!changesAnything(change)) return onClose();
               replace.mutate(
-                { teamId: team.id, models: chosen },
+                { teamId: team.id, change },
                 { onSuccess: onClose },
-              )
-            }
+              );
+            }}
             size="sm"
             type="button"
           >

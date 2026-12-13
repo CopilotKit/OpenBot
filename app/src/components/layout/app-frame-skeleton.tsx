@@ -1,6 +1,9 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { SectionPanel } from "@/components/layout/section-panel";
+import {
+  INSET_BESIDE_PANEL,
+  SectionPanel,
+} from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
 import {
@@ -81,7 +84,10 @@ function StripRow() {
   return (
     <div className="flex w-full shrink-0 flex-col items-center gap-1 px-0.5 py-1">
       <Skeleton className={cn("size-9 rounded-lg", BAR)} />
-      <Skeleton className={cn("h-3 w-8", BAR)} />
+      {/* One line of the name's own type, `text-xs leading-tight`, with the bar in it. */}
+      <div className="flex h-[1.25em] items-center text-xs">
+        <Skeleton className={cn("h-3 w-8", BAR)} />
+      </div>
     </div>
   );
 }
@@ -116,13 +122,20 @@ function ConversationRow({ index }: { index: number }) {
  *
  * Nothing for somebody who may not be signed in (they may be on their way to the sign-in screen),
  * under a skin that draws its own frame, or on a page `_app` doesn't frame.
+ *
+ * `line` is the connection line (`ConnectionBanner`), drawn where `AppFrame` draws it, at the top of
+ * the page's panel, while the checks wait for OpenBot. With no frame to draw it is drawn alone.
  */
-export function AppFrameSkeleton(): JSX.Element | null {
+export function AppFrameSkeleton({
+  line = null,
+}: {
+  line?: JSX.Element | null;
+} = {}): JSX.Element | null {
   const ownFrame = skinDrawsOwnFrame(useSkinId());
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return null;
+  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
 
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
@@ -149,10 +162,7 @@ export function AppFrameSkeleton(): JSX.Element | null {
             )}
           </Strip>
           {panel ? (
-            <SectionPanel
-              className="group-data-[collapsible=icon]:hidden"
-              title={PANEL_TITLES[section]}
-            >
+            <SectionPanel title={PANEL_TITLES[section]}>
               <SidebarContent className="overflow-hidden">
                 <SidebarMenu>
                   {/* The classes are `ConversationsPanel`'s, with its search box's height. */}
@@ -170,7 +180,12 @@ export function AppFrameSkeleton(): JSX.Element | null {
           ) : null}
         </div>
       </Sidebar>
-      <SidebarInset aria-busy="true" className="min-h-0 overflow-hidden" />
+      <SidebarInset
+        aria-busy="true"
+        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
+      >
+        {line}
+      </SidebarInset>
     </SidebarShell>
   );
 }

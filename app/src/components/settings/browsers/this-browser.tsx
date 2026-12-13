@@ -1,4 +1,3 @@
-import { IconBrowser } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { noteStoreTabOpened } from "@/components/browser/browser-nav-item";
@@ -9,7 +8,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -170,7 +168,7 @@ export function ThisBrowser({
     } catch (error) {
       setAttempt({
         state: "failed",
-        failure: failureOf(error, "Couldn't connect this browser."),
+        failure: failureOf(error, "Couldn't connect this browser. Try again."),
       });
     }
   }
@@ -187,9 +185,6 @@ export function ThisBrowser({
       ) : detected === undefined ? null : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconBrowser />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>OpenBot Recorder</ItemTitle>
               <ItemDescription>

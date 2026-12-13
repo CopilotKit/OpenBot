@@ -23,7 +23,7 @@ import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
-import { PICTURES } from "./generated-image-browser.data";
+import { PICTURES, SIZES } from "./generated-image-browser.data";
 
 /**
  * A conversation in which a Bot sent a chart from its computer and then made pictures, as it is drawn
@@ -140,111 +140,139 @@ const streamed = (piece: number) =>
     },
   ]).messages;
 
+/*
+ * `?only=sizes`: one made picture of each size and shape in `SIZES`, each as the answer gives it,
+ * with or without its size.
+ */
+const sizes = Object.values(SIZES).flatMap((size) =>
+  call(
+    `Make me ${size.name}.`,
+    GENERATE_IMAGE_TOOL,
+    { prompt: size.name },
+    {
+      ok: true,
+      image: {
+        attachmentId: size.id,
+        name: size.name,
+        mimeType: "image/png",
+        sizeBytes: 4_096,
+        url: `/api/attachments/${size.id}`,
+        ...(size.sized ? { width: size.width, height: size.height } : {}),
+      },
+      model: GPT,
+      prompt: size.name,
+    },
+  ),
+);
+
 const stored: unknown[] =
-  only === "making"
-    ? making
-    : [
-        ...call(
-          "Send me the Q3 revenue chart you made.",
-          SEND_FILE_TOOL,
-          { path: "charts/q3-revenue.png" },
-          {
-            ok: true,
-            file: {
-              attachmentId: PICTURES.chart.id,
-              name: PICTURES.chart.name,
-              mimeType: "image/png",
-              sizeBytes: PICTURES.chart.sizeBytes,
-              url: `/api/attachments/${PICTURES.chart.id}`,
+  only === "sizes"
+    ? sizes
+    : only === "making"
+      ? making
+      : [
+          ...call(
+            "Send me the Q3 revenue chart you made.",
+            SEND_FILE_TOOL,
+            { path: "charts/q3-revenue.png" },
+            {
+              ok: true,
+              file: {
+                attachmentId: PICTURES.chart.id,
+                name: PICTURES.chart.name,
+                mimeType: "image/png",
+                sizeBytes: PICTURES.chart.sizeBytes,
+                url: `/api/attachments/${PICTURES.chart.id}`,
+              },
             },
-          },
-          "Here's the Q3 chart.",
-        ),
-        ...call(
-          "Make a logo for our offsite, retro, teal.",
-          GENERATE_IMAGE_TOOL,
-          { prompt: LOGO_PROMPT },
-          {
-            ok: true,
-            image: picture("logo"),
-            model: GPT,
-            prompt: LOGO_PROMPT,
-            otherModels: [
-              { id: "gemini-3.1-flash-image", label: "Nano Banana 2" },
-              { id: "grok-imagine", label: "Grok Imagine" },
-            ],
-          },
-          "Here's a first take on the offsite logo.",
-        ),
-        ...call(
-          "Make it wider for the event page.",
-          GENERATE_IMAGE_TOOL,
-          {
-            prompt: BANNER_PROMPT,
-            aspect: "landscape",
-            editOf: PICTURES.logo.id,
-          },
-          {
-            ok: true,
-            image: picture("banner"),
-            model: GPT,
-            prompt: BANNER_PROMPT,
-          },
-        ),
-        ...call(
-          "Try it with GPT Image 2.5.",
-          GENERATE_IMAGE_TOOL,
-          { prompt: LOGO_PROMPT, model: "GPT Image 2.5" },
-          {
-            ok: false,
-            reason: "needs_verification",
-            message:
-              "OpenAI needs your organization verified before it makes pictures. Verify it on OpenAI's site, then ask again.",
-            fixUrl: "https://platform.openai.com/settings/organization/general",
-          },
-        ),
-        ...call(
-          "Put the CEO's face on it.",
-          GENERATE_IMAGE_TOOL,
-          { prompt: "The offsite logo with a photo of a real person's face" },
-          {
-            ok: false,
-            reason: "refused",
-            message:
-              "The image model said this prompt goes against its rules. Try describing it differently.",
-          },
-        ),
-        ...call(
-          "One more, in black and white.",
-          GENERATE_IMAGE_TOOL,
-          { prompt: "The offsite logo in black and white" },
-          {
-            ok: false,
-            reason: "failed",
-            message: "OpenAI didn't answer in time. Try again in a moment.",
-          },
-        ),
-        ...call(
-          "Make three more variations.",
-          GENERATE_IMAGE_TOOL,
-          { prompt: "A variation of the offsite logo with a crescent moon" },
-          {
-            ok: false,
-            reason: "limit_reached",
-            message:
-              "Your ChatGPT plan has made as many pictures as it allows for now.",
-            resetsAt: new Date(
-              new Date().getFullYear(),
-              new Date().getMonth(),
-              new Date().getDate() + 1,
-              9,
-              0,
-            ).toISOString(),
-            fixUrl: "https://chatgpt.com/#pricing",
-          },
-        ),
-        ...making,
-      ];
+            "Here's the Q3 chart.",
+          ),
+          ...call(
+            "Make a logo for our offsite, retro, teal.",
+            GENERATE_IMAGE_TOOL,
+            { prompt: LOGO_PROMPT },
+            {
+              ok: true,
+              image: picture("logo"),
+              model: GPT,
+              prompt: LOGO_PROMPT,
+              otherModels: [
+                { id: "gemini-3.1-flash-image", label: "Nano Banana 2" },
+                { id: "grok-imagine", label: "Grok Imagine" },
+              ],
+            },
+            "Here's a first take on the offsite logo.",
+          ),
+          ...call(
+            "Make it wider for the event page.",
+            GENERATE_IMAGE_TOOL,
+            {
+              prompt: BANNER_PROMPT,
+              aspect: "landscape",
+              editOf: PICTURES.logo.id,
+            },
+            {
+              ok: true,
+              image: picture("banner"),
+              model: GPT,
+              prompt: BANNER_PROMPT,
+            },
+          ),
+          ...call(
+            "Try it with GPT Image 2.5.",
+            GENERATE_IMAGE_TOOL,
+            { prompt: LOGO_PROMPT, model: "GPT Image 2.5" },
+            {
+              ok: false,
+              reason: "needs_verification",
+              message:
+                "OpenAI needs your organization verified before it makes pictures. Verify it on OpenAI's site, then ask again.",
+              fixUrl:
+                "https://platform.openai.com/settings/organization/general",
+            },
+          ),
+          ...call(
+            "Put the CEO's face on it.",
+            GENERATE_IMAGE_TOOL,
+            { prompt: "The offsite logo with a photo of a real person's face" },
+            {
+              ok: false,
+              reason: "refused",
+              message:
+                "The image model said this prompt goes against its rules. Try describing it differently.",
+            },
+          ),
+          ...call(
+            "One more, in black and white.",
+            GENERATE_IMAGE_TOOL,
+            { prompt: "The offsite logo in black and white" },
+            {
+              ok: false,
+              reason: "failed",
+              message: "OpenAI didn't answer in time. Try again in a moment.",
+            },
+          ),
+          ...call(
+            "Make three more variations.",
+            GENERATE_IMAGE_TOOL,
+            { prompt: "A variation of the offsite logo with a crescent moon" },
+            {
+              ok: false,
+              reason: "limit_reached",
+              message:
+                "Your ChatGPT plan has made as many pictures as it allows for now.",
+              resetsAt: new Date(
+                new Date().getFullYear(),
+                new Date().getMonth(),
+                new Date().getDate() + 1,
+                9,
+                0,
+              ).toISOString(),
+              fixUrl: "https://chatgpt.com/#pricing",
+            },
+          ),
+          ...making,
+        ];
 
 /*
  * `?only=handoff`: the General Assistant asked the Stock Picture Agent for a picture, and the asked
@@ -390,7 +418,7 @@ function Conversation() {
     <div className="flex h-svh flex-col bg-background text-foreground">
       <ChatTranscript
         // A finished conversation, except where a picture is still being made.
-        busy={only !== "handoff" && only !== "no-model"}
+        busy={only !== "handoff" && only !== "no-model" && only !== "sizes"}
         messages={
           (only === "streaming" ? streamed(piece) : messages) as Message[]
         }

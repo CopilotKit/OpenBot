@@ -1,9 +1,9 @@
 //! Whether a newer OpenBot Desktop is out, read from the feed its updater installs from.
 //!
-//! The shell reads that feed at launch and every six hours while it runs, and keeps the last good
-//! answer. OpenBot's own page (the banner) and the setup window (its update offer) both ask the
-//! shell what to offer; neither reaches the network itself. A browser showing a self-hosted
-//! OpenBot has no shell to ask, so it never asks the feed anything.
+//! The shell reads that feed at launch and about every 15 minutes while it runs (`Schedule`), and
+//! keeps the last good answer. OpenBot's own page (the banner) and the setup window (its update
+//! offer) both ask the shell what to offer; neither reaches the network itself. A browser showing a
+//! self-hosted OpenBot has no shell to ask, so it never asks the feed anything.
 //!
 //! Offered only where the updater can install it: a stable, unpinned build whose configuration
 //! carries `plugins.updater` (the signed Mac and Windows releases). The feed is that block's own
@@ -21,15 +21,24 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// How often a running app reads the feed again after the read at launch.
+/// How often a running app reads the feed again after the read at launch, before `JITTER`.
 ///
-/// Sparkle, the usual Mac updater, checks once a day by default and refuses anything under an
-/// hour. Six hours is the cadence the downloads mirror is refreshed at.
-pub const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A release reaches the downloads mirror within minutes of becoming Latest (Downloads sync), and
+/// its `latest/` files are cached there for five minutes, so a quarter of an hour puts a new
+/// release, or a raised security floor, in front of a running app soon after it is out.
+pub const EVERY: Duration = Duration::from_secs(15 * 60);
 
-/// How often the schedule looks at the wall clock. A timer does not run while a Mac sleeps, so one
-/// six-hour sleep would put a laptop's next check off by however long the lid was shut. A short
-/// tick against the wall clock makes it up within minutes of waking.
+/// How far each wait after the read at launch strays from `EVERY`, either way: a fifth, so every
+/// wait is between 12 and 18 minutes, drawn afresh each time. Apps launched together (a fleet's
+/// morning logins, everyone restarting onto the same update) drift apart after their first read
+/// instead of reading the feed at the same moment every quarter of an hour, and no app goes much
+/// longer than `EVERY` without a read.
+pub const JITTER: f64 = 0.2;
+
+/// The longest the schedule sleeps before it looks at the wall clock again. A timer does not run
+/// while a Mac sleeps, so a sleep that started before the lid was shut would put a laptop's next
+/// check off by however long it stayed shut. A short tick against the wall clock makes it up within
+/// minutes of waking.
 pub const TICK: Duration = Duration::from_secs(5 * 60);
 
 /// One read's time limit. A feed that hangs is a failed check, not a stuck thread.
@@ -155,10 +164,17 @@ pub fn platform() -> Option<String> {
     Some(format!("{os}-{arch}"))
 }
 
-/// What a feed offers this build: its version, when that is a stable release strictly newer than
-/// `current` with a signed archive for `platform`. `Ok(None)` when there is nothing to install
-/// here. `Err` when the feed is not one at all, which is a failed check.
-pub fn newer(current: &Version, feed: &[u8], platform: &str) -> Result<Option<Version>, String> {
+/// What one feed names: its release, when that release was published (`pub_date`), and whether it
+/// carries a signed archive for this machine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub version: Version,
+    pub published: Option<time::OffsetDateTime>,
+    pub signed: bool,
+}
+
+/// Read a feed. `Err` when it is not one at all, which is a failed check.
+pub fn named(feed: &[u8], platform: &str) -> Result<Named, String> {
     let feed: Value =
         serde_json::from_slice(feed).map_err(|error| format!("the feed is not JSON: {error}"))?;
     let text = feed
@@ -171,11 +187,6 @@ pub fn newer(current: &Version, feed: &[u8], platform: &str) -> Result<Option<Ve
         .get("platforms")
         .and_then(Value::as_object)
         .ok_or("the feed lists no platforms")?;
-    // Build metadata never makes a release newer, and a candidate is never offered to a stable app.
-    let release = |v: &Version| (v.major, v.minor, v.patch);
-    if !version.pre.is_empty() || release(&version) <= release(current) {
-        return Ok(None);
-    }
     let prefix = format!("{platform}-");
     let signed = platforms.iter().any(|(key, entry)| {
         (key == platform || key.starts_with(&prefix))
@@ -184,22 +195,59 @@ pub fn newer(current: &Version, feed: &[u8], platform: &str) -> Result<Option<Ve
                 .as_str()
                 .is_some_and(|signature| !signature.is_empty())
     });
-    Ok(signed.then_some(version))
+    let published = feed
+        .get("pub_date")
+        .and_then(Value::as_str)
+        .and_then(|date| {
+            time::OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339).ok()
+        });
+    Ok(Named {
+        version,
+        published,
+        signed,
+    })
 }
 
-/// Read the feed and say what it offers, from the first address that answers with a feed, as the
-/// updater does: an address that fails, answers with an error status, or serves something that is
-/// not a feed gives way to the next.
-pub fn check(
-    current: &Version,
-    endpoints: &[reqwest::Url],
-    platform: &str,
-) -> Result<Option<Version>, String> {
+/// A release's number without its pre-release or build: build metadata never makes a release newer.
+fn release(version: &Version) -> (u64, u64, u64) {
+    (version.major, version.minor, version.patch)
+}
+
+/// What `named` offers this build: its version, when that is a stable release strictly newer than
+/// `current` with a signed archive for this machine. A candidate is never offered to a stable app.
+fn offered(current: &Version, named: &Named) -> Option<Version> {
+    (named.version.pre.is_empty() && release(&named.version) > release(current) && named.signed)
+        .then(|| named.version.clone())
+}
+
+/// What a feed offers this build: its version, when that is a stable release strictly newer than
+/// `current` with a signed archive for `platform`. `Ok(None)` when there is nothing to install
+/// here. `Err` when the feed is not one at all, which is a failed check.
+pub fn newer(current: &Version, feed: &[u8], platform: &str) -> Result<Option<Version>, String> {
+    Ok(offered(current, &named(feed, platform)?))
+}
+
+/// A feed that could not be read: why, and whether every address answered that it has no such
+/// file (404), as GitHub answers for a release that does not exist.
+#[derive(Debug)]
+struct Unread {
+    said: String,
+    missing: bool,
+}
+
+/// Read the feed from the first address that answers with one, as the updater does: an address
+/// that fails, answers with an error status, or serves something that is not a feed gives way to
+/// the next.
+fn fetch(endpoints: &[reqwest::Url], platform: &str) -> Result<Named, Unread> {
     let client = reqwest::blocking::Client::builder()
         .timeout(TIMEOUT)
         .build()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Unread {
+            said: error.to_string(),
+            missing: false,
+        })?;
     let mut last = String::from("no feed address");
+    let mut missing = !endpoints.is_empty();
     for url in endpoints {
         let answer = client
             .get(url.clone())
@@ -220,13 +268,88 @@ pub fn check(
                 }
                 Ok(body)
             })
-            .and_then(|body| newer(current, &body, platform));
+            .and_then(|body| named(&body, platform));
         match answer {
             Ok(found) => return Ok(found),
-            Err(error) => last = format!("{url}: {error}"),
+            Err(error) => {
+                // Only GitHub's own answer for a file it does not have: a page that is not a feed,
+                // or no answer at all, is a check that failed.
+                missing &= error.starts_with("answered 404");
+                last = format!("{url}: {error}");
+            }
         }
     }
-    Err(last)
+    Err(Unread {
+        said: last,
+        missing,
+    })
+}
+
+/// Read the feed and say what it offers, from the first address that answers with a feed, as the
+/// updater does: an address that fails, answers with an error status, or serves something that is
+/// not a feed gives way to the next.
+pub fn check(
+    current: &Version,
+    endpoints: &[reqwest::Url],
+    platform: &str,
+) -> Result<Option<Version>, String> {
+    fetch(endpoints, platform)
+        .map(|named| offered(current, &named))
+        .map_err(|unread| unread.said)
+}
+
+/**
+How long OpenBot's support window is, in whole UTC days, as `scripts/support-window-days.ts` counts
+it (docs/api-and-migrations.md): an app works against any server released in the 12 months before
+it, and a server serves every app released in the 12 months after it. The window is time, not a
+count of releases.
+*/
+pub const WINDOW_DAYS: i64 = 365;
+
+/// Whether an app published at `app` works against a server published at `server`: the server's
+/// UTC day is no more than `WINDOW_DAYS` before the app's.
+pub fn within_window(app: time::OffsetDateTime, server: time::OffsetDateTime) -> bool {
+    let day = |at: time::OffsetDateTime| at.unix_timestamp().div_euclid(24 * 60 * 60);
+    day(server) >= day(app) - WINDOW_DAYS
+}
+
+/**
+The release a company's OpenBot runs, as its `getPerson` names it (`openbotVersion`, `v1.2.10`), when
+that is a stable release: the one thing that bounds what this app is offered (`Feed::offer`). None
+for anything else, a candidate, an internal build, or a server built without one, which bounds
+nothing: the app is offered its own feed's latest, as Desktop apps from every vendor are.
+*/
+pub fn server_release(said: &str) -> Option<Version> {
+    let said = said.trim();
+    let version = Version::parse(said.strip_prefix('v').unwrap_or(said)).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
+}
+
+/**
+The signed feed of one release, `release`: the updater's GitHub feed for the latest release
+(`https://github.com/<repo>/releases/latest/download/latest.json`) with that release's tag in its
+place (`.../releases/download/v<release>/latest.json`), which every release publishes beside its
+archives. None when the build's feeds include none of that shape (a distributor's own feed), and
+then no release but the latest can be offered.
+*/
+pub fn release_feed(endpoints: &[reqwest::Url], release: &Version) -> Option<reqwest::Url> {
+    endpoints.iter().find_map(|feed| {
+        let base = feed
+            .path()
+            .strip_suffix("/releases/latest/download/latest.json")?;
+        let mut url = feed.clone();
+        url.set_path(&format!("{base}/releases/download/v{release}/latest.json"));
+        url.set_query(None);
+        Some(url)
+    })
+}
+
+/// What a read found to offer: the version, and the feed the updater installs it from when that
+/// is not this build's own (`endpoints`), the connected OpenBot's own release's feed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub version: Version,
+    pub from: Option<reqwest::Url>,
 }
 
 /// Where a build that is offered updates reads its feed, and the version it asks about.
@@ -252,6 +375,70 @@ impl Feed {
 
     pub fn read(&self) -> Result<Option<Version>, String> {
         check(&self.current, &self.endpoints, &self.platform)
+    }
+
+    /**
+    What to offer this build, connected to a company's OpenBot on `server` (`server_release`), or
+    to none that bounds it (`None`: OpenBot Cloud, this computer's own OpenBot, or a release not
+    known yet).
+
+    As Desktop apps from every vendor are, the app is offered its feed's latest release, never held
+    to its server's exact release: a newer app works against an older server inside OpenBot's
+    support window (`within_window`). Only a latest release outside that window is not offered.
+    Then the server's own release is, from that release's own signed feed (`release_feed`), when it
+    is newer than this build; when this build is already at or past it, nothing is. A server's
+    release whose feed can't be named or doesn't exist bounds the app to nothing past it, since
+    whether the latest is inside its window can't be told.
+    */
+    pub fn offer(&self, server: Option<&Version>) -> Result<Option<Offer>, String> {
+        let latest = fetch(&self.endpoints, &self.platform).map_err(|unread| unread.said)?;
+        let Some(newer) = offered(&self.current, &latest) else {
+            return Ok(None);
+        };
+        let public = Offer {
+            version: newer.clone(),
+            from: None,
+        };
+        let Some(server) = server else {
+            return Ok(Some(public));
+        };
+        if release(&newer) <= release(server) {
+            return Ok(Some(public));
+        }
+        let Some(own_feed) = release_feed(&self.endpoints, server) else {
+            log::info!(
+                "[app update] {newer} is newer than the connected OpenBot's {server}, whose own \
+                 feed this build can't name; nothing is offered past it"
+            );
+            return Ok(None);
+        };
+        let own = match fetch(std::slice::from_ref(&own_feed), &self.platform) {
+            Ok(own) => own,
+            Err(unread) if unread.missing => {
+                log::info!(
+                    "[app update] the connected OpenBot's {server} has no release feed at \
+                     {own_feed}; nothing is offered past it"
+                );
+                return Ok(None);
+            }
+            Err(unread) => return Err(unread.said),
+        };
+        if release(&own.version) != release(server) {
+            return Err(format!("{own_feed} names {}, not {server}", own.version));
+        }
+        if let (Some(app), Some(at)) = (latest.published, own.published) {
+            if within_window(app, at) {
+                return Ok(Some(public));
+            }
+        }
+        log::info!(
+            "[app update] {newer} is outside the support window of the connected OpenBot's \
+             {server}; offering {server} at most"
+        );
+        Ok(offered(&self.current, &own).map(|version| Offer {
+            version,
+            from: Some(own_feed),
+        }))
     }
 }
 
@@ -299,9 +486,11 @@ pub fn ask(feed: Option<&Feed>, current: &Version, known: &Known) -> Result<Aske
             current: current_text,
         });
     };
-    let answer = feed.read();
-    known.record(&answer);
-    Ok(match answer? {
+    let answer = known.read(feed);
+    if let Ok(Some(offer)) = &answer {
+        known.asked_about(&offer.version);
+    }
+    Ok(match answer?.map(|offer| offer.version) {
         Some(version) => Asked::Available {
             ready: known.readiness(&version),
             version: version.to_string(),
@@ -372,37 +561,83 @@ pub fn install_failed(said: &str) -> Prompt {
     }
 }
 
-/// When the feed is next read: at launch, then once `every` has passed since the last read.
+/// When the feed is next read: at launch, then once a wait has passed since the last read. Each wait
+/// is drawn when a read happens, from `every` give or take `jitter` of it.
 pub struct Schedule {
     every: Duration,
+    jitter: f64,
+    roll: Box<dyn FnMut() -> f64 + Send>,
+    wait: Duration,
     last: Option<SystemTime>,
 }
 
 impl Schedule {
+    /// At launch, then every `every` give or take `JITTER` of it (12 to 18 minutes for `EVERY`).
     pub fn new(every: Duration) -> Self {
-        Self { every, last: None }
+        Self::rolled(every, JITTER, rand::random::<f64>)
+    }
+
+    /// At launch, then exactly every `every`: the test feed, which only a test machine reads.
+    pub fn fixed(every: Duration) -> Self {
+        Self::rolled(every, 0.0, || 0.5)
+    }
+
+    /// Every `every` give or take `jitter` of it, with each wait's random draw taken from `roll`:
+    /// 0 is the shortest wait, 1 the longest.
+    pub fn rolled(
+        every: Duration,
+        jitter: f64,
+        roll: impl FnMut() -> f64 + Send + 'static,
+    ) -> Self {
+        Self {
+            every,
+            jitter: jitter.clamp(0.0, 1.0),
+            roll: Box::new(roll),
+            wait: every,
+            last: None,
+        }
+    }
+
+    /// The wait after a read: `every` scaled by somewhere from `1 - jitter` to `1 + jitter`.
+    fn draw(&mut self) -> Duration {
+        let roll = (self.roll)();
+        let roll = if roll.is_finite() {
+            roll.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let scale = 1.0 - self.jitter + 2.0 * self.jitter * roll;
+        // To the millisecond, so the ends of the range are its round numbers and not a float's
+        // hair either side of them.
+        Duration::from_millis((self.every.as_millis() as f64 * scale).round() as u64)
     }
 
     /// Whether to read the feed at `now`, by the wall clock. Asked the first time, yes. A clock set
     /// back since the last read also says yes, so a clock change never puts a read off for longer
-    /// than one interval.
+    /// than one wait.
     pub fn due(&mut self, now: SystemTime) -> bool {
-        let due = match self.last {
-            None => true,
-            Some(last) => now
-                .duration_since(last)
-                .map_or(true, |since| since >= self.every),
-        };
+        let due = self.until_due(now).is_zero();
         if due {
             self.last = Some(now);
+            self.wait = self.draw();
         }
         due
     }
+
+    /// How long from `now` until the next read is due: nothing when it is due already.
+    pub fn until_due(&self, now: SystemTime) -> Duration {
+        match self.last {
+            None => Duration::ZERO,
+            Some(last) => now
+                .duration_since(last)
+                .map_or(Duration::ZERO, |since| self.wait.saturating_sub(since)),
+        }
+    }
 }
 
-/// Read the feed on `schedule` for as long as `sleep` says to keep going: at once, then every
-/// `TICK` asking the clock whether a read is due. `now` and `sleep` are the clock, so a test can
-/// run a day of it in no time.
+/// Read the feed on `schedule` for as long as `sleep` says to keep going: at once, then each time a
+/// read is due, asking the clock again at least every `TICK`. `now` and `sleep` are the clock, so a
+/// test can run a day of it in no time.
 pub fn watch(
     mut schedule: Schedule,
     now: impl Fn() -> SystemTime,
@@ -413,7 +648,7 @@ pub fn watch(
         if schedule.due(now()) {
             read();
         }
-        if !sleep(TICK) {
+        if !sleep(schedule.until_due(now()).min(TICK)) {
             return;
         }
     }
@@ -447,16 +682,142 @@ pub struct Installing {
 #[derive(Default)]
 pub struct Known {
     newer: Mutex<Option<Version>>,
+    /// The feed `newer` installs from when it is not this build's own (`Offer::from`).
+    from: Mutex<Option<reqwest::Url>>,
+    /// The company's OpenBot this app is connected to (`follow`).
+    server: Mutex<Option<Server>>,
+    /// The release the last good read was bounded by (`read`), once one was.
+    read_with: Mutex<Option<Option<Version>>>,
     installing: Mutex<Option<Installing>>,
     ready: Mutex<Option<(Version, Readiness)>>,
+    asked: Mutex<Option<Version>>,
+    asks: std::sync::atomic::AtomicU64,
+}
+
+/// The release of the company's OpenBot this app is connected to, and whether this app is older.
+#[derive(Clone, Debug, PartialEq)]
+struct Server {
+    release: Version,
+    ahead_of_app: bool,
 }
 
 impl Known {
+    /**
+    The company's OpenBot this app (at `current`) is connected to now runs `server`
+    (`server_release`), or none bounds what is offered (OpenBot Cloud, this computer's own OpenBot,
+    or a release not known yet). Reads from now on are bounded by it (`Feed::offer`), and an offer
+    closed before comes back once it moves past this app (`to_offer`). Whether it changed.
+    */
+    pub fn follow(&self, current: &Version, server: Option<Version>) -> bool {
+        let server = server.map(|runs| Server {
+            ahead_of_app: release(&runs) > release(current),
+            release: runs,
+        });
+        let mut kept = self.server.lock().unwrap();
+        let changed = *kept != server;
+        *kept = server;
+        changed
+    }
+
+    /// The release of the company's OpenBot this app follows, when it follows one.
+    pub fn server(&self) -> Option<Version> {
+        self.server
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|server| server.release.clone())
+    }
+
+    /// The release of the company's OpenBot this app follows, when that is newer than this app.
+    fn server_ahead(&self) -> Option<Version> {
+        self.server
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|server| server.ahead_of_app)
+            .map(|server| server.release.clone())
+    }
+
+    /// The feed the offered version installs from, when it is not this build's own: the
+    /// connected OpenBot's own release's (`Feed::offer`). The updater reads that one alone then.
+    pub fn install_from(&self) -> Option<reqwest::Url> {
+        self.from.lock().unwrap().clone()
+    }
+
+    /// Read `feed` bounded by the company's OpenBot this app follows now (`Feed::offer`), and keep
+    /// the answer. Blocking.
+    pub fn read(&self, feed: &Feed) -> Result<Option<Offer>, String> {
+        let server = self.server();
+        let answer = feed.offer(server.as_ref());
+        if answer.is_ok() {
+            *self.read_with.lock().unwrap() = Some(server);
+        }
+        self.record_offer(&answer);
+        answer
+    }
+
+    /// Whether the last good read was bounded by another release than the one this app follows
+    /// now, or there has been none: what is offered may be wrong until the feed is read again.
+    pub fn read_is_stale(&self) -> bool {
+        *self.read_with.lock().unwrap() != Some(self.server())
+    }
+
+    /// Keep a bounded read's answer (`Feed::offer`), as `record` keeps a plain one's.
+    pub fn record_offer(&self, answer: &Result<Option<Offer>, String>) {
+        if let Ok(found) = answer {
+            *self.newer.lock().unwrap() = found.as_ref().map(|offer| offer.version.clone());
+            *self.from.lock().unwrap() = found.as_ref().and_then(|offer| offer.from.clone());
+        }
+    }
+
+    /// Somebody asked about updates and was told of `version`: it is got ready whether or not they
+    /// closed the offer on it before (`to_get_ready`), and the next try comes at once (`asks`).
+    fn asked_about(&self, version: &Version) {
+        *self.asked.lock().unwrap() = Some(version.clone());
+        self.asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times somebody has asked about updates and been told of a newer version.
+    pub fn asks(&self) -> u64 {
+        self.asks.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Close the offer on `version` (Not now), on disk in `config` (`dismiss`), beside the release
+    /// of the company's OpenBot this app follows now. Having asked about it before no longer counts:
+    /// it is not got ready either.
+    pub fn close(&self, config: &Path, version: &Version) -> std::io::Result<()> {
+        dismiss(config, version, self.server().as_ref())?;
+        let mut asked = self.asked.lock().unwrap();
+        if asked.as_ref().is_some_and(|asked| asked <= version) {
+            *asked = None;
+        }
+        Ok(())
+    }
+
+    /**
+    The newer version to get ready in the background (`update_ready`): the one the feed names,
+    unless this person closed the offer on it (Not now) and has not asked about updates since. Not
+    now means not this version: nothing downloads for it, gigabytes of it on a slow or metered line,
+    until the feed names a newer one or they check for updates and are told of it again.
+    */
+    pub fn to_get_ready(&self, config: Option<&Path>) -> Option<Version> {
+        let newer = self.newer()?;
+        if self.asked.lock().unwrap().as_ref() == Some(&newer) {
+            return Some(newer);
+        }
+        to_offer(
+            Some(&newer),
+            config.and_then(dismissed).as_ref(),
+            self.server_ahead().as_ref(),
+        )
+    }
+
     /// Keep a check's answer. A failed check changes nothing: the last good answer stands, so a
     /// laptop that goes offline keeps offering what it last saw rather than forgetting it.
     pub fn record(&self, answer: &Result<Option<Version>, String>) {
         if let Ok(found) = answer {
             *self.newer.lock().unwrap() = found.clone();
+            *self.from.lock().unwrap() = None;
         }
     }
 
@@ -525,15 +886,37 @@ pub struct Status {
     pub updates_itself: bool,
     /// How ready the offered version is to install (`Readiness`), when OpenBot has started on it.
     pub ready: Option<Readiness>,
+    /// Whether Update and restart asks to move to Applications first, in a native dialog
+    /// (`app_location`): OpenBot is open from its disk image or a translocated copy. Until the
+    /// person moves it nothing downloads, so a page keeps Update and restart as it was, and the
+    /// dialog says how it went.
+    pub moves_first: bool,
 }
 
-/// What to offer, given what the feed said and what this person closed.
-pub fn to_offer(newer: Option<&Version>, dismissed: Option<&Version>) -> Option<Version> {
+/**
+What to offer, given what the feed said, what this person closed, and the release of the company's
+OpenBot this app is connected to when that is newer than this app (`server_ahead`).
+
+Closing holds until a newer version than the one closed is out. Connected to a company's OpenBot
+that has moved past this app, it also comes back once that OpenBot moves to a newer release than it
+ran when the offer was closed: the admin upgraded it, and this app is now behind its own server.
+*/
+pub fn to_offer(
+    newer: Option<&Version>,
+    closed: Option<&Closed>,
+    server_ahead: Option<&Version>,
+) -> Option<Version> {
     let newer = newer?;
-    match dismissed {
-        Some(dismissed) if dismissed >= newer => None,
-        _ => Some(newer.clone()),
-    }
+    let Some(closed) = closed.filter(|closed| closed.version >= *newer) else {
+        return Some(newer.clone());
+    };
+    let server_moved = server_ahead.is_some_and(|server| {
+        closed
+            .server
+            .as_ref()
+            .is_none_or(|then| release(then) < release(server))
+    });
+    server_moved.then(|| newer.clone())
 }
 
 pub fn status(
@@ -541,6 +924,7 @@ pub fn status(
     current: &Version,
     config: Option<&Path>,
     updates_itself: bool,
+    moves_first: bool,
 ) -> Status {
     let installing = known.installing.lock().unwrap().clone();
     let newer = known.newer();
@@ -548,7 +932,11 @@ pub fn status(
     let version = if installing.is_some() {
         newer
     } else {
-        to_offer(newer.as_ref(), config.and_then(dismissed).as_ref())
+        to_offer(
+            newer.as_ref(),
+            config.and_then(dismissed).as_ref(),
+            known.server_ahead().as_ref(),
+        )
     };
     Status {
         ready: version.as_ref().and_then(|v| known.readiness(v)),
@@ -556,27 +944,47 @@ pub fn status(
         current: current.to_string(),
         installing,
         updates_itself,
+        moves_first,
     }
 }
 
 #[derive(Serialize, Deserialize)]
 struct Dismissed {
     dismissed: String,
+    /// The release of the company's OpenBot the app was connected to then. Absent when it was
+    /// connected to none, and in a file an app from before wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    server: Option<String>,
 }
 
-/// The version this person closed the offer on, if they did.
-pub fn dismissed(config: &Path) -> Option<Version> {
+/// The offer this person closed: on which version, and the release of the company's OpenBot the
+/// app was connected to then, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Closed {
+    pub version: Version,
+    pub server: Option<Version>,
+}
+
+/// The offer this person closed, if they did.
+pub fn dismissed(config: &Path) -> Option<Closed> {
     let text = std::fs::read_to_string(config.join(DISMISSED_FILE)).ok()?;
     let record: Dismissed = serde_json::from_str(&text).ok()?;
-    Version::parse(&record.dismissed).ok()
+    Some(Closed {
+        version: Version::parse(&record.dismissed).ok()?,
+        server: record.server.as_deref().and_then(server_release),
+    })
 }
 
-/// Close the offer on `version`. The newest version closed is kept, so closing a page that had not
-/// caught up yet never brings back a newer offer this person already closed.
-pub fn dismiss(config: &Path, version: &Version) -> std::io::Result<()> {
+/// Close the offer on `version`, connected to a company's OpenBot on `server` or to none. The
+/// newest version closed is kept, so closing a page that had not caught up yet never brings back a
+/// newer offer this person already closed.
+pub fn dismiss(config: &Path, version: &Version, server: Option<&Version>) -> std::io::Result<()> {
     let keep = match dismissed(config) {
-        Some(earlier) if earlier > *version => earlier,
-        _ => version.clone(),
+        Some(earlier) if earlier.version > *version => earlier,
+        _ => Closed {
+            version: version.clone(),
+            server: server.cloned(),
+        },
     };
     std::fs::create_dir_all(config)?;
     let target = config.join(DISMISSED_FILE);
@@ -584,11 +992,46 @@ pub fn dismiss(config: &Path, version: &Version) -> std::io::Result<()> {
     std::fs::write(
         &partial,
         serde_json::to_vec(&Dismissed {
-            dismissed: keep.to_string(),
+            dismissed: keep.version.to_string(),
+            server: keep.server.map(|server| server.to_string()),
         })
         .map_err(std::io::Error::other)?,
     )?;
     std::fs::rename(partial, target)
+}
+
+/// The release the company's OpenBot this app was last connected to said it runs, in the app's
+/// config directory, so the first read after a launch is bounded by it before that OpenBot has
+/// been asked again (`remembered_server`).
+pub const SERVER_FILE: &str = "app-update-server.json";
+
+#[derive(Serialize, Deserialize)]
+struct ServerSaid {
+    address: String,
+    release: Option<String>,
+}
+
+/// What the OpenBot at `address` last said it runs, kept by `remember_server`. None for another
+/// address, or when it named no release.
+pub fn remembered_server(config: &Path, address: &str) -> Option<String> {
+    let text = std::fs::read_to_string(config.join(SERVER_FILE)).ok()?;
+    let said: ServerSaid = serde_json::from_str(&text).ok()?;
+    (said.address == address).then_some(said.release).flatten()
+}
+
+/// Keep what the OpenBot at `address` said it runs (`getPerson`'s `openbotVersion`).
+pub fn remember_server(config: &Path, address: &str, release: Option<&str>) -> std::io::Result<()> {
+    std::fs::create_dir_all(config)?;
+    let partial = config.join(format!("{SERVER_FILE}.partial"));
+    std::fs::write(
+        &partial,
+        serde_json::to_vec(&ServerSaid {
+            address: address.to_owned(),
+            release: release.map(str::to_owned),
+        })
+        .map_err(std::io::Error::other)?,
+    )?;
+    std::fs::rename(partial, config.join(SERVER_FILE))
 }
 
 #[cfg(test)]
@@ -879,25 +1322,27 @@ mod tests {
         assert_eq!(endpoints(Some(&test_feed)).map(|f| f.len()), Some(1));
     }
 
-    /// A day of the schedule on a pretend clock, five minutes a tick: a read at launch and one every
-    /// six hours after, never more.
-    #[test]
-    fn the_feed_is_read_at_launch_and_every_six_hours() {
+    /// When each read of `schedule` happens over a day on a pretend clock, from launch.
+    fn reads_over_a_day(schedule: Schedule) -> Vec<Duration> {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
         let clock = Arc::new(Mutex::new(start));
         let reads = Arc::new(Mutex::new(Vec::new()));
         let day = Duration::from_secs(24 * 60 * 60);
         watch(
-            Schedule::new(EVERY),
+            schedule,
             {
                 let clock = clock.clone();
                 move || *clock.lock().unwrap()
             },
             {
                 let clock = clock.clone();
-                move |tick| {
+                move |sleep| {
+                    assert!(
+                        sleep <= TICK,
+                        "slept {sleep:?} without looking at the clock"
+                    );
                     let mut now = clock.lock().unwrap();
-                    *now += tick;
+                    *now += sleep;
                     now.duration_since(start).unwrap() <= day
                 }
             },
@@ -906,29 +1351,91 @@ mod tests {
                 let reads = reads.clone();
                 move || {
                     let at = clock.lock().unwrap().duration_since(start).unwrap();
-                    reads.lock().unwrap().push(at.as_secs() / 3600);
+                    reads.lock().unwrap().push(at);
                 }
             },
         );
-        assert_eq!(*reads.lock().unwrap(), vec![0, 6, 12, 18, 24]);
+        let reads = reads.lock().unwrap().clone();
+        reads
     }
 
-    /// The lid shut for a day and a half: one read on waking, not four to catch up, and the next
-    /// six hours after that.
+    /**
+    A day of the schedule a release runs, with its real random draws: a read at launch, then one
+    every 12 to 18 minutes, each wait drawn afresh, so apps launched together drift apart. Each read
+    comes when its wait is up, not at the next five-minute look at the clock.
+    */
+    #[test]
+    fn the_feed_is_read_at_launch_and_every_15_minutes_give_or_take_a_fifth() {
+        let minutes = |m: f64| Duration::from_secs_f64(m * 60.0);
+        let reads = reads_over_a_day(Schedule::new(EVERY));
+        assert_eq!(reads.first(), Some(&Duration::ZERO), "a read at launch");
+        let waits: Vec<Duration> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(
+            (79..=120).contains(&waits.len()),
+            "{} waits between reads in a day, where 12 to 18 minutes each makes 79 to 120",
+            waits.len()
+        );
+        for wait in &waits {
+            assert!(
+                (minutes(12.0)..=minutes(18.0)).contains(wait),
+                "a wait of {wait:?}, outside 12 to 18 minutes"
+            );
+        }
+        let shortest = waits.iter().min().unwrap();
+        let longest = waits.iter().max().unwrap();
+        assert!(
+            *longest - *shortest > minutes(3.0),
+            "the waits barely vary ({shortest:?} to {longest:?}), so apps launched together stay together"
+        );
+        let mean = waits.iter().sum::<Duration>() / waits.len() as u32;
+        assert!(
+            (minutes(14.0)..=minutes(16.0)).contains(&mean),
+            "the waits average {mean:?}, not about 15 minutes"
+        );
+    }
+
+    /// The draw sets the wait: the shortest and longest draws are 12 and 18 minutes exactly, and the
+    /// test feed's fixed schedule never strays from its interval.
+    #[test]
+    fn each_wait_is_the_interval_scaled_by_its_draw() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
+        let minutes = |m: u64| start + Duration::from_secs(m * 60);
+        let draws = Arc::new(Mutex::new(vec![0.0, 1.0, f64::NAN].into_iter()));
+        let mut schedule = Schedule::rolled(EVERY, JITTER, {
+            let draws = draws.clone();
+            move || draws.lock().unwrap().next().unwrap()
+        });
+        assert!(schedule.due(minutes(0)));
+        assert!(!schedule.due(minutes(11)));
+        assert!(schedule.due(minutes(12)));
+        assert!(!schedule.due(minutes(29)));
+        assert!(schedule.due(minutes(30)));
+        // A draw that is no number waits the interval itself.
+        assert_eq!(schedule.until_due(minutes(30)), EVERY);
+
+        let mut fixed = Schedule::fixed(TICK);
+        assert!(fixed.due(minutes(0)));
+        assert!(!fixed.due(minutes(4)));
+        assert!(fixed.due(minutes(5)));
+    }
+
+    /// The lid shut for a day and a half: one read on waking, not a hundred to catch up, and the next
+    /// within a wait after that.
     #[test]
     fn a_mac_that_slept_through_a_read_makes_it_up_once_on_waking() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
-        let hours = |h: u64| start + Duration::from_secs(h * 3600);
+        let minutes = |m: u64| start + Duration::from_secs(m * 60);
         let mut schedule = Schedule::new(EVERY);
-        assert!(schedule.due(hours(0)));
-        assert!(!schedule.due(hours(1)));
-        assert!(schedule.due(hours(37)));
-        assert!(!schedule.due(hours(37) + TICK));
-        assert!(!schedule.due(hours(42)));
-        assert!(schedule.due(hours(43)));
+        assert!(schedule.due(minutes(0)));
+        assert!(!schedule.due(minutes(11)));
+        let woke = 36 * 60;
+        assert!(schedule.due(minutes(woke)));
+        assert!(!schedule.due(minutes(woke) + TICK));
+        assert!(!schedule.due(minutes(woke + 11)));
+        assert!(schedule.due(minutes(woke + 18)));
         // A clock set back reads at once rather than waiting for the old time to come round again.
-        assert!(schedule.due(hours(20)));
-        assert!(!schedule.due(hours(21)));
+        assert!(schedule.due(minutes(20 * 60)));
+        assert!(!schedule.due(minutes(20 * 60 + 11)));
     }
 
     #[test]
@@ -936,13 +1443,16 @@ mod tests {
         let config = crate::test_support::temp_root("app-update-dismissed");
         let known = Known::default();
         known.record(&Ok(Some(v("0.3.2"))));
-        let shown = |known: &Known| status(known, &v("0.3.1"), Some(&config), true).version;
+        let shown = |known: &Known| status(known, &v("0.3.1"), Some(&config), true, false).version;
         assert_eq!(shown(&known).as_deref(), Some("0.3.2"));
 
-        dismiss(&config, &v("0.3.2")).unwrap();
+        dismiss(&config, &v("0.3.2"), None).unwrap();
         assert_eq!(shown(&known), None);
         // Kept on disk, so a reload or a restart reads the same answer.
-        assert_eq!(dismissed(&config), Some(v("0.3.2")));
+        assert_eq!(
+            dismissed(&config).map(|closed| closed.version),
+            Some(v("0.3.2"))
+        );
         let restarted = Known::default();
         restarted.record(&Ok(Some(v("0.3.2"))));
         assert_eq!(shown(&restarted), None);
@@ -951,10 +1461,56 @@ mod tests {
         assert_eq!(shown(&known).as_deref(), Some("0.3.3"));
 
         // A page that had not caught up closing 0.3.2 again does not undo closing 0.3.3.
-        dismiss(&config, &v("0.3.3")).unwrap();
-        dismiss(&config, &v("0.3.2")).unwrap();
-        assert_eq!(dismissed(&config), Some(v("0.3.3")));
+        dismiss(&config, &v("0.3.3"), None).unwrap();
+        dismiss(&config, &v("0.3.2"), None).unwrap();
+        assert_eq!(
+            dismissed(&config).map(|closed| closed.version),
+            Some(v("0.3.3"))
+        );
         assert_eq!(shown(&known), None);
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    /**
+    Not now on a version means nothing downloads for it in the background either: not after a
+    restart, and not when the next scheduled read names it again. It is got ready again when the
+    feed names a newer version, or when this person checks for updates and is told of it, until
+    they say Not now to it again.
+    */
+    #[test]
+    fn a_version_closed_with_not_now_is_not_got_ready_in_the_background() {
+        let config = crate::test_support::temp_root("app-update-not-now");
+        let known = Known::default();
+        known.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.2")));
+
+        known.close(&config, &v("0.3.2")).unwrap();
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+        // The scheduled read names it again: still closed.
+        known.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+        let restarted = Known::default();
+        restarted.record(&Ok(Some(v("0.3.2"))));
+        assert_eq!(restarted.to_get_ready(Some(&config)), None);
+
+        // Check for updates, which names it even though it was closed: it is got ready.
+        let (url, server) = serve(vec![(200, feed_for_this_machine("0.3.2"))]);
+        let feed = Feed::of(&v("0.3.1"), false, Some(&release_updater(&url)));
+        let asks = known.asks();
+        assert!(matches!(
+            ask(feed.as_ref(), &v("0.3.1"), &known),
+            Ok(Asked::Available { .. })
+        ));
+        server.join().unwrap();
+        assert_eq!(known.asks(), asks + 1);
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.2")));
+        // Not now in that answer's prompt closes it again.
+        known.close(&config, &v("0.3.2")).unwrap();
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+
+        // A newer version than the one closed is got ready.
+        known.record(&Ok(Some(v("0.3.3"))));
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("0.3.3")));
         let _ = std::fs::remove_dir_all(&config);
     }
 
@@ -963,11 +1519,11 @@ mod tests {
         let config = crate::test_support::temp_root("app-update-installing");
         let known = Known::default();
         known.record(&Ok(Some(v("0.3.2"))));
-        dismiss(&config, &v("0.3.2")).unwrap();
+        dismiss(&config, &v("0.3.2"), None).unwrap();
         known.begin_install();
         known.downloaded(50, Some(200));
         known.downloaded(50, None);
-        let shown = status(&known, &v("0.3.1"), Some(&config), true);
+        let shown = status(&known, &v("0.3.1"), Some(&config), true, false);
         assert_eq!(shown.version.as_deref(), Some("0.3.2"));
         assert_eq!(
             shown.installing,
@@ -978,12 +1534,12 @@ mod tests {
             })
         );
         known.restarting();
-        assert!(status(&known, &v("0.3.1"), Some(&config), true)
+        assert!(status(&known, &v("0.3.1"), Some(&config), true, false)
             .installing
             .is_some_and(|i| i.restarting));
         known.end_install();
         assert_eq!(
-            status(&known, &v("0.3.1"), Some(&config), true).version,
+            status(&known, &v("0.3.1"), Some(&config), true, false).version,
             None
         );
         let _ = std::fs::remove_dir_all(&config);
@@ -995,7 +1551,7 @@ mod tests {
     fn the_offer_says_how_ready_the_offered_version_is() {
         let known = Known::default();
         known.record(&Ok(Some(v("0.3.2"))));
-        assert_eq!(status(&known, &v("0.3.1"), None, true).ready, None);
+        assert_eq!(status(&known, &v("0.3.1"), None, true, false).ready, None);
         known.readying(
             &v("0.3.2"),
             Readiness::Preparing {
@@ -1003,7 +1559,7 @@ mod tests {
                 total: 100,
             },
         );
-        let shown = status(&known, &v("0.3.1"), None, true);
+        let shown = status(&known, &v("0.3.1"), None, true, false);
         assert_eq!(
             shown.ready,
             Some(Readiness::Preparing {
@@ -1017,11 +1573,11 @@ mod tests {
         );
         known.readying(&v("0.3.2"), Readiness::Ready);
         assert_eq!(
-            serde_json::to_value(status(&known, &v("0.3.1"), None, true)).unwrap()["ready"],
+            serde_json::to_value(status(&known, &v("0.3.1"), None, true, false)).unwrap()["ready"],
             serde_json::json!({"state": "ready"})
         );
         known.record(&Ok(Some(v("0.3.3"))));
-        assert_eq!(status(&known, &v("0.3.1"), None, true).ready, None);
+        assert_eq!(status(&known, &v("0.3.1"), None, true, false).ready, None);
         known.not_ready();
         assert_eq!(known.readiness(&v("0.3.2")), None);
     }
@@ -1201,7 +1757,7 @@ mod tests {
     #[test]
     fn asked_on_an_older_release_it_offers_the_newer_one_even_if_closed_before() {
         let config = crate::test_support::temp_root("app-update-asked");
-        dismiss(&config, &v("0.3.3")).unwrap();
+        dismiss(&config, &v("0.3.3"), None).unwrap();
         let (url, server) = serve(vec![(200, feed_for_this_machine("0.3.3"))]);
         let known = Known::default();
         let feed = Feed::of(&v("0.3.2"), false, Some(&release_updater(&url)));
@@ -1217,7 +1773,7 @@ mod tests {
         assert_eq!(known.newer(), Some(v("0.3.3")));
         // The banner still keeps the person's close.
         assert_eq!(
-            status(&known, &v("0.3.2"), Some(&config), true).version,
+            status(&known, &v("0.3.2"), Some(&config), true, false).version,
             None
         );
         let _ = std::fs::remove_dir_all(&config);
@@ -1246,7 +1802,7 @@ mod tests {
     #[test]
     fn the_status_says_whether_this_build_updates_itself() {
         let internal = v("0.3.2-internal.731.gabc1234");
-        let fixed = status(&Known::default(), &internal, None, false);
+        let fixed = status(&Known::default(), &internal, None, false, false);
         assert_eq!(
             serde_json::to_value(&fixed).unwrap(),
             serde_json::json!({
@@ -1255,11 +1811,18 @@ mod tests {
                 "installing": null,
                 "updatesItself": false,
                 "ready": null,
+                "movesFirst": false,
             })
         );
-        let release = status(&Known::default(), &v("0.3.2"), None, true);
+        let release = status(&Known::default(), &v("0.3.2"), None, true, false);
         assert_eq!(
             serde_json::to_value(&release).unwrap()["updatesItself"],
+            serde_json::json!(true)
+        );
+        // Open from its disk image, Update and restart asks to move to Applications first.
+        let on_image = status(&Known::default(), &v("0.3.2"), None, true, true);
+        assert_eq!(
+            serde_json::to_value(&on_image).unwrap()["movesFirst"],
             serde_json::json!(true)
         );
     }
@@ -1319,6 +1882,335 @@ mod tests {
             }),
             serde_json::json!({"found": "notOffered", "current": "0.3.2"})
         );
+    }
+
+    /// The release feed GitHub serves for `version`, as the real ones are (the 1.2.10 feed on
+    /// 2026-12-11 named its version, `pub_date` and a signed archive per platform): the real feed
+    /// with its version and date changed, and a signed archive for the machine running the test.
+    fn release_feed_at(version: &str, published: &str) -> String {
+        let mut feed: Value = serde_json::from_str(&feed_for_this_machine(version)).unwrap();
+        feed["pub_date"] = Value::String(published.into());
+        feed.to_string()
+    }
+
+    /// The feeds on 127.0.0.1, answering as the real ones do: the mirror's `latest/latest.json`
+    /// and GitHub's `releases/latest/download/latest.json` with the Latest release, GitHub's
+    /// `releases/download/v<release>/latest.json` with each release's own, and 404 for anything
+    /// else, as GitHub answers for a release it does not have. Every path asked, in order.
+    struct Feeds {
+        base: String,
+        releases: Arc<Mutex<Vec<(String, String)>>>,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Feeds {
+        fn start() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+            let releases: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+            let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+            let (serving, seen) = (releases.clone(), asked.clone());
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut request = [0u8; 4096];
+                    let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
+                    let head = String::from_utf8_lossy(&request[..read]).into_owned();
+                    let path = head
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned();
+                    seen.lock().unwrap().push(path.clone());
+                    let releases = serving.lock().unwrap().clone();
+                    let latest = releases.last().map(|(_, feed)| feed.clone());
+                    let body = match path.as_str() {
+                        "/latest/latest.json" | "/releases/latest/download/latest.json" => latest,
+                        _ => releases
+                            .iter()
+                            .find(|(tag, _)| {
+                                path == format!("/releases/download/{tag}/latest.json")
+                            })
+                            .map(|(_, feed)| feed.clone()),
+                    };
+                    let (status, body) = match body {
+                        Some(body) => ("200 OK", body),
+                        None => ("404 Not Found", "Not Found".to_owned()),
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                }
+            });
+            Self {
+                base,
+                releases,
+                asked,
+            }
+        }
+
+        /// `version` is published on `published`, and is the Latest release from now on.
+        fn publish(&self, version: &str, published: &str) {
+            self.releases
+                .lock()
+                .unwrap()
+                .push((format!("v{version}"), release_feed_at(version, published)));
+        }
+
+        /// The feed of a build at `current`, configured as a signed release is: the mirror first,
+        /// then GitHub, both here.
+        fn feed(&self, current: &str) -> Feed {
+            let mut block: Value =
+                serde_json::from_str(include_str!("../tauri.windows-signing.conf.json")).unwrap();
+            let mut updater = block["plugins"]["updater"].take();
+            updater["endpoints"] = serde_json::json!([
+                format!("{}/latest/latest.json", self.base),
+                format!("{}/releases/latest/download/latest.json", self.base),
+            ]);
+            updater["dangerousInsecureTransportProtocol"] = Value::Bool(true);
+            Feed::of(&v(current), false, Some(&updater)).unwrap()
+        }
+
+        fn asked(&self) -> Vec<String> {
+            std::mem::take(&mut *self.asked.lock().unwrap())
+        }
+    }
+
+    /// What the company's OpenBot at `openbot` says it runs, asked as the shell asks it
+    /// (`desktop_connected::refresh_company_release`): getPerson in the person's own organization,
+    /// with the app's own sign-in there.
+    fn ask_release(
+        openbot: &crate::connected::fake_openbot::FakeOpenBot,
+        session: &Arc<crate::connected::sign_in::Session>,
+    ) -> Option<Version> {
+        let api = crate::move_to_cloud::Api::open(
+            &openbot.address(),
+            Box::new(crate::move_to_cloud::SignedIn(session.clone())),
+            crate::move_to_cloud::their_own_organization,
+        )
+        .unwrap();
+        let (_, said) = api.account_and_version().unwrap();
+        said.as_deref().and_then(server_release)
+    }
+
+    /**
+    The admin upgrades the company's OpenBot past this app: the update the person closed while the
+    server was on the release before is offered again, through the real getPerson and the real
+    feeds. Closing it again holds, until the server moves again. Before, Not now held until a newer
+    app came out, whatever the server did.
+    */
+    #[test]
+    fn an_app_older_than_its_upgraded_server_is_offered_the_update_again_after_closing_it() {
+        use crate::connected::fake_openbot::{FakeOpenBot, Shape};
+        let config = crate::test_support::temp_root("app-update-follows-server");
+        let feeds = Feeds::start();
+        feeds.publish("1.2.10", "2026-12-03T23:58:32Z");
+        feeds.publish("1.2.12", "2026-12-05T18:02:11Z");
+        feeds.publish("1.2.18", "2026-12-11T16:33:24Z");
+        let openbot = FakeOpenBot::start(Shape::Current);
+        openbot.runs(Some("v1.2.10"));
+        let session = Arc::new(openbot.sign_in(crate::connected::credentials::in_memory()));
+
+        let current = v("1.2.8");
+        let feed = feeds.feed("1.2.8");
+        let known = Known::default();
+        let read = |known: &Known| {
+            known.follow(&current, ask_release(&openbot, &session));
+            known.read(&feed).unwrap();
+            assert!(!known.read_is_stale());
+        };
+        let shown = |known: &Known| status(known, &current, Some(&config), true, false).version;
+
+        read(&known);
+        assert_eq!(known.server(), Some(v("1.2.10")));
+        // The Latest release, inside the server's window: offered as it is to everyone.
+        assert_eq!(shown(&known).as_deref(), Some("1.2.18"));
+        assert_eq!(known.install_from(), None);
+        known.close(&config, &v("1.2.18")).unwrap();
+        assert_eq!(shown(&known), None);
+        assert_eq!(known.to_get_ready(Some(&config)), None);
+
+        // The admin upgrades the server. Once the app has heard, what it offered was read against
+        // the release before, until it reads again.
+        openbot.runs(Some("v1.2.12"));
+        known.follow(&current, ask_release(&openbot, &session));
+        assert!(known.read_is_stale());
+        read(&known);
+        assert_eq!(shown(&known).as_deref(), Some("1.2.18"), "offered again");
+        assert_eq!(known.to_get_ready(Some(&config)), Some(v("1.2.18")));
+        // A restart reads the same: the close is on disk beside the server's release then.
+        let restarted = Known::default();
+        read(&restarted);
+        assert_eq!(shown(&restarted).as_deref(), Some("1.2.18"));
+
+        // Closed again on the new release: it holds while the server stays there.
+        known.close(&config, &v("1.2.18")).unwrap();
+        read(&known);
+        assert_eq!(shown(&known), None);
+        // An app at or past its server is not brought back by the server moving.
+        let elsewhere = crate::test_support::temp_root("app-update-caught-up");
+        dismiss(&elsewhere, &v("1.2.18"), Some(&v("1.2.10"))).unwrap();
+        let caught_up = Known::default();
+        let at_server = v("1.2.12");
+        caught_up.follow(&at_server, ask_release(&openbot, &session));
+        caught_up.record_offer(&feeds.feed("1.2.12").offer(caught_up.server().as_ref()));
+        assert_eq!(caught_up.newer(), Some(v("1.2.18")));
+        assert_eq!(
+            status(&caught_up, &at_server, Some(&elsewhere), true, false).version,
+            None
+        );
+        let _ = std::fs::remove_dir_all(&config);
+        let _ = std::fs::remove_dir_all(&elsewhere);
+    }
+
+    /**
+    A company's OpenBot more than 12 months behind the Latest release: an app older than it is
+    offered the server's own release, read from that release's own signed feed, and the updater is
+    pointed there; an app at or past it is offered nothing. Inside the window the Latest is offered,
+    newer than the server, as the leaders do. Before, the Latest was offered whatever the server ran.
+    */
+    #[test]
+    fn a_latest_release_outside_the_servers_window_gives_way_to_the_servers_own() {
+        use crate::connected::fake_openbot::{FakeOpenBot, Shape};
+        let feeds = Feeds::start();
+        feeds.publish("1.2.8", "2025-11-20T09:00:00Z");
+        feeds.publish("1.2.10", "2025-12-01T10:00:00Z");
+        feeds.publish("1.2.14", "2026-06-01T10:00:00Z");
+        feeds.publish("1.2.18", "2026-12-11T16:33:24Z");
+        let openbot = FakeOpenBot::start(Shape::Current);
+        openbot.runs(Some("v1.2.10"));
+        let session = Arc::new(openbot.sign_in(crate::connected::credentials::in_memory()));
+        let server = ask_release(&openbot, &session);
+        assert_eq!(server, Some(v("1.2.10")));
+
+        // 1.2.18 came out 375 days after 1.2.10: outside its window.
+        let older = feeds.feed("1.2.8");
+        let offer = older.offer(server.as_ref()).unwrap().unwrap();
+        assert_eq!(offer.version, v("1.2.10"));
+        let from = format!("{}/releases/download/v1.2.10/latest.json", feeds.base);
+        assert_eq!(
+            offer.from.as_ref().map(reqwest::Url::as_str),
+            Some(from.as_str())
+        );
+        assert_eq!(
+            feeds.asked(),
+            [
+                "/latest/latest.json",
+                "/releases/download/v1.2.10/latest.json"
+            ]
+        );
+        let known = Known::default();
+        known.record_offer(&Ok(Some(offer)));
+        assert_eq!(known.install_from().map(String::from), Some(from));
+
+        // At or past the server: nothing past it.
+        for current in ["1.2.10", "1.2.14"] {
+            assert_eq!(
+                feeds.feed(current).offer(server.as_ref()),
+                Ok(None),
+                "{current}"
+            );
+        }
+
+        // A server inside the window of the Latest: the Latest, though newer than the server.
+        openbot.runs(Some("v1.2.14"));
+        let server = ask_release(&openbot, &session);
+        let offer = feeds
+            .feed("1.2.10")
+            .offer(server.as_ref())
+            .unwrap()
+            .unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.18"), None));
+        let offer = feeds
+            .feed("1.2.14")
+            .offer(server.as_ref())
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.version, v("1.2.18"), "an app newer than its server");
+
+        // A release the feeds have no feed for bounds the app to nothing past it.
+        openbot.runs(Some("v1.2.9"));
+        let server = ask_release(&openbot, &session);
+        assert_eq!(feeds.feed("1.2.8").offer(server.as_ref()), Ok(None));
+
+        // No server that bounds it (OpenBot Cloud, this computer's own OpenBot, a candidate or a
+        // server that names no release): the Latest, from this build's own feeds, as before.
+        for said in [None, Some("v1.3.0-rc.2"), Some("internal")] {
+            openbot.runs(said);
+            let server = ask_release(&openbot, &session);
+            assert_eq!(server, None, "{said:?}");
+            let offer = feeds.feed("1.2.8").offer(None).unwrap().unwrap();
+            assert_eq!((offer.version, offer.from), (v("1.2.18"), None));
+        }
+    }
+
+    /// The window is `scripts/support-window-days.ts`'s: whole UTC days, a release published on
+    /// day D serving through the whole of day D + 365.
+    #[test]
+    fn the_window_counts_365_whole_utc_days() {
+        let at = |text: &str| {
+            time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+                .unwrap()
+        };
+        let server = at("2025-12-11T23:59:00Z");
+        assert!(within_window(at("2026-12-11T00:00:01Z"), server));
+        assert!(within_window(at("2026-12-11T23:59:59Z"), server));
+        assert!(!within_window(at("2026-12-12T00:00:00Z"), server));
+        assert!(
+            within_window(at("2025-06-01T00:00:00Z"), server),
+            "an app older than its server"
+        );
+    }
+
+    /// The release a server names, and the feed of that release, from the real updater blocks and
+    /// the real answers getPerson gives.
+    #[test]
+    fn a_servers_stable_release_names_its_own_feed() {
+        assert_eq!(server_release("v1.0.3"), Some(v("1.0.3")));
+        assert_eq!(server_release("1.2.18"), Some(v("1.2.18")));
+        for said in ["v1.2.0-rc.4", "internal", "unknown", "", "v1.2"] {
+            assert_eq!(server_release(said), None, "{said:?}");
+        }
+        for overlay in [
+            include_str!("../tauri.windows-signing.conf.json"),
+            include_str!("../tauri.macos-signing.conf.json"),
+        ] {
+            let overlay: Value = serde_json::from_str(overlay).unwrap();
+            let feeds = endpoints(Some(&overlay["plugins"]["updater"])).unwrap();
+            assert_eq!(
+                release_feed(&feeds, &v("1.2.10"))
+                    .map(String::from)
+                    .as_deref(),
+                Some("https://github.com/CopilotKit/OpenBot/releases/download/v1.2.10/latest.json")
+            );
+        }
+        let theirs =
+            [reqwest::Url::parse("https://updates.example.com/openbot/latest.json").unwrap()];
+        assert_eq!(release_feed(&theirs, &v("1.2.10")), None);
+    }
+
+    /// The real feed of the current Latest release on GitHub, read as this app reads it: it names
+    /// its version and when it was published, has a signed archive for each Mac and Windows, and the
+    /// mirror names the same release. Reaches the network.
+    #[test]
+    #[ignore = "reads the real release feeds on GitHub and downloads.copilotkit.ai"]
+    fn live_the_latest_releases_own_feed_names_it() {
+        let overlay: Value =
+            serde_json::from_str(include_str!("../tauri.macos-signing.conf.json")).unwrap();
+        let feeds = endpoints(Some(&overlay["plugins"]["updater"])).unwrap();
+        let latest = fetch(&feeds, "darwin-aarch64").expect("the Latest release's feed reads");
+        let own = release_feed(&feeds, &latest.version).unwrap();
+        for platform in ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"] {
+            let named = fetch(std::slice::from_ref(&own), platform)
+                .unwrap_or_else(|unread| panic!("{own}: {}", unread.said));
+            assert_eq!(named.version, latest.version, "{own}");
+            assert!(named.signed, "{own} has a signed archive for {platform}");
+            assert!(named.published.is_some(), "{own} names its pub_date");
+        }
+        let missing = release_feed(&feeds, &v("0.0.1")).unwrap();
+        assert!(fetch(&[missing], "darwin-aarch64").unwrap_err().missing);
     }
 
     #[test]

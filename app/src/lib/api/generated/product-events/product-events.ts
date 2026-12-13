@@ -11,6 +11,7 @@ import type {
 
 import type {
   AppError,
+  DesktopInstallation,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -19,8 +20,11 @@ import type {
   PayloadTooLargeResponse,
   ProductEvent,
   RecordAppErrorHeaders,
+  RecordAppOpenHeaders,
+  RecordDesktopInstallationHeaders,
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
+  RecordSignedOutAppErrorHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -35,6 +39,288 @@ type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+export const getRecordDesktopInstallationUrl = () => {
+  return `/api/v2/people/me/desktop-installations`;
+};
+
+/**
+ * Tell OpenBot that the caller signed in from this OpenBot Desktop installation, by the random id its usage data is sent under at the sign-in, so usage data can join what the installation did before the sign-in with what the caller does after it. OpenBot Cloud only: Desktop's usage-data switch is consent to CopilotKit, not to a company's own server, so Desktop hands the id over, or sends it itself, only when the address it signed in to is OpenBot Cloud. A self-hosted OpenBot never receives it from Desktop. One operation serves every way Desktop signs in to OpenBot Cloud. Where Desktop's window holds the sign-in, Desktop hands the window's page the id with the sign-in's code, and the page sends it with its own session once it has traded the code, with keepalive, so it still leaves when the page goes on. Where Desktop signs in itself, as Move to Cloud's sign-in does, Desktop sends it with that sign-in. Desktop hands the id over only while the person shares usage data, and nothing is sent without that. An installation is the person's, not an organization's, and the page has just signed in and names none, so the address names none either. The id is a random (version 4) UUID, made by the installation, and names nothing about the person or the computer; any other version, which could carry a time or a hardware address, is refused. It is best effort: a client sends it once per sign-in with a new Idempotency-Key, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Its event id is made from the deployment, the caller's pseudonym and the installation id in lower case, so it repeats for the same caller and installation: when the window and Move to Cloud both send it for one person, distinct ids still count the link once. It joins the two; it merges no one. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped, whoever sends it.
+ * @summary Record the OpenBot Desktop installation the caller signed in from
+ */
+export const recordDesktopInstallation = async (
+  desktopInstallation: DesktopInstallation,
+  headers: RecordDesktopInstallationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordDesktopInstallationUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(desktopInstallation),
+  });
+};
+
+export const getRecordDesktopInstallationMutationKey = () =>
+  ["recordDesktopInstallation"] as const;
+
+export const getRecordDesktopInstallationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordDesktopInstallation>>,
+    TError,
+    RecordDesktopInstallationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>,
+  TError,
+  RecordDesktopInstallationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordDesktopInstallationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordDesktopInstallation>>,
+    RecordDesktopInstallationMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordDesktopInstallation(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordDesktopInstallationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>
+>;
+export type RecordDesktopInstallationMutationBody = DesktopInstallation;
+export type RecordDesktopInstallationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordDesktopInstallationMutationVariables = {
+  data: DesktopInstallation;
+  headers: RecordDesktopInstallationHeaders;
+};
+
+/**
+ * @summary Record the OpenBot Desktop installation the caller signed in from
+ */
+export const useRecordDesktopInstallation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordDesktopInstallation>>,
+      TError,
+      RecordDesktopInstallationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>,
+  TError,
+  RecordDesktopInstallationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordDesktopInstallationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getRecordAppOpenUrl = () => {
+  return `/api/v2/people/me/app-opens`;
+};
+
+/**
+ * Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person's, not an organization's, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
+ * @summary Record that the caller opened the signed-in app
+ */
+export const recordAppOpen = async (
+  headers: RecordAppOpenHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordAppOpenUrl(), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getRecordAppOpenMutationKey = () => ["recordAppOpen"] as const;
+
+export const getRecordAppOpenMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordAppOpen>>,
+    TError,
+    RecordAppOpenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordAppOpen>>,
+  TError,
+  RecordAppOpenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordAppOpenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordAppOpen>>,
+    RecordAppOpenMutationVariables
+  > = (props) => {
+    const { headers } = props ?? {};
+
+    return recordAppOpen(headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordAppOpenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordAppOpen>>
+>;
+
+export type RecordAppOpenMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordAppOpenMutationVariables = { headers: RecordAppOpenHeaders };
+
+/**
+ * @summary Record that the caller opened the signed-in app
+ */
+export const useRecordAppOpen = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordAppOpen>>,
+      TError,
+      RecordAppOpenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordAppOpen>>,
+  TError,
+  RecordAppOpenMutationVariables,
+  TContext
+> => {
+  return useMutation(getRecordAppOpenMutationOptions(options), queryClient);
+};
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;
 };
@@ -338,6 +624,146 @@ export const useRecordAppError = <
   TContext
 > => {
   return useMutation(getRecordAppErrorMutationOptions(options), queryClient);
+};
+export const getRecordSignedOutAppErrorUrl = () => {
+  return `/api/v2/app-errors`;
+};
+
+/**
+ * Tell OpenBot about an error the app hit and did not handle before anyone is signed in to an organization: while signing in, or on the sign-in page. A signed-in app keeps using recordAppError. Nobody is signed in here, so the report names nobody: OpenBot attaches no person and no organization to it. As with recordAppError, OpenBot forwards it with the rest of its product telemetry and takes out of its message and stack anything that could name a person, quote what they wrote, or carry a secret before it leaves. It is best effort: a client sends one per error, waits on nothing, and sends it with keepalive. Where this OpenBot has product telemetry switched off, it is accepted and dropped. OpenBot limits how many it takes from one address and in all, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
+ * @summary Report an error the app hit before anyone signed in
+ */
+export const recordSignedOutAppError = async (
+  appError: AppError,
+  headers: RecordSignedOutAppErrorHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordSignedOutAppErrorUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(appError),
+  });
+};
+
+export const getRecordSignedOutAppErrorMutationKey = () =>
+  ["recordSignedOutAppError"] as const;
+
+export const getRecordSignedOutAppErrorMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordSignedOutAppError>>,
+    TError,
+    RecordSignedOutAppErrorMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>,
+  TError,
+  RecordSignedOutAppErrorMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordSignedOutAppErrorMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordSignedOutAppError>>,
+    RecordSignedOutAppErrorMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordSignedOutAppError(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordSignedOutAppErrorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>
+>;
+export type RecordSignedOutAppErrorMutationBody = AppError;
+export type RecordSignedOutAppErrorMutationError =
+  | InvalidRequestResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordSignedOutAppErrorMutationVariables = {
+  data: AppError;
+  headers: RecordSignedOutAppErrorHeaders;
+};
+
+/**
+ * @summary Report an error the app hit before anyone signed in
+ */
+export const useRecordSignedOutAppError = <
+  TError =
+    | InvalidRequestResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordSignedOutAppError>>,
+      TError,
+      RecordSignedOutAppErrorMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordSignedOutAppError>>,
+  TError,
+  RecordSignedOutAppErrorMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordSignedOutAppErrorMutationOptions(options),
+    queryClient,
+  );
 };
 export const getRecordNudgeEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/nudge-events`;

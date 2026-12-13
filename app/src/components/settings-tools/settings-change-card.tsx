@@ -38,6 +38,11 @@ export type SettingsChange = {
   after?: unknown;
   changes?: SettingsChangeRow[];
   affected?: string | SettingsAffected;
+  /**
+   * Which way a change to a security control moves protection, and why, for the tool's own approval
+   * body to lead with (the governance tools). Carried as the server sent it.
+   */
+  protection?: unknown;
 };
 
 /** How one person is affected by a change. */
@@ -98,14 +103,24 @@ export type SettingsChangeState =
   | "waiting"
   | "done"
   | "refused"
-  | "failed";
+  | "failed"
+  | "stopped";
 
-const STATE: Record<SettingsChangeState, { label: string; tone: Tone }> = {
+/**
+ * The badge for each state, in the words every settings card uses: the one table, read by each frame
+ * a card is drawn in (this card, `AdminChangeCard`, `BotCardFrame`, `SettingsReadCard`), so a state
+ * added later is worded everywhere at once.
+ */
+export const STATE_BADGES: Record<
+  SettingsChangeState,
+  { label: string; tone: Tone }
+> = {
   running: { label: "Changing", tone: "neutral" },
   waiting: { label: "Waiting for you", tone: "caution" },
   done: { label: "Changed", tone: "positive" },
   refused: { label: "Not changed", tone: "negative" },
   failed: { label: "Didn't work", tone: "negative" },
+  stopped: { label: "Stopped", tone: "neutral" },
 };
 
 /** A change as the server sent it, or null when it isn't one. */
@@ -134,6 +149,9 @@ export function settingsChangeOf(value: unknown): SettingsChange | null {
     after: change.after,
     ...(rows ? { changes: rows } : {}),
     ...(affected ? { affected } : {}),
+    ...(change.protection !== undefined
+      ? { protection: change.protection }
+      : {}),
   };
 }
 
@@ -317,15 +335,15 @@ export function SettingsChangeCard({
   children?: ReactNode;
 }) {
   const badge = {
-    ...STATE[state],
-    label: stateLabels?.[state] ?? STATE[state].label,
+    ...STATE_BADGES[state],
+    label: stateLabels?.[state] ?? STATE_BADGES[state].label,
   };
   // Nothing under the header yet (a change still running): the header is the whole card.
   const body = Boolean(reason || change || lead || children || link);
   return (
     <figure
       aria-busy={state === "running"}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-settings-card
       data-state={state}
     >
@@ -340,7 +358,11 @@ export function SettingsChangeCard({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="truncate font-medium text-sm">{title}</p>
+            {/* Wraps rather than cut off: a title like "Change which Bots your Chief of Staff
+                hears from" is the whole of what the card did, and a phone's chat column is narrow. */}
+            <p className="min-w-0 font-medium text-sm [overflow-wrap:anywhere]">
+              {title}
+            </p>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </div>
           {change?.summary ? (

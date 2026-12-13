@@ -20,7 +20,7 @@ import { queryClient } from "@/query-client";
 /**
  * A Bot whose instructions run to the most they take, 5000 characters, for
  * bot-long-instructions-layout.test.tsx to bundle and load in a browser. `?screen=new-bot` opens
- * the New Bot sheet; anything else, the Bot's Setup page, whose rows open their own screens. The server's answers come from a fetch
+ * the New Bot sheet; anything else, the Bot's Setup page, whose fields are edited in place. The server's answers come from a fetch
  * here, as the API gives them, and a change is kept and read back.
  */
 setCurrentOrganization("default");

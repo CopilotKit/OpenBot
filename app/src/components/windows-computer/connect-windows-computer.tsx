@@ -1,3 +1,4 @@
+import { formatTime } from "@openbot/shared/time-text";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconDeviceDesktop, IconPlugConnected } from "@/components/icons";
@@ -28,9 +29,46 @@ export function connectWords(computer: Pick<WindowsComputer, "enrolled">): {
       };
 }
 
+/**
+ * What the page says while OpenBot manages the person's Windows computer (`machine`): how it's coming along, and no code,
+ * since OpenBot refuses one for a computer it manages.
+ */
+export function managedWords(
+  machine: NonNullable<WindowsComputer["machine"]>,
+): { title: string; description: string } {
+  const title = "Your Windows computer";
+  switch (machine.state) {
+    case "creating":
+      return {
+        title,
+        description:
+          "OpenBot is creating your Windows computer. This takes a few minutes.",
+      };
+    case "failed":
+      return {
+        title,
+        description:
+          "OpenBot couldn't create your Windows computer. Ask an admin to try again or remove it.",
+      };
+    case "removing":
+      return {
+        title,
+        description: machine.error
+          ? "OpenBot couldn't remove your Windows computer. Ask an admin to remove it again."
+          : "OpenBot is removing your Windows computer.",
+      };
+    default:
+      return {
+        title,
+        description:
+          "Your Windows computer isn't connected right now. It connects to OpenBot by itself.",
+      };
+  }
+}
+
 /** The code's expiry, as the person reads it: a time of day. */
 function until(expiresAt: string): string {
-  return new Date(expiresAt).toLocaleTimeString([], {
+  return formatTime(expiresAt, {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -44,14 +82,22 @@ function until(expiresAt: string): string {
 export function ConnectWindowsComputer({
   computer,
 }: {
-  computer: Pick<WindowsComputer, "enrolled">;
+  computer: Pick<WindowsComputer, "enrolled" | "machine">;
 }) {
+  const managed = computer.machine ? managedWords(computer.machine) : null;
   const make = useMutation(
     createWindowsComputerEnrollmentCodeMutationOptions(),
   );
   const [copied, setCopied] = useState<boolean | null>(null);
   const words = connectWords(computer);
   const code = make.data;
+
+  if (managed)
+    return (
+      <PageEmpty icon={IconDeviceDesktop} title={managed.title}>
+        {managed.description}
+      </PageEmpty>
+    );
 
   return (
     <PageEmpty

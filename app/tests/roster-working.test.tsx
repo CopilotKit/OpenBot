@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type {
-  Browser,
-  BrowserType,
-  Page,
-  WebSocketRoute,
-} from "playwright-core";
+import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -26,7 +24,7 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/roster-working.test.tsx
  *
- * Chromium always, WebKit too when `OPENBOT_APP_ENGINES` names it; light and dark. With
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both, light and dark. With
  * OPENBOT_APP_SHOTS=<dir> it saves each moment as roster-working-<engine>-<theme>-<screen>-<moment>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -168,15 +166,16 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the server holds while a test runs, and how many times the list has been read. */
 type Server = {
@@ -197,6 +196,9 @@ async function open(
     deviceScaleFactor: 2,
     colorScheme: theme,
   });
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `page.close()`. A page already closed closes again quietly.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   page.on("console", (message) => {
     // A read the fixture does not answer is a 404, and says so; anything else is worth reading.
@@ -220,7 +222,7 @@ async function open(
     server.latest = socket;
     connected(socket);
   });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -231,7 +233,7 @@ async function open(
       });
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === `${ORGANIZATION}/conversations`) {
@@ -266,14 +268,19 @@ async function open(
   });
   const search = new URLSearchParams({ screen, theme });
   await page.goto(`${ORIGIN}/?${search}`);
+  // Every Bot starts closed in the Bots panel: open this one, as a person would, for its list.
+  if (screen === "bots")
+    await page
+      .locator('[data-slot="bot-row"] button', {
+        hasText: "Personal Assistant",
+      })
+      .first()
+      .click();
   await page.getByText(FOLLOW_UPS).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const opened = await Promise.race([
-    server.socket.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
-  ]);
-  if (!opened)
-    throw new Error("The app never opened its conversations socket.");
+  // The app opens its conversations socket: settled only by the socket opening, so an app that
+  // never opens it meets the test's own timeout. No timer of ours races it.
+  await server.socket;
   return { page, server };
 }
 
@@ -305,17 +312,13 @@ async function say(server: Server, event: Record<string, unknown>) {
  */
 async function settlesOn(page: Page, has: RegExp, name: string) {
   try {
-    await page.waitForFunction(
-      (source) => {
-        const row = document.querySelector<HTMLElement>(
-          'a[href="/channel/followups"]',
-        );
-        // As drawn: `textContent` runs the title into the time ("Follow-ups1m").
-        return new RegExp(source).test(row?.innerText ?? "");
-      },
-      has.source,
-      { timeout: 10_000 },
-    );
+    await page.waitForFunction((source) => {
+      const row = document.querySelector<HTMLElement>(
+        'a[href="/channel/followups"]',
+      );
+      // As drawn: `textContent` runs the title into the time ("Follow-ups1m").
+      return new RegExp(source).test(row?.innerText ?? "");
+    }, has.source);
   } catch (error) {
     await shot(page, `${name}-not-settled`);
     throw error;
@@ -334,9 +337,7 @@ async function shot(page: Page, name: string) {
 async function readEverything(page: Page, server: Server) {
   const before = server.listReads;
   await page.evaluate(() => window.readEverything?.());
-  const deadline = Date.now() + 10_000;
-  while (server.listReads === before && Date.now() < deadline)
-    await page.waitForTimeout(50);
+  await waitUntil(() => server.listReads > before, "the list read again");
   expect(server.listReads).toBeGreaterThan(before);
   // Let the read land, and the read once more a patch mid-read asks for.
   await page.waitForTimeout(600);

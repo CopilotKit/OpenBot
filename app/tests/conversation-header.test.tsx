@@ -1,7 +1,7 @@
 /**
  * The conversation's header names it. While the conversation is on its way it names nothing, and
- * when it could not be loaded (here OpenBot can't be reached: every request gets the answer the
- * desktop app's relay gives when the OpenBot it carries to does not answer) it says "Conversation".
+ * when it could not be loaded (here OpenBot answers every request with a server error; a lost
+ * connection waits under the connection line instead) it says "Conversation".
  * A person never reads "Channel": the word for it in OpenBot is conversation.
  *
  * The conversation's real route under the app's layout ids, on the app's one query client.
@@ -30,10 +30,13 @@ beforeAll(() => {
   globalThis.fetch = Object.assign(
     async () => {
       await gate;
-      return new Response("OpenBot could not be reached.", {
-        status: 502,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+      return Response.json(
+        { status: 500, detail: "Something went wrong." },
+        {
+          status: 500,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
     },
     { preconnect: originalFetch.preconnect },
   );

@@ -1,0 +1,148 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "model": "gemini-3.1-pro-preview-customtools",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-flash-lite-latest",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3-flash-preview",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.1-pro-preview",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.1-flash-lite",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.5-flash-lite",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-flash-latest",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemma-4-26b-a4b-it",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-4-hydrogen",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-pro-latest",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.5-flash",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.6-flash",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.7-flash",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-3.8-flash",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-4-carbon",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "gemini-4-neon",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    }
+  ]
+}

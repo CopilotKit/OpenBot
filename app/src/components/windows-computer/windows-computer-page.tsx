@@ -2,14 +2,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { LiveScreen } from "@/components/computer/live-screen";
-import {
-  IconDeviceDesktop,
-  IconPlayerRecord,
-  IconPlayerStop,
-  IconPointer,
-  IconRobot,
-  IconX,
-} from "@/components/icons";
+import { IconDeviceDesktop, IconX } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -33,12 +26,15 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { ConnectWindowsComputer } from "@/components/windows-computer/connect-windows-computer";
+import {
+  asleepOrStarting,
+  WindowsComputerAsleep,
+} from "@/components/windows-computer/windows-computer-asleep";
 import type { WindowsComputerRecording } from "@/lib/api/generated/model";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -73,6 +69,10 @@ export function unavailableWords(reason: string | undefined): string {
       return "No Windows computer is connected to OpenBot yet. Connect one on the Windows computer page.";
     case "not_connected":
       return "Your Windows computer isn't connected. It connects by itself when it's on and you're signed in to it.";
+    case "sleeping":
+      return "Your Windows computer is asleep. It wakes when a Bot needs it.";
+    case "starting":
+      return "Starting your Windows computer.";
     default:
       return "Your Windows computer isn't answering right now. It shows here again once it does.";
   }
@@ -160,7 +160,9 @@ export function WindowsComputerPage() {
     );
   return (
     <PageShell description={DESCRIPTION} title={TITLE}>
-      {computer.data.connected === false ? (
+      {asleepOrStarting(computer.data) ? (
+        <WindowsComputerAsleep computer={computer.data} />
+      ) : computer.data.connected === false ? (
         <ConnectWindowsComputer computer={computer.data} />
       ) : (
         <WindowsComputerView computer={computer.data} />
@@ -288,7 +290,7 @@ export function WindowsComputerView({
               The screen takes everything but a column beside it for who is using it (under it in a narrow window),
               as large as the window allows at a desktop's shape; in a short window the card grows and scrolls.
             */}
-            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-xl border border-border bg-background p-3 shadow-2xl sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row">
+            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row">
               <div className="flex justify-end lg:absolute lg:top-3 lg:right-3 lg:z-10">
                 <button
                   aria-label="Close your Windows computer's screen"
@@ -416,9 +418,6 @@ function ControlRow({
   const changeError = take.error ?? release.error;
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {control.human ? <IconPointer /> : <IconRobot />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{control.title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -462,9 +461,6 @@ function RecordingRow({ computer }: { computer: WindowsComputer }) {
   return (
     <PageRows>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          {active ? <IconPlayerStop /> : <IconPlayerRecord />}
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{active ? "Recording" : "Record a task"}</ItemTitle>
           <ItemDescription className="line-clamp-none">

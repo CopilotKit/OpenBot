@@ -47,12 +47,36 @@ jobs:
       github.ref == 'refs/heads/main' ||
       (startsWith(github.ref, 'refs/heads/release/') &&
         !startsWith(github.ref, 'refs/heads/release/publish/'))
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key, which opens the release PR so its required checks
+    # start at once. Only the jobs that open a bot's pull request name this environment
+    # (scripts/bot-prs.test.ts).
+    environment: ci-app
     permissions:
       contents: write
       pull-requests: write
+      # To read CI's runs at this commit (.github/actions/main-green), and to start the release
+      # freeze (Release freeze, below).
+      actions: write
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: CI_APP_PRIVATE_KEY
+        env:
+          CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
+      # Nothing ships from here: the release PR's own required checks run CI on its tree, and
+      # Publish release ships it only on green CI there, reusing main's run when one passed
+      # (scripts/release-ci-gate.ts). So the cut does not wait for main's CI, which took 6 and 12
+      # minutes for 1.2.17 and 1.2.18. It refuses only a commit whose CI already went red.
+      - uses: $/.github/actions/main-green
+        # A release branch's commit has no run of main's CI; Publish release's own gate holds its
+        # release to green CI (scripts/release-ci-gate.ts).
+        if: github.ref == 'refs/heads/main'
+        with:
+          mode: cut
       # Two open release PRs would each carry a version computed before the other existed, and
       # whichever merged second would publish notes that skip a release.
       - name: Refuse a second open release PR
@@ -99,13 +123,16 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - id: prepare
-        name: Write the version and promote the notes
+        name: Write the version and the notes
         env:
           BUMP: ${{ inputs.bump }}
           KIND: ${{ inputs.kind }}
+          # The notes are read from the descriptions of the pull requests this release ships,
+          # through the API (scripts/release-collect-notes.ts).
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           current=$(bun -e 'console.log(require("./package.json").version)')
@@ -167,8 +194,14 @@ jobs:
           fi
 
           # A version is published once. A tag that already carries it means this release happened.
+          # Publishing tags the release commit the moment its PR merges (publish-release.yml's
+          # `release refs`), so a publish that failed later leaves its tag without a release.
           if git rev-parse --verify --quiet "refs/tags/v$version" >/dev/null; then
-            echo "::error::v$version is already tagged."
+            if ! bash scripts/gh.sh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::v$version is tagged but was never released: its publish failed. Re-run that publish's failed jobs, or delete the tag to cut v$version again from a new commit."
+            else
+              echo "::error::v$version is already tagged."
+            fi
             exit 1
           fi
           # A stable release from main must not take a version that a release branch is still
@@ -187,9 +220,14 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-          # Writes the version, the OpenBot image tag, the Cargo files and the changelog, and
-          # refuses a changelog with nothing under Unreleased. It appends version, base and the path
-          # of a file holding the notes to $GITHUB_OUTPUT for the steps below.
+          # Writes the version, the OpenBot image tag, the Cargo files and the changelog. The
+          # changelog is written here and nowhere else: its section is the notes under `## Changelog`
+          # in the description of every pull request merged since the previous stable release, with
+          # whatever still sits under Unreleased (scripts/release-prepare.ts). It refuses a release
+          # with a pull request whose note is missing or unreadable, naming it (edit that pull
+          # request's description and run this again), one with no notes at all, and one whose
+          # changelog would not list a deprecation the API spec makes. It appends version, base and
+          # the path of a file holding the notes to $GITHUB_OUTPUT for the steps below.
           bun scripts/release-prepare.ts "$BUMP" "$KIND"
 
       # The notes can be longer than the 65,536 characters GitHub allows in a PR body. The action
@@ -197,7 +235,7 @@ jobs:
       # comes first, so the cut only drops the end of the notes. The whole section is still in the
       # CHANGELOG.md diff of the PR, and the published release reads it from there, not from here.
       # The notes come through a file: an environment variable over 128 KB makes the shell fail with
-      # "Argument list too long", and the Unreleased section can grow past that. The notes have no
+      # "Argument list too long", and a release's notes can grow past that. The notes have no
       # trailing newline, so the bare echo after cat ends their last line.
       - name: Write the PR body
         env:
@@ -226,7 +264,7 @@ jobs:
               echo "changes only the release files, main's passing CI on the commit it merges onto."
               echo "There is nothing to check about CI here."
               echo
-              # A prerelease does not promote the changelog, so these are what is under Unreleased.
+              # A prerelease writes its notes under Unreleased, and is published from there.
               echo '```'
               echo
               cat "$NOTES_FILE"
@@ -241,13 +279,17 @@ jobs:
             echo
             echo "Merging this publishes the image, tags the commit and creates the GitHub Release."
             echo
-            echo "Before merging:"
+            echo "This merges itself once every required check passes, when it was cut with"
+            echo "\`bash scripts/release-cut.sh\` (docs/releasing.md). Its \`release freeze\` check"
+            echo "passes only once the OpenBot server images and release files at v$VERSION, the"
+            echo "tag backend-images.env now names, are published, so nothing merges it before them."
+            echo
+            echo "Before it merges:"
             echo "- [ ] The notes below describe what a deployment does differently"
-            echo "- [ ] The OpenBot server images are published at v$VERSION, the tag"
-            echo "      backend-images.env now names"
             echo "- [ ] The smoke journey passed against a licensed deployment, and the result is"
             echo "      pasted in a comment: \`bash scripts/start.sh && bun run test:smoke\`,"
-            echo "      with OPENBOT_SMOKE_COOKIE set to a signed-in session (docs/releasing.md)"
+            echo "      with OPENBOT_SMOKE_COOKIE set to a signed-in session (docs/releasing.md)."
+            echo "      Auto-merge does not wait for this: run it while the images are published."
             echo
             echo "Merging checks this commit before it builds: the full suite, or, when this PR"
             echo "changes only the release files, main's passing CI on the commit it merges onto."
@@ -279,17 +321,28 @@ jobs:
           SHA: ${{ steps.prepare.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
+          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
 
-      # A pull request opened by a workflow does not trigger the pull_request workflows, so the
-      # release PR arrives without its own checks. That is deliberate rather than tolerated: the
-      # publish path runs the full suite against the release commit before it builds anything, which
-      # gates the release itself instead of the proposal for one.
-      - name: Open the release PR
+      # Pushed and opened with the CI App's token: a push or pull request GITHUB_TOKEN makes starts
+      # no workflow, and a dispatched run never counts for main's rules, so the release PR sat with
+      # no checks until a person closed and reopened it (1.2.18's). An App token's push and
+      # pull request start the pull_request checks as a person's do
+      # (https://docs.github.com/en/actions/concepts/security/github_token). The publish path still
+      # runs the full suite against the release commit before it builds anything.
+      - id: ci-app
         if: '!inputs.dry_run'
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the release PR
+        id: release-pr
+        if: '!inputs.dry_run'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.ci-app.outputs.token }}
           branch: release/publish/v${{ steps.prepare.outputs.version }}
           delete-branch: true
           labels: release
@@ -297,3 +350,37 @@ jobs:
           title: "Release v${{ steps.prepare.outputs.version }}"
           base: ${{ steps.prepare.outputs.base }}
           body-path: /tmp/pr-body.md
+
+      # A stable release's Desktop installers are signed from now, on the release PR's branch, while
+      # its images are built and published (release-signing.yml), so the publish only attaches them,
+      # once it finds the release commit is the tree signed here (scripts/release-signed-at-cut.ts).
+      # One run, so the signing environments' reviewers approve it once. A dispatch, the one event
+      # this run's token may start. A candidate or beta is signed from its tag after it is
+      # published: its signed build is pinned to the images it is published with.
+      - name: Start signing the release
+        if: '!inputs.dry_run && inputs.kind == ''stable'''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
+            --ref "release/publish/$VERSION" -f version="$VERSION"
+          echo "Started Release signing for $VERSION on release/publish/$VERSION."
+
+      # A stable release, or the final that finishes a candidate, is cut: from now until it is
+      # Latest, main takes only this release's own pull requests, in this repository and in those
+      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
+      # switch's sweep gives that PR its passing check. A dispatch, so the freeze is switched by
+      # main's own workflow, the one a person runs by hand to turn it off. A candidate or beta
+      # never becomes Latest, so it freezes nothing.
+      - name: Freeze main for the release
+        if: '!inputs.dry_run && (inputs.kind == ''stable'' || inputs.kind == ''final'')'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f action=on -f version="$VERSION"
+          echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."

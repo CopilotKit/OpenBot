@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -18,7 +20,8 @@ import { test } from "./renderer-crash";
  *
  * With OPENBOT_APP_SHOTS=<dir> it saves each as artifact-error-notice-<theme>-<width>.png.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -93,7 +96,7 @@ if (asked) {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The column at `width` in `theme`, styled, with each notice pressed into its state. */
 async function open(width: number, theme: "light" | "dark"): Promise<Page> {
@@ -103,7 +106,7 @@ async function open(width: number, theme: "light" | "dark"): Promise<Page> {
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const face = join(packageDir("@fontsource-variable/figtree"), "files");
+  const face = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")

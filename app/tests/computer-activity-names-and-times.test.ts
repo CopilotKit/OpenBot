@@ -5,7 +5,10 @@ import {
   HANDLED_BY_PERSON,
 } from "@openbot/shared/approval-outcomes";
 import { withFinishedAt } from "@openbot/shared/computer-control";
-import type { ApprovalInboxData } from "../src/lib/approvals";
+import type {
+  ApprovalQueueData,
+  ApprovalSettingsData,
+} from "../src/lib/approvals";
 import {
   activityFor,
   conversationActivity,
@@ -280,7 +283,7 @@ function inboxWith(
   toolCallId: string,
   decision: "allow_conversation" | "deny",
   decidedAt: string,
-): ApprovalInboxData {
+): ApprovalQueueData & Partial<ApprovalSettingsData> {
   return {
     enabled: true,
     rules: [],

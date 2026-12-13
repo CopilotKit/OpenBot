@@ -1,15 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type {
-  Browser,
-  BrowserType,
-  Page,
-  WebSocketRoute,
-} from "playwright-core";
-import { compile } from "tailwindcss";
+import { describe, expect, setDefaultTimeout } from "bun:test";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   ARTIFACTS_HOST,
+  CONTENT_TICKET_MS,
   DASHBOARD_ID,
   DECK_ID,
   PAGE_ID,
@@ -19,9 +13,42 @@ import {
   SHEET_ID,
   THUMBNAIL_DARK_SHA,
   THUMBNAIL_LIGHT_SHA,
+  ticketMadeAt,
 } from "./artifacts-api";
-import { marksPlugin } from "./marks-plugin";
+import {
+  asks,
+  cardOf,
+  cardsReady,
+  conversation,
+  DRAWN,
+  desktopCalls,
+  desktopSaid,
+  EXPORTED_PDF,
+  HOLDS,
+  inside,
+  inViewer,
+  LAYOUT_PARTS,
+  measured,
+  NARROW,
+  ORIGIN,
+  open,
+  PHONE,
+  restyle,
+  shoot,
+  shots,
+  THEMES,
+  unanswered,
+  WIDE,
+  withArtifactsBrowser,
+} from "./artifacts-screens.harness";
+import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,
@@ -39,329 +66,45 @@ import { still } from "./page-still";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/artifacts-screens.test.tsx
  *
- * Chromium by default, as CI has it. With OPENBOT_APP_SHOTS=<dir> every screen is saved as
+ * Chromium by default, as CI has it; OPENBOT_APP_ENGINE=webkit runs Safari's engine instead. With
+ * OPENBOT_APP_SHOTS=<dir> every screen is saved as
  * <screen>-<theme>-<width>.png, in light and dark, wide (1440), narrow (700, the panel a sheet) and
  * at a phone's width (390), beside one of the app's own pages (Teams) to compare them with.
+ *
+ * Each screen's layout, in each theme and width, is held in artifacts-screens-layout-1.test.tsx and
+ * the files numbered after it, dealt over several files so the browser jobs run them side by side
+ * (artifacts-screens.harness.ts).
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
-const shots = process.env.OPENBOT_APP_SHOTS;
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
+withArtifactsBrowser(asked);
 
-const APP = join(import.meta.dir, "..");
-const ORIGIN = "http://openbot.test";
-
-const WIDE = { width: 1440, height: 900 };
-const NARROW = { width: 700, height: 900 };
-const PHONE = { width: 390, height: 844 };
-const THEMES = ["light", "dark"] as const;
-type Theme = (typeof THEMES)[number];
-type Window = { width: number; height: number };
-
-async function bundle(entry: string): Promise<string> {
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, entry)],
-    target: "browser",
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // An optional map renderer a library loads only when asked to draw a map; not installed.
-    external: ["maplibre-gl"],
-    plugins: [marksPlugin],
-  });
-  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
-  const script = built.outputs.find((output) => output.kind === "entry-point");
-  if (!script) throw new Error("bundle has no entry point");
-  return script.text();
-}
-
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name as string);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name as string).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-let browser: Browser;
-const scripts: Record<string, string> = {};
-/** A page version's still pictures, by SHA-256, as the server draws them: real JPEGs of the page. */
-const pictures = new Map<string, Buffer>();
-
-beforeAll(async () => {
-  if (!asked) return;
-  scripts.app = await bundle("artifacts-app.fixture.tsx");
-  scripts.conversation = await bundle("artifacts-conversation.fixture.tsx");
-  const playwright = await import("playwright-core");
-  const chromium: BrowserType = playwright.chromium;
-  // The CI job installs full Chromium without the headless shell.
-  browser = await chromium.launch({ channel: "chromium" });
-  // The page in light and dark, drawn at 1280 by 720 as the server's renderer draws it.
-  for (const [sha, html] of [
-    [THUMBNAIL_LIGHT_SHA, PAGE_CONTENT],
-    [THUMBNAIL_DARK_SHA, PAGE_CONTENT_DARK],
-  ] as const) {
-    const drawing = await browser.newPage({
-      viewport: { width: 1280, height: 720 },
+// In the suite as well as the browser jobs: a layout file missing, or one dealing out the wrong
+// part, would leave a share of the screens unheld with nothing going red.
+test("every layout case is in one of the layout files, once", () => {
+  const files = readdirSync(import.meta.dir)
+    .filter((file) => /^artifacts-screens-layout-\d+\.test\.tsx$/.test(file))
+    .sort();
+  const parts = Array.from({ length: LAYOUT_PARTS }, (_, index) => index + 1);
+  expect(files).toEqual(
+    parts.map((part) => `artifacts-screens-layout-${part}.test.tsx`).sort(),
+  );
+  for (const part of parts) {
+    const source = readFileSync(
+      join(import.meta.dir, `artifacts-screens-layout-${part}.test.tsx`),
+      "utf8",
+    );
+    expect({ part, deals: source.match(/layoutPart\((\d+)\)/g) }).toEqual({
+      part,
+      deals: [`layoutPart(${part})`],
     });
-    await drawing.setContent(html);
-    pictures.set(sha, await drawing.screenshot({ type: "jpeg", quality: 80 }));
-    await drawing.close();
   }
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
 });
-
-/** What a sandboxed page artifact's content looks like when the artifacts host serves it. */
-const PAGE_CONTENT = `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui;margin:0;padding:24px;background:#fff;color:#111"><h1 style="margin:0 0 8px">Pricing</h1><p>Seats × price, as a page a Bot built.</p></body></html>`;
-/** The same page as the bridge draws it when the app is dark: the server's dark picture of it. */
-const PAGE_CONTENT_DARK = PAGE_CONTENT.replace(
-  "background:#fff;color:#111",
-  "background:#0e131b;color:#f2f4f7",
-);
-
-type Opened = {
-  page: Page;
-  /** The artifact sockets the page opened, by artifact id. */
-  sockets: Map<string, WebSocketRoute>;
-};
-
-/**
- * One page of the app: the conversation stand-in or the real app (`entry`), at `path` on the app's
- * address or on the artifacts host (`host`), in a theme and a window, with the server's setup in
- * `query`.
- */
-async function open(options: {
-  entry: "app" | "conversation";
-  path: string;
-  theme: Theme;
-  window: Window;
-  host?: boolean;
-  /**
-   * The artifacts host's mark without the organization, as the server serves it to somebody who
-   * may not see the artifact yet.
-   */
-  unnamed?: boolean;
-  ready: (page: Page) => Promise<unknown>;
-}): Promise<Opened> {
-  const page = await browser.newPage({
-    viewport: options.window,
-    colorScheme: options.theme,
-    reducedMotion: "reduce",
-    acceptDownloads: true,
-  });
-  page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
-  const script = scripts[options.entry] as string;
-  const html = (meta: string) =>
-    `<!doctype html><html lang="en" class="${options.theme}" style="color-scheme: ${options.theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">${meta}</head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`;
-  const serve =
-    (meta: string) => async (route: import("playwright-core").Route) => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      if (path === "/screens.js")
-        return route.fulfill({ contentType: "text/javascript", body: script });
-      // OpenBot's mark, which the bundle names by a file of its own.
-      if (/openbot-logo.*\.png$/.test(path))
-        return route.fulfill({
-          path: join(APP, "src", "assets", "openbot-logo.png"),
-        });
-      const font = join(inter, path.split("/").pop() ?? "");
-      if (path.startsWith("/files/") && existsSync(font))
-        return route.fulfill({ path: font });
-      // A file the Download menu hands the browser to save: the export's own address.
-      if (/\/exports\/[^/]+\/file$/.test(path))
-        return route.fulfill({
-          status: 200,
-          body: "%PDF-1.7 fake",
-          headers: {
-            "content-type": "application/pdf",
-            "content-disposition": 'attachment; filename="Q3 launch plan.pdf"',
-          },
-        });
-      // A page version's still picture, through the artifact's asset route.
-      const asset = /\/artifacts\/[^/]+\/assets\/([0-9a-f]{64})$/.exec(path);
-      if (asset) {
-        const picture = pictures.get(asset[1] as string);
-        return picture
-          ? route.fulfill({
-              status: 200,
-              body: picture,
-              headers: { "content-type": "image/jpeg" },
-            })
-          : route.fulfill({ status: 404, body: "" });
-      }
-      // A page artifact's content, as the artifacts host serves it: sandboxed, whatever frames it.
-      if (/\/content$/.test(path))
-        return route.fulfill({
-          status: 200,
-          body: PAGE_CONTENT,
-          headers: {
-            "content-type": "text/html",
-            "content-security-policy":
-              "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'",
-          },
-        });
-      return route.fulfill({ contentType: "text/html", body: html(meta) });
-    };
-  await page.route(`${ORIGIN}/**`, serve(""));
-  await page.route(
-    `${ARTIFACTS_HOST}/**`,
-    serve(
-      options.unnamed
-        ? '<meta name="openbot:surface" content="artifact-viewer">'
-        : '<meta name="openbot:surface" content="artifact-viewer" data-organization="default">',
-    ),
-  );
-  const sockets = new Map<string, WebSocketRoute>();
-  await page.routeWebSocket(/.*/, (socket) => {
-    const found = /\/artifacts\/([^/]+)\/events/.exec(socket.url());
-    if (found) sockets.set(decodeURIComponent(found[1] as string), socket);
-  });
-  await page.goto(`${options.host ? ARTIFACTS_HOST : ORIGIN}${options.path}`);
-  await options.ready(page);
-  await restyle(page);
-  return { page, sockets };
-}
-
-/** Styles what the page draws now: a press drew things the last stylesheet was not built for. */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
-}
-
-async function shoot(page: Page, name: string) {
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `${name}.png`) });
-}
-
-/** What a person would see wrong: sideways scroll, a control cut off, a dialog off the screen. */
-async function measured(page: Page) {
-  return page.evaluate(() => {
-    const inside = (rect: DOMRect) =>
-      rect.left >= -0.5 && rect.right <= innerWidth + 0.5;
-    const shown = (element: Element) => {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.visibility !== "hidden" &&
-        rect.bottom > 0 &&
-        rect.top < innerHeight
-      );
-    };
-    const dialog = document.querySelector("[data-slot=dialog-content]");
-    const scope: Element = dialog ?? document.body;
-    const cut = [
-      ...scope.querySelectorAll(
-        "button, a, input, [role=combobox], [role=switch], [role=tab]",
-      ),
-    ]
-      .filter(shown)
-      .filter((control) => !control.matches("[data-sidebar=rail]"))
-      // Inside a scroller that scrolls sideways on purpose (a table, the code), a control past the
-      // edge is reached by scrolling it.
-      .filter((control) => !control.closest(".overflow-x-auto"))
-      // The detail panel, closed: folded to no width and clipped, so nothing in it is on screen.
-      .filter(
-        (control) =>
-          (control
-            .closest("[data-slot=detail-pane]")
-            ?.parentElement?.getBoundingClientRect().width ?? 1) > 0,
-      )
-      .filter((control) => !inside(control.getBoundingClientRect()))
-      .map(
-        (control) =>
-          control.textContent?.trim() ||
-          control.getAttribute("aria-label") ||
-          control.tagName,
-      );
-    const box = dialog?.getBoundingClientRect();
-    return {
-      sideways:
-        document.documentElement.scrollWidth > innerWidth ||
-        document.body.scrollWidth > innerWidth,
-      cut,
-      dialogInside: box
-        ? inside(box) && box.top >= 0 && box.bottom <= innerHeight + 0.5
-        : true,
-    };
-  });
-}
-
-const HOLDS = { sideways: false, cut: [], dialogInside: true };
-
-async function unanswered(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    window.unanswered.filter(
-      (line) => line.startsWith("SPEC") || line.startsWith("REFUSED"),
-    ),
-  );
-}
-
-async function asks(page: Page) {
-  return page.evaluate(() =>
-    window.artifactsServer.asked.map((one) => ({
-      method: one.method,
-      path: one.path,
-      ifMatch: one.headers["if-match"],
-      key: one.headers["idempotency-key"],
-      body: one.body,
-    })),
-  );
-}
-
-const conversation = (query = "") => `/channel/launch${query}`;
-/** Inside the open viewer, not a glimpse of the same artifact in a card or a tile. */
-const inViewer = (page: Page) => page.locator("[data-slot=artifact-viewer]");
-const cardsReady = (page: Page) =>
-  page.getByRole("button", { name: "Open Pricing calculator" }).waitFor();
 
 /* ------------------------------------------------------------------------------------- The flows */
 
-describe.skipIf(!asked)("artifacts in a conversation", () => {
+describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
+  endWaitsAfterAll();
   test("a card opens its version in the panel; step, compare and restore", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -373,10 +116,10 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       // Each card is pinned to the version its turn made, and says when the artifact moved on.
       const cards = page.locator("[data-slot=artifact-card]");
-      await expect(cards.nth(0).textContent()).resolves.toContain(
+      await expectSettled(() => cards.nth(0).textContent()).toContain(
         "Document · v1",
       );
-      await expect(cards.nth(1).textContent()).resolves.toContain(
+      await expectSettled(() => cards.nth(1).textContent()).toContain(
         "Document · v2",
       );
       // What changed, in full, on its own line.
@@ -422,7 +165,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByRole("button", { name: "Restore v2" }).click();
       await page.getByText("Restored v2 as v4").waitFor();
       await page.getByRole("button", { name: /Version 4 of 4/ }).waitFor();
-      expect(await page.getByText("You're looking at").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByText("You're looking at").count(),
+      ).toBe(0);
       // FOUND IN THE END-TO-END RUN: the line under the stepper said "Restored v2 · Restored version
       // 2". The restore is said once.
       const line = await inViewer(page)
@@ -446,6 +191,57 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await cards
         .nth(1)
         .getByText("Updated since. v4 is the newest.")
+        .waitFor();
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  /*
+   * FOUND ON OPENBOT CLOUD (1.2.14): a Bot made a private page for its person; its card read the
+   * version, and when the person opened it in the panel minutes later the Preview said "Not found".
+   * The frame took its address from that cached read, whose content ticket had run out, so the
+   * artifacts host knew nobody and refused a private page. Making it open to the organization only
+   * seemed to fix it because the change read the version again, with a new ticket.
+   */
+  test("a page opened minutes after its card read it runs in the panel, at an address with a good ticket", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "light",
+      window: WIDE,
+      clock: true,
+      ready: cardsReady,
+    });
+    try {
+      const card = cardOf(page, "Pricing calculator").first();
+      await card.scrollIntoViewIfNeeded();
+      // The card has read the version, and with it the page's address.
+      await card
+        .locator("[data-slot=artifact-page-thumbnail]")
+        .waitFor({ state: "attached" });
+      // Longer than a content ticket lasts.
+      await page.clock.fastForward(CONTENT_TICKET_MS + 60_000);
+      await card
+        .getByRole("button", { name: "Open Pricing calculator" })
+        .click();
+      const frame = inViewer(page).locator(
+        "iframe[data-slot=artifact-page-frame]",
+      );
+      await frame.waitFor();
+      const ticket = ticketMadeAt(
+        new URL((await frame.getAttribute("src")) as string).searchParams.get(
+          "ticket",
+        ),
+      );
+      const now = await page.evaluate(() => Date.now());
+      expect(ticket).not.toBeNull();
+      expect(now - (ticket as number)).toBeLessThan(CONTENT_TICKET_MS);
+      // The page itself ran in the frame: its own heading, not the host's refusal.
+      await page
+        .frameLocator("iframe[data-slot=artifact-page-frame]")
+        .getByRole("heading", { name: "Pricing" })
         .waitFor();
       expect(await unanswered(page)).toEqual([]);
     } finally {
@@ -497,10 +293,17 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
         .getByRole("combobox", { name: "Role for Priya Nair" })
         .waitFor();
 
-      await dialog
-        .getByRole("combobox", { name: "Role for Sam Ortiz" })
-        .click();
+      const samsRole = dialog.getByRole("combobox", {
+        name: "Role for Sam Ortiz",
+      });
+      await samsRole.click();
       await page.getByRole("option", { name: "Viewer" }).click();
+      // The dialog greys out its controls while a change saves. Sam's role reads Viewer only once
+      // the server's answer is drawn, so from here they only turn back on, which a press waits for.
+      // Pressed straight after the choice, "Add a team" raced the save on a loaded runner:
+      // Playwright found it enabled, the save then greyed it out, and the press landed on a disabled
+      // button, which takes no mouse events. The list never opened, and "Finance" never came.
+      await samsRole.filter({ hasText: "Viewer" }).waitFor();
 
       await dialog.getByRole("combobox", { name: "Add a team" }).click();
       await page.getByRole("option", { name: "Finance" }).click();
@@ -551,8 +354,8 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
           "An admin turned off invitations to people outside the organization.",
         )
         .waitFor();
-      expect(
-        await dialog
+      await expectSettled(() =>
+        dialog
           .getByRole("textbox", { name: "Email address to invite" })
           .count(),
       ).toBe(0);
@@ -560,7 +363,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await dialog.getByText("alex@partner.example").waitFor();
       await dialog.getByRole("combobox", { name: "Who can open it" }).click();
       const anyone = page.getByRole("option", { name: "Anyone with the link" });
-      expect(await anyone.getAttribute("aria-disabled")).toBe("true");
+      await expectSettled(() => anyone.getAttribute("aria-disabled")).toBe(
+        "true",
+      );
       await page.keyboard.press("Escape");
       await restyle(page);
       await shoot(page, "flow-share-policy-off");
@@ -587,6 +392,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByRole("menuitem", { name: "PDF" }).click();
       const download = await saved;
       expect(download.suggestedFilename()).toBe("Q3 launch plan.pdf");
+      // The file itself arrived, not only its name.
+      expect(await download.failure()).toBeNull();
+      expect(readFileSync(await download.path(), "utf8")).toBe(EXPORTED_PDF);
       const exported = (await asks(page)).filter((one) =>
         one.path.includes("/exports"),
       );
@@ -598,6 +406,82 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       expect(
         exported.filter((one) => one.method === "GET").length,
       ).toBeGreaterThanOrEqual(2);
+      // Handed to the browser, the file is the browser's to show: the spinner stops, and the
+      // menu can be opened again.
+      await page
+        .getByRole("button", { name: "Download", exact: true })
+        .waitFor();
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
+      ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * Seen on 2026-12-02 in OpenBot Desktop 1.2.8, connected to OpenBot Cloud: "click download on any
+   * options, spinner spins, nothing happens… oh wait, they DID download to my downloads folder…
+   * but it was silent". The window has no downloads of its own; once it has saved the file it now
+   * says so on the page (`openbot:download`, desktop/src-tauri/src/downloads.rs, whose real window
+   * is tested in window_e2e_tests.rs), and the page says where the file went.
+   */
+  test("in OpenBot Desktop, a download says where the file went and shows it in Finder", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: WIDE,
+      desktop: true,
+      ready: (one) =>
+        one.getByRole("button", { name: "Download", exact: true }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      const saved = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "PDF" }).click();
+      const download = await saved;
+      expect(await download.failure()).toBeNull();
+      // As OpenBot Desktop does once the file is in Downloads (`downloads::tell_script`).
+      await desktopSaid(page, {
+        id: 7,
+        fileName: download.suggestedFilename(),
+        folder: "Downloads",
+        saved: true,
+        system: "macos",
+      });
+      await page.getByText("Downloaded Q3 launch plan.pdf").waitFor();
+      await page.getByText("It's in your Downloads folder.").waitFor();
+      // The spinner stopped.
+      await page
+        .getByRole("button", { name: "Download", exact: true })
+        .waitFor();
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
+      ).toBe(0);
+      await restyle(page);
+      await shoot(page, "flow-download-desktop-saved");
+      await page.getByRole("button", { name: "Show in Finder" }).click();
+      await page.waitForFunction(() =>
+        (
+          window as unknown as { desktopCalls: { command: string }[] }
+        ).desktopCalls.some(
+          (call) => call.command === "plugin:openbot-desktop|show_download",
+        ),
+      );
+      expect(await desktopCalls(page, "show_download")).toEqual([{ id: 7 }]);
+
+      // A file the window couldn't save is said, never dropped.
+      await desktopSaid(page, {
+        id: 8,
+        fileName: "Q3 launch plan.pdf",
+        folder: "Downloads",
+        saved: false,
+        system: "macos",
+      });
+      await page.getByText("Couldn't download Q3 launch plan.pdf").waitFor();
+      await restyle(page);
+      await shoot(page, "flow-download-desktop-failed");
     } finally {
       await page.close();
     }
@@ -624,15 +508,18 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByText("This artifact isn't shared with you any more.")
         .waitFor();
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
     } finally {
       await page.close();
     }
   }, 60_000);
 });
 
-describe.skipIf(!asked)("the Artifacts page and full screen", () => {
-  test("lists, narrows, opens into the panel, pins", async () => {
+describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
+  endWaitsAfterAll();
+  test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
       path: "/artifacts",
@@ -643,7 +530,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      expect(await tiles.count()).toBe(9);
+      await expectSettled(() => tiles.count()).toBe(9);
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
@@ -658,7 +545,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await page
-        .getByRole("textbox", { name: "Search artifacts" })
+        .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
       // The search reaches the address after its pause, then narrows the list. Waited for in that
       // order: "Shared with me" left one tile on screen a moment ago, which isn't the search's.
@@ -670,9 +557,11 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
       expect(new URL(page.url()).searchParams.get("q")).toBe("plan");
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("zzz");
+      await page
+        .getByRole("searchbox", { name: "Search artifacts" })
+        .fill("zzz");
       await page.getByText("No matches").waitFor();
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("");
+      await page.getByRole("searchbox", { name: "Search artifacts" }).fill("");
 
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Dashboard" }).click();
@@ -683,14 +572,21 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.getByRole("button", { name: "List" }).click();
       await page.getByRole("button", { name: /Pipeline dashboard/ }).click();
       await page.getByRole("tab", { name: "Preview" }).waitFor();
+      // The viewer's classes came after the page's stylesheet was made: make it again.
+      await restyle(page);
       await inViewer(page).getByText("Deals by stage").first().waitFor();
       expect(new URL(page.url()).searchParams.get("artifact")).toBe(
         DASHBOARD_ID,
       );
 
-      // Pinned from the viewer's menu: it joins the Pinned list.
+      // Pinned from the viewer's menu: it joins the Pinned list, back on the page.
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Pin" }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Back to Artifacts" }).click();
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Every kind" }).click();
       await page.getByRole("button", { name: "Pinned", exact: true }).click();
@@ -806,8 +702,9 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      // However many the list holds (the fixtures grow), Delete takes exactly one away.
-      await tiles.first().waitFor();
+      // However many the list holds (the fixtures grow), Delete takes exactly one away. The list is
+      // there under the open artifact, hidden.
+      await tiles.first().waitFor({ state: "attached" });
       const before = await tiles.count();
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -819,18 +716,19 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       expect(await measured(page)).toEqual(HOLDS);
       await shoot(page, "artifact-delete-confirm-light-1440");
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-      // The panel closes, the list stays, without it.
+      // The artifact closes, and the list shows, without it.
       await page.waitForFunction(
         () => new URL(location.href).searchParams.get("artifact") === null,
       );
-      await page.getByText("Deleted “Q3 launch plan”").waitFor();
+      // Said done by a success notice, whatever its words; the list below is what shows it went.
+      await page.locator('[data-slot="toast"][data-type="success"]').waitFor();
       await page.waitForFunction(
         (left) =>
           document.querySelectorAll("[data-slot=artifact-tile]").length ===
           left,
         before - 1,
       );
-      expect(await tiles.count()).toBe(before - 1);
+      await expectSettled(() => tiles.count()).toBe(before - 1);
       const deletes = (await asks(page)).filter(
         (one) => one.method === "DELETE",
       );
@@ -842,40 +740,338 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.goto(`${ORIGIN}/artifacts?artifact=${SHARED_ID}`);
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Pin" }).waitFor();
-      expect(await page.getByRole("menuitem", { name: "Delete" }).count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.getByRole("menuitem", { name: "Delete" }).count(),
+      ).toBe(0);
       expect(await unanswered(page)).toEqual([]);
     } finally {
       await page.close();
     }
   }, 60_000);
 
-  test("full screen, from the panel's menu", async () => {
+  /*
+   * FROM THE SCREEN-BY-SCREEN AUDIT. The gallery held two cards a row in the prose column, with
+   * empty space on both sides, and an artifact opened in a 560px panel, as a sheet over a dimmed page
+   * on a narrower window, under three rows of controls.
+   */
+  test("three cards a row; an artifact opens full page under one header row, and Back finds the list as it was", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: "/artifacts",
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    });
+    try {
+      const columns = () =>
+        page.evaluate(() => {
+          const tops = [
+            ...document.querySelectorAll("[data-slot=artifact-tile]"),
+          ].map((tile) => Math.round(tile.getBoundingClientRect().top));
+          return tops.filter((top) => top === tops[0]).length;
+        });
+      expect(await columns()).toBe(3);
+      await page.setViewportSize(NARROW);
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelectorAll("[data-slot=artifact-tile]")[1]
+            ?.getBoundingClientRect().top ===
+          document
+            .querySelectorAll("[data-slot=artifact-tile]")[0]
+            ?.getBoundingClientRect().top,
+      );
+      expect(await columns()).toBe(2);
+      await page.setViewportSize(PHONE);
+      await page.waitForFunction(
+        () =>
+          (document
+            .querySelectorAll("[data-slot=artifact-tile]")[1]
+            ?.getBoundingClientRect().top ?? 0) >
+          (document
+            .querySelectorAll("[data-slot=artifact-tile]")[0]
+            ?.getBoundingClientRect().top ?? 0),
+      );
+      expect(await columns()).toBe(1);
+      // Short enough that the list scrolls.
+      await page.setViewportSize({ width: WIDE.width, height: 600 });
+
+      // Scrolled down the list, a tile in the last row opens: one of the person's own, so Share is there.
+      const last = page
+        .locator("[data-slot=artifact-tile]")
+        .filter({ hasText: "Launch countdown" });
+      await last.scrollIntoViewIfNeeded();
+      const scroller = () =>
+        page.evaluate(() => {
+          let element = document.querySelector(
+            "[data-slot=artifact-tile]",
+          )?.parentElement;
+          while (element && getComputedStyle(element).overflowY !== "auto")
+            element = element.parentElement;
+          return element?.scrollTop ?? -1;
+        });
+      const scrolled = await scroller();
+      expect(scrolled).toBeGreaterThan(0);
+      const title = "Launch countdown";
+      await last.getByRole("button").click();
+      await page.getByRole("tab", { name: "Preview" }).waitFor();
+      await restyle(page);
+
+      // Full page: the main pane, edge to edge, with the sidebar beside it as it was.
+      const placed = await page.evaluate(() => {
+        const full = document
+          .querySelector("[data-slot=artifact-full-page]")
+          ?.getBoundingClientRect();
+        const pane = document
+          .querySelector("[data-slot=artifact-full-page]")
+          ?.parentElement?.getBoundingClientRect();
+        const header = document
+          .querySelector("[data-slot=artifact-viewer-header]")
+          ?.getBoundingClientRect();
+        return {
+          full: full && pane ? full.width === pane.width : false,
+          header: header?.height ?? 0,
+          sidebar: [...document.querySelectorAll("[data-sidebar=sidebar]")]
+            .length,
+        };
+      });
+      expect(placed.full).toBe(true);
+      expect(placed.header).toBeGreaterThan(0);
+      expect(placed.header).toBeLessThanOrEqual(48);
+      expect(placed.sidebar).toBeGreaterThan(0);
+      // One row: the title, the tabs, the version and Share, each named for a screen reader.
+      const header = page.locator("[data-slot=artifact-viewer-header]");
+      await header.getByRole("heading", { name: title, level: 1 }).waitFor();
+      await header.getByRole("tablist").waitFor();
+      await header.getByRole("button", { name: /Choose a version/ }).waitFor();
+      await header.getByRole("button", { name: "Share" }).waitFor();
+      await header.getByRole("button", { name: "More actions" }).waitFor();
+      // The tabs work from the keyboard.
+      await header.getByRole("tab", { name: "Preview" }).focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("tab", { name: /Source|Code/, selected: true })
+        .waitFor();
+      expect(await measured(page)).toEqual(HOLDS);
+
+      // Back: the list, scrolled where it was, with focus on the tile that opened it.
+      await page.getByRole("button", { name: "Back to Artifacts" }).click();
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      expect(await scroller()).toBe(scrolled);
+      // Focus moves once the list is drawn again, a moment after the address changes: read the
+      // moment the address changed, it was still on Back.
+      await page.waitForFunction(
+        () =>
+          document.activeElement
+            ?.closest("[data-slot=artifact-tile]")
+            ?.textContent?.includes("Launch countdown") ?? false,
+        undefined,
+      );
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  test("a link to an artifact still opens it, full page; Back leads to the list", async () => {
+    for (const path of [
+      `/artifacts?artifact=${PLAN_ID}`,
+      `/artifacts/${PLAN_ID}`,
+    ]) {
+      const { page } = await open({
+        entry: "app",
+        path,
+        theme: "light",
+        window: WIDE,
+        ready: (one) =>
+          one
+            .getByRole("heading", { name: "Q3 launch plan", level: 1 })
+            .first()
+            .waitFor(),
+      });
+      try {
+        await page.getByRole("button", { name: "More actions" }).waitFor();
+        await page
+          .getByRole("link", { name: "Back to Artifacts" })
+          .or(page.getByRole("button", { name: "Back to Artifacts" }))
+          .click();
+        await page
+          .getByRole("button", { name: "Pricing calculator" })
+          .waitFor();
+        const url = new URL(page.url());
+        expect(url.pathname).toBe("/artifacts");
+        expect(url.searchParams.get("artifact")).toBeNull();
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  /*
+   * FROM THE DESIGN REVIEW. On a narrow window the panel was a sheet, and Escape closed it. Full
+   * page, Escape still closes the artifact, unless a menu or a field has it.
+   */
+  test("Escape closes the artifact, after closing a menu over it first", async () => {
     const { page } = await open({
       entry: "app",
       path: `/artifacts?artifact=${PLAN_ID}`,
       theme: "light",
-      window: WIDE,
+      window: NARROW,
       ready: (one) =>
         one.getByRole("button", { name: "More actions" }).waitFor(),
     });
     try {
       await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Open full screen" }).click();
-      // The viewer's own title, above the document's first heading.
-      await page
-        .getByRole("heading", { name: "Q3 launch plan", level: 1 })
-        .first()
-        .waitFor();
-      expect(new URL(page.url()).pathname).toBe(`/artifacts/${PLAN_ID}`);
+      await page.getByRole("menu").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.get("artifact")).toBe(PLAN_ID);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.get("artifact") === null,
+      );
+      await page.getByRole("button", { name: "Pricing calculator" }).waitFor();
     } finally {
       await page.close();
     }
   }, 60_000);
+
+  test("opened full screen from a conversation, Back says Back and goes back there", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: "/artifacts",
+      theme: "light",
+      window: WIDE,
+      ready: (one) =>
+        one.getByRole("button", { name: "Pricing calculator" }).waitFor(),
+    });
+    try {
+      // As the panel's Open full screen navigates: with the state that says where it came from.
+      await page.evaluate(
+        (artifactId) =>
+          (
+            window as unknown as {
+              appRouter: {
+                navigate: (options: Record<string, unknown>) => Promise<void>;
+              };
+            }
+          ).appRouter.navigate({
+            to: "/artifacts/$artifactId",
+            params: { artifactId },
+            state: { artifactFromConversation: true },
+          }),
+        PLAN_ID,
+      );
+      await page.getByRole("button", { name: "Back", exact: true }).waitFor();
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Back to Artifacts" }).count(),
+      ).toBe(0);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.waitForFunction(() => location.pathname === "/artifacts");
+      // A link from anywhere else keeps "Back to Artifacts".
+      await page.goto(`${ORIGIN}/artifacts/${PLAN_ID}`);
+      await page.getByLabel("Back to Artifacts").waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * REGRESSION (Alex Clarke, #openbot-dogfooding, 2026-12-08, OpenBot Desktop 1.2.12). Full screen
+   * in a narrow window, he typed a review note in the Comments tab, looked at Preview, and came back
+   * to an empty box with Comment greyed out. The tabs draw only the open one, so the box was drawn
+   * anew, and it had held the words itself. Wide, the same comments are a second box, in the column
+   * beside the artifact, which never had them either.
+   */
+  test("an unsent comment stays through Preview and back, across the wide column, and a reload", async () => {
+    const note =
+      "Can we confirm the baseline before we use this figure in the rollout notes?";
+    // Alex's window: full screen, narrower than the comments column beside the artifact needs.
+    const narrow = { width: 900, height: 900 };
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts/${PLAN_ID}`,
+      theme: "light",
+      window: narrow,
+      ready: (one) => one.getByRole("tab", { name: "Comments" }).waitFor(),
+    });
+    const box = () =>
+      page.getByRole("tabpanel").getByRole("textbox", { name: "New comment" });
+    const commentButton = () =>
+      page
+        .getByRole("tabpanel")
+        .getByRole("button", { name: "Comment", exact: true });
+    try {
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().fill(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-typed-light-900");
+
+      // Preview, and back.
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await inViewer(page).getByText("Q3 launch plan").first().waitFor();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await expectSettled(() => box().inputValue()).toBe(note);
+      await expectSettled(() => commentButton().isEnabled()).toBe(true);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-900");
+      expect(await measured(page)).toEqual(HOLDS);
+
+      // Wide enough for the column beside the artifact: the same words are in its box.
+      await page.setViewportSize(WIDE);
+      const beside = page
+        .getByRole("complementary", { name: "Comments beside the artifact" })
+        .getByRole("textbox", { name: "New comment" });
+      await beside.waitFor();
+      await expectSettled(() => beside.inputValue()).toBe(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-1440");
+
+      // A reload keeps it too.
+      await page.setViewportSize(narrow);
+      await page.reload();
+      await page.getByRole("tab", { name: "Comments" }).waitFor();
+      await restyle(page);
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().waitFor();
+      await expectSettled(() => box().inputValue()).toBe(note);
+
+      // Sent, it is gone: the box is empty, and still empty after Preview and back.
+      await commentButton().click();
+      await page.waitForFunction(
+        (sent) =>
+          window.artifactsServer.asked.some(
+            (one) =>
+              one.method === "POST" &&
+              one.path.endsWith("/comment-threads") &&
+              (one.body as { body?: string } | undefined)?.body === sent,
+          ),
+        note,
+      );
+      await page.waitForFunction(
+        () =>
+          (
+            document.querySelector(
+              "[role=tabpanel] textarea",
+            ) as HTMLTextAreaElement | null
+          )?.value === "",
+      );
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await expectSettled(() => box().inputValue()).toBe("");
+      await expectSettled(() => commentButton().isEnabled()).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
 });
 
-describe.skipIf(!asked)("the artifacts host", () => {
+describe.concurrent.skipIf(!asked)("the artifacts host", () => {
+  endWaitsAfterAll();
   test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
     const { page } = await open({
       entry: "app",
@@ -888,10 +1084,12 @@ describe.skipIf(!asked)("the artifacts host", () => {
     });
     try {
       await page.getByText("Made by a Bot").waitFor();
-      expect(await page.getByRole("tab").count()).toBe(0);
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
-      expect(
-        await page.getByRole("button", { name: "Previous version" }).count(),
+      await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Previous version" }).count(),
       ).toBe(0);
       // Only what the real server answers somebody outside: the record and the current version.
       expect(await unanswered(page)).toEqual([]);
@@ -975,12 +1173,14 @@ describe.skipIf(!asked)("the artifacts host", () => {
       // The viewer reads the record again on its own; the next read is refused.
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
-      expect(await page.getByText("Couldn't load").count()).toBe(0);
-      expect(
-        await page.getByText("Nine renewals are due this quarter.").count(),
+      await expectSettled(() => page.getByText("Couldn't load").count()).toBe(
+        0,
+      );
+      await expectSettled(() =>
+        page.getByText("Nine renewals are due this quarter.").count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -1003,7 +1203,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
       });
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
     } finally {
@@ -1029,7 +1229,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
     try {
       // An address the browser follows (Base UI's Button drawn as an <a>), named Sign in.
       const signIn = page.locator("a", { hasText: /^Sign in$/ });
-      expect(await signIn.count()).toBeGreaterThan(0);
+      await expectSettled(() => signIn.count()).toBeGreaterThan(0);
       const expected = `/api/auth/artifacts-host/start?to=${encodeURIComponent(`/${PLAN_ID}`)}`;
       for (const href of await signIn.evaluateAll((links) =>
         links.map((link) => link.getAttribute("href")),
@@ -1069,39 +1269,8 @@ describe.skipIf(!asked)("the artifacts host", () => {
   }, 60_000);
 });
 
-/* ----------------------------------------------------------------- Glimpses: every kind, pictured */
-
-/** The card a tool's answer drew for the artifact called `title`. */
-const cardOf = (page: Page, title: string) =>
-  page.locator("[data-slot=artifact-card]", {
-    has: page.getByRole("button", { name: `Open ${title}`, exact: true }),
-  });
-/** What a glimpse shows once it has read its artifact: a page's picture or frame, a kind's own. */
-const DRAWN =
-  ":is([data-slot=artifact-page-thumbnail],[data-slot=artifact-page-live],[data-mode=thumbnail])";
-
-/** Whether every one of `inner`'s boxes lies inside `outer`'s. */
-async function inside(
-  outer: import("playwright-core").Locator,
-  inner: import("playwright-core").Locator[],
-) {
-  const box = await outer.boundingBox();
-  if (!box) return false;
-  for (const one of inner) {
-    const rect = await one.boundingBox();
-    if (!rect) return false;
-    if (
-      rect.x < box.x - 0.5 ||
-      rect.y < box.y - 0.5 ||
-      rect.x + rect.width > box.x + box.width + 0.5 ||
-      rect.y + rect.height > box.y + box.height + 0.5
-    )
-      return false;
-  }
-  return true;
-}
-
-describe.skipIf(!asked)("glimpses show every kind as itself", () => {
+describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
+  endWaitsAfterAll();
   test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -1136,7 +1305,7 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
       const priced = cardOf(page, "Pricing calculator");
       const picture = priced.locator("[data-slot=artifact-page-thumbnail]");
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(
+      await expectSettled(() => picture.getAttribute("src")).toContain(
         `/artifacts/${PAGE_ID}/assets/${THUMBNAIL_LIGHT_SHA}`,
       );
       await page.waitForFunction(
@@ -1149,19 +1318,21 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
           ),
         THUMBNAIL_LIGHT_SHA,
       );
-      expect(
-        await priced.locator("[data-slot=artifact-page-live]").count(),
+      await expectSettled(() =>
+        priced.locator("[data-slot=artifact-page-live]").count(),
       ).toBe(0);
 
       // A page whose picture is still being made: the page itself, sandboxed, out of reach.
       const making = cardOf(page, "Mortgage calculator");
       const frame = making.locator("[data-slot=artifact-page-live]");
       await frame.waitFor();
-      expect(await frame.getAttribute("sandbox")).toBe("allow-scripts");
-      expect(await frame.getAttribute("src")).toStartWith(
+      await expectSettled(() => frame.getAttribute("sandbox")).toBe(
+        "allow-scripts",
+      );
+      await expectSettled(() => frame.getAttribute("src")).toStartWith(
         `${ARTIFACTS_HOST}/${PAGE_MAKING_ID}/v/1/content`,
       );
-      expect(await frame.getAttribute("tabindex")).toBe("-1");
+      await expectSettled(() => frame.getAttribute("tabindex")).toBe("-1");
       expect(
         await frame.evaluate((element) => {
           const box = element.parentElement as HTMLElement;
@@ -1178,8 +1349,8 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
         )
         .getByRole("heading", { name: "Pricing" })
         .waitFor();
-      expect(
-        await making.locator("[data-slot=artifact-page-thumbnail]").count(),
+      await expectSettled(() =>
+        making.locator("[data-slot=artifact-page-thumbnail]").count(),
       ).toBe(0);
 
       // A picture that arrives while the card is on screen takes the frame's place.
@@ -1212,7 +1383,9 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
       await picture.waitFor({ state: "attached" });
       await restyle(page);
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(THUMBNAIL_DARK_SHA);
+      await expectSettled(() => picture.getAttribute("src")).toContain(
+        THUMBNAIL_DARK_SHA,
+      );
     } finally {
       await page.close();
     }
@@ -1358,265 +1531,3 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
 });
 
 /* ----------------------------------------------------------------------- Every screen, looked at */
-
-type Screen = {
-  name: string;
-  entry: "app" | "conversation";
-  path: string;
-  host?: boolean;
-  ready: (page: Page) => Promise<unknown>;
-  /** What the person does next, once the screen is styled. */
-  press?: (page: Page) => Promise<unknown>;
-  /** Drawn only to be looked at beside the artifact screens, when screenshots are asked for. */
-  lookOnly?: boolean;
-};
-
-/** The viewer, with the version's content drawn in it (styled after that, not before). */
-const panelReady = (page: Page) =>
-  inViewer(page)
-    .locator(
-      ":is([data-slot=artifact-document],[data-slot=artifact-slides],[data-slot=artifact-dashboard],[data-slot=artifact-sheet],[data-slot=artifact-diagram],[data-slot=artifact-page-frame])",
-    )
-    .first()
-    .waitFor();
-
-const SCREENS: Screen[] = [
-  {
-    name: "conversation-cards",
-    entry: "conversation",
-    path: conversation(),
-    ready: cardsReady,
-  },
-  {
-    name: "panel-older-version",
-    entry: "conversation",
-    path: conversation(`?artifact=${PLAN_ID}&artifactVersion=2`),
-    ready: (page) => page.getByText("You're looking at v2.").waitFor(),
-  },
-  {
-    name: "panel-source",
-    entry: "conversation",
-    path: conversation(`?artifact=${PLAN_ID}`),
-    ready: panelReady,
-    press: (page) => page.getByRole("tab", { name: "Source" }).click(),
-  },
-  {
-    name: "panel-versions-menu",
-    entry: "conversation",
-    path: conversation(`?artifact=${PLAN_ID}`),
-    ready: panelReady,
-    press: async (page) => {
-      await page.getByRole("button", { name: /Choose a version/ }).click();
-      await page.getByRole("menuitemradio").first().waitFor();
-    },
-  },
-  {
-    name: "panel-dashboard",
-    entry: "conversation",
-    path: conversation(`?artifact=${DASHBOARD_ID}`),
-    ready: (page) =>
-      inViewer(page).getByText("Deals by stage").first().waitFor(),
-  },
-  {
-    name: "panel-page",
-    entry: "conversation",
-    path: conversation(`?artifact=${PAGE_ID}`),
-    ready: (page) => page.locator("[data-slot=artifact-page-frame]").waitFor(),
-  },
-  {
-    name: "share-dialog",
-    entry: "conversation",
-    path: conversation(`?artifact=${PLAN_ID}`),
-    ready: panelReady,
-    press: async (page) => {
-      await page.getByRole("button", { name: "Share" }).click();
-      await page.getByRole("dialog").getByText("Asking for access").waitFor();
-    },
-  },
-  {
-    name: "share-dialog-link-to-pass-on",
-    entry: "conversation",
-    path: conversation(`?mail=off&artifact=${PLAN_ID}`),
-    ready: panelReady,
-    press: async (page) => {
-      await page.getByRole("button", { name: "Share" }).click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByText("Asking for access").waitFor();
-      // The dialog is drawn with classes of its own, styled before anything in it is pressed.
-      await restyle(page);
-      await dialog
-        .getByRole("textbox", { name: "Email address to invite" })
-        .fill("jo@partner.example");
-      await dialog.getByRole("button", { name: "Invite", exact: true }).click();
-      await dialog.getByText(/Send them this link yourself/).waitFor();
-      await dialog
-        .getByText(/Send them this link yourself/)
-        .scrollIntoViewIfNeeded();
-    },
-  },
-  // Each card's glimpse, on screen: every kind drawn as itself, a page as its picture or itself.
-  ...(
-    [
-      ["card-slides", "Board update, November"],
-      ["card-sheet", "Hiring tracker"],
-      ["card-diagram", "Signup flow"],
-      ["card-page", "Pricing calculator"],
-      ["card-page-making", "Mortgage calculator"],
-    ] as const
-  ).map(
-    ([name, title]): Screen => ({
-      name,
-      entry: "conversation",
-      path: conversation(),
-      ready: cardsReady,
-      press: async (page) => {
-        const card = cardOf(page, title);
-        await card.scrollIntoViewIfNeeded();
-        await card.locator(DRAWN).first().waitFor({ state: "attached" });
-        await card.evaluate((element) =>
-          element.scrollIntoView({ block: "center" }),
-        );
-      },
-    }),
-  ),
-  {
-    name: "artifacts-grid",
-    entry: "app",
-    path: "/artifacts",
-    ready: (page) =>
-      page.getByRole("button", { name: "Pricing calculator" }).waitFor(),
-  },
-  {
-    name: "artifacts-grid-end",
-    entry: "app",
-    path: "/artifacts",
-    ready: (page) =>
-      page.getByRole("button", { name: "Pricing calculator" }).waitFor(),
-    press: async (page) => {
-      const last = page.locator("[data-slot=artifact-tile]").last();
-      await last.scrollIntoViewIfNeeded();
-      await last.locator(DRAWN).first().waitFor({ state: "attached" });
-    },
-  },
-  {
-    name: "artifacts-list",
-    entry: "app",
-    path: "/artifacts?layout=list",
-    ready: (page) =>
-      page.getByRole("button", { name: /Pricing calculator/ }).waitFor(),
-  },
-  {
-    name: "artifacts-empty",
-    entry: "app",
-    path: "/artifacts?empty=1",
-    ready: (page) => page.getByText("No artifacts yet").waitFor(),
-  },
-  {
-    name: "artifacts-with-panel",
-    entry: "app",
-    path: `/artifacts?artifact=${DASHBOARD_ID}`,
-    ready: (page) =>
-      inViewer(page).getByText("Deals by stage").first().waitFor(),
-  },
-  {
-    name: "full-screen-dashboard",
-    entry: "app",
-    path: `/artifacts/${DASHBOARD_ID}`,
-    ready: (page) =>
-      inViewer(page).getByText("Deals by stage").first().waitFor(),
-  },
-  {
-    name: "full-screen-slides",
-    entry: "app",
-    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
-    ready: (page) => inViewer(page).getByText("Highlights").first().waitFor(),
-  },
-  // A person's cream theme on the deck and the dashboard: the content takes it, the viewer doesn't.
-  {
-    name: "panel-themed-slides",
-    entry: "app",
-    path: `/artifacts?themed=1&artifact=Zx3Ty8Wq1Pk6Lm2Nb7Vc4D`,
-    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
-  },
-  {
-    name: "full-screen-themed-slides",
-    entry: "app",
-    path: `/artifacts/Zx3Ty8Wq1Pk6Lm2Nb7Vc4D?themed=1`,
-    ready: (page) => inViewer(page).getByText("Board update").first().waitFor(),
-  },
-  {
-    name: "panel-themed-dashboard",
-    entry: "app",
-    path: `/artifacts?themed=1&artifact=${DASHBOARD_ID}`,
-    ready: (page) =>
-      inViewer(page).getByText("Deals by stage").first().waitFor(),
-  },
-  {
-    name: "full-screen-themed-dashboard",
-    entry: "app",
-    path: `/artifacts/${DASHBOARD_ID}?themed=1`,
-    ready: (page) =>
-      inViewer(page).getByText("Deals by stage").first().waitFor(),
-  },
-  {
-    name: "host-outside-public",
-    entry: "app",
-    path: `/${SHARED_ID}?outside=1`,
-    host: true,
-    ready: (page) =>
-      page.getByText("Nine renewals are due this quarter.").waitFor(),
-  },
-  {
-    name: "host-outside-code",
-    entry: "app",
-    path: `/${PLAN_ID}?outside=1`,
-    host: true,
-    ready: (page) => page.getByLabel("Were you sent a code?").waitFor(),
-  },
-  {
-    name: "host-member",
-    entry: "app",
-    path: `/${PLAN_ID}`,
-    host: true,
-    ready: panelReady,
-  },
-  // One of the app's own pages, to look at beside the new ones.
-  {
-    name: "teams-page",
-    entry: "app",
-    path: "/teams",
-    lookOnly: true,
-    ready: (page) => page.getByText("Finance").first().waitFor(),
-  },
-];
-
-describe.skipIf(!asked)("the artifact screens hold their layout", () => {
-  for (const screen of SCREENS) {
-    if (screen.lookOnly && !shots) continue;
-    for (const theme of THEMES)
-      for (const window of [WIDE, NARROW, PHONE]) {
-        test(`${screen.name} in ${theme}, ${window.width}px`, async () => {
-          const { page } = await open({
-            entry: screen.entry,
-            path: screen.path,
-            host: screen.host,
-            theme,
-            window,
-            ready: screen.ready,
-          });
-          try {
-            if (screen.press) {
-              await screen.press(page);
-              await restyle(page);
-            }
-            await shoot(page, `${screen.name}-${theme}-${window.width}`);
-            if (screen.lookOnly) return;
-            expect(await measured(page)).toEqual(HOLDS);
-            expect(await unanswered(page)).toEqual([]);
-          } finally {
-            await page.close();
-          }
-        }, 60_000);
-      }
-  }
-});

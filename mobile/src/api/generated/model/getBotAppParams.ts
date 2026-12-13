@@ -4,7 +4,7 @@
 
 export type GetBotAppParams = {
   /**
-   * Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn't offer is left out.
+   * Deprecated: send the actions in a body with readBotApp (POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read) instead. Fifty actions of 300 characters make an address longer than proxies carry. Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn't offer is left out.
    * @minItems 1
    * @maxItems 50
    * @items.minLength 1

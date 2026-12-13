@@ -1,6 +1,6 @@
-import { IconChevronDown } from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
+import { IconChevronDown } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskRow } from "@/components/tasks/task-row";
@@ -12,7 +12,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
@@ -27,11 +27,11 @@ import { taskListQueryOptions } from "@/lib/tasks/queries";
 const ITEMS_SHOWN = 3;
 
 /**
- * The Bot a row came from, by name: the roster's name, else the attention list's, which also names
- * a Bot the person hid from their roster.
+ * The Bot a row came from, by name: the Bot's own name, read for the rows' Bots alone (`ids`), shown
+ * or hidden, else the attention list's.
  */
-export function useBotName() {
-  const bots = useQuery(agentListQueryOptions());
+export function useBotName(ids: readonly string[]) {
+  const bots = useQuery(botsByIdQueryOptions(ids));
   const attention = useQuery(botAttentionQueryOptions());
   return (agentId: string) =>
     bots.data?.find((bot) => bot.id === agentId)?.name ??
@@ -99,7 +99,6 @@ export function NeedsYouRows({
   tasks: ListedTask[];
   items: ProactiveSuggestion[];
 }) {
-  const botName = useBotName();
   const [expanded, setExpanded] = useState(false);
   /*
    * A Bot that piled up items would otherwise make its own page a wall of them with its settings
@@ -108,6 +107,10 @@ export function NeedsYouRows({
    */
   const folded = expanded ? 0 : Math.max(0, items.length - ITEMS_SHOWN);
   const shown = folded ? items.slice(0, ITEMS_SHOWN) : items;
+  const botName = useBotName([
+    ...tasks.map((listed) => listed.task.agentId),
+    ...shown.map((item) => item.botId),
+  ]);
   const rows: { key: string; row: ReactNode }[] = [
     ...lead.map((row, index) => ({ key: `lead-${index}`, row })),
     ...tasks.map((listed) => ({
@@ -156,7 +159,7 @@ export function NeedsYouRows({
  * list everybody reads past. Not drawn when there are none.
  */
 export function DoneTasks({ done }: { done: ListedTask[] }) {
-  const botName = useBotName();
+  const botName = useBotName(done.map((listed) => listed.task.agentId));
   const [open, setOpen] = useState(false);
   if (done.length === 0) return null;
   return (

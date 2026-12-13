@@ -7,26 +7,20 @@ import { keySummary } from "@/components/bot-profile/key-page";
 import {
   AGENT_URL_FIELD,
   hasConnection,
+  IdentityForm,
   identityFieldsOf,
   type SetupField,
   setupFieldLink,
   shownValue,
 } from "@/components/bot-profile/setup-fields";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
-import {
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconEye,
-  IconKey,
-  IconShieldCheck,
-} from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -38,7 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { type AgentFormValues, profileUpdateInput } from "@/lib/agents/form";
+import { type AgentFormValues, botChange } from "@/lib/agents/form";
 import {
   ISOLATED_MAKING_PUBLIC,
   ISOLATED_PUBLIC_SHARES_LOGINS,
@@ -52,6 +46,7 @@ import { botKeyLink } from "@/lib/agents/key-link";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotSharing } from "@/lib/agents/sharing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
@@ -61,8 +56,9 @@ import { queryClient } from "@/query-client";
 /**
  * Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else.
  *
- * A row that edits text (Name, Title, What it does, Instructions, Agent URL) or the key is a summary
- * and a chevron, and a link to a screen of its own under the Bot's Setup (`setup-fields.tsx`,
+ * Name, Title, What it does and Instructions are fields edited in place, with one Save
+ * (`IdentityForm`), for whoever manages the Bot; anybody else reads them as rows. The Agent URL and
+ * the key are a summary and a chevron, and a link to a screen of their own (`setup-fields.tsx`,
  * `key-page.tsx`). Visibility and Isolated write when picked or switched, so they stay in the row.
  */
 export function SetupSections({ agent }: { agent: AgentProfile }) {
@@ -70,34 +66,40 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  // Only what was picked or switched: every other field stays as the server has it.
   const save = (patch: Partial<AgentFormValues>) =>
-    update.mutateAsync({
-      agentId: agent.id,
-      input: profileUpdateInput(agent, patch),
-    });
+    update.mutateAsync({ agentId: agent.id, input: botChange(patch) });
 
   return (
     <>
       <PageSection title="Identity">
+        {agent.canManage ? (
+          <IdentityForm agent={agent} />
+        ) : (
+          <PageRows>
+            {identityFieldsOf(agent).map((entry, index) => (
+              <Fragment key={entry.slug}>
+                {index > 0 ? <Separator /> : null}
+                <FieldRow agent={agent} entry={entry} />
+              </Fragment>
+            ))}
+          </PageRows>
+        )}
+      </PageSection>
+      {/*
+       * Who can find it and where it runs: switches and picks that write at once, so a section of
+       * their own under the fields, not a second card stacked in Identity.
+       */}
+      <PageSection title={personal ? "Computer" : "Sharing and computer"}>
         <PageRows>
-          {identityFieldsOf(agent).map((entry, index) => (
-            <Fragment key={entry.slug}>
-              {index > 0 ? <Separator /> : null}
-              <FieldRow agent={agent} entry={entry} />
-            </Fragment>
-          ))}
           {personal ? (
-            <>
-              <Separator />
-              <Item size="sm">
-                <ItemContent>
-                  <BusinessComputerLink />
-                </ItemContent>
-              </Item>
-            </>
+            <Item size="sm">
+              <ItemContent>
+                <BusinessComputerLink />
+              </ItemContent>
+            </Item>
           ) : (
             <>
-              <Separator />
               <VisibilityRow
                 agent={agent}
                 onSave={(visibility) => save({ visibility })}
@@ -113,9 +115,6 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             <>
               <Separator />
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>System owned</ItemTitle>
                   <ItemDescription>
@@ -132,10 +131,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
         <DefaultModelSection
           agent={agent}
           onSave={(defaultModel) =>
-            update.mutateAsync({
-              agentId: agent.id,
-              input: { ...profileUpdateInput(agent, {}), defaultModel },
-            })
+            update.mutateAsync({ agentId: agent.id, input: { defaultModel } })
           }
           saving={update.isPending}
         />
@@ -158,7 +154,6 @@ function FieldRow({
   /** For the description, where the row's text is the point (an address in full). */
   className?: string;
 }) {
-  const Icon = entry.icon;
   return (
     <Item
       render={
@@ -168,9 +163,6 @@ function FieldRow({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{entry.label}</ItemTitle>
         <ItemDescription className={className}>
@@ -198,19 +190,26 @@ function VisibilityRow({
   const [error, setError] = useState<Failure | null>(null);
   // Public is everyone in this organization, by name where the app knows it.
   const everyone = publicVisibilityWords(useOrganizationAudience());
+  // A private Bot can still be published (`useBotSharing`): never "Only you" on one that isn't.
+  const sharing = useBotSharing(agent);
+  const privately =
+    sharing === "everyone"
+      ? "It's published to everyone in the organization."
+      : sharing === "people"
+        ? `Only ${agent.mine ? "you" : "its owner"} and the people and teams it's published to can use it.`
+        : sharing === undefined
+          ? ""
+          : "Only you can see it and start conversations with it.";
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconEye />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>Visibility</ItemTitle>
         <ItemDescription>
           {failureSaid(error) ??
             (agent.visibility === "private"
               ? agent.isolationActive
-                ? `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`
-                : "Only you can see it and start conversations with it."
+                ? `${privately} ${ISOLATED_MAKING_PUBLIC}`
+                : privately
               : agent.isolationActive
                 ? `${everyone} ${ISOLATED_PUBLIC_SHARES_LOGINS}`
                 : everyone)}
@@ -236,7 +235,7 @@ function VisibilityRow({
             }}
             value={agent.visibility}
           >
-            <SelectTrigger className="w-28">
+            <SelectTrigger aria-label="Visibility" className="w-28">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -310,9 +309,6 @@ function IsolatedRow({
 
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconDeviceDesktop />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -385,9 +381,6 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
           render={editable ? <Link {...botKeyLink(agent.id)} /> : undefined}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconKey />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Key</ItemTitle>
             <ItemDescription>{keySummary(agent)}</ItemDescription>

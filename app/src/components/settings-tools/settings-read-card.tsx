@@ -45,7 +45,7 @@ export function SettingsReadCard({
   return (
     <figure
       aria-busy={state === "running"}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-settings-card
       data-state={state}
     >
@@ -77,9 +77,10 @@ export function SettingsReadCard({
               ? "Reading…"
               : state === "done"
                 ? caption
-                : state === "refused"
-                  ? "Not read"
-                  : "Couldn't be read"}
+                : state === "failed"
+                  ? "Couldn't be read"
+                  : // Refused, or stopped before it ran: nothing went wrong, it just wasn't read.
+                    "Not read"}
           </p>
         </div>
       </figcaption>

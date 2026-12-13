@@ -42,7 +42,7 @@ import type {
   EnrollmentConfig,
   ReadyAgent,
 } from "./config";
-import { CommandFailed, type Kube } from "./kube";
+import { type Kube, KubeApiError, SECRET } from "./kube";
 
 type Log = (message: string, fields?: Record<string, unknown>) => void;
 
@@ -75,7 +75,7 @@ export class KubeSecretStore implements SecretStore {
   async read() {
     const secret = await this.kube.get<{ data?: Record<string, string> }>(
       this.namespace,
-      "secrets",
+      SECRET,
       this.name,
     );
     if (!secret) return null;
@@ -89,7 +89,7 @@ export class KubeSecretStore implements SecretStore {
 
   /**
    * Server-side apply, so the one request creates or updates the Secret by name: the chart grants
-   * create, update and patch on this name alone. The data goes on stdin, never in an argument.
+   * create, update and patch on this name alone. The data goes in the request body only.
    */
   async write(data: Record<string, string>) {
     await this.kube.apply({
@@ -253,7 +253,7 @@ export class Enrollment {
         step = {
           kind: "wait",
           reason:
-            error instanceof CommandFailed
+            error instanceof KubeApiError
               ? `the Kubernetes API refused: ${error.message}`
               : `enrollment failed: ${(error as Error).message}`,
         };
@@ -487,7 +487,7 @@ export class Enrollment {
             "could not write the certificate Secret yet; retrying",
             {
               error:
-                error instanceof CommandFailed
+                error instanceof KubeApiError
                   ? error.message
                   : (error as Error).name,
             },

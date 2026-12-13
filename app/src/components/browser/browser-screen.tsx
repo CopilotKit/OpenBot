@@ -1,13 +1,14 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
-import { IconSearch } from "@/components/icons";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { ComputerBlocked } from "@/components/computer/computer-blocked";
 import {
   LiveScreen,
   type LiveScreenHandle,
+  SHARPEST_FRAME_WIDTH,
 } from "@/components/computer/live-screen";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { IconSearch } from "@/components/icons";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -268,6 +269,8 @@ export function BrowserDesk({
     minWidth: MIN_COLUMN_WIDTH,
     page: frame,
     below: under,
+    // Never wider than its page draws the browser's screen 1:1, so no frame of it is stretched.
+    sharpest: SHARPEST_FRAME_WIDTH,
   });
   return (
     <div

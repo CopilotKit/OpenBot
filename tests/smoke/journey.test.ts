@@ -164,6 +164,24 @@ describe.skipIf(!asked)("a deployment that is up", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
   });
+
+  /*
+   * A switch in Settings shows its new place the moment it is pressed and is solid again on the
+   * server's answer, with the read after it behind the screen (app/src/lib/optimistic.ts). That holds
+   * only if the server answers a write with the value it saved. Sent with the value already saved,
+   * so the journey changes nothing.
+   */
+  test("answers a settings write with what it saved", async () => {
+    const path = `${ORGANIZATION}/people/me/approval-preferences`;
+    const saved = await json<{ autoReview: boolean; enabled: boolean }>(path);
+    const answer = await json<{ autoReview: boolean; enabled: boolean }>(path, {
+      method: "PATCH",
+      body: JSON.stringify({ autoReview: saved.autoReview }),
+    });
+    expect(answer.autoReview).toBe(saved.autoReview);
+    expect(answer.enabled).toBe(saved.enabled);
+    expect(await json<typeof saved>(path)).toEqual(saved);
+  });
 });
 
 describe.skipIf(!asked)("a Bot acting on its computer", () => {
@@ -240,10 +258,14 @@ describe.skipIf(!asked)("a Bot acting on its computer", () => {
         expect(refusal).toBeDefined();
         expect(JSON.stringify(refusal?.payload)).toContain("example.com");
       } finally {
-        // Whatever this deployment had before, it gets back, including on a failure above.
+        // Whatever this deployment had before, it gets back, including on a failure above. The
+        // save above set only the CEL lists, which leaves any rule with no CEL form as it was, so
+        // putting back the same four fields restores the rest. The answer's `rules` is the read
+        // shape and isn't sent back.
+        const { mode, deny, allow, labels } = original;
         await json(`${ORGANIZATION}/boundaries`, {
           method: "PUT",
-          body: JSON.stringify(original),
+          body: JSON.stringify({ mode, deny, allow, labels }),
         });
       }
     },

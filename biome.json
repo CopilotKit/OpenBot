@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
     "includes": [
       "**",
@@ -10,17 +10,45 @@
       "!**/.venv*",
       "!app/src/lib/generated/application-config.ts",
       "!app/src/routeTree.gen.ts",
+      "!mobile/src/uniwind-types.d.ts",
+      "!mobile/src/shared-copy/tool-name.js",
+      "!mobile/src/shared-copy/ai-provider-marks.ts",
       "!desktop/src-tauri/gen",
       "!**/target",
-      "!app/tests/fixtures/arcade-catalogue.json"
+      "!app/tests/fixtures/arcade-catalogue.json",
+      "!app/src/typeset.css",
+      "!.claude/skills/impeccable/scripts",
+      "!**/*.md",
+      "!**/*.yaml",
+      "!**/*.yml"
     ]
   },
+  "plugins": [
+    {
+      "path": "./biome-plugins/key-read-through-pressed-key.grit",
+      "includes": [
+        "app/src/**",
+        "desktop/src/**",
+        "extension/src/**",
+        "mobile/app/**",
+        "mobile/src/**",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space"
   },
   "linter": {
-    "enabled": true
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noUselessLoneBlockStatements": "warn" },
+      "style": { "useTemplate": "warn" }
+    }
   },
   "css": {
     "parser": {
@@ -49,7 +77,63 @@
       }
     },
     {
-      "includes": ["extension/src/**"],
+      "includes": ["**/tests/**", "**/*.test.ts", "**/*.test.tsx", "e2e/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          },
+          "performance": {
+            "useDomNodeTextContent": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["mobile/**", "!mobile/src/api/generated/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": {
+              "level": "on",
+              "options": {
+                "skip": [
+                  "Badge",
+                  "Button",
+                  "Button.Label",
+                  "Description",
+                  "Label",
+                  "ListHeading",
+                  "NativeTabs.Trigger.Label",
+                  "PrimaryButton",
+                  "Quiet",
+                  "TextLink"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/index.html",
+        "app/src/bot-markdown.css",
+        "app/src/styles.css",
+        "desktop/src/setup-layout.css",
+        "desktop/src/setup-page-first.css",
+        "desktop/src/styles.css"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["extension/src/**", "!extension/src/shared/generated/**"],
       "linter": {
         "rules": {
           "style": {
@@ -143,6 +227,7 @@
       "includes": [
         "app/src/lib/client.ts",
         "app/src/lib/auth/client.ts",
+        "app/src/lib/embed/session.ts",
         "app/src/lib/plugins/finish-on-return.ts",
         "app/src/lib/chunk-recovery.ts",
         "app/src/components/channels/attachment-view.tsx",
@@ -152,7 +237,10 @@
         "app/src/lib/artifacts/events.ts",
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
+        "mobile/src/auth.ts",
         "mobile/app/computer.tsx",
+        "mobile/src/watch-conversation.ts",
+        "mobile/src/live-updates.ts",
         "mobile/src/security-floor.ts",
         "extension/src/shared/openbot-client.ts",
         "extension/src/main-world/network-hook.ts"

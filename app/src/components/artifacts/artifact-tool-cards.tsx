@@ -1,5 +1,9 @@
 import type {
+  ArtifactAccessAsked,
+  ArtifactAccessRequestEntry,
   ArtifactBuildWarning,
+  ArtifactCopiedFrom,
+  ArtifactDeleted,
   ArtifactExportedFile,
   ArtifactRef,
   ArtifactShareEntry,
@@ -12,17 +16,24 @@ import {
   IconBan,
   IconBuilding,
   IconChevronDown,
+  IconCopy,
   IconFolders,
   IconHistory,
   IconLock,
+  IconLockAccess,
   IconMail,
+  IconPinFilled,
+  IconPinnedOff,
   IconRefresh,
+  IconSend,
+  IconTrash,
   IconUser,
   IconUsersGroup,
   IconWorld,
   IconX,
   type Icon,
 } from "@/components/icons";
+import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
@@ -40,7 +51,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { noteArtifactRenamed } from "@/lib/artifacts/live";
+import { statusWash } from "@/components/ui/status-tint";
+import {
+  noteArtifactCopied,
+  noteArtifactDeleted,
+  noteArtifactPinned,
+  noteArtifactRenamed,
+} from "@/lib/artifacts/live";
 import {
   type ArtifactNoticeTone,
   type ArtifactToolView,
@@ -589,6 +606,291 @@ export function ArtifactRenameCard({
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/**
+ * An artifact pinned or unpinned for the person, in the Artifacts page's own words and icons: the
+ * filled pin its lists mark a pinned artifact with, and the crossed-out pin its Unpin uses. Pinned to
+ * the answer, so a conversation opened again says what this turn did; an open viewer and the
+ * Artifacts page read the change at once (`noteArtifactPinned`).
+ */
+export function ArtifactPinCard({
+  artifact,
+  pinned,
+}: {
+  artifact: ArtifactRef;
+  pinned: boolean;
+}) {
+  const open = useOpenArtifact();
+  useEffect(() => {
+    noteArtifactPinned(queryClient, { artifactId: artifact.id, pinned });
+  }, [artifact.id, pinned]);
+  const Pin = pinned ? IconPinFilled : IconPinnedOff;
+  return (
+    <ArtifactFrame
+      label={`${pinned ? "Pinned" : "Unpinned"} ${artifact.title}`}
+      slot="artifact-pin"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle={`${kindName(artifact.kind)} · v${artifact.version}`}
+        title={artifact.title}
+      />
+      <div className="border-border border-t" data-pinned={pinned}>
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <Pin aria-hidden />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle>{pinned ? "Pinned for you" : "Unpinned"}</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {pinned
+                ? "It's under Pinned on the Artifacts page. Only you see your pins."
+                : "It's no longer under Pinned on the Artifacts page."}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * An artifact deleted for everyone, in the words of the artifact's own Delete. There is nothing left to
+ * open, so the card names what it was and what went with it. The Artifacts page and every list drop it
+ * at once (`noteArtifactDeleted`).
+ */
+export function ArtifactDeletedCard({ deleted }: { deleted: ArtifactDeleted }) {
+  useEffect(() => {
+    noteArtifactDeleted(queryClient, { artifactId: deleted.id });
+  }, [deleted.id]);
+  return (
+    <ArtifactFrame label={`Deleted ${deleted.title}`} slot="artifact-deleted">
+      <ArtifactHeader
+        icon={<KindIcon className="size-4" kind={deleted.kind} />}
+        subtitle={`${kindName(deleted.kind)} · Deleted`}
+        title={deleted.title}
+      />
+      <div className="border-border border-t">
+        <Item size="sm">
+          <ItemMedia className="text-destructive" variant="icon">
+            <IconTrash aria-hidden />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle>Deleted for everyone</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              Every version, its comments and its link are gone for everyone it
+              was shared with.
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/**
+ * A private copy of an artifact, as the artifact's own Duplicate makes it: the copy, a way into it, and
+ * what it was copied from.
+ */
+export function ArtifactDuplicateCard({
+  artifact,
+  from,
+}: {
+  artifact: ArtifactRef;
+  from: ArtifactCopiedFrom;
+}) {
+  const open = useOpenArtifact();
+  useEffect(() => {
+    noteArtifactCopied(queryClient, { artifactId: artifact.id });
+  }, [artifact.id]);
+  return (
+    <ArtifactFrame
+      label={`Copied ${from.title} to ${artifact.title}`}
+      slot="artifact-duplicate"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle={`${kindName(artifact.kind)} · v${artifact.version} · Private copy`}
+        title={artifact.title}
+      />
+      <div className="border-border border-t">
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconCopy aria-hidden />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle className="w-auto [overflow-wrap:anywhere]">
+              Copied from “{from.title}”
+            </ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              From version {from.version}. Only you can open the copy until you
+              share it.
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/** "an editor" or "a viewer", as the Share dialog says what someone asks to be. */
+function asksToBe(role: ArtifactAccessRequestEntry["role"]): string {
+  return role === "editor" ? "an editor" : "a viewer";
+}
+
+/**
+ * Access asked for, as the person's own request reads to its owner. Asking reveals nothing about an
+ * artifact the person can't open, so the card names it and its owner only where the answer does.
+ */
+export function ArtifactAccessAskedCard({
+  requested,
+}: {
+  requested: ArtifactAccessAsked;
+}) {
+  const owner = requested.owner ?? "Its owner";
+  return (
+    <ArtifactFrame
+      label={
+        requested.title
+          ? `Asked for access to ${requested.title}`
+          : "Asked for access"
+      }
+      slot="artifact-access-asked"
+    >
+      <ArtifactHeader
+        icon={<IconLockAccess className="size-4" />}
+        subtitle={
+          requested.owner ? `Owned by ${requested.owner}` : "Access requested"
+        }
+        title={requested.title ?? "An artifact"}
+      />
+      <div className="border-border border-t">
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconSend aria-hidden />
+          </ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle>Asked to be {asksToBe(requested.role)}</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {owner} sees your request when they open Share on it. You can open
+              it once they share it with you.
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Chip>{ROLE[requested.role]}</Chip>
+          </ItemActions>
+        </Item>
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/** One request for access as the Share dialog draws it: who, and what they ask to be, in their words. */
+function RequestRow({
+  request,
+  after,
+}: {
+  request: ArtifactAccessRequestEntry;
+  after?: ReactNode;
+}) {
+  const asks = `Asks to be ${asksToBe(request.role)}`;
+  return (
+    <Item size="sm">
+      <ItemMedia>
+        <PersonAvatar
+          person={{ name: request.who, email: request.email, image: null }}
+        />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="w-auto [overflow-wrap:anywhere]">
+          {request.who}
+        </ItemTitle>
+        <ItemDescription className="line-clamp-none">
+          {request.message ? `${asks}: "${request.message}"` : `${asks}.`}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>{after ?? <Chip>{ROLE[request.role]}</Chip>}</ItemActions>
+    </Item>
+  );
+}
+
+/** Who is asking for access to an artifact the person can share, as its Share dialog lists them. */
+export function ArtifactRequestsCard({
+  artifact,
+  requests,
+}: {
+  artifact: ArtifactRef;
+  requests: ArtifactAccessRequestEntry[];
+}) {
+  const open = useOpenArtifact();
+  return (
+    <ArtifactFrame
+      label={`Asking for access to ${artifact.title}`}
+      slot="artifact-requests"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle={
+          requests.length === 0
+            ? "Nobody is asking for access"
+            : `${requests.length} asking for access`
+        }
+        title={artifact.title}
+      />
+      {requests.length > 0 ? (
+        <Rows
+          label="Asking for access"
+          more={(hidden) => `Show ${hidden} more`}
+          rows={requests}
+        >
+          {(request) => <RequestRow request={request} />}
+        </Rows>
+      ) : null}
+    </ArtifactFrame>
+  );
+}
+
+/** A request for access turned down, as the Share dialog's Turn down does: the person isn't told. */
+export function ArtifactRequestDeclinedCard({
+  artifact,
+  request,
+}: {
+  artifact: ArtifactRef;
+  request: ArtifactAccessRequestEntry;
+}) {
+  const open = useOpenArtifact();
+  return (
+    <ArtifactFrame
+      label={`Turned down ${request.who}'s request for ${artifact.title}`}
+      slot="artifact-request-declined"
+    >
+      <ArtifactHeader
+        action={
+          <OpenButton onOpen={() => open(artifact.id)} title={artifact.title} />
+        }
+        icon={<KindIcon className="size-4" kind={artifact.kind} />}
+        subtitle="Request turned down. They aren't told."
+        title={artifact.title}
+      />
+      <div className="border-border border-t">
+        <RequestRow after={<Chip>Turned down</Chip>} request={request} />
+      </div>
+    </ArtifactFrame>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
 /** How many build warnings show before "Show more". */
 const WARNINGS_SHOWN = 3;
 
@@ -610,7 +912,7 @@ export function ArtifactBuildWarnings({
   return (
     <section
       aria-label={`Built with ${count}`}
-      className="border-warning/30 border-t bg-warning/5 px-4 py-3"
+      className={cn("border-warning/30 border-t px-4 py-3", statusWash.warning)}
       data-slot="artifact-build-warnings"
     >
       <p className="flex items-center gap-1.5 font-medium text-warning text-xs">
@@ -740,6 +1042,8 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       );
     case "rename":
       return <ArtifactRenameCard artifact={view.artifact} from={view.from} />;
+    case "pin":
+      return <ArtifactPinCard artifact={view.artifact} pinned={view.pinned} />;
     case "list":
       return (
         <ArtifactListCard artifacts={view.artifacts} search={view.search} />
@@ -757,6 +1061,28 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       );
     case "export":
       return <ArtifactExportCard artifact={view.artifact} file={view.file} />;
+    case "deleted":
+      return <ArtifactDeletedCard deleted={view.deleted} />;
+    case "duplicate":
+      return (
+        <ArtifactDuplicateCard artifact={view.artifact} from={view.from} />
+      );
+    case "access-asked":
+      return <ArtifactAccessAskedCard requested={view.requested} />;
+    case "requests":
+      return (
+        <ArtifactRequestsCard
+          artifact={view.artifact}
+          requests={view.requests}
+        />
+      );
+    case "request-declined":
+      return (
+        <ArtifactRequestDeclinedCard
+          artifact={view.artifact}
+          request={view.request}
+        />
+      );
     case "notice":
       return <ArtifactNotice sentence={view.sentence} tone={view.tone} />;
     case "failed":

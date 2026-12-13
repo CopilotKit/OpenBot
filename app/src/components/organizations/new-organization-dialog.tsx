@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { embedConfig } from "@/lib/embed/config";
 import { createOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
@@ -49,10 +50,12 @@ export function openNewOrganization() {
  *
  * A dialog, as renaming a conversation is: one field, Enter creates, Escape or Cancel changes
  * nothing. A refusal stays in the dialog in the server's own sentence, with the name still typed.
- * Somebody who may not create one has no dialog at all.
+ * Somebody who may not create one has no dialog at all, and neither has anybody embedded: an
+ * embedded sign-in is pinned to the host app's organization, and OpenBot refuses to create another.
  */
 export function NewOrganizationDialog() {
-  const mayCreate = useOrganizationChoices()?.canCreate === true;
+  const mayCreate =
+    useOrganizationChoices()?.canCreate === true && embedConfig() === undefined;
   // Closed when the layout holding it goes (signing out), so it never reopens by itself later.
   useEffect(() => () => setOpen(false), []);
   return mayCreate ? <NewOrganizationForm /> : null;

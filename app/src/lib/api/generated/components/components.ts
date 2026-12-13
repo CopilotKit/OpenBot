@@ -34,6 +34,7 @@ import type {
   ComponentCheck,
   ComponentCheckRequest,
   ComponentConflictResponse,
+  ComponentDraftChange,
   ComponentDraftInput,
   ComponentNotFoundResponse,
   ComponentPage,
@@ -58,6 +59,7 @@ import type {
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UnpublishComponentHeaders,
+  UpdateComponentDraftHeaders,
   WithholdBotComponentHeaders,
 } from "../model";
 
@@ -107,7 +109,7 @@ export const getListComponentsUrl = (
 };
 
 /**
- * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components the organization's Bots draw in conversations: charts, cards and the ones an admin wrote in Playground. Each organization has its own: what a component tells the model, whether it is published, which Bots may draw it and which data it may read are decided in one organization and change nothing in another. An admin of the organization sees every component with its draft, the Bots held back from it and the data it may read. Anybody else sees the published ones only, and those fields are null. kind=playground lists only the components written in Playground, each published one with the source a conversation draws it from. view says how much of each to send: a screen that lists components without drawing or editing them asks for summary, and a conversation that only draws them asks for published. Ordered by kind, then title, then name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged, so a client reading it again costs little.
  * @summary List components
  */
 export const listComponents = async (
@@ -137,6 +139,7 @@ export const getListComponentsQueryKey = (
 export const getListComponentsQueryOptions = <
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -179,6 +182,7 @@ export type ListComponentsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listComponents>>
 >;
 export type ListComponentsQueryError =
+  | void
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
@@ -190,6 +194,7 @@ export type ListComponentsQueryError =
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -221,6 +226,7 @@ export function useListComponents<
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -252,6 +258,7 @@ export function useListComponents<
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -279,6 +286,7 @@ export function useListComponents<
 export function useListComponents<
   TData = Awaited<ReturnType<typeof listComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -998,6 +1006,171 @@ export const useReplaceComponentDraft = <
 > => {
   return useMutation(
     getReplaceComponentDraftMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUpdateComponentDraftUrl = (
+  organizationId: string,
+  componentId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/components/${encodeURIComponent(String(componentId))}/draft`;
+};
+
+/**
+ * Change only the parts of a component's draft that are sent, and keep every part left out as it is, so an app sends only what the person changed: a new description never writes back a title or source another admin saved since. The source, when sent, replaces the draft's source whole. Nothing a Bot sees changes until the component is published. For a component that comes with OpenBot only the description can change; a title or source that differs from what it has is refused. A component that doesn't exist is not found: make a Playground component with replaceComponentDraft. Recorded on the audit trail. Only an admin may change a draft. getDeployment says partialComponentDraftChanges where this is served.
+ * @summary Change part of a component's draft
+ */
+export const updateComponentDraft = async (
+  organizationId: string,
+  componentId: string,
+  componentDraftChange: ComponentDraftChange,
+  headers: UpdateComponentDraftHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Component> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Component>(
+    getUpdateComponentDraftUrl(organizationId, componentId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(componentDraftChange),
+    },
+  );
+};
+
+export const getUpdateComponentDraftMutationKey = () =>
+  ["updateComponentDraft"] as const;
+
+export const getUpdateComponentDraftMutationOptions = <
+  TError =
+    | InvalidComponentResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ComponentNotFoundResponse
+    | ComponentConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateComponentDraft>>,
+    TError,
+    UpdateComponentDraftMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateComponentDraft>>,
+  TError,
+  UpdateComponentDraftMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateComponentDraftMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateComponentDraft>>,
+    UpdateComponentDraftMutationVariables
+  > = (props) => {
+    const { organizationId, componentId, data, headers } = props ?? {};
+
+    return updateComponentDraft(
+      organizationId,
+      componentId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateComponentDraftMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateComponentDraft>>
+>;
+export type UpdateComponentDraftMutationBody = ComponentDraftChange;
+export type UpdateComponentDraftMutationError =
+  | InvalidComponentResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | ComponentNotFoundResponse
+  | ComponentConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateComponentDraftMutationVariables = {
+  organizationId: string;
+  componentId: string;
+  data: ComponentDraftChange;
+  headers: UpdateComponentDraftHeaders;
+};
+
+/**
+ * @summary Change part of a component's draft
+ */
+export const useUpdateComponentDraft = <
+  TError =
+    | InvalidComponentResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | ComponentNotFoundResponse
+    | ComponentConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateComponentDraft>>,
+      TError,
+      UpdateComponentDraftMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateComponentDraft>>,
+  TError,
+  UpdateComponentDraftMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateComponentDraftMutationOptions(options),
     queryClient,
   );
 };
@@ -1919,7 +2092,7 @@ export const getListBotComponentsUrl = (
 };
 
 /**
- * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the components this Bot may draw now: every published component it isn't held back from, each with the description the model reads. A client offers the Bot these as tools, and checks again before drawing one (checkBotComponent). Anybody who can use the Bot may list them. Ordered by name. A missing cursor starts at the first page and nextCursor null ends the list. The page carries an ETag: a request naming it in If-None-Match is answered 304 with no body while the page is unchanged.
  * @summary List the components a Bot may draw
  */
 export const listBotComponents = async (
@@ -1951,6 +2124,7 @@ export const getListBotComponentsQueryKey = (
 export const getListBotComponentsQueryOptions = <
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -2007,6 +2181,7 @@ export type ListBotComponentsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listBotComponents>>
 >;
 export type ListBotComponentsQueryError =
+  | void
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | ForbiddenResponse
@@ -2018,6 +2193,7 @@ export type ListBotComponentsQueryError =
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -2054,6 +2230,7 @@ export function useListBotComponents<
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -2090,6 +2267,7 @@ export function useListBotComponents<
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse
@@ -2122,6 +2300,7 @@ export function useListBotComponents<
 export function useListBotComponents<
   TData = Awaited<ReturnType<typeof listBotComponents>>,
   TError =
+    | void
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | ForbiddenResponse

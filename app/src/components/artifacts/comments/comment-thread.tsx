@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -17,6 +18,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  forgetCommentDraft,
+  replyDraft,
+  useCommentDraft,
+} from "@/lib/artifacts/comments/draft";
 import {
   deleteCommentMutationOptions,
   replyToCommentThreadMutationOptions,
@@ -56,7 +62,12 @@ export function CommentThreadCard({
   madeByBot?: boolean;
   onSelectAnchor?: (anchor: CommentAnchor) => void;
 }) {
-  const [replying, setReplying] = useState(false);
+  // A reply begun and not sent is kept with its thread: wherever the thread is drawn, and when it is
+  // drawn again, the box is open with it.
+  const draft = replyDraft(thread.artifactId, thread.id);
+  const [written] = useCommentDraft(draft);
+  const [opened, setReplying] = useState(false);
+  const replying = opened || written.trim() !== "";
   const reply = useMutation(replyToCommentThreadMutationOptions(queryClient));
   const resolve = useMutation(
     setCommentThreadResolvedMutationOptions(queryClient),
@@ -113,8 +124,12 @@ export function CommentThreadCard({
       {replying ? (
         <CommentComposer
           autoFocus
+          draft={draft}
           label="Reply"
-          onCancel={() => setReplying(false)}
+          onCancel={() => {
+            forgetCommentDraft(draft);
+            setReplying(false);
+          }}
           onSubmit={async (body) => {
             try {
               await reply.mutateAsync({
@@ -200,7 +215,7 @@ function CommentRow({
           <time
             className="shrink-0 text-muted-foreground text-xs"
             dateTime={comment.createdAt}
-            title={new Date(comment.createdAt).toLocaleString()}
+            title={formatDateTime(comment.createdAt)}
           >
             {relativeTimeShort(comment.createdAt)}
           </time>

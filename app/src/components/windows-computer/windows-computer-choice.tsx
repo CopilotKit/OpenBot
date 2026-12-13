@@ -1,13 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconBrandWindows } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -35,9 +33,6 @@ export function WindowsComputerChoice({ agentId }: { agentId: string }) {
     <PageSection title="Windows computer">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBrandWindows />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Work on your Windows computer</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -60,15 +55,10 @@ export function WindowsComputerChoice({ agentId }: { agentId: string }) {
               checked={onWindows}
               disabled={update.isPending || !profile.canManage}
               onCheckedChange={(checked: boolean) =>
+                // The computer alone: every other field stays as the server has it.
                 update.mutate({
                   agentId,
-                  input: {
-                    name: profile.name,
-                    title: profile.title,
-                    roleDescription: profile.roleDescription,
-                    visibility: profile.visibility,
-                    computer: checked ? "windows" : "browser",
-                  },
+                  input: { computer: checked ? "windows" : "browser" },
                 })
               }
             />

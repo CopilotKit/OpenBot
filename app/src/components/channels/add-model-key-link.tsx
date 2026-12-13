@@ -23,6 +23,14 @@ export const NO_PERSONAL_AI_CONNECTION =
 /** Where a person connects their own AI: onboarding's Connect your AI step. */
 export const CONNECT_YOUR_AI_PATH = "/onboarding?step=ai";
 
+/**
+ * Connect your AI from a conversation, coming back to it once connected. The step was opened with
+ * no `next`, so connecting ended on Home, away from the conversation that asked for it.
+ */
+export function connectYourAiHref(from: string): string {
+  return `${CONNECT_YOUR_AI_PATH}&next=${encodeURIComponent(from)}`;
+}
+
 /** Where an admin adds the key: a new credential in Admin, under Vault. */
 export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
 
@@ -44,7 +52,8 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
     return (
       <a
         className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-        href={CONNECT_YOUR_AI_PATH}
+        // Onboarding's step has no Back; once the AI is connected it goes on to `next`, here.
+        href={connectYourAiHref(window.location.pathname)}
       >
         Connect your AI
       </a>

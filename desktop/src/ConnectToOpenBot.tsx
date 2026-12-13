@@ -35,6 +35,8 @@ function offerFor(kind: string | null | undefined): Offer {
       return "update";
     case "sign-in-cancelled":
     case "sign-in-failed":
+    // The window's own sign-in didn't go through: a new one gets a new code.
+    case "sign-in-expired":
     case "access-refused":
     case "session-ended":
       return "sign-in";
@@ -376,6 +378,8 @@ export function ConnectToOpenBot({
           {phase === "checking" && (
             <StatusLine>Checking the address…</StatusLine>
           )}
+          {/* Back to this computer signs out of that OpenBot first, which waits on it. */}
+          {phase === "leaving" && <StatusLine>Signing out…</StatusLine>}
           <button
             type="button"
             className="text-link"

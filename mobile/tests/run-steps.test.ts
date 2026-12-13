@@ -1,0 +1,266 @@
+/**
+ * A Bot's steps say what the web app's transcript says of them: one line a step, in its words for the tool, with what
+ * the step was done to beside it, and never what the tool answered.
+ */
+import { expect, test } from "bun:test";
+import type { ConversationMessage } from "../src/api/generated/model";
+import { asMessages, type LiveRuns, reduce } from "../src/live-run";
+import type { LiveEvent } from "../src/live-thread";
+import {
+  kindOf,
+  knownCalls,
+  NO_CALLS,
+  stepLine,
+  stepLines,
+  summarise,
+} from "../src/run-steps";
+
+const play = (events: LiveEvent[], from: LiveRuns = []) =>
+  events.reduce(reduce, from);
+/** One call of run r1, from its start to its answer. */
+const call = (
+  id: string,
+  name: string,
+  args: unknown,
+  answer?: { messageId: string; content: string },
+): LiveEvent[] => [
+  { type: "TOOL_CALL_START", toolCallId: id, toolCallName: name },
+  { type: "TOOL_CALL_ARGS", toolCallId: id, delta: JSON.stringify(args) },
+  { type: "TOOL_CALL_END", toolCallId: id },
+  ...(answer
+    ? [{ type: "TOOL_CALL_RESULT", toolCallId: id, ...answer, role: "tool" }]
+    : []),
+];
+const read = (
+  id: string,
+  role: ConversationMessage["role"],
+  text: string,
+  more: Partial<ConversationMessage> = {},
+): ConversationMessage => ({
+  id,
+  role,
+  personId: null,
+  botId: "b1",
+  text,
+  status: "completed",
+  createdAt: "2026-11-30T10:00:00.000Z",
+  ...more,
+});
+
+/** What a fetch tool answers: a whole page, as it was written for the Bot. */
+const ARTICLE =
+  '{"content":"# The best pizza in Naples\\n\\nNaples is the home of pizza.\\n\\n## Where to go\\n\\n…"}';
+const SEARCHED =
+  '{"results":[{"title":"Pizza","url":"https://example.com/pizza"}]}';
+
+const run = play([
+  { type: "RUN_STARTED", runId: "r1" },
+  ...call(
+    "c1",
+    "mcp__exa__web_search_exa",
+    { query: "best pizza\nin Naples" },
+    { messageId: "t1", content: SEARCHED },
+  ),
+  ...call(
+    "c2",
+    "mcp__parallel__web_fetch",
+    {
+      urls: ["https://www.example.com/pizza", "https://other.org/a"],
+    },
+    { messageId: "t2", content: ARTICLE },
+  ),
+  { type: "RUN_FINISHED", runId: "r1" },
+]);
+const known = knownCalls(NO_CALLS, run);
+
+test("a step read back never says what the tool answered", () => {
+  const lines = stepLines(
+    [read("t9", "tool", ARTICLE), read("t8", "tool", "x".repeat(5000))],
+    NO_CALLS,
+  );
+  expect(lines).toMatchObject([
+    { label: "Used a tool" },
+    { label: "Used a tool" },
+  ]);
+  expect(JSON.stringify(lines)).not.toContain("pizza");
+});
+
+test("a step read back is named by the call its answer came from, with what it was done to", () => {
+  expect(
+    stepLines(
+      [read("t1", "tool", SEARCHED), read("t2", "tool", ARTICLE)],
+      known,
+    ),
+  ).toMatchObject([
+    { label: "Search the web", detail: "best pizza in Naples" },
+    { label: "Read web pages", detail: "example.com and 1 more" },
+  ]);
+});
+
+test("on a line of its own, a search that is over reads as done and names nothing beside it", () => {
+  expect(stepLines([read("t1", "tool", SEARCHED)], known)).toMatchObject([
+    { label: "Searched the web" },
+  ]);
+});
+
+test("a step read back under an id of its own is found by its answer, unless calls that differ answered the same", () => {
+  expect(
+    stepLines([read("other", "tool", ` ${ARTICLE}\n`)], known),
+  ).toMatchObject([{ label: "Read web pages" }]);
+  const twice = knownCalls(
+    known,
+    play([
+      { type: "RUN_STARTED", runId: "r2" },
+      ...call(
+        "c3",
+        "computer_click",
+        {},
+        { messageId: "t3", content: ARTICLE },
+      ),
+    ]),
+  );
+  expect(stepLines([read("other", "tool", ARTICLE)], twice)).toMatchObject([
+    { label: "Used a tool" },
+  ]);
+  // Its own id still names it.
+  expect(stepLines([read("t2", "tool", ARTICLE)], twice)).toMatchObject([
+    { label: "Read web pages" },
+  ]);
+});
+
+test("a reply that only called tools is said once: by its steps when they follow it, else by itself", () => {
+  const reply = read("m1", "bot", "", { toolCalls: 2 });
+  expect(
+    stepLines(
+      [reply, read("t1", "tool", SEARCHED), read("t2", "tool", ARTICLE)],
+      known,
+    ),
+  ).toHaveLength(2);
+  expect(stepLines([reply], known)).toMatchObject([{ label: "Used 2 tools" }]);
+  expect(
+    stepLines([read("m2", "bot", "", { toolCalls: 1 })], known),
+  ).toMatchObject([{ label: "Used a tool" }]);
+});
+
+test("a live run's steps keep their words, and say what they were done to once their call is known", () => {
+  const going = play([
+    { type: "RUN_STARTED", runId: "r3" },
+    ...call(
+      "c4",
+      "computer_run_command",
+      { command: "ls -la\n  /tmp" },
+      { messageId: "t4", content: "total 0" },
+    ),
+    ...call(
+      "c5",
+      "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+      { to: "a@b.c" },
+      {
+        messageId: "t5",
+        content: '{"ok":true}',
+      },
+    ),
+  ]);
+  const steps = asMessages(going, []).filter((m) => m.role === "tool");
+  // Newest first, as the API lists them: the steps of one row are oldest first.
+  const row = steps.filter((m) => m.status !== "running").reverse();
+  expect(stepLines(row, NO_CALLS).map((line) => line.label)).toEqual([
+    "Ran a command",
+    "Send email",
+  ]);
+  expect(stepLines(row, knownCalls(NO_CALLS, going))).toMatchObject([
+    { label: "Ran a command", detail: "ls -la /tmp" },
+    { label: "Send email", detail: "Gmail" },
+  ]);
+});
+
+test("a question's answer is no step: its card is drawn", () => {
+  const asked = knownCalls(
+    NO_CALLS,
+    play([
+      { type: "RUN_STARTED", runId: "r4" },
+      ...call(
+        "q1",
+        "askChoice",
+        { question: "Which?" },
+        { messageId: "t6", content: '{"choice":"production"}' },
+      ),
+    ]),
+  );
+  expect(
+    stepLines([read("t6", "tool", '{"choice":"production"}')], asked),
+  ).toEqual([]);
+});
+
+test("calls already kept are kept as they are, so nothing is drawn again for a reply's words", () => {
+  expect(knownCalls(known, run)).toBe(known);
+  const writing = play(
+    [
+      { type: "TEXT_MESSAGE_START", runId: "r1", messageId: "m9" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "m9", delta: "Here." },
+    ],
+    run,
+  );
+  expect(knownCalls(known, writing)).toBe(known);
+  // A call whose arguments are still arriving is not kept yet.
+  const half = play([
+    { type: "RUN_STARTED", runId: "r5" },
+    { type: "TOOL_CALL_START", toolCallId: "c6", toolCallName: "x" },
+  ]);
+  expect(knownCalls(NO_CALLS, half)).toBe(NO_CALLS);
+});
+
+test("a step's line names what it was done to as the web app's list does", () => {
+  expect(
+    stepLine({
+      name: "computer_write_file",
+      args: '{"path":"notes.txt"}',
+    }),
+  ).toMatchObject({ label: "Saved a file", detail: "notes.txt" });
+  expect(
+    stepLine({ name: "mcp__parallel__web_fetch", args: '{"url":"nope"}' }),
+  ).toMatchObject({ label: "Read web pages", detail: "nope" });
+  expect(
+    stepLine({ name: "mcp__exa__web_search_exa", args: "{not json" }),
+  ).toMatchObject({ label: "Search the web" });
+  expect(
+    stepLine({
+      name: "mcp__exa__web_search_exa",
+      args: '{"search_queries":["", "pizza"]}',
+    }),
+  ).toMatchObject({ label: "Search the web", detail: "pizza" });
+});
+
+test("each step has its kind, which picks its icon as the web app's list does", () => {
+  expect(kindOf("mcp__exa__web_search_exa")).toBe("search");
+  expect(kindOf("computer_run_command")).toBe("command");
+  expect(kindOf("computer_write_file")).toBe("saved");
+  expect(kindOf("computer_read_file")).toBe("file");
+  expect(kindOf("computer_list_files")).toBe("directory");
+  expect(kindOf("computer_navigate")).toBe("browser");
+  expect(kindOf("run_subagent")).toBe("subtask");
+  expect(kindOf("save_memory")).toBe("tool");
+});
+
+test("a run of steps is said in one phrase, counted by kind, as the web app's folded line says it", () => {
+  expect(
+    summarise([
+      { label: "Search the web", kind: "search" },
+      { label: "Read web pages", kind: "fetch", pages: 2 },
+      { label: "Opened page", kind: "fetch" },
+    ]),
+  ).toBe("Searched the web and read 3 pages");
+  expect(
+    summarise([
+      { label: "Ran a command", kind: "command" },
+      { label: "Ran a command", kind: "command" },
+      { label: "Read a file", kind: "file" },
+    ]),
+  ).toBe("Read 1 file and ran 2 commands");
+  expect(
+    summarise([
+      { label: "Send email", kind: "connector", app: "Gmail" },
+      { label: "Used a tool", kind: "tool" },
+    ]),
+  ).toBe("Used Gmail and used 1 tool");
+});

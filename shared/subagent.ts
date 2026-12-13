@@ -45,6 +45,17 @@ export type SubagentResult =
       steps?: number;
       /** Said in place of a count when it called no tool: {@link ANSWERED_DIRECTLY}. */
       worked?: string;
+      /**
+       * The model it ran on, named as the model picker names it ("Claude Opus 5.5"), when the Bot
+       * gave it one of its own. Absent when it ran on the conversation's model, and in a result from
+       * before a subagent could be given one.
+       */
+      model?: string;
+      /**
+       * The Bot it ran as, by name, when the Bot that asked gave the part to another of the person's
+       * Bots. Absent when it was the asking Bot again.
+       */
+      bot?: string;
     }
   /**
    * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
@@ -63,9 +74,16 @@ export type SubagentResult =
       next: string;
       threadId: string;
       steps?: number;
+      bot?: string;
     }
   /** It ran and did not finish. */
-  | { error: string; threadId: string; steps?: number };
+  | {
+      error: string;
+      threadId: string;
+      steps?: number;
+      model?: string;
+      bot?: string;
+    };
 
 /** The result, read back from the text a tool call carries, or null when it is not one. */
 export function readSubagentResult(text: string): SubagentResult | null {
@@ -82,7 +100,9 @@ export function readSubagentResult(text: string): SubagentResult | null {
   const result = parsed as Record<string, unknown>;
   if (
     typeof result.threadId !== "string" ||
-    (result.steps !== undefined && typeof result.steps !== "number")
+    (result.steps !== undefined && typeof result.steps !== "number") ||
+    (result.model !== undefined && typeof result.model !== "string") ||
+    (result.bot !== undefined && typeof result.bot !== "string")
   )
     return null;
   if (typeof result.answer === "string") return result as SubagentResult;

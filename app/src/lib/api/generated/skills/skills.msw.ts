@@ -6,10 +6,13 @@ import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
   Skill,
+  SkillChange,
   SkillInput,
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
+  TeamGrantsChange,
 } from "../model";
 
 export const getListSkillsResponseMock = (): SkillPage => ({
@@ -64,12 +67,48 @@ export const getReplaceSkillResponseMock = (): Skill => ({
   usableOnYourBots: true,
 });
 
+export const getUpdateSkillResponseMock = (): Skill => ({
+  slug: "standup",
+  title: "Standup",
+  summary: "Write today's standup from my calendar and my pull requests.",
+  instructions:
+    "Read my calendar for today and my open pull requests, then write three short lines.",
+  tools: ["google-calendar/list_events"],
+  ownerId: "user_3f1c9a",
+  botIds: ["general-assistant"],
+  usableOnYourBots: true,
+});
+
 export const getGetSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
 });
 
 export const getReplaceSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
   teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
+export const getUpdateSkillTeamGrantsResponseMock = (): SkillTeamGrants => ({
+  teams: ["Tm4Qx8LpV2nWc7RbY1sKd0Ze"],
+});
+
+export const getUploadSkillsResponseMock = (): SkillUpload => ({
+  skills: [
+    {
+      name: "pdf-tools",
+      slug: "pdf-tools",
+      title: "pdf-tools",
+      outcome: "added",
+    },
+    {
+      name: "deploy-helper",
+      slug: null,
+      title: "deploy-helper",
+      outcome: "refused",
+      reason:
+        "scripts/.env holds a key or a password. Take it out and upload the skill again.",
+    },
+  ],
+  notes: [],
 });
 
 export const getListSkillsMockHandler = (
@@ -157,6 +196,42 @@ export const getReplaceSkillMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getReplaceSkillResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateSkillMockHandler = (
+  overrideResponse?:
+    | Skill
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; skillId: string },
+            SkillChange
+          >
+        >[0],
+      ) => Promise<Skill> | Skill),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string; skillId: string }, SkillChange>(
+    "*/api/v2/organizations/:organizationId/skills/:skillId",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; skillId: string },
+          SkillChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSkillResponseMock(),
         { status: 200 },
       );
     },
@@ -259,11 +334,83 @@ export const getReplaceSkillTeamGrantsMockHandler = (
     options,
   );
 };
+
+export const getUpdateSkillTeamGrantsMockHandler = (
+  overrideResponse?:
+    | SkillTeamGrants
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; skillId: string },
+            TeamGrantsChange
+          >
+        >[0],
+      ) => Promise<SkillTeamGrants> | SkillTeamGrants),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string; skillId: string },
+    TeamGrantsChange
+  >(
+    "*/api/v2/organizations/:organizationId/skills/:skillId/team-grants",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; skillId: string },
+          TeamGrantsChange
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSkillTeamGrantsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUploadSkillsMockHandler = (
+  overrideResponse?:
+    | SkillUpload
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, Blob | string>
+        >[0],
+      ) => Promise<SkillUpload> | SkillUpload),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, Blob | string>(
+    "*/api/v2/organizations/:organizationId/skill-uploads",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, Blob | string>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUploadSkillsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getSkillsMock = () => [
   getListSkillsMockHandler(),
   getGetSkillMockHandler(),
   getReplaceSkillMockHandler(),
+  getUpdateSkillMockHandler(),
   getDeleteSkillMockHandler(),
   getGetSkillTeamGrantsMockHandler(),
   getReplaceSkillTeamGrantsMockHandler(),
+  getUpdateSkillTeamGrantsMockHandler(),
+  getUploadSkillsMockHandler(),
 ];

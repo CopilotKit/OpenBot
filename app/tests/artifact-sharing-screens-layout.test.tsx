@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -15,8 +15,11 @@ import {
   SETTINGS_PATH,
   settingsBody,
 } from "./admin-settings-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin, Artifacts and an artifact's Share dialog, in a real browser.
@@ -75,9 +78,17 @@ class World {
     retentionDays: null,
     publicLinksAvailable: true,
   };
+  collaboration = { presence: true, appsInPages: true };
   writes: { method: string; path: string; body: unknown }[] = [];
   /** Every API path the page asked, in order. */
   asked: string[] = [];
+  /**
+   * Every request the page made that this server has no answer for, as `METHOD /path`. Each test
+   * expects none. A read left unanswered fails late, after its retry about a second on, and what it
+   * draws then moves the screen: Working together's "Couldn't load" pushed Version history down
+   * under a press on Earlier versions, which never opened (WebKit on CI).
+   */
+  unanswered: string[] = [];
 
   sharing(): ArtifactSharing {
     const shared = this.everywhere();
@@ -246,6 +257,37 @@ class World {
       return { status: 200, json: { capabilities: [], nextCursor: null } };
     if (path === NETWORK_POLICIES_PATH)
       return { status: 200, json: { networkPolicies: [], nextCursor: null } };
+    // Working together, the section of Admin, Artifacts between Sharing and Version history.
+    if (path === `${ORGANIZATION}/settings/artifact-collaboration`) {
+      if (method === "PATCH")
+        this.collaboration = {
+          ...this.collaboration,
+          ...(request.postDataJSON() as object),
+        };
+      return { status: 200, json: this.collaboration };
+    }
+    // Admin's rail: no request waiting, and no managed updates, in the server's own words.
+    if (path === `${ORGANIZATION}/app-access-requests`)
+      return {
+        status: 200,
+        json: { appAccessRequests: [], nextCursor: null },
+      };
+    if (path === `${ORGANIZATION}/management`)
+      return {
+        status: 404,
+        json: {
+          type: "https://open.bot/errors/management-unavailable",
+          title: "Managed updates aren't available here.",
+          status: 404,
+          detail: "Managed updates aren't available for this OpenBot.",
+          code: "MANAGEMENT_UNAVAILABLE",
+          category: "not_found",
+          retryable: false,
+          requestId: "req_test",
+          traceId: "trace_test",
+        },
+      };
+    this.unanswered.push(`${method} ${path}`);
     return { status: 404, json: { detail: "Not found." } };
   }
 }
@@ -324,7 +366,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   world: World,
@@ -342,7 +384,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === "/screens.js")
@@ -513,7 +555,12 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
             engine,
             theme,
             window,
-            (one) => one.getByText("Outside invitations").waitFor(),
+            // The page whole, as a person sees it: Sharing, and Working together under it, whose
+            // row sits above Version history, so nothing lands later and moves Earlier versions.
+            async (one) => {
+              await one.getByText("Outside invitations").waitFor();
+              await one.getByText("Show who has an artifact open").waitFor();
+            },
           );
           try {
             await look(page, `admin-artifacts-${tag}`);
@@ -550,14 +597,16 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .waitFor();
             await restyle(page);
             await look(page, `admin-artifacts-retention-${tag}`);
+            expect(world.unanswered).toEqual([]);
           } finally {
             await page.close();
           }
         }, 60_000);
 
         test(`Admin, Permissions in the same frame for comparison, in ${tag}`, async () => {
+          const world = new World();
           const page = await open(
-            new World(),
+            world,
             "/admin/permissions",
             engine,
             theme,
@@ -571,14 +620,16 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
                 path: join(shots, `admin-permissions-${tag}.png`),
               });
             }
+            expect(world.unanswered).toEqual([]);
           } finally {
             await page.close();
           }
         }, 60_000);
 
         test(`the Share dialog opened from the artifact panel dims the panel and shows its whole title, in ${tag}`, async () => {
+          const world = new World();
           const page = await open(
-            new World(),
+            world,
             "/share-panel",
             engine,
             theme,
@@ -597,14 +648,16 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               titleText: "Share “Coffee subscription launch plan”",
               bodySideways: false,
             });
+            expect(world.unanswered).toEqual([]);
           } finally {
             await page.close();
           }
         }, 60_000);
 
         test(`an owner reads the Share dialog, in ${tag}`, async () => {
+          const world = new World();
           const page = await open(
-            new World(),
+            world,
             "/share",
             engine,
             theme,
@@ -628,9 +681,10 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .waitFor();
             await page.keyboard.press("Escape");
             await page.getByLabel("Email address to invite").waitFor();
-            expect(
-              await page.locator("[data-slot=share-no-public-address]").count(),
+            await expectSettled(() =>
+              page.locator("[data-slot=share-no-public-address]").count(),
             ).toBe(0);
+            expect(world.unanswered).toEqual([]);
           } finally {
             await page.close();
           }
@@ -649,27 +703,27 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
           try {
             const why = page.locator("[data-slot=share-no-public-address]");
             await why.waitFor();
-            expect(await why.textContent()).toBe(
+            await expectSettled(() => why.textContent()).toBe(
               "This OpenBot runs only on your computer, so nobody else can open its links. To share with anyone, use OpenBot Cloud.",
             );
             // No invitations by email: neither the section nor its box.
-            expect(
-              await page.getByText("People outside the organization").count(),
+            await expectSettled(() =>
+              page.getByText("People outside the organization").count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Email address to invite").count(),
+            await expectSettled(() =>
+              page.getByLabel("Email address to invite").count(),
             ).toBe(0);
             // One person and no teams: nobody to add, so nothing offers to, and nothing asks the
             // server for the teams it doesn't have (that list was a 404 on every open).
-            expect(
-              await page.getByText("Share with people and teams").count(),
+            await expectSettled(() =>
+              page.getByText("Share with people and teams").count(),
             ).toBe(0);
-            expect(
-              await page.getByLabel("Add a person by name or email").count(),
+            await expectSettled(() =>
+              page.getByLabel("Add a person by name or email").count(),
             ).toBe(0);
-            expect(await page.getByText("Only you can open it.").count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText("Only you can open it.").count(),
+            ).toBe(1);
             await still(page);
             expect(
               world.asked.filter(
@@ -686,16 +740,16 @@ describe.skipIf(!asked)("artifact sharing screens", () => {
               .click();
             await page.getByRole("option").first().waitFor();
             await restyle(page);
-            expect(await page.getByRole("option").allTextContents()).toEqual([
-              "Only people with access",
-              "Everyone in Northwind",
-            ]);
+            await expectSettled(() =>
+              page.getByRole("option").allTextContents(),
+            ).toEqual(["Only people with access", "Everyone in Northwind"]);
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({
                 path: join(shots, `share-dialog-desktop-audience-${tag}.png`),
               });
             }
+            expect(world.unanswered).toEqual([]);
           } finally {
             await page.close();
           }
