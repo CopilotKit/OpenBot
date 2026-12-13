@@ -1400,11 +1400,11 @@ export const startAgentCoreSignInBodyOneConfigurationRuntimeOneMax = 2048;
 
 export const startAgentCoreSignInBodyOneConfigurationRuntimeOneRegExp =
   new RegExp(
-    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
   );
 export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoArnRegExp =
   new RegExp(
-    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}$",
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
   );
 export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoRegionMax = 64;
 
@@ -1438,11 +1438,11 @@ export const startAgentCoreSignInBodyTwoConfigurationRuntimeOneMax = 2048;
 
 export const startAgentCoreSignInBodyTwoConfigurationRuntimeOneRegExp =
   new RegExp(
-    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
   );
 export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoArnRegExp =
   new RegExp(
-    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}$",
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
   );
 export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoRegionMax = 64;
 
@@ -1785,11 +1785,11 @@ export const getBotAgentCoreConnectionResponseConfigurationRuntimeOneMax = 2048;
 
 export const getBotAgentCoreConnectionResponseConfigurationRuntimeOneRegExp =
   new RegExp(
-    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
   );
 export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoArnRegExp =
   new RegExp(
-    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}$",
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
   );
 export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoRegionMax = 64;
 

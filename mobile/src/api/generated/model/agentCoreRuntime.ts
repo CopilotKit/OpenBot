@@ -5,7 +5,7 @@
 export interface AgentCoreRuntime {
   /**
    * The Runtime ARN. An endpoint ARN or a session address is refused.
-   * @pattern ^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,99}-[a-zA-Z0-9]{10}$
+   * @pattern ^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$
    */
   arn: string;
   /**

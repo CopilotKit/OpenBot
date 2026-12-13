@@ -95,6 +95,8 @@ test("every scope those operations ask for is one an app can be given", () => {
 const runtimeArn =
   "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/ExpenseReview-0123456789";
 const invocation = `https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/${encodeURIComponent(runtimeArn)}/invocations`;
+// GetAgentRuntime accepts a longer ID than it allows in the returned Runtime ARN.
+const longestName = "A".repeat(48);
 const configuration = {
   runtime: { arn: runtimeArn, region: "us-east-1", qualifier: "Preview" },
   issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example",
@@ -112,7 +114,12 @@ test("AgentCore setup accepts a Runtime or its invocation URL and preserves the 
   for (const runtime of [
     configuration.runtime,
     { arn: runtimeArn, region: "us-east-1" },
+    {
+      ...configuration.runtime,
+      arn: runtimeArn.replace("ExpenseReview", longestName),
+    },
     invocation,
+    invocation.replace("ExpenseReview", longestName),
     `${invocation}?qualifier=Preview`,
   ]) {
     const draft = { newBot, configuration: { ...configuration, runtime } };
@@ -123,9 +130,14 @@ test("AgentCore setup accepts a Runtime or its invocation URL and preserves the 
     invocation.replace("amazonaws.com", "amazonaws.com.example.org"),
     invocation.replace("us-east-1", "us-west-2"),
     invocation.replace("%2F", "%252F"),
+    invocation.replace("ExpenseReview", `${longestName}A`),
     invocation.replace("/invocations", "/sessions"),
     `${invocation}?qualifier=Preview&qualifier=DEFAULT`,
     { ...configuration.runtime, arn: `${runtimeArn}/runtime-endpoint/Preview` },
+    {
+      ...configuration.runtime,
+      arn: runtimeArn.replace("ExpenseReview", `${longestName}A`),
+    },
   ]) {
     expect(
       StartAgentCoreSignInBody.safeParse({
