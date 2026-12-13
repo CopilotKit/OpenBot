@@ -253,6 +253,7 @@ paths:
   /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
   /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
+  /api/v2/organizations/{organizationId}/settings/windows-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-computers' }
   /api/v2/organizations/{organizationId}/capabilities: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities' }
   /api/v2/organizations/{organizationId}/capabilities/{capabilityId}: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1{capabilityId}' }
   /api/v2/organizations/{organizationId}/capabilities/batch-update: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1batch-update' }
@@ -561,6 +562,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1clear' }
   /api/v2/organizations/{organizationId}/windows-computer: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer' }
   /api/v2/organizations/{organizationId}/windows-computer/wake: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1wake' }
+  /api/v2/organizations/{organizationId}/windows-computer/machine: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1machine' }
   /api/v2/organizations/{organizationId}/windows-computer/control/take: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1take' }
   /api/v2/organizations/{organizationId}/windows-computer/control/release: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1release' }
   /api/v2/organizations/{organizationId}/windows-computer/recording/start: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1start' }

@@ -2749,6 +2749,108 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-computers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Organization settings
+      operationId: getWindowsComputerSettings
+      summary: Read who may create Windows computers
+      description: Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:read
+        - apiKey: []
+      responses:
+        '200':
+          description: Who may create Windows computers here.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                adminsOnly:
+                  value:
+                    selfService: false
+                    selfServiceDefault: false
+                    available: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Organization settings
+      operationId: updateWindowsComputerSettings
+      summary: Choose who may create Windows computers
+      description: Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - settings:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsComputerSettingsRequest'
+            examples:
+              'on':
+                value:
+                  selfService: true
+      responses:
+        '200':
+          description: Who may create Windows computers, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                'on':
+                  value:
+                    selfService: true
+                    selfServiceDefault: false
+                    available: true
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/capabilities:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -23132,6 +23234,55 @@ paths:
           $ref: '#/components/responses/WindowsComputerWakeUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computer/machine:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Windows computer
+      operationId: createMyWindowsComputer
+      summary: Create the caller's own Windows computer
+      description: 'Have OpenBot make the caller''s own Windows computer, where the organization lets people make their own (getWindowsComputerSettings, selfService). It is made in the background, as an administrator''s createPersonWindowsComputer makes it: the answer, 202, says it is being created (state creating), and getWindowsComputer shows it start and become ready or fail, a few minutes later. One that failed is made again in place. getWindowsComputer''s canCreate says whether the caller may do this now. WINDOWS_COMPUTER_SELF_SERVICE_OFF when the organization keeps creating them to administrators; otherwise the refusals are createPersonWindowsComputer''s: PERSON_ACCOUNT_BEING_DELETED, WINDOWS_COMPUTER_EXISTS, WINDOWS_COMPUTER_CONNECTED_BY_HAND, WINDOWS_COMPUTER_LIMIT and WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only where getDeployment says windowsComputerSelfService; elsewhere WindowsComputerNotFound.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The caller's Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineSelfCreatingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WindowsComputerSelfServiceOff'
+        '404':
+          $ref: '#/components/responses/WindowsComputerNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/windows-computer/control/take:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -38205,6 +38356,9 @@ components:
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
+        windowsComputerSelfService:
+          type: boolean
+          description: 'Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -40423,6 +40577,35 @@ components:
           description: Programs to take off the list. One not on it changes nothing.
           allOf:
             - $ref: '#/components/schemas/WindowsAllowlistApps'
+    WindowsComputerSettings:
+      type: object
+      description: Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.
+      required:
+        - selfService
+        - selfServiceDefault
+        - available
+      properties:
+        selfService:
+          type: boolean
+          description: 'Whether people may create their own: the organization''s saved choice, or the deployment''s default when none was saved.'
+        selfServiceDefault:
+          type: boolean
+          readOnly: true
+          description: What this OpenBot's deployment sets it to before an administrator chooses.
+        available:
+          type: boolean
+          readOnly: true
+          description: Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.
+    UpdateWindowsComputerSettingsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - selfService
+      description: The choice to save.
+      properties:
+        selfService:
+          type: boolean
+          description: True lets people create their own; false keeps it to administrators.
     NetworkPolicyChange:
       type: object
       additionalProperties: false
@@ -54047,6 +54230,9 @@ components:
             - type: 'null'
         recording:
           $ref: '#/components/schemas/WindowsComputerRecording'
+        canCreate:
+          type: boolean
+          description: 'True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, OpenBot can make Windows computers now, and the caller has none that hasn''t failed and none connected by hand. Absent from a server older than it, where an app offers no such button.'
         machine:
           description: The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own.
           oneOf:
@@ -54078,6 +54264,70 @@ components:
                     - 'null'
                   description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. It is null for a ready machine whose sleep failed: the person isn''t told about a failed sleep.'
             - type: 'null'
+    WindowsComputerMachine:
+      type: object
+      additionalProperties: false
+      description: A Windows computer OpenBot manages for one person.
+      required:
+        - personId
+        - provider
+        - state
+        - stateSince
+        - error
+        - createdAt
+        - createdBy
+      properties:
+        personId:
+          type: string
+          description: The person it is for.
+        provider:
+          type: string
+          x-extensible-enum:
+            - azure
+          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+        state:
+          type: string
+          x-extensible-enum:
+            - creating
+            - ready
+            - sleeping
+            - waking
+            - failed
+            - removing
+          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
+        stateSince:
+          type: string
+          format: date-time
+          description: When it came to this state.
+        error:
+          type:
+            - string
+            - 'null'
+          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - 'null'
+          description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerRecordingStart:
       type: object
       additionalProperties: false
@@ -54165,70 +54415,6 @@ components:
         organizationId:
           type: string
           description: The organization it is connected in, the one the code was made in.
-    WindowsComputerMachine:
-      type: object
-      additionalProperties: false
-      description: A Windows computer OpenBot manages for one person.
-      required:
-        - personId
-        - provider
-        - state
-        - stateSince
-        - error
-        - createdAt
-        - createdBy
-      properties:
-        personId:
-          type: string
-          description: The person it is for.
-        provider:
-          type: string
-          x-extensible-enum:
-            - azure
-          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
-        state:
-          type: string
-          x-extensible-enum:
-            - creating
-            - ready
-            - sleeping
-            - waking
-            - failed
-            - removing
-          description: 'Where it is: being created, ready, asleep (sleeping), starting again (waking), failed or being removed.'
-        stateSince:
-          type: string
-          format: date-time
-          description: When it came to this state.
-        error:
-          type:
-            - string
-            - 'null'
-          description: 'Why creating, waking or removing it failed, when it did. A sleeping machine whose wake failed says so, and the person can wake it again. A removing machine with an error is no longer being removed: remove it again. For a ready machine it is why its last sleep failed; the person isn''t shown it.'
-        createdAt:
-          type: string
-          format: date-time
-        createdBy:
-          type:
-            - string
-            - 'null'
-          description: The administrator who asked for it. Null when it was not asked for by a person.
-        person:
-          type: object
-          additionalProperties: false
-          required:
-            - email
-            - name
-          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
-          properties:
-            email:
-              type: string
-              description: The address they sign in with.
-            name:
-              type:
-                - string
-                - 'null'
-              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerMachinePage:
       type: object
       additionalProperties: false
@@ -68651,6 +68837,129 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    WindowsComputerSelfServiceOff:
+      description: 'The organization keeps creating Windows computers to its administrators (WINDOWS_COMPUTER_SELF_SERVICE_OFF): ask one to create yours, or connect your own with an enrollment code. Or the caller holds no role in the organization, or hasn''t signed in through the company''s identity provider where it is required (SSO_REQUIRED). Nothing was done.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            selfServiceOff:
+              value:
+                type: https://open.bot/errors/windows-computer-self-service-off
+                title: Only administrators create Windows computers here.
+                status: 403
+                detail: An administrator creates Windows computers in this organization. Ask one to create yours, or connect your own.
+                code: WINDOWS_COMPUTER_SELF_SERVICE_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreateConflict:
+      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            exists:
+              value:
+                type: https://open.bot/errors/windows-computer-exists
+                title: The person already has a Windows computer.
+                status: 409
+                detail: This person already has a Windows computer.
+                code: WINDOWS_COMPUTER_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            connectedByHand:
+              value:
+                type: https://open.bot/errors/windows-computer-connected-by-hand
+                title: The Windows computer was connected by hand.
+                status: 409
+                detail: This person connected a Windows computer by hand. Disconnect it first.
+                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountBeingDeleted:
+              value:
+                type: https://open.bot/errors/person-account-being-deleted
+                title: The person's account is being deleted.
+                status: 409
+                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
+                code: PERSON_ACCOUNT_BEING_DELETED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/windows-computer-limit
+                title: The Windows computer limit has been reached.
+                status: 409
+                detail: This OpenBot allows 10 Windows computers, and has that many.
+                code: WINDOWS_COMPUTER_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreationUnavailable:
+      description: OpenBot can't make Windows computers now. Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: This OpenBot isn't set up to create Windows computers.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     WindowsComputerConflict:
       description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
       headers:
@@ -68838,108 +69147,6 @@ components:
                 detail: That person is not here.
                 code: PERSON_NOT_FOUND
                 category: not_found
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-    WindowsComputerCreateConflict:
-      description: 'The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).'
-      headers:
-        Retry-After:
-          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
-          schema:
-            type: integer
-            minimum: 0
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            exists:
-              value:
-                type: https://open.bot/errors/windows-computer-exists
-                title: The person already has a Windows computer.
-                status: 409
-                detail: This person already has a Windows computer.
-                code: WINDOWS_COMPUTER_EXISTS
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            connectedByHand:
-              value:
-                type: https://open.bot/errors/windows-computer-connected-by-hand
-                title: The Windows computer was connected by hand.
-                status: 409
-                detail: This person connected a Windows computer by hand. Disconnect it first.
-                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            accountBeingDeleted:
-              value:
-                type: https://open.bot/errors/person-account-being-deleted
-                title: The person's account is being deleted.
-                status: 409
-                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
-                code: PERSON_ACCOUNT_BEING_DELETED
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            limit:
-              value:
-                type: https://open.bot/errors/windows-computer-limit
-                title: The Windows computer limit has been reached.
-                status: 409
-                detail: This OpenBot allows 10 Windows computers, and has that many.
-                code: WINDOWS_COMPUTER_LIMIT
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            reused:
-              value:
-                type: https://open.bot/errors/idempotency-key-conflict
-                title: That Idempotency-Key was used for a different request.
-                status: 409
-                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
-                code: IDEMPOTENCY_KEY_CONFLICT
-                category: conflict
-                retryable: false
-                requestId: req_example
-                traceId: trace_example
-            inProgress:
-              value:
-                type: https://open.bot/errors/idempotency-in-progress
-                title: The first request with that Idempotency-Key is still in progress.
-                status: 409
-                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
-                code: IDEMPOTENCY_IN_PROGRESS
-                category: conflict
-                retryable: true
-                requestId: req_example
-                traceId: trace_example
-    WindowsComputerCreationUnavailable:
-      description: OpenBot can't make Windows computers now. Nothing was done.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/RequestId'
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-          examples:
-            unavailable:
-              value:
-                type: https://open.bot/errors/windows-computer-creation-unavailable
-                title: Windows computer creation is unavailable.
-                status: 503
-                detail: This OpenBot isn't set up to create Windows computers.
-                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
-                category: dependency
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -72508,6 +72715,7 @@ components:
         runStateByReference: true
         runHistoryByReference: true
         managedWindowsComputers: false
+        windowsComputerSelfService: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -76896,6 +77104,15 @@ components:
             pending: 0
             rejected: 0
           gaps: 0
+    WindowsComputerMachineSelfCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_example
     WindowsComputerControlTakenExample:
       value:
         holder: human
