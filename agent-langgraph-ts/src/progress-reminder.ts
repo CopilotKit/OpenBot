@@ -20,9 +20,10 @@
  * reminders are worked out from it on every call, and land in the same places every time: nothing is
  * remembered between runs, and a reminder never moves once sent.
  *
- * THE PLAN KEPT CURRENT. A Bot that wrote a plan (update_plan) and then leaves it untouched for five
- * tool steps while a step is still open is reminded to tick it, by the same rule and in the same
- * form (shared/plan-reminder.ts). Where both reminders fall on the same results they are one note.
+ * NO PLAN REMINDER. This also reminded a Bot to tick a plan left untouched for five tool steps.
+ * Claude Code, the standard for this harness, sends no such reminder on current models (it offers no
+ * task tool on Opus 5.5: code.claude.com/docs/en/tools-reference), so it was dropped; the plan tool's
+ * own description says once that an update goes only beside a real call (shared/plan.ts).
  *
  * The reminder is only in what the model is sent. The run's thread, its events and its snapshot do
  * not carry it, so the person never sees it, and nothing else in the model's history changes.
@@ -43,13 +44,7 @@ import {
   SystemMessage,
 } from "@langchain/core/messages";
 import { ChatOpenAI, ChatOpenAICompletions } from "@langchain/openai";
-import {
-  PLAN_REMINDER,
-  type PlanReminderEntry,
-  planReminderPlaces,
-  remindersAt,
-  UPDATE_PLAN_TOOL,
-} from "../../shared/plan-reminder.ts";
+import { remindersAt } from "../../shared/plan-reminder.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 
@@ -180,28 +175,9 @@ function reminder(form: ReminderForm, text: string): BaseMessage {
     : new HumanMessage({ content: `${IN_TURN}${text}` });
 }
 
-/** The run's thread as the plan reminder reads it (shared/plan-reminder.ts). */
-function planEntries(messages: readonly BaseMessage[]): PlanReminderEntry[] {
-  return messages.map((message): PlanReminderEntry => {
-    const type = message.getType();
-    if (type === "human") return { kind: "person" };
-    if (type === "tool") return { kind: "result" };
-    if (type !== "ai") return { kind: "other" };
-    const calls = (message as AIMessage).tool_calls ?? [];
-    return {
-      kind: "model",
-      calls: calls.length > 0,
-      plans: calls
-        .filter((call) => call.name === UPDATE_PLAN_TOOL)
-        .map((call) => call.args),
-    };
-  });
-}
-
 /**
  * Every reminder the run's thread has earned, by the index of the message it follows: a line now
- * and then (`reminderPlaces`), and the plan kept current (shared/plan-reminder.ts). Both on the same
- * results are one note.
+ * and then (`reminderPlaces`). No plan reminder (see the top of this file).
  */
 export function remindersFor(
   messages: readonly BaseMessage[],
@@ -209,7 +185,6 @@ export function remindersFor(
 ): Map<number, string> {
   return remindersAt([
     { places: reminderPlaces(messages, said), text: REMINDER },
-    { places: planReminderPlaces(planEntries(messages)), text: PLAN_REMINDER },
   ]);
 }
 

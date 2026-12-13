@@ -18,9 +18,11 @@ import { UPDATE_PLAN_TOOL } from "./plan-reminder";
  * short list in a few words a step, the whole list on each update, and updates made beside the
  * job's next call rather than as a step of their own.
  *
- * KEPT CURRENT AS THE JOB GOES. A model left to itself can tick every step at the end, so the
- * description says to tick each one as it is done, and a Bot that leaves its plan untouched for a
- * stretch is reminded of it (plan-reminder.ts).
+ * KEPT CURRENT AS THE JOB GOES, ONLY BESIDE A REAL CALL. A model left to itself can tick every step
+ * at the end, so the description says to tick each one as it is done. It used to add a reminder from
+ * the harness after five steps with the plan untouched; Claude Code sends none on current models
+ * (plan-reminder.ts), so that was dropped (12 Dec 2026), and the description says once, in one
+ * sentence, that an update goes only beside a real call, never as a step of its own.
  *
  * THE LEADERS' STATUSES, AND NO FAILED. FOUND IN THE PARITY RUNS (PX-51, 2026-12-12): a Bot posted
  * all six messages it was asked for, then sent its last plan with "Read transcripts and select
@@ -115,7 +117,7 @@ export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send the plan with your first calls, in the same step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, never as a step of its own. Never save the ticks for the end.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
   "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it.",

@@ -1694,12 +1694,16 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(streamed).not.toContain("hasn't heard");
   }, 60_000);
 
-  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08): reminded once, after the fifth step that leaves it as it was", async () => {
-    const PLAN_REMINDER =
-      "Your plan hasn't been updated in a while. If you've finished a step or moved on to the next, send the plan again with them marked, in the same step as your next call.";
+  /*
+   * NO PLAN REMINDER (12 Dec 2026): Claude Code, the standard for this harness, sends none on current
+   * models. Red before it was dropped: request 6 on carried it.
+   */
+  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08) gets no plan reminder, as in Claude Code", async () => {
     const planRemindersIn = (request: Sent) =>
       request.messages.flatMap((message, index) =>
-        textOf(message.content).includes(PLAN_REMINDER) ? [index] : [],
+        textOf(message.content).includes("plan hasn't been updated")
+          ? [index]
+          : [],
       );
     const steps = 12;
     const { sent, streamed } = await runJob({
@@ -1716,18 +1720,14 @@ describe("OpenBot Mastra progress reminder", () => {
       },
     });
     expect(sent).toHaveLength(steps + 1);
-    // Step 1 writes the plan, steps 2 to 6 leave it: requests 0 to 5 carry nothing.
-    for (const request of sent.slice(0, 6))
+    for (const request of sent) {
       expect(planRemindersIn(request)).toEqual([]);
-    const first = sent[6]!.messages;
-    const [at] = planRemindersIn(sent[6]!);
-    expect(at).toBe(first.length - 1);
-    expect(first[at!]!.role).toBe("system");
-    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_6"');
-    for (const request of sent.slice(7))
-      expect(planRemindersIn(request)).toEqual([at!]);
+      expect(request.messages.some((message) => message.role === "system")).toBe(
+        false,
+      );
+    }
     for (const request of sent) expect(remindersIn(request)).toEqual([]);
-    expect(streamed).not.toContain(PLAN_REMINDER);
+    expect(streamed).not.toContain("plan hasn't been updated");
   });
 
   test("a line from the model starts the count again", async () => {
