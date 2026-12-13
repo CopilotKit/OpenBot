@@ -6,19 +6,20 @@
  * notification only reaches the app's own handler while the app is open, so "on screen" needs no
  * other check.
  */
-let shown: string | null = null;
+let shown: { channelId: string } | null = null;
 
 /** Show `channelId` as the conversation on screen. Returns what clears it again, if it still is. */
 export function showConversation(channelId: string): () => void {
-  shown = channelId;
+  const screen = { channelId };
+  shown = screen;
   return () => {
-    if (shown === channelId) shown = null;
+    if (shown === screen) shown = null;
   };
 }
 
 /** The conversation on screen now, if any. */
 export function shownConversation(): string | null {
-  return shown;
+  return shown?.channelId ?? null;
 }
 
 /** The conversation a notification is about: the `channelId` the server put in its data. */
@@ -30,5 +31,5 @@ export function conversationOf(data: unknown): string | null {
 
 /** Whether a notification is about the conversation on screen now. */
 export function aboutShownConversation(data: unknown): boolean {
-  return shown !== null && conversationOf(data) === shown;
+  return shown !== null && conversationOf(data) === shown.channelId;
 }

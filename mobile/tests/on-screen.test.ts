@@ -41,6 +41,15 @@ test("leaving a conversation does not clear the one opened after it", () => {
   expect(aboutShownConversation(about("c2"))).toBe(false);
 });
 
+test("leaving an older view does not clear a reopened view of the same conversation", () => {
+  const leaveFirst = showConversation("c1");
+  const leaveReopened = showConversation("c1");
+  leaveFirst();
+  expect(aboutShownConversation(about("c1"))).toBe(true);
+  leaveReopened();
+  expect(aboutShownConversation(about("c1"))).toBe(false);
+});
+
 test("only a conversation id the server wrote as text counts", () => {
   expect(conversationOf(about("c1"))).toBe("c1");
   expect(conversationOf(about(""))).toBeNull();
