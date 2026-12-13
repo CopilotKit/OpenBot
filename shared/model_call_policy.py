@@ -349,6 +349,21 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
                 _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
             if rule["compaction"] == "openai_server" or rule.get("keep_user_tokens") is not None:
                 _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
+            share = rule.get("prepare_at_share")
+            if share is not None and (
+                rule["compaction"] != "same_prefix_summary"
+                or isinstance(share, bool)
+                or not isinstance(share, (int, float))
+                or not 0 < share < 1
+            ):
+                raise _fail(f"{where}.prepare_at_share must be a share between 0 and 1, on a same_prefix_summary rule.")
+            edits = rule.get("context_edits")
+            if edits is not None:
+                if not isinstance(edits, list):
+                    raise _fail(f"{where}.context_edits must be a list.")
+                for index, edit in enumerate(edits):
+                    if not isinstance(edit, dict) or edit.get("type") != "clear_thinking_20251015" or edit.get("keep") != "all":
+                        raise _fail(f'{where}.context_edits[{index}] must be clear_thinking_20251015 with keep "all".')
             _require_positive(rule.get("chars_per_token"), f"{where}.chars_per_token")
             if not isinstance(rule.get("read_back"), bool):
                 raise _fail(f"{where}.read_back must be true or false.")
