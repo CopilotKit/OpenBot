@@ -49,6 +49,28 @@ on:
         type: boolean
         default: false
         required: false
+    # The macos-signing environment's secrets the signing job reads. A called workflow gets only the
+    # secrets its caller passes, environment secrets included, and one not passed is an empty
+    # string with no error (1.2.19's signing at the cut failed its preflight on exactly that).
+    # `required` makes GitHub refuse a call that leaves one out; the caller passes each by name
+    # (scripts/reusable-calls.test.ts holds every call to it).
+    secrets:
+      APPLE_CERTIFICATE:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_SIGNING_IDENTITY:
+        required: true
+      APPLE_API_ISSUER:
+        required: true
+      APPLE_API_KEY:
+        required: true
+      APPLE_API_KEY_P8:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: true
   # Pull requests and pushes to main run only the credential-free checks; the signing job's `if`
   # admits a `v*` tag or an explicit dispatch and nothing else, so no pull request reaches the
   # environment. Markdown is prose nothing here reads (scripts/ci-changes.ts, isDocs).
