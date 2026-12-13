@@ -8,6 +8,95 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.22
+
+**Web app.**
+
+- **Changed: revoking, disconnecting, removing, signing out of a site and deleting ask first.** A Bot's key, an AI connection, a linked or app account, a credential, a site a Bot is signed in to, a folder, an outside invite, a destination, a phone, a GitHub repository, a comment and a saved login are no longer cut off or deleted on one press. A dialog says what stops working and names the action on its button. If OpenBot refuses, the dialog says why.
+- **Fixed: an app's page asked about a connection it had just disconnected.** It is no longer read again while the list of connections comes back, and a refused disconnect is said once.
+- **Fixed: on iPhone and iPad, Download opened the file over the app with no way back.** It now opens the share sheet (Save to Files, AirDrop, Mail and more).
+
+**OpenBot web app, OpenBot Desktop and OpenBot Mobile.**
+
+- **Changed: a Bot's run counts as watched only while its conversation is in front of you.** Leave a task working in one conversation and go to another, hide the tab, or put your phone away, and the run keeps to the limits of a run nobody is watching. At its limit it ends with what it found, instead of waiting on a question nobody is there to answer.
+
+**Running OpenBot.**
+
+- **Self-hosted Compose: a crashing server is started again after a growing wait.** A server
+  that stops with an error now waits 1 second before it is started again, then twice as long
+  after each crash that follows a short run, up to a minute. A server that keeps crashing no
+  longer restarts every few seconds for ever.
+- **Fixed: some reads and adding an AI connection failed with "Idle timeout reached".** The server now runs on Bun 1.4.5, whose database pool no longer closes a connection that is in use.
+- **Changed: the server needs much less memory for large model calls and for requests waiting on people.** A model call's body is held once, a call over 1 MiB starts only while the server has memory for it, and a request waiting on you keeps its conversation once, in its thread. After the upgrade, one server stores the large waiting requests again in the background, a few at a time.
+- **Changed: scheduled work no longer lands on the database all at once.** Routines, check-ins, sweeps and retries are spread over a short window, never earlier than asked, and every scheduled job's statements are held to time limits the database enforces.
+- **Changed: a server that restarts on the same release writes nothing it doesn't have to.**
+- **Changed: the Helm chart runs its own PostgreSQL when its values name no database.** A new install with no database settings gets the bundled one. An install whose values name its own database (`database.url` or `database.existingSecret`) keeps using it, with nothing to change.
+- **Changed: the chart's Windows computers `selfService` setting (`on` or `off`, empty is off) now takes effect.** It is the default for organizations whose admins haven't chosen; before, it was read and not acted on.
+
+**Management agent.**
+
+- **Added: command-key rotation.** The agent trusts command keys by id, from `commandPublicKeys` and from keys the management service stages in its signed desired state. It stops trusting revoked ids. CopilotKit can now replace its command key without an agent chart upgrade.
+- **Added: client-certificate renewal.** An agent that enrolled itself renews its client certificate at two thirds of its life and keeps its connection. An agent whose certificate comes from your own Secret still needs you to replace that certificate before it expires.
+- **Fixed: certificate renewal after a restart.** The agent writes a renewed client certificate to its Secret before it uses it. An agent restarted during a renewal, or one whose Secret could not be written for a while, keeps renewing and keeps its connection.
+
+**API.**
+
+- Added `getWindowsComputerSettings`, `updateWindowsComputerSettings` and `createMyWindowsComputer`, `canCreate` on `getWindowsComputer`, and `windowsComputerSelfService` on `getDeployment`: an organization can let people make their own Windows computer.
+
+**Conversations.**
+
+- **Fixed: a Bot's question could show as a plain line instead of the question.** When a Bot sends a question's choices in a format the app didn't expect, the app now shows the question and its choices. Other cards the Bot draws, such as tables and charts, are fixed the same way.
+- **Fixed: the model picker took seconds to appear on home.** It now shows at once, from the last list you saw, and updates itself when OpenBot answers. Your Bots and apps lists open the same way.
+- **Fixed: a long conversation of quick messages was paused with "Keep going?", judged looping, though each answer was ordinary.** The model-use limit now counts each of your requests on its own.
+- **Fixed: a Bot going round in circles was sometimes warned twice before it was stopped.** It is now warned once and stopped on its next repeat.
+- **Fixed: a Bot's run that stopped making progress stayed "running" for hours.** A run that goes quiet past its step's limit, for example after a brief database outage or a connection that hangs, is now stopped, and its turn goes on.
+- **Fixed: after you allowed a step, a Bot could ask for the same approval again and give its answer twice.** When a run failed just after asking for its next approval, the turn now goes on once, from where it stopped.
+- **Fixed: a request for your approval whose saved history could no longer be read never ended.** It now ends as not carried on, and you're told in the conversation and wherever you answered it.
+
+**Bots.**
+
+- **Changed: Bots get long tasks done in fewer steps, on every engine.** A Bot carries its reasoning from step to step and turn to turn, on every engine (TypeScript, LangGraph Python, Mastra, Google ADK, Pydantic AI, Agno, CrewAI, Claude Agent SDK). Old results are cleared in batches once a conversation grows past a ceiling, while this turn's answers, the latest two steps and a guide's or skill's instructions stay whole.
+- **Changed: a Bot starts with a small core of tools and finds the rest when it needs them.** The list it is sent doesn't change from step to step.
+- **Changed: a Bot's helpers work within a budget, and say when they stopped short.**
+- **Changed: research and analysis come back in the conversation, once, however long.** A Bot makes an artifact when you ask to keep, save or share something, ask for a document or a website, or ask it to write or make something that stands on its own and that you're likely to edit or come back to. It no longer puts a larger analysis in an artifact by default, and never gives the same answer twice.
+- **Changed: a document a Bot writes is written once, whole, then changed in place.**
+- **Changed: fewer bookkeeping steps and bigger lookups.** A finished plan is shown done, and a step the Bot didn't do is shown cancelled.
+- **Fixed: apps you untick when you make a Bot stay off.** On New Bot, an app you leave unticked under Apps it can use is no longer switched on for the Bot when you open it. A Bot you already made keeps its apps as they are. Switch any off on its Apps page.
+
+**Approvals.**
+
+- **Changed: an approved call runs exactly as it was approved.**
+- **Changed: several messages a Bot sends in one step are put to you at once, and the turn goes on once.**
+- **Changed: approval cards name what an id stands for:** the channel, the person, the message an edit changes.
+
+**Models.**
+
+- **Changed: Grok runs on xAI's Responses API.**
+- **Changed: a ChatGPT plan connection sends one response per connection, and each engine sends tools it holds back the way its provider expects.**
+- **Fixed: no engine sends a sampling setting its Claude model refuses.**
+
+**Security.**
+
+- **Fixed: an app's sign-in finished by someone else could be added to the account of the person who started it.** An app's sign-in (an app that signs each person in, or an app added by its address) now finishes only in the browser of the person who pressed Connect. Opened by anybody else, the link is refused and nothing is stored; opened in a browser that isn't signed in, it asks to sign in and starts the app's sign-in again there.
+- **Fixed: the same for Composio apps.** A Composio sign-in that someone else finishes is refused and ended, and is never added to the account of the person who started it.
+- **Fixed: signing in with a CopilotKit account could sign in a browser that hadn't started the sign-in.** Such a sign-in now signs a browser in only when that browser began it. Anything else goes once more through the normal sign-in and comes back as the person signed in there.
+
+**Apps.**
+
+- **Fixed: no Arcade app could be connected or authorized on self-hosted OpenBot and OpenBot Desktop since 1.1.0.** Arcade's consent screen came back refused instead of recorded. It is recorded again.
+- **Fixed: on a deployment that names the organizations that have Learning, members of those organizations were told they had none.**
+
+**Routines and Chief of Staff.**
+
+- **Fixed: a check-in or routine that started the moment your previous answer finished could lose its work if its server restarted.** It is now protected like any other turn.
+- **Fixed: check-ins and routines failed when their conversation was still finishing the previous run, or during a brief database outage.** They now wait and try again.
+- **Fixed: after time away, your morning brief and the Chief of Staff's looks could take up to ten minutes to start again once you signed in.** A sign-in now counts at once.
+
+**Windows computers.**
+
+- **Added: an organization can let people make their own Windows computer.** Where an admin allows it, a Bot whose first Windows step finds no computer offers to make one, and asks you first every time; nothing is made on its own. Admins turn it on by asking their Bot, or through the API.
+- **Fixed: a Windows computer that had gone to sleep could still look connected, so a Bot's step never woke it and timed out.** Its link now ends when it sleeps, and the next step wakes it.
+
 ## 1.2.21
 
 **API.**
