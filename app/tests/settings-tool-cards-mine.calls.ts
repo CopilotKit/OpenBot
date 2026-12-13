@@ -268,7 +268,7 @@ const CREATE_WINDOWS = {
   before: { windowsComputer: null },
   after: { windowsComputer: "creating" },
   summary:
-    "Create your Windows computer. OpenBot sets it up for you, which takes a few minutes.",
+    "Create your Windows computer. It takes a few minutes to be ready, and your organization pays for it while it runs.",
   changes: [
     { label: "Your Windows computer", before: null, after: "Being created" },
   ],
@@ -276,7 +276,7 @@ const CREATE_WINDOWS = {
 
 /** Why a Windows computer wasn't created, in the server's words: the organization keeps it to admins. */
 export const WINDOWS_SELF_SERVICE_OFF =
-  "Your organization has admins create Windows computers. Ask an admin to create yours.";
+  "An administrator creates Windows computers in this organization. Ask one to create yours, or connect your own.";
 
 export const MINE_CALLS: MineCall[] = [
   ran({
@@ -578,7 +578,7 @@ const ASKS: Record<MineCall["tool"], string> = {
   update_my_settings:
     "This stops your Bots reaching you, so it asks you every time.",
   create_my_windows_computer:
-    "This creates a Windows computer for you, so it asks you every time.",
+    "It starts a Windows computer in the cloud, which your organization pays for.",
 };
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */
