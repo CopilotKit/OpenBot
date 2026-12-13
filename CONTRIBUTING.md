@@ -80,6 +80,11 @@ request merges, by editing its description before the release is prepared.
   nothing about your change.
 - **A new push starts a new run.** If you push again while a run is waiting, the newer commit is
   the one that gets checked.
+- **A burst of pushes runs the real-browser tests once.** A push to a CopilotKit branch less than 10
+  minutes after the one before it starts the real-browser tests 5 minutes after it was pushed, and
+  every other check at once. If you push again in those 5 minutes, the older run stops before the
+  browser tests start. A push with none before it in the last 10 minutes waits for nothing, and so
+  does a push from a fork.
 - **It runs the tests your change can reach.** The suite, the real-browser tests and the startup
   check run only the test files that import what you changed (or name it), when that is quicker
   than running them all; a change to installs, configuration, stylesheets or CI itself runs

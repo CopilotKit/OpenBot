@@ -52,6 +52,7 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import { pullRequestRuns, settle } from "./ci-settle";
 import {
   type BrowserJob,
   BROWSER_JOBS as BROWSER_JOB_IDS,
@@ -1258,10 +1259,12 @@ function fullBrowserFiles(
         job?.name ===
           `app (real browser, ${engineExpression}) (shard ${shardExpression} of ${WEBKIT_SHARDS})` &&
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
-        // skipped job never passed, so it proves nothing either way.
+        // skipped job never passed, so it proves nothing either way. A burst's push waits for
+        // `settle` first (scripts/ci-settle.ts), which changes when the job starts, never what runs.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -1824,6 +1827,8 @@ function liveDeps(
 }
 
 type PullRequestEvent = {
+  /** A pull request event's action: `synchronize` for a push to its head. */
+  action?: string;
   pull_request?: {
     number?: number;
     draft?: boolean;
@@ -1999,7 +2004,31 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
-  writeOutput("draft", String(liveDraft(eventName, event, repository)));
+  const draft = liveDraft(eventName, event, repository);
+  writeOutput("draft", String(draft));
+  // A push in a burst holds the browser jobs until the burst settles (scripts/ci-settle.ts): a
+  // push to this repository's pull request, whose newer push cancels this run, and only when the
+  // browser jobs run. One request; unreadable, nothing waits.
+  const pushed = eventName === "pull_request" ? event.pull_request : undefined;
+  let settleUntil = "";
+  if (
+    workflow === "ci" &&
+    pushed &&
+    event.action === "synchronize" &&
+    pushed.head.repo?.full_name === repository &&
+    !draft &&
+    (decision.run.app_browser === true ||
+      decision.run.app_browser_webkit === true)
+  ) {
+    const runs = pullRequestRuns(repository, "ci.yml", pushed.head.ref, exec);
+    if (runs) {
+      const wait = settle(runs, Number(process.env.GITHUB_RUN_ID ?? 0));
+      decision.reasons.push(`settle: ${wait.why}`);
+      if (wait.untilMs > 0)
+        settleUntil = String(Math.ceil(wait.untilMs / 1000));
+    }
+  }
+  writeOutput("settle_until", settleUntil);
   writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
