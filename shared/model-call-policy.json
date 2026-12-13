@@ -1349,8 +1349,13 @@
         ]
       },
       "usage": {
+        "cache_write": [
+          "prompt_tokens_details.cache_write_tokens",
+          "cache_creation_input_tokens"
+        ],
         "absent_cache_read": "zero",
         "sources": [
+          "cache_write, in order: OpenRouter's prompt_tokens_details.cache_write_tokens (openrouter.ai/docs/cookbook/administration/usage-accounting), then LiteLLM's top-level cache_creation_input_tokens, which it returns beside OpenAI's fields for an Anthropic model: 'ANTHROPIC_ONLY: cache_creation_input_tokens are the number of tokens that were written to cache' (docs.litellm.ai/docs/completion/prompt_caching) (read 2026-12-12)",
           "Routers answer Claude in OpenAI's fields: OpenRouter returns usage on every answer, prompt_tokens_details.cached_tokens (0 in its own examples) and cache_write_tokens for models with explicit caching ('usage: {include: true}' is deprecated and has no effect, openrouter.ai/docs/guides/guides/usage-accounting); LiteLLM maps Anthropic's cache_read_input_tokens to prompt_tokens_details.cached_tokens and keeps its own read count at 0 where none came (github.com/BerriAI/litellm litellm/types/utils.py Usage) (read 2026-12-12)",
           "absent_cache_read zero: Claude always counts its cache (the Anthropic API row), so a router that drops the details on a miss has dropped a zero"
         ]
