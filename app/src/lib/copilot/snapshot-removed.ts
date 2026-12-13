@@ -209,11 +209,35 @@ function cutShort(copy: SnapshotMessage, shown: SnapshotMessage): boolean {
  */
 export function snapshotsKeepNewer(agent: AbstractAgent): () => void {
   let before: ReadonlySet<string> = new Set(agent.messages.map(({ id }) => id));
+  /*
+   * A MESSAGE WHOSE STREAM NEVER ENDED IS NOT THE CONVERSATION BEFORE A RUN: it was cut off, and the
+   * run that carries its turn on says it again. FOUND BY THE SERVER-KILLED JOURNEYS (13 Dec 2026): a
+   * server killed while an answer streamed, the turn was carried on by the other server, and the page
+   * joined that run, whose first snapshot held the conversation without the cut-off answer and then
+   * streamed the whole answer again under a new id. Kept as "from before the run", the cut-off copy
+   * stood above the whole answer, every paragraph twice. AG-UI's client takes it away, as the snapshot
+   * says (docs.ag-ui.com/concepts/events, MessagesSnapshot); so does this, for a stream that never
+   * ended only. A finished message from before the run is still never taken away.
+   */
+  const unfinished = new Set<string>();
   const { unsubscribe } = agent.subscribe({
     onRunStartedEvent: ({ messages }) => {
-      before = new Set(messages.map(({ id }) => id));
+      before = new Set(
+        messages.map(({ id }) => id).filter((id) => !unfinished.has(id)),
+      );
+    },
+    onTextMessageStartEvent: ({ event }) => {
+      unfinished.add(event.messageId);
+    },
+    onTextMessageEndEvent: ({ event }) => {
+      unfinished.delete(event.messageId);
+    },
+    // A run that finished ended every stream it had: only a run cut off leaves one open.
+    onRunFinishedEvent: () => {
+      unfinished.clear();
     },
     onMessagesSnapshotEvent: ({ event, messages }) => {
+      for (const message of event.messages) unfinished.delete(message.id);
       const after = snapshotOver(messages, event, before);
       for (const hear of removalListeners.get(agent) ?? []) hear(after.removed);
       return { messages: after.messages, stopPropagation: true };
