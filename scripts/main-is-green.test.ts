@@ -1,8 +1,8 @@
 /**
  * "main is green" (scripts/main-is-green.ts): nothing merges into a red main but its fix.
  *
- * FOUND 13 DECEMBER 2026: two pull requests merged by hand into a red main (openbot-backend #2248 and
- * #2232), because "no merge while main is red" lived only in a local merge script. The first part
+ * FOUND 13 DECEMBER 2026: two pull requests merged by hand into a red main, because "no merge while
+ * main is red" lived only in a local merge script. The first part
  * holds the rule to main's runs as GitHub listed them (main-is-green.fixtures/, read from this
  * repository: CI red on main at 2c9b9073 on 12 Dec 2026, and green on 13 Dec). The second runs the
  * script against a stand-in for GitHub that answers from those recordings, as `gh api` does. The last

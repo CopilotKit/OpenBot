@@ -5,9 +5,9 @@
  * main is green. A pull request labelled `fixes-main-red` passes while main is red: it is the fix.
  * Required by a ruleset on main with nobody on its bypass list, so an admin merge is held too.
  *
- * FOUND 13 DECEMBER 2026. "No merge while main is red" lived only in a local merge script
- * (ci-only-merge.sh), which a person or an agent could skip or could not run, and two pull requests
- * merged by hand into a red main (openbot-backend #2248 and #2232). GitHub holds it now, for everyone.
+ * FOUND 13 DECEMBER 2026. "No merge while main is red" lived only in a local merge script, which a
+ * person or an agent could skip or could not run, and two pull requests merged by hand into a red
+ * main. GitHub holds it now, for everyone.
  * Chromium's commit queue does the same: it commits nothing while the tree is closed, except a change
  * marked `No-Tree-Checks: true`, meant for the revert that reopens it
  * (https://chromium.googlesource.com/chromium/src/+/main/docs/infra/cq.md).
