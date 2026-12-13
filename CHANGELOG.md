@@ -8,6 +8,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.2.21
+
+**API.**
+
+- **Added: `conversationView` on the conversation events socket, described for clients ahead of the server.** A client can say which conversations it shows and whether the person can see them. This release's server ignores the message, as it ignores anything else a client sends on this socket; a later server will count a Bot's run as watched only while its own conversation is on screen. A client that doesn't send it keeps today's meaning.
+
+**OpenBot Desktop.**
+
+- **Fixed: connecting a ChatGPT or Claude plan after an update failed with "No such image".** OpenBot now downloads what the plan runs, then connects it.
+
+**Settings.**
+
+- **Fixed: Where you're signed in failed to load, and signing out another device failed, for anyone who signed in more than a day ago.** The list now shows every device you're signed in on, and Sign out works on each, however long ago you signed in there.
+
+**Self-hosting.**
+
+- **Changed: more of the server's start-up and timed work runs on one server.** Most of its timed jobs now run through one scheduler, on one server unless each server must run them, and the start-up walk over every organization runs on one server instead of on each. Starting or upgrading several servers loads the database less.
+- **Changed: a first read waits at most 5 seconds for an organization's default apps.** A new organization's first screen, or a Bot's first turn, no longer waits on a slow or unreachable app vendor; what is still coming arrives on a later read.
+
 ## 1.2.20
 
 **Before upgrading.**
