@@ -428,7 +428,7 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
  * compaction on `ContextWindowExceeded` mid-turn and, where even that overflows, removes the oldest
  * item and tries again, codex-rs/core/src/session/turn.rs `run_turn` and core/src/compact.rs
  * `run_compact_task_inner_impl`, read 12 Dec 2026). The model gateway compacts first on such a
- * refusal (server/src/model-gateway/compaction); a room's harder tries then lower from here, the
+ * refusal; a room's harder tries then lower from here, the
  * same tries every route had before the compact rule.
  */
 export function refusedFrom(
