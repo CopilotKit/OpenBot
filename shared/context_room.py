@@ -176,6 +176,9 @@ class RoomRule:
     keep_recent: int | None = None
     # Where the rule is "compact": the count no request may pass, near the model's own window.
     hard_cap: float | None = None
+    # Where the rule is "compact": the trigger a harder try after a too-long refusal lowers from,
+    # the clear rule's (`refusalTrigger`, `refused_from`).
+    refusal_trigger: float | None = None
     # The rule's name in `room_rules` and the route it was picked for, where picked by route.
     name: str | None = None
     route: str | None = None
@@ -205,6 +208,7 @@ def room_rule_for(
             window=tokens,
             keep_recent=policy.get("keep_recent_tokens"),
             hard_cap=hard_cap,
+            refusal_trigger=clear_trigger_for(window, price_cliff_tokens),
             name=policy["name"],
             route=(route or {}).get("id"),
         )
@@ -267,6 +271,14 @@ def native_ceiling(trigger: float, table: dict[str, Any] | None = None) -> int:
     return math.floor(
         trigger + min(native_clear_at_least(trigger, table), WINDOW_RESERVE_TOKENS // 2)
     )
+
+
+def refused_from(rule: RoomRule | None, trigger: float) -> float:
+    """Where the harder tries after a too-long refusal lower from (`refusedFrom`, which says why):
+    the turn's trigger, never above a compact rule's `refusal_trigger`."""
+    if rule is not None and rule.refusal_trigger is not None:
+        return min(trigger, rule.refusal_trigger)
+    return trigger
 
 
 def harder_rule(

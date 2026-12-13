@@ -56,7 +56,11 @@ import {
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
-import { anthropicRoute, withContextEditing } from "./context-room.ts";
+import {
+  anthropicRoute,
+  withContextEditing,
+  withKeptThinking,
+} from "./context-room.ts";
 import { deferringFetch } from "./deferred-tools.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
@@ -564,28 +568,40 @@ function anthropicModel(
   const bound = route.reasoning.history_before_must_be_unchanged
     ? withThinkingBinding
     : (claude: ChatAnthropic) => claude;
+  // Every earlier thought kept, Claude Code's one edit on every request, whether or not Anthropic
+  // clears anything (context-room.ts `withKeptThinking`).
+  const thinkingKept = (claude: ChatAnthropic) =>
+    withKeptThinking(
+      claude,
+      anthropicRoute(
+        claude,
+        run.route?.via === "claude-plan" ? "claude" : undefined,
+      ),
+    );
   return onRoute(
     withPromptCache(
       editing(
-        bound(
-          withProgressUpdates(
-            new ChatAnthropic({
-              model,
-              apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-              maxRetries: retries(run),
-              ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-              ...(fetch ? { clientOptions: { fetch } } : {}),
-              ...(ANTHROPIC_EFFORTS.has(run.effort)
-                ? { outputConfig: { effort: run.effort as never } }
-                : {}),
-              // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-              // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-              // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-              // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-              ...(thinksByDefault(model)
-                ? { thinking: { type: "adaptive" } }
-                : {}),
-            }),
+        thinkingKept(
+          bound(
+            withProgressUpdates(
+              new ChatAnthropic({
+                model,
+                apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+                maxRetries: retries(run),
+                ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+                ...(fetch ? { clientOptions: { fetch } } : {}),
+                ...(ANTHROPIC_EFFORTS.has(run.effort)
+                  ? { outputConfig: { effort: run.effort as never } }
+                  : {}),
+                // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+                // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+                // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+                // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+                ...(thinksByDefault(model)
+                  ? { thinking: { type: "adaptive" } }
+                  : {}),
+              }),
+            ),
           ),
         ),
       ),

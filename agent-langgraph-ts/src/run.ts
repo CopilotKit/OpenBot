@@ -89,9 +89,9 @@ import {
   startingFor,
 } from "../../shared/learned-window.ts";
 import {
-  clearsOnServer,
   refusesContextEditing,
   runContextWindow,
+  sendsContextEditing,
   stopContextEditing,
   tooBig,
 } from "./context-room.ts";
@@ -649,8 +649,9 @@ async function answer(state: StateType, config: RunnableConfig) {
             retries: tries.count,
           }),
         );
-      // A proxy in front of Claude that does not take context editing: clear here instead.
-      if (clearsOnServer(run.model) && refusesContextEditing(error)) {
+      // A proxy in front of Claude that does not take context editing (the provider's clearing, or
+      // the kept-thinking edit): asked again without it, and cleared here instead.
+      if (sendsContextEditing(run.model) && refusesContextEditing(error)) {
         stopContextEditing(run.model);
         continue;
       }

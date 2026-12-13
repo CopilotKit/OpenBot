@@ -29,6 +29,7 @@ import { forgetLearned } from "../../shared/learned-window.ts";
 import { routePolicy } from "../../shared/model-call-policy.ts";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
 import { conversation, type Event, run, withEngine } from "./helpers.ts";
+import { assertKeepsAllThinking } from "./kept-thinking.ts";
 
 const RESULTS = 60;
 const RESULT_CHARS = 8_000;
@@ -180,7 +181,8 @@ test("A run the server made room for is sent as it came, and hands back what its
 /*
  * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run, so
  * Anthropic is never asked to clear, even by a forwarded room that says the server stepped aside for
- * it (a server from before the rule), and what the server sent goes as it came.
+ * it (a server from before the rule), and what the server sent goes as it came. The one edit sent is
+ * Claude Code's: every earlier thought kept.
  */
 test("Claude: never Anthropic's clearing, even where a forwarded room says the server stepped aside for it", async () => {
   const provider = await fakeProvider(() => ({ text: "ok" }));
@@ -201,13 +203,8 @@ test("Claude: never Anthropic's clearing, even where a forwarded room says the s
       ["made room", provider.requests[0]],
       ["stepped aside", provider.requests[1]],
     ] as const) {
-      assert.equal(request!.body.context_management, undefined, name);
-      assert.ok(
-        !String(request!.headers["anthropic-beta"] ?? "").includes(
-          "context-management",
-        ),
-        name,
-      );
+      // Claude Code's one edit, keeping every earlier thought; never a clearing.
+      assertKeepsAllThinking(request!, name);
       assert.equal(notesIn(request!.body), 0, `${name}: sent as it came`);
     }
     assert.equal(provider.requests.length, 2);

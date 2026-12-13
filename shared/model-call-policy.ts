@@ -369,6 +369,18 @@ export type CompactRulePolicy = {
   /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
   readonly keep_user_tokens?: number;
   /**
+   * For `same_prefix_summary`: the share of the compaction point from which the gateway prepares the
+   * summary in the background, so the request that crosses the point swaps it in without a wait
+   * (Claude Code's `precompute_reuse`). Unset: the summary is made when the point is reached.
+   */
+  readonly prepare_at_share?: number;
+  /**
+   * The provider's context edits every request on the rule carries, identical step to step, where
+   * the route's row offers its context editing and the request thinks: Claude Code's one edit,
+   * `clear_thinking_20251015` keep `"all"` (shared/thinking-edit.ts).
+   */
+  readonly context_edits?: readonly ContextEdit[];
+  /**
    * Characters a token where the conversation's own rate isn't measured yet: the provider family's
    * documented ratio. Never a floor: a measured rate counts both ways.
    */
@@ -376,6 +388,12 @@ export type CompactRulePolicy = {
   /** Whether the Bot is offered tools that read a summarized or cut result back. */
   readonly read_back: boolean;
   readonly sources: readonly string[];
+};
+
+/** One of the provider's context edits a rule sends on every request (`context_edits`). */
+export type ContextEdit = {
+  readonly type: "clear_thinking_20251015";
+  readonly keep: "all";
 };
 
 /** A rule with the name a route gives it. */
@@ -727,6 +745,30 @@ function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
         requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
       if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
         requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
+      if (rule.prepare_at_share !== undefined) {
+        const share = rule.prepare_at_share;
+        if (
+          compaction !== "same_prefix_summary" ||
+          typeof share !== "number" ||
+          !(share > 0 && share < 1)
+        )
+          fail(
+            `${where}.prepare_at_share must be a share between 0 and 1, on a same_prefix_summary rule.`,
+          );
+      }
+      if (rule.context_edits !== undefined) {
+        if (!Array.isArray(rule.context_edits))
+          fail(`${where}.context_edits must be a list.`);
+        for (const [index, edit] of rule.context_edits.entries())
+          if (
+            !isObject(edit) ||
+            edit.type !== "clear_thinking_20251015" ||
+            edit.keep !== "all"
+          )
+            fail(
+              `${where}.context_edits[${index}] must be clear_thinking_20251015 with keep "all".`,
+            );
+      }
       requirePositive(rule.chars_per_token, `${where}.chars_per_token`);
       if (typeof rule.read_back !== "boolean")
         fail(`${where}.read_back must be true or false.`);

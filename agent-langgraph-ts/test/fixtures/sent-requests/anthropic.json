@@ -74,6 +74,14 @@
         "type": "adaptive",
         "display": "updates"
       },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
+      },
       "output_config": {
         "effort": "high"
       },
@@ -179,6 +187,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -313,6 +329,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -489,6 +513,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -693,6 +725,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -925,6 +965,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -1185,6 +1233,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -1473,6 +1529,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
@@ -1779,6 +1843,14 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
       },
       "output_config": {
         "effort": "high"
