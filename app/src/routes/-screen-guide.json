@@ -176,6 +176,10 @@
     "_authed/_app/connections.new.tsx": {
       "screen": "apps_custom_mcp"
     },
+    "_authed/_app/conversations.tsx": {
+      "partOf": "conversation",
+      "why": "The list of conversations as a page of its own: the Chats tab in the phone app's native shell."
+    },
     "_authed/_app/group/$channelId.tsx": {
       "partOf": "conversation",
       "why": "A conversation with several Bots."
