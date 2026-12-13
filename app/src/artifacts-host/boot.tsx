@@ -15,6 +15,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { SaveOnPhone } from "@/lib/save-on-phone";
 import { queryClient } from "@/query-client";
 import { ArtifactsHostPage } from "./host-page";
 
@@ -107,6 +108,8 @@ export function bootArtifactsHost(
           <TooltipProvider>
             <RouterProvider router={router as never} />
             <Toaster />
+            {/* A Download on an iPhone or iPad goes to the share sheet, as in the app (`lib/save-on-phone.ts`). */}
+            <SaveOnPhone />
           </TooltipProvider>
         </ThemeProvider>
       </QueryClientProvider>
