@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   planRoom,
   type RoomEntry,
+  refusedFrom,
   roomRule,
   roomRuleFor,
 } from "../context-room";
@@ -43,6 +44,14 @@ describe("the rule each route keeps a long run's history by", () => {
       expect(sol.hardCap).toBe(875_900);
       // OpenAI's documented ~4 characters a token, until the conversation's own rate is measured.
       expect(sol.charsPerToken).toBe(4);
+      /*
+       * After a provider's too-long refusal the harder tries lower from the clear rule's trigger,
+       * the same tries every route had, never from the compaction point (FOUND ON THE FUSED HEAD,
+       * 12 Dec 2026: gpt-6-luna's refused chat was summarized in other parts than every route's).
+       */
+      expect(sol.refusalTrigger).toBe(clearTriggerFor(922_000));
+      expect(refusedFrom(sol, sol.trigger)).toBe(clearTriggerFor(922_000));
+      expect(refusedFrom(sol, 30_000)).toBe(30_000);
       // David, 12 Dec: follow Codex past the 272K price step. The route's price cliff moves nothing.
       expect(
         roomRuleFor({

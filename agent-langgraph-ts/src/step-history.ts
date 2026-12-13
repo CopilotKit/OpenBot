@@ -35,6 +35,7 @@ import {
   roomAfter,
   UNDER_LIMIT_SHARE,
 } from "../../shared/context-overflow.ts";
+import { refusedFrom } from "../../shared/context-room.ts";
 import { cachedSummary, transcriptOf } from "../../shared/context-summary.ts";
 import { startingFor } from "../../shared/learned-window.ts";
 import {
@@ -281,12 +282,14 @@ export function clearHarder(
   if (run.room.stage >= LAST_STAGE) throw new MessageTooLongError(words);
   // Past the largest request taken (or a quarter of this one), held from here on
   // (context-room.ts); with the provider's numbers, under the room they leave, but never below
-  // a request this turn has already had taken.
-  const harder = harderTrigger(run.room.trigger, sentCount, run.room.accepted);
+  // a request this turn has already had taken. On a compact route, from the clear rule's trigger,
+  // not the compaction point (`refusedFrom`): the same harder tries every route had.
+  const from = refusedFrom(run.roomRule, run.room.trigger);
+  const harder = harderTrigger(from, sentCount, run.room.accepted);
   run.room.trigger =
     after?.conversation !== undefined
       ? Math.min(
-          run.room.trigger,
+          from,
           Math.max(
             Math.floor(after.conversation),
             run.room.accepted > 0 ? harder : 0,

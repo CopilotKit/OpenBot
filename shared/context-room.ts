@@ -330,6 +330,13 @@ export type RoomRule = {
    * provider counted the last request past it (no gateway compacted), or past this.
    */
   readonly hardCap?: number;
+  /**
+   * Where the rule is `compact`: the trigger the harder tries after a provider's too-long refusal
+   * lower from ({@link refusedFrom}), the clear rule's for the model (`clearTriggerFor`), so a route
+   * whose compaction could not keep a request inside the model's real limit recovers by the same
+   * tries every route had. Never where a run clears in normal running: `compactAt` holds there.
+   */
+  readonly refusalTrigger?: number;
   /** The rule's name in `room_rules`, where it was picked by route ({@link roomRuleFor}). */
   readonly name?: string;
   /** The provider row the rule was picked for, where known. */
@@ -393,6 +400,10 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
         ? { keepRecent: policy.keep_recent_tokens }
         : {}),
       hardCap,
+      refusalTrigger: clearTriggerFor(
+        question.window,
+        question.priceCliffTokens,
+      ),
       ...named,
     };
   }
@@ -404,6 +415,29 @@ export function roomRuleFor(question: RoomQuestion): RoomRule {
     ),
     ...(question.route ? named : {}),
   };
+}
+
+/**
+ * WHERE THE HARDER TRIES AFTER A TOO-LONG REFUSAL LOWER FROM, on every route: the turn's trigger, and
+ * on a `compact` route never above the clear rule's ({@link RoomRule.refusalTrigger}). A compact
+ * route's trigger is its compaction point (450,000 on gpt-6.1-sol), held in normal running so the
+ * history only grows; a provider's refusal means the request passed the model's real limit anyway,
+ * and the leaders then compact and try again, trimming harder only where that still fails (Claude
+ * Code compacts on "Prompt is too long" and says so only where that fails, "Prompt is too long ·
+ * automatic compaction failed", code.claude.com/docs/en/errors; Codex runs its
+ * compaction on `ContextWindowExceeded` mid-turn and, where even that overflows, removes the oldest
+ * item and tries again, codex-rs/core/src/session/turn.rs `run_turn` and core/src/compact.rs
+ * `run_compact_task_inner_impl`, read 12 Dec 2026). The model gateway compacts first on such a
+ * refusal (server/src/model-gateway/compaction); a room's harder tries then lower from here, the
+ * same tries every route had before the compact rule.
+ */
+export function refusedFrom(
+  rule: Pick<RoomRule, "refusalTrigger"> | undefined,
+  trigger: number,
+): number {
+  return rule?.refusalTrigger !== undefined
+    ? Math.min(trigger, rule.refusalTrigger)
+    : trigger;
 }
 
 /**
@@ -432,6 +466,9 @@ export function ruleAtLevel(
     ...(base.compactAt !== undefined ? { compactAt: base.compactAt } : {}),
     ...(base.window !== undefined ? { window: base.window } : {}),
     ...(base.keepRecent !== undefined ? { keepRecent: base.keepRecent } : {}),
+    ...(base.refusalTrigger !== undefined
+      ? { refusalTrigger: base.refusalTrigger }
+      : {}),
     ...(base.name !== undefined ? { name: base.name } : {}),
     ...(base.route !== undefined ? { route: base.route } : {}),
     // A harder try after a refusal must fit: no waiting on the gateway there.
