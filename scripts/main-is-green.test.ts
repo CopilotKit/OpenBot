@@ -8,7 +8,7 @@
  * script against a stand-in for GitHub that answers from those recordings, as `gh api` does. The last
  * holds the workflows to the one list of watched workflows.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -30,6 +30,9 @@ import {
   stale,
   WATCHED,
 } from "./main-is-green";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const REPO = "CopilotKit/OpenBot";
