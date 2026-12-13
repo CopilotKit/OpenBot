@@ -29,25 +29,28 @@ export const CLEAR_THINKING = "clear_thinking_20251015";
 
 /**
  * Whether a Claude model thinks adaptively when a request leaves `thinking` out: every Claude of the
- * fifth generation on (Opus, Sonnet, Haiku, Fable, Mythos), whatever a gateway or cloud puts ahead of
+ * fifth generation on (Opus, Sonnet, Haiku, Fable, Mythos) and Mythos Preview, whatever a gateway or cloud puts ahead of
  * the id (`anthropic/`, `us.anthropic.`). Earlier ones run without thinking when it is left out.
  */
 export function thinksByDefault(model: string | undefined): boolean {
   const id = (model ?? "").trim().toLowerCase().split(/[/:]/).at(-1) ?? "";
+  if (/(?:^|\.)claude-mythos-preview/.test(id)) return true;
   const generation = /(?:^|\.)claude-[a-z]+-(\d+)/.exec(id);
   return !!generation && Number(generation[1]) >= 5;
 }
 
 /**
- * Whether a request thinks: its `thinking` adaptive or enabled, or left out on a model that thinks
- * by default ({@link thinksByDefault}).
+ * Whether a request thinks: its `thinking` anything but disabled (adaptive, enabled, Sonnet 5.5's
+ * `between_tools`), or left out on a model that thinks by default ({@link thinksByDefault}). "On
+ * Claude 5 and later models and Claude Mythos Preview, thinking is already on and needs no
+ * configuration" (platform.claude.com/docs/en/build-with-claude/thinking, read 12 Dec 2026).
  */
 export function thinks(thinking: unknown, model?: string): boolean {
   if (thinking === undefined || thinking === null)
     return thinksByDefault(model);
   if (typeof thinking !== "object" || Array.isArray(thinking)) return false;
   const type = (thinking as { type?: unknown }).type;
-  return type === "adaptive" || type === "enabled";
+  return typeof type === "string" && type !== "disabled";
 }
 
 /**
