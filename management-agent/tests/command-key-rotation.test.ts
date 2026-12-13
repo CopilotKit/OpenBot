@@ -13,8 +13,7 @@
  *    Secret and used for the next heartbeat; before that nothing is asked, and an agent whose
  *    certificate is mounted from the customer's Secret says once that a person must replace it.
  *
- * The Kubernetes API is fake-kube-api.ts. The same, against the real management service and a real
- * agent on kind, is the management service's key-rotation check (openbot-backend).
+ * The Kubernetes API is fake-kube-api.ts.
  */
 import {
   afterAll,
@@ -23,6 +22,7 @@ import {
   beforeEach,
   expect,
   type Mock,
+  setDefaultTimeout,
   spyOn,
   test,
 } from "bun:test";
@@ -46,6 +46,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (openssl, for the renewal; scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const TIMEOUT_MS = 30_000;
 const installId = "8d1b6c2e-4f7a-4e19-b3c5-0a9e8f7d6c51";
