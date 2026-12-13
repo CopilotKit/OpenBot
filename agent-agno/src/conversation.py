@@ -111,8 +111,10 @@ def replay_budget(model_id: str) -> int:
     # (code.claude.com/docs/en/model-config, read 12 Dec 2026). The thread replays up to half of
     # that, the other half left for the run's own steps until the gateway compacts; no price cliff
     # holds it lower, as Claude Code compacts Claude Haiku 5.5 near 400K too.
+    # Only Claude Code's rule: on the OpenAI routes (Codex's rule) the provider compacts server-side
+    # near the window, so the replay stays half the window at most, as before.
     rule = room_rule_for(litellm_route(model_id), model_id.split("/")[-1], window)
-    if rule.kind == "compact" and rule.compact_at:
+    if rule.kind == "compact" and rule.compact_at and rule.name == "claude_code":
         return max(REPLAY_BUDGET_TOKENS, int(rule.compact_at // 2))
     budget = min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
     cliff = litellm_price_cliff(model_id)

@@ -81,8 +81,15 @@ def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(m
         ("openai/us.anthropic.claude-opus-5-5", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"),
     ]:
         monkeypatch.setenv("OPENAI_BASE_URL", base_url)
-        assert context_window_for(model_id) is not None, model_id
-        assert main.compaction_threshold(model_id) == MOST_TRIGGER_TOKENS, model_id
+        window = context_window_for(model_id)
+        assert window is not None, model_id
+        # A Claude by Claude Code's rule, as every engine holds it (agent-langgraph-ts price-cliff
+        # test): compaction at the auto-compact window (400,000, or the model's own where smaller)
+        # less 33,000. Every other family at the most a run sends.
+        expected = (
+            min(window, 400_000) - 33_000 if "claude" in model_id else MOST_TRIGGER_TOKENS
+        )
+        assert main.compaction_threshold(model_id) == expected, model_id
     monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
     assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
 
@@ -111,4 +118,13 @@ def test_a_grok_or_haiku_5_5_run_compacts_a_step_below_its_price_cliff(monkeypat
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         threshold = main.compaction_threshold(model_id)
+        if "claude" in model_id:
+            # Claude Code's rule: compaction at the auto-compact window (400,000, or the model's own
+            # where smaller) less 33,000, past the cliff on a window that large, as Claude Code
+            # compacts Claude Haiku 5.5 (the LangGraph engine's price-cliff test holds the same).
+            from context_window import context_window_for
+
+            window = context_window_for(model_id) or 1_000_000
+            assert threshold == min(window, 400_000) - 33_000, (model_id, env, threshold)
+            continue
         assert threshold + WINDOW_RESERVE_TOKENS <= cliff, (model_id, env, threshold)

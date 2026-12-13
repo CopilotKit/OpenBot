@@ -141,7 +141,9 @@ def test_a_route_that_extends_another_keeps_what_it_does_not_say():
         "thread-id",
         "x-client-request-id",
     ]
-    assert plan["tools"]["defer_field"] is None
+    # OpenAI's hosted tool search runs on a ChatGPT plan as on the API, so the plan keeps the API's
+    # deferral field (shared/model-call-policy.json, `tools.defer_field`).
+    assert plan["tools"]["defer_field"] == "defer_loading"
     assert plan["speed_tier"] is None
 
 
