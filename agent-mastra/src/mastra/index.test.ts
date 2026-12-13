@@ -1722,9 +1722,9 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(sent).toHaveLength(steps + 1);
     for (const request of sent) {
       expect(planRemindersIn(request)).toEqual([]);
-      expect(request.messages.some((message) => message.role === "system")).toBe(
-        false,
-      );
+      expect(
+        request.messages.some((message) => message.role === "system"),
+      ).toBe(false);
     }
     for (const request of sent) expect(remindersIn(request)).toEqual([]);
     expect(streamed).not.toContain("plan hasn't been updated");
