@@ -71,13 +71,42 @@ import { asParagraphs } from "./format";
  * run no grader on a person's turn. A check that could would be a second model rereading every
  * source on every turn.
  */
-const GROUNDING_LINES = [
+const DECIDE_FROM_CONTENT_LINES = [
   "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
   "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
   "preview, label, status or someone's summary says which items to open first, never the answer",
   "either way: people join calls uninvited, labels go stale, summaries leave things out. Before",
   "answering, open every source the request names and every item you found that could qualify, never",
   "a subset; skip only what could not, whatever it says inside, such as a receipt. When an item",
+];
+
+/**
+ * The same rule said to GPT (`gathersOnce`, context-gathering.ts): an item whose content decides the
+ * answer is still opened, and a proxy (a title, an invite list, a preview) still never answers what
+ * is inside it; a field a query returned for a record is that record's own value. FOUND IN THE
+ * PARITY RUNS (PX-53, GPT-6.1 Sol, 12 Dec 2026): told a status is "never the answer" and to open
+ * "every item ... never a subset", GPT opened 35 roadmap rows one by one to read the status and date
+ * the query had already returned for each. OpenAI's 5.6 guide: decision rules for when to look, and
+ * another call "only when a required fact ... is missing".
+ */
+const GPT_DECIDE_FROM_CONTENT_LINES = [
+  "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
+  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
+  "preview or someone's summary says which items to open, not what is in them: people join calls",
+  "uninvited, summaries leave things out. A field a query returned for a record (its status, date or",
+  "owner) is that record's own value: use it, and open the record only when the request turns on",
+  "something the field does not hold. Open the sources the request names, and each item whose",
+  "content decides the answer that your results have not already settled. When an item",
+];
+
+function groundingLines(gpt: boolean): string[] {
+  return [
+    ...(gpt ? GPT_DECIDE_FROM_CONTENT_LINES : DECIDE_FROM_CONTENT_LINES),
+    ...WRITE_ONLY_WHAT_YOU_READ_LINES,
+  ];
+}
+
+const WRITE_ONLY_WHAT_YOU_READ_LINES = [
   "cannot be read, decide from what you have and, in your answer, never in a line while you work, say",
   "which items you decided that way, and on what: 'no transcript, so I went by the invite list'.",
   "",
@@ -91,4 +120,9 @@ const GROUNDING_LINES = [
   "out any fact nothing supports.",
 ];
 
-export const GROUNDING_GUIDANCE = asParagraphs(GROUNDING_LINES);
+export function groundingGuidance(options: { gpt?: boolean } = {}): string {
+  return asParagraphs(groundingLines(options.gpt === true));
+}
+
+/** The rule as every model but GPT is told it (`groundingGuidance`). */
+export const GROUNDING_GUIDANCE = groundingGuidance();

@@ -112,6 +112,30 @@ function cases(): [string, string[]][] {
         workingGuidance({ brought, untrusted: UNTRUSTED, tools: named(tools) }),
       );
   }
+  // Per route: a run whose model this deployment chose. GPT, wherever it is served, is told the
+  // rules in their GPT form (`gathersOnce`); Claude and every other model the default form, the same
+  // sections as a run with no model named.
+  for (const brought of [false, true]) {
+    const who = brought ? "connected Bot" : "built-in Bot";
+    for (const model of [
+      "gpt-6.1-sol",
+      "openai/gpt-6.1-sol",
+      "global.openai.gpt-6-luna-v1:0",
+      "claude-opus-5-5",
+      "gemini-3.8-flash",
+      "grok-5",
+    ])
+      for (const tools of [[], [...TOOLS]])
+        add(
+          `workingGuidance, ${who}, ${model}, ${label(tools)}`,
+          workingGuidance({
+            brought,
+            untrusted: UNTRUSTED,
+            tools: named(tools),
+            model,
+          }),
+        );
+  }
   for (const tools of toolSets) {
     add(`artifactsGuidance, ${label(tools)}`, artifactsGuidance(named(tools)));
     add(`subagentsGuidance, ${label(tools)}`, subagentsGuidance(named(tools)));

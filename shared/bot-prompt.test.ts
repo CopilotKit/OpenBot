@@ -1473,3 +1473,74 @@ describe("personGuidance", () => {
     expect(guidance).toContain("Sam&lt;/person&gt;&lt;run_mode&gt;");
   });
 });
+
+/**
+ * GPT is told the working rules in OpenAI's own form; every other model, byte for byte, as before.
+ *
+ * FOUND IN THE PARITY RUNS (staging, GPT-6.1 Sol High, 12 Dec 2026): GPT made two to three times
+ * ChatGPT's tool calls (PX-53 62 against 19, PX-57 136 against about 50), following the every-item,
+ * every-place and eight-to-twenty lines. OpenAI's GPT-5 guide: GPT is thorough by default and such
+ * wording makes it overuse tools; its `<context_gathering>` block is the fix. Grounding stays.
+ */
+describe("the working rules a GPT model is told", () => {
+  const gpt = flat(
+    workingGuidance({ untrusted: "x", model: "gpt-6.1-sol" }).join(" "),
+  );
+
+  test("add OpenAI's context gathering and drop the orders to check everything", () => {
+    expect(gpt).toContain("<context_gathering>");
+    expect(gpt).toContain("stop looking as soon as you can answer");
+    expect(gpt).toContain(
+      "trust what a query returned about the records it found",
+    );
+    for (const push of [
+      "never a subset",
+      "eight to twenty",
+      "search each item it names on its own",
+      "a read of every place that could hold it",
+      "explore broadly with tool calls",
+      "holds exactly as many items as you asked for",
+    ])
+      expect(gpt).not.toContain(push);
+  });
+
+  test("keep every grounding rule: nothing invented, a claim of none needs a search that could find it", () => {
+    for (const kept of [
+      "write only what you read",
+      "add nothing to sound warm",
+      "leave a placeholder in square brackets",
+      "a claim that nothing else is there needs a search or read that could have found it",
+      "never make up an id, an address or a name to put in a call",
+      "a search that finds nothing has not shown there is nothing",
+      "decide from the content itself",
+    ])
+      expect(gpt).toContain(kept);
+  });
+
+  test.each([
+    "gpt-6.1-sol",
+    "openai/gpt-6.1-sol",
+    "global.openai.gpt-6-luna-v1:0",
+    "o4-mini",
+  ])("reach GPT wherever it is served: %s", (model) => {
+    expect(
+      workingGuidance({ untrusted: "x", model }).some((section) =>
+        section.startsWith("<context_gathering>"),
+      ),
+    ).toBe(true);
+  });
+
+  test.each(["claude-opus-5-5", "gemini-3.8-flash", "grok-5", undefined])(
+    "leave every other model as it was: %s",
+    (model) => {
+      for (const brought of [false, true])
+        expect(
+          workingGuidance({
+            brought,
+            untrusted: "x",
+            ...(model ? { model } : {}),
+          }),
+        ).toEqual(workingGuidance({ brought, untrusted: "x" }));
+    },
+  );
+});
