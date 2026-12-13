@@ -152,6 +152,7 @@ import {
 } from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { useFittedArguments } from "@/lib/copilot/fitted-arguments";
 import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
 import {
   type ModelFallback,
@@ -2683,13 +2684,20 @@ const ToolCallBody = memo(function ToolCallBody({
   spokeAfter: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
+  /*
+   * THE CARD IS GIVEN ITS ARGUMENTS IN THE SHAPE IT DECLARED. A model can write a list as a JSON
+   * string, or a field as the wrong kind, and a card reading it as declared threw (`parts.map` on a
+   * string, 13 December 2026). Only what the card is handed changes: the boundary, its fallback
+   * line and its retry still go by the call as it arrived.
+   */
+  const fitted = useFittedArguments(name, args);
   const toolCall = useMemo(
     () => ({
       id: toolCallId,
       type: "function" as const,
-      function: { name, arguments: args },
+      function: { name, arguments: fitted },
     }),
-    [toolCallId, name, args],
+    [toolCallId, name, fitted],
   );
 
   /*
