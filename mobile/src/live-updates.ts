@@ -25,6 +25,7 @@ import {
   type EventsSocket,
   watchEvents,
 } from "./conversation-events";
+import { onShownConversation, shownConversation } from "./on-screen";
 import { IN_NO_ORGANIZATION } from "./organization";
 import { KINDS } from "./queries";
 import { forgetOrganization, readAgain, readAllAgain } from "./query-client";
@@ -98,6 +99,14 @@ export function startLiveUpdates(): () => void {
           else if (state === "background") listener(false);
         });
         return () => subscription.remove();
+      },
+      // Which conversation is on screen, told to the server so a run counts as watched only in its own.
+      onScreen: {
+        conversations: () => {
+          const shown = shownConversation();
+          return shown ? [shown] : [];
+        },
+        onChange: onShownConversation,
       },
     },
   );

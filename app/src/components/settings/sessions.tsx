@@ -1,11 +1,12 @@
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import {
   IconDeviceDesktop,
   IconDeviceMobile,
   IconDevices,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -16,14 +17,6 @@ import { BrowserOnly } from "@/components/settings/api-keys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -32,7 +25,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { type DeviceKind, sessionDevice } from "@/lib/sessions/device";
 import {
@@ -190,7 +183,7 @@ function SessionRow({ session }: { session: SignInSession }) {
         )}
       </Item>
       {session.current ? null : (
-        <SignOutConfirm
+        <ConfirmDialog
           action="Sign out"
           error={signOut.error}
           onConfirm={() =>
@@ -206,7 +199,7 @@ function SessionRow({ session }: { session: SignInSession }) {
             It's signed out right away. Whoever uses it has to sign in to
             OpenBot again.
           </p>
-        </SignOutConfirm>
+        </ConfirmDialog>
       )}
     </>
   );
@@ -236,7 +229,7 @@ function SignOutOthers({ others }: { others: SignInSession[] }) {
       >
         {signOut.isPending ? "Signing out…" : "Sign out of all other devices"}
       </Button>
-      <SignOutConfirm
+      <ConfirmDialog
         action="Sign out"
         error={signOut.error}
         onConfirm={() =>
@@ -255,72 +248,7 @@ function SignOutOthers({ others }: { others: SignInSession[] }) {
           {count} {others.length === 1 ? "is" : "are"} signed out right away.
           You stay signed in here.
         </p>
-      </SignOutConfirm>
+      </ConfirmDialog>
     </>
-  );
-}
-
-/**
- * Asked before a sign-out, in the shape every destructive confirm in OpenBot takes (API keys'
- * Revoke): the question as the title, what stops working in the body, focus on Cancel so a stray
- * Enter never signs anybody out, a danger button named for the action, and a refusal said inside
- * the dialog, which stays open. Same props as the shared confirm dialog, so it can take its place.
- */
-function SignOutConfirm({
-  open,
-  onOpenChange,
-  title,
-  children,
-  action,
-  pendingAction,
-  pending,
-  error,
-  onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  children: ReactNode;
-  action: string;
-  pendingAction: string;
-  pending: boolean;
-  error?: { readonly message: string } | null | undefined;
-  onConfirm: () => void;
-}) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent initialFocus={cancel}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <DialogBody className="mt-4 text-sm">
-          {children}
-          {error ? (
-            <p className="text-destructive" role="alert">
-              {failureSaid(error)}
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter className="mt-4">
-          <Button
-            onClick={() => onOpenChange(false)}
-            ref={cancel}
-            size="sm"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={pending}
-            onClick={onConfirm}
-            size="sm"
-            variant="destructive"
-          >
-            {pending ? pendingAction : action}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

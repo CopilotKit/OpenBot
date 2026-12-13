@@ -96,8 +96,11 @@ whoever gave you the task.
   approval card, showing before and after, where the approval rules say so; admin changes, changes
   that widen access and deletes ask every time and never run in a routine; it has its own card in
   chat, built here under `app/src/components/settings-tools/`.
-- A test reads every route under `app/src/routes`: a screen with no screen-guide entry, and no
-  stated reason to have none, fails it. Another fails on a new job marked "not yet", so that list
+- Every route under `app/src/routes` is in `app/src/routes/-screen-guide.json`: a screen with its
+  guide topic, a page of one, an old address, or not a screen, with why. This repository's CI fails a
+  route that isn't (`app/tests/screen-guide-routes.test.ts`). A new screen's guide entry lands in the
+  server's change that moves the pin to yours, in the same sitting, and the server's guide test
+  holds every listed screen to an entry. Another test fails on a new job marked "not yet", so that list
   only shrinks.
 
 **Stay on the task**

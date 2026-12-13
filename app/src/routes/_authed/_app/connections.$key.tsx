@@ -16,6 +16,7 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -343,6 +344,7 @@ function AppConnectionPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
   });
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = (plugins.data ?? []).find((s) => s.id === key);
@@ -443,8 +445,10 @@ function AppConnectionPage({
     member && (noticeNamesAdmin || notSetUp || (notOn && !open)),
   );
   /* The server's refusal as it said it, and beside it who the admins are where it names one. */
-  const shownNotice: Failure | null =
-    notice !== null && noticeNamesAdmin && yourAdmins(admins)
+  const shownNotice: Failure | null = disconnecting
+    ? // A refused disconnect is said in the dialog that asked, while it is open.
+      null
+    : notice !== null && noticeNamesAdmin && yourAdmins(admins)
       ? { message: `${notice.message} ${yourAdmins(admins)}` }
       : notice;
   /*
@@ -1052,7 +1056,8 @@ function AppConnectionPage({
                       disabled={disconnect.isPending}
                       onClick={() => {
                         setNotice(null);
-                        disconnect.mutate(key);
+                        disconnect.reset();
+                        setDisconnecting(true);
                       }}
                       className="whitespace-nowrap"
                       variant="destructive"
@@ -1095,6 +1100,23 @@ function AppConnectionPage({
           {switchRow}
         </PageRows>
       </PageSection>
+
+      <ConfirmDialog
+        action="Disconnect"
+        error={disconnect.error}
+        onConfirm={() =>
+          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+        }
+        onOpenChange={setDisconnecting}
+        open={disconnecting}
+        pending={disconnect.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${app.title} account?`}
+      >
+        <p>
+          Bots can't use {app.title} as you anymore. You can connect it again.
+        </p>
+      </ConfirmDialog>
 
       {connection && !withdrawn ? (
         <PageSection

@@ -40,6 +40,12 @@ conditional update, `LISTEN`/`NOTIFY` for fan-out.
       [docs/api-and-migrations.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/api-and-migrations.md): nothing a released app uses is
       removed, renamed or tightened in place, and no migration breaks a running server.
 
+## A Bot can explain it
+
+- [ ] This adds or changes nothing a person sees or does. Or its passage in `docs/` is in this pull
+      request, and a new route is in `app/src/routes/-screen-guide.json` with its guide topic. Name
+      the server's change that adds the guide entry: it lands with the pin move that brings this in.
+
 ## Changelog
 
 <!--
