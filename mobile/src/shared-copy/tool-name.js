@@ -6228,7 +6228,7 @@ var artifactManageParameters = object({
 });
 var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
 var ARTIFACT_TOOL_DESCRIPTIONS = {
-  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for larger or more complex work, such as an answer with several views or an analysis across many figures. Not for a quick answer they take in at a glance: give that in the conversation, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it only when the person asks to keep, save or share something, asks for a document or a website, or asks you to write or make something significant and self-contained that they are likely to edit, reuse or come back to. Not for an answer to what they wanted found out or worked out, research and analysis included, however long: give that in the conversation, once, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
   [ARTIFACT_REWRITE_TOOL]: "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
@@ -6304,7 +6304,17 @@ function readConnectPrompt(text) {
     const parsed = JSON.parse(rest.slice(0, end + 1));
     if (!parsed || typeof parsed !== "object")
       return null;
-    const { serverId, title, agentId, reason, at, blocked, actions, need } = parsed;
+    const {
+      serverId,
+      title,
+      agentId,
+      reason,
+      at,
+      blocked,
+      actions,
+      need,
+      carriedOn
+    } = parsed;
     const keptActions = cleanActions(actions);
     const keptNeed = cleanNeed(need);
     if (typeof serverId !== "string" || typeof title !== "string")
@@ -6320,7 +6330,8 @@ function readConnectPrompt(text) {
       ...typeof at === "string" && !Number.isNaN(Date.parse(at)) ? { at } : {},
       ...typeof blocked === "boolean" ? { blocked } : {},
       ...keptActions ? { actions: keptActions } : {},
-      ...keptNeed ? { need: keptNeed } : {}
+      ...keptNeed ? { need: keptNeed } : {},
+      ...carriedOn === true ? { carriedOn: true } : {}
     };
   } catch {
     return null;
@@ -6651,7 +6662,7 @@ var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send the plan with your first calls, in the same step. Then keep it current as you go: the moment a step is done, mark it completed and the next one in_progress, in the same step as your next call, never as a step of its own. Never save the ticks for the end.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
   "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it."
