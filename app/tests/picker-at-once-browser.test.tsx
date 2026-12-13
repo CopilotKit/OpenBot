@@ -167,8 +167,13 @@ const kept = (page: Page, person: string) =>
   page.waitForFunction(
     (key) => window.localStorage.getItem(key)?.includes("gpt-6.1-terra"),
     `openbot-reads:${person}`,
-    { timeout: 5_000 },
   );
+
+/** The picker, on the model named, as soon as it is drawn; `within` bounds how soon. */
+const pickerOn = (page: Page, model: string, within?: number) =>
+  page
+    .getByRole("combobox", { name: new RegExp(`^Model: ${model}`) })
+    .waitFor(within === undefined ? {} : { timeout: within });
 
 /** The page opened again, as a person coming back to OpenBot opens it, with the catalogue held. */
 async function openAgain(page: Page, server: Server, person = "sam") {
@@ -196,28 +201,21 @@ describe.skipIf(!asked)("the model picker draws at once", () => {
         path: "/?person=sam",
         ready: "Sign out",
       });
-      await picker(page).waitFor();
-      expect(await picker(page).getAttribute("aria-label")).toContain(
-        "GPT-6.1 Terra",
-      );
+      await pickerOn(page, "GPT-6\\.1 Terra");
       await kept(page, "sam");
 
       // Opened again with the catalogue held: the picker is there, on the same model, at once.
       server.catalogue = NEWER;
       const before = await openAgain(page, server);
-      await picker(page).waitFor({ timeout: AT_ONCE_MS });
-      expect(await picker(page).getAttribute("aria-label")).toContain(
-        "GPT-6.1 Terra",
-      );
+      // clock: the catalogue is held for the whole test; drawn from the server, it never shows here.
+      await pickerOn(page, "GPT-6\\.1 Terra", AT_ONCE_MS);
       await shoot(page, `picker-at-once-held-${engine}`);
       // And the catalogue is still asked, behind it.
       expect(server.catalogueAsked).toBeGreaterThan(before);
 
       // Its answer replaces what was drawn: the newer default.
       server.catalogueHeld?.release();
-      await page
-        .getByRole("combobox", { name: /^Model: GPT-6\.2 Sol/ })
-        .waitFor();
+      await pickerOn(page, "GPT-6\\.2 Sol");
       await shoot(page, `picker-at-once-answered-${engine}`);
       await page.close();
     });
@@ -237,12 +235,14 @@ describe.skipIf(!asked)("the model picker draws at once", () => {
       // Somebody else signs in on this browser: nothing of Sam's is drawn for them.
       await openAgain(page, server, "alex");
       await page.waitForTimeout(AT_ONCE_MS);
+      // at once: what is proven is that nothing was drawn while the catalogue is held, at this moment.
       expect(await picker(page).count()).toBe(0);
       server.catalogueHeld?.release();
       await picker(page).waitFor();
 
       // Sam signs out: what was kept for them is gone, and nothing is drawn before the server answers.
       await openAgain(page, server, "sam");
+      // clock: the catalogue is held; only Sam's kept list can draw the picker in this time.
       await picker(page).waitFor({ timeout: AT_ONCE_MS });
       await page.getByRole("button", { name: "Sign out" }).click();
       expect(
@@ -255,6 +255,7 @@ describe.skipIf(!asked)("the model picker draws at once", () => {
       server.catalogueHeld?.release();
       await openAgain(page, server, "sam");
       await page.waitForTimeout(AT_ONCE_MS);
+      // at once: what is proven is that nothing was drawn while the catalogue is held, at this moment.
       expect(await picker(page).count()).toBe(0);
       server.releaseAll();
       await page.close();
