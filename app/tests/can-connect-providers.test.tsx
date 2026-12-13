@@ -3,7 +3,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import {
+  useCanConnectProviders,
+  useConnectProviderAddress,
+} from "@/lib/ai-connection/can-connect";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -79,6 +82,67 @@ test("a member whose admin set the AI, in a plain browser, can't", async () => {
   personal = { available: false, required: false, uses: "organization" };
   organization = { editable: false };
   expect(await settled()).toBe(false);
+});
+
+/** Where "Connect more providers" goes once both reads have settled. */
+async function address(listed = true) {
+  const view = renderHook(() => useConnectProviderAddress(true, listed), {
+    wrapper,
+  });
+  await waitFor(() =>
+    expect(queryClient.isFetching({ queryKey: ["ai-connection"] })).toBe(0),
+  );
+  return view.result.current;
+}
+
+/*
+ * ONE PRESS TO THE CHOOSER, IN THE LIST THE PERSON'S RUNS USE. Found in dogfooding: the plus went to
+ * the list of providers, a press short of connecting one, and Simplified (the picker most people see)
+ * had no plus at all.
+ */
+test("on OpenBot Cloud, someone on their own AI connects another of their own", async () => {
+  personal = { available: true, required: true, uses: "personal" };
+  organization = { editable: true };
+  expect(await address()).toBe("/settings/providers/new?owner=personal");
+});
+
+test("on OpenBot Cloud, a member on the organization's AI connects their own", async () => {
+  personal = { available: true, required: true, uses: "organization" };
+  organization = { editable: false };
+  expect(await address()).toBe("/settings/providers/new?owner=personal");
+});
+
+test("an admin whose runs use the organization's AI adds one to the organization's", async () => {
+  personal = { available: true, required: true, uses: "organization" };
+  organization = { editable: true };
+  expect(await address()).toBe("/settings/providers/new");
+  personal = null;
+  queryClient.clear();
+  // Self-hosted, where the organization's list is the only one.
+  expect(await address()).toBe("/settings/providers/new");
+});
+
+test("a server older than several connections, or Desktop changing its one in place, gets the list", async () => {
+  organization = { editable: true };
+  expect(await address(false)).toBe("/settings/providers");
+  queryClient.clear();
+  organization = { editable: false };
+  const shell = window as { __TAURI_INTERNALS__?: unknown };
+  shell.__TAURI_INTERNALS__ = {
+    invoke: async () => undefined,
+    transformCallback: () => 0,
+  };
+  try {
+    expect(await address()).toBe("/settings/providers");
+  } finally {
+    delete shell.__TAURI_INTERNALS__;
+  }
+});
+
+test("a member whose admin set the AI, in a plain browser, is sent nowhere", async () => {
+  personal = { available: false, required: false, uses: "organization" };
+  organization = { editable: false };
+  expect(await address()).toBeNull();
 });
 
 test("while either answer is on its way, nothing is offered", () => {

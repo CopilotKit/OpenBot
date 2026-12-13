@@ -12,6 +12,7 @@ import appConfig from "../../app.config";
 import { workingIn } from "../../src/organization";
 
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const url = new URL(request.url);
@@ -68,6 +69,8 @@ mock.module("expo-web-browser", () => ({
     };
   },
 }));
+// The phone's platform: iOS, whose sign-in session is private (sign-out-browser.check.ts covers Android's).
+mock.module("react-native", () => ({ Platform: { OS: "ios" } }));
 mock.module("expo-constants", () => ({
   default: { expoConfig: appConfig },
 }));

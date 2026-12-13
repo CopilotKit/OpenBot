@@ -247,38 +247,34 @@ test("a pasted `text/plain;charset=utf-8` file is attached", async () => {
   expect(typedText(container)).toBe("");
 });
 
-test("with no channel, a pasted file does nothing and no listener is installed", async () => {
-  const listeners: boolean[] = [];
-  const addEventListener = document.addEventListener.bind(document);
-  document.addEventListener = ((
-    type: string,
-    listener: EventListener,
-    options?: boolean | AddEventListenerOptions,
-  ) => {
-    if (type === "paste") {
-      listeners.push(true);
-    }
-    addEventListener(type, listener, options);
-  }) as typeof document.addEventListener;
+/**
+ * A BOX THAT TAKES NO FILES SAYS SO, FOR A PASTE AS FOR A DROP.
+ *
+ * It used to install no listener at all, so a pasted file went on to PromptArea, which has nowhere
+ * to put a file: nothing uploaded, nothing typed, nothing said, and the person read the app as
+ * broken. Now the file is named with the reason, in the words a drop on the same box gets, and an
+ * ordinary text paste still lands in the box.
+ */
+test("with no channel, a pasted file is named with the reason, and text still pastes", async () => {
+  const { container } = render(<Composer compact onSubmit={() => {}} />);
 
-  try {
-    const { container } = render(<Composer compact onSubmit={() => {}} />);
+  pasteInto(
+    container,
+    clipboard({
+      files: [new File(["hello"], "notes.txt", { type: "text/plain" })],
+    }),
+  );
 
-    pasteInto(
-      container,
-      clipboard({
-        files: [new File(["hello"], "notes.txt", { type: "text/plain" })],
-      }),
-    );
+  await waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "notes.txt",
+    ),
+  );
+  expect(uploads).toEqual([]);
+  expect(typedText(container)).toBe("");
 
-    // Neither ours nor the SDK's: with no `channelId` there is no config, so the hook is disabled
-    // and this composer is exactly the one every screen had before attachments existed.
-    expect(listeners).toEqual([]);
-    await waitFor(() => expect(uploads).toEqual([]));
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  } finally {
-    document.addEventListener = addEventListener;
-  }
+  pasteInto(container, clipboard({ text: "just words" }));
+  await waitFor(() => expect(typedText(container)).toContain("just words"));
 });
 
 /**
@@ -341,28 +337,14 @@ test("a full-size composer stages an image pasted alongside text", async () => {
  * pasted into again, and the wait is on that second upload being ANSWERED — the first, started
  * earlier, would have had to show up before it.
  */
-test("a disabled composer claims no paste and stages nothing", async () => {
+test("a disabled composer refuses a pasted file out loud, stages nothing, and lets text through", async () => {
   /*
    * THE CLAIM IS WHAT IS ASSERTED, AND THE UPLOAD COUNT ALONE COULD NOT SEE IT.
    *
-   * This used to watch `uploads` and nothing else. Two independent guards keep a file off a
-   * disabled composer — `canAttach` keeps the capture-phase listener uninstalled, and `stageFiles`
-   * re-asks `disabled` at the choke point — and against an upload count they are redundant, so
-   * either could be deleted on its own and this stayed green.
-   *
-   * Worse, the guard it names is the one that could go silently. Re-arm the listener while disabled
-   * and the paste is `preventDefault`-ed and `stopPropagation`-ed and then dropped on the floor by
-   * `stageFiles`: no upload, so the old assertion held, and an ordinary text paste into a finished
-   * channel now types NOTHING. That is a worse outcome than the bug this test was written for.
-   *
-   * So the bubble-phase listener from the test below stands in for everything downstream, and the
-   * assertion is that a disabled composer LET THE PASTE THROUGH untouched.
-   *
-   * `stageFiles`' own `disabled` return is deliberately not pinned here, and cannot be from the
-   * outside: while `canAttach` is correct it closes every door — no capture listener, no drop
-   * handlers, a disabled file input, and `onImagePaste` passed as `undefined` — so nothing can
-   * reach `stageFiles` to be turned away by it. It is defence in depth for `onImagePaste`, which is
-   * PromptArea's call to make and not ours, and its comment says exactly that.
+   * The bubble-phase listener stands in for everything downstream of the composer. A text paste
+   * into a finished channel must reach it untouched, or the box types NOTHING. A file paste must
+   * stop at the composer and be named with the reason (`takeFiles`), as a file dropped there is,
+   * rather than going on to PromptArea, which has nowhere to put it.
    */
   const reached: string[] = [];
   const bubbleListener = () => reached.push("paste");
@@ -374,16 +356,25 @@ test("a disabled composer claims no paste and stages nothing", async () => {
     );
     const { container, rerender } = view;
 
+    // Text is not claimed: the event goes past the composer to everything downstream of it, which
+    // is what keeps an ordinary paste working in a channel that can no longer take a message.
+    pasteInto(container, clipboard({ text: "just words" }));
+    expect(reached).toEqual(["paste"]);
+
+    // A file is claimed, and named with the reason rather than dropped on the floor.
     pasteInto(
       container,
       clipboard({
         files: [new File(["png"], "refused.png", { type: "image/png" })],
       }),
     );
-
-    // Not claimed: the event went past the composer to everything downstream of it, which is what
-    // keeps an ordinary paste working in a channel that can no longer take a message.
     expect(reached).toEqual(["paste"]);
+    await waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "can no longer take messages",
+      ),
+    );
+    expect(uploads).toEqual([]);
 
     rerender(<Composer channelId="channel-1" compact onSubmit={() => {}} />);
     pasteInto(
@@ -397,7 +388,9 @@ test("a disabled composer claims no paste and stages nothing", async () => {
     // And re-enabled it claims again, so the paste stops here rather than bubbling on.
     expect(reached).toEqual(["paste"]);
     expect(uploads).toEqual(["kept.png"]);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      container.querySelector('[role="alert"]')?.textContent ?? "",
+    ).not.toContain("kept.png");
   } finally {
     document.removeEventListener("paste", bubbleListener);
   }

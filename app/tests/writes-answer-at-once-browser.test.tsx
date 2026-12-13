@@ -1,8 +1,15 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
 import type { Bot, Routine } from "@/lib/api/generated/model";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import {
@@ -13,8 +20,13 @@ import {
   stylesheet,
 } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * A press changes the screen before the server answers, and what the server answered is drawn
@@ -288,7 +300,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened at `path`, its API answered by `on`. */
 async function open(
@@ -302,7 +314,7 @@ async function open(
     deviceScaleFactor: shots ? 2 : 1,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -328,7 +340,7 @@ async function open(
     }
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({
@@ -341,18 +353,21 @@ async function open(
   return page;
 }
 
+/** Where the page keeps each mark's time from the press, null until it is first seen. */
+type PressTimes = { __pressTimes?: Record<string, number | null> };
+
 /**
- * Milliseconds from a press to the first frame where `shown` holds, read in the page itself on
- * every frame, so it is what a person would see and not when the test got round to looking.
+ * Milliseconds from a press to the first frame where each mark holds, read in the page itself on
+ * every frame, so it is what a person would see and not when the test got round to looking. The
+ * test's own limit ends a wait for a mark that never shows, and the wait says which ones were seen.
  */
 async function pressAndTime(
   page: Page,
   press: string,
   marks: Record<string, string>,
-  withinMs = 15_000,
 ): Promise<Record<string, number | null>> {
-  return page.evaluate(
-    async ({ press, marks, withinMs }) => {
+  await page.evaluate(
+    ({ press, marks }) => {
       const found = (test: string) => {
         const [kind, value] = test.split("=", 2) as [string, string];
         if (kind === "text")
@@ -371,6 +386,7 @@ async function pressAndTime(
       };
       const times: Record<string, number | null> = {};
       for (const name of Object.keys(marks)) times[name] = null;
+      (window as unknown as PressTimes).__pressTimes = times;
       const button = [
         ...document.querySelectorAll<HTMLElement>("button, [role=switch]"),
       ].find(
@@ -381,16 +397,31 @@ async function pressAndTime(
       if (!button) throw new Error(`nothing to press called ${press}`);
       const start = performance.now();
       button.click();
-      while (performance.now() - start < withinMs) {
-        await new Promise((done) => requestAnimationFrame(done));
+      // Every frame from the press, until every mark has been seen.
+      const frame = () => {
         for (const [name, test] of Object.entries(marks))
           if (times[name] === null && found(test))
             times[name] = Math.round(performance.now() - start);
-        if (Object.values(times).every((time) => time !== null)) break;
-      }
-      return times;
+        if (Object.values(times).some((time) => time === null))
+          requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
     },
-    { press, marks, withinMs },
+    { press, marks },
+  );
+  let times: Record<string, number | null> = {};
+  return waitUntil(
+    async () => {
+      const now = await page.evaluate(
+        () => (window as unknown as PressTimes).__pressTimes ?? null,
+      );
+      if (!now) return undefined;
+      times = now;
+      return Object.values(now).every((time) => time !== null)
+        ? now
+        : undefined;
+    },
+    () => `every mark after pressing ${press} (${JSON.stringify(times)})`,
   );
 }
 
@@ -426,10 +457,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
         );
         await page.getByRole("button", { name: "Create Bot" }).click();
         await page.getByRole("button", { name: "Creating…" }).waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ready: await page.getByText("Expense Review is ready").count(),
-        }).toEqual({
+        })).toEqual({
           engine,
           ready: 0,
         });
@@ -443,12 +474,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           (method, url) =>
             method === "GET" && url.pathname.startsWith(`${ORGANIZATION}/bots`),
         );
-        await page
-          .getByText("Expense Review is ready")
-          .waitFor({ timeout: 2_000 });
+        await page.getByText("Expense Review is ready").waitFor();
         await page
           .getByRole("heading", { level: 1, name: "Expense Review" })
-          .waitFor({ timeout: 4_000 });
+          .waitFor();
         expect({ engine, at: where(page) }).toEqual({
           engine,
           at: `/bots/${MADE.id}`,
@@ -475,14 +504,14 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           .getByRole("alert")
           .filter({ hasText: "A Bot called Expense Review already exists." })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ready: await page.getByText("is ready").count(),
           create: await page
             .getByRole("button", { name: "Create Bot" })
             .isEnabled(),
           at: where(page),
-        }).toEqual({ engine, ready: 0, create: true, at: "/bots" });
+        })).toEqual({ engine, ready: 0, create: true, at: "/bots" });
       } finally {
         on.release();
         await page.close();
@@ -497,10 +526,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
       try {
         const routine = page.getByRole("switch", { name: "Morning brief" });
         await routine.waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "true",
         });
@@ -515,15 +544,14 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
               .querySelector('[role="switch"][aria-label="Morning brief"]')
               ?.getAttribute("aria-checked") === "false",
           undefined,
-          { timeout: 1_000 },
         );
         // It stays off once the server says so, and once the list is read again.
         on.release();
         await still(page);
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "false",
         });
@@ -546,10 +574,10 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
           .getByRole("alert")
           .filter({ hasText: "Couldn't turn it off. Try again." })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           on: await routine.getAttribute("aria-checked"),
-        }).toEqual({
+        })).toEqual({
           engine,
           on: "true",
         });

@@ -5,8 +5,9 @@
  * - the full CI suite runs on the release commit unless `gate` found a tree CI passed that differs
  *   from it only in the release files and tests, and then only those run; nothing is built or
  *   tagged unless one or the other passed;
- * - the signing runs are started as soon as the release they attach to exists, not after a desktop
- *   build of the publish workflow's own;
+ * - a stable release's installers, signed at the cut, are attached as soon as the release exists;
+ *   otherwise the signing runs are started then, not after a desktop build of the publish
+ *   workflow's own;
  * - a stable release builds no installers of its own, since the signing runs' builds are the only
  *   ones it ever carries; a candidate or beta still gets its ad-hoc and unsigned ones, beside the
  *   release rather than before it.
@@ -71,7 +72,18 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
       expression(`steps.decide.outputs.${output}`),
     );
   }
-  expect(gate.permissions).toEqual({ contents: "read", actions: "read" });
+  // issues: read, for the tests set aside (.github/actions/flaky-tests-list), which it hands to
+  // `release tests` as CI's `changes` hands them to its test jobs; read only when the tests run.
+  expect(gate.permissions).toEqual({
+    contents: "read",
+    actions: "read",
+    issues: "read",
+  });
+  expect(gate.outputs?.flaky_tests).toBe(
+    expression("steps.flaky.outputs.list"),
+  );
+  const read = (gate.steps ?? []).find((step) => step.id === "flaky");
+  expect(read?.if).toBe("steps.decide.outputs.mode == 'tests'");
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
   expect(decide?.run).toBe('bun scripts/release-ci-gate.ts "$GITHUB_SHA"');
@@ -127,7 +139,13 @@ test("the changed tests run on their own, in each engine, only when the gate say
     (step) => step.run === "bun scripts/ci-run-tests.ts",
   );
   expect(runner).toBeDefined();
-  expect((runner as Step & { env?: Record<string, string> }).env).toEqual({
+  const env = (runner as Step & { env?: Record<string, string> }).env ?? {};
+  // Browser tests in Playwright's image, as CI's real-browser jobs run them, never apt's packages.
+  expect(env.PLAYWRIGHT_IMAGE).toMatch(
+    /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/,
+  );
+  expect(env).toEqual({
+    PLAYWRIGHT_IMAGE: env.PLAYWRIGHT_IMAGE,
     TESTS: expression("needs.gate.outputs.tests"),
     BROWSER_TESTS: expression("needs.gate.outputs.browser_tests"),
     WEBKIT_TESTS: expression("needs.gate.outputs.webkit_tests"),
@@ -136,10 +154,7 @@ test("the changed tests run on their own, in each engine, only when the gate say
     ),
   });
   const runs = steps.map((step) => step.run ?? "").join("\n");
-  expect(runs).toContain(
-    "playwright-core install --with-deps --no-shell chromium",
-  );
-  expect(runs).toContain("playwright-core install --with-deps webkit");
+  expect(runs).not.toContain("--with-deps");
 });
 
 test("the full checks run only when the gate says so", () => {
@@ -171,7 +186,7 @@ test("the images are built only after the full checks passed, or after the gate 
   );
 });
 
-test("the release is created right after the images, and the signing runs are started from it", () => {
+test("the release is created right after the images, and its signed installers follow it", () => {
   const release = job("github-release");
   // Not after a desktop build: the signing runs need only the release, and for a candidate its
   // container-images.json, which this job attaches.
@@ -192,11 +207,20 @@ test("the release is created right after the images, and the signing runs are st
   const names = (release.steps ?? []).map((step) => step.name);
   const publishAt = names.indexOf("Tag and publish");
   expect(publishAt).toBeGreaterThan(-1);
-  expect(names.indexOf("Start signing the Mac build")).toBe(publishAt + 1);
-  expect(names.indexOf("Start signing the Windows build")).toBe(publishAt + 2);
+  // The last step: the installers are attached, or signed from the tag, by the job that needs
+  // only this one (scripts/release-signing-approval.test.ts).
+  expect(publishAt).toBe(names.length - 1);
+  expect(needs("signed-installers")).toEqual([
+    "metadata",
+    "verify",
+    "github-release",
+  ]);
+  expect(condition("signed-installers")).toBe(
+    "!cancelled() && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
+  );
   const tag = release.steps?.[publishAt]?.run ?? "";
   expect(tag).toContain(
-    'gh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
+    'bash scripts/gh.sh release create "$VERSION" container-images.json desktop-images.json release-assets/*',
   );
   // Nothing in this job waits for, or attaches, a desktop build.
   expect(JSON.stringify(release)).not.toContain("openbot-desktop-");
@@ -267,7 +291,7 @@ test("a stable release from main opens the PR that runs main's images again", ()
   const steps = job("main-images").steps ?? [];
   const run = steps.find((step) => step.run)?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
-  expect(run).toContain("gh pr create");
+  expect(run).toContain("bash scripts/gh.sh pr create");
 });
 
 // 1.2.4's post-release PR went unmerged, so the commit 1.2.5 and 1.2.6 merged onto still said
@@ -281,12 +305,12 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
     step.uses?.startsWith("actions/checkout@"),
   );
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    "scripts/release-main-images.sh",
+    "scripts/release-main-images.sh\nscripts/release-refs.ts\nscripts/gh.ts\nscripts/gh.sh\n",
   );
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.[0]?.run ?? "";
+  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );
@@ -306,9 +330,11 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
       `${fork} && format('ci-{0}-forks', github.workflow) || ` +
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
-    // A label other than full-ci waits for the run in progress instead of cancelling it.
+    // A label other than full-ci or release-blocker waits for the run in progress instead of
+    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
+    // release-blocker replaces it, so the blocking run starts over at once.
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')",
+      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
     ),
   });
 });

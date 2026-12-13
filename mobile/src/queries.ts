@@ -21,17 +21,42 @@ import {
   getBotActivity,
   getBotLifecycle,
 } from "./api/generated/bots/bots";
-import { listCheckInItems } from "./api/generated/check-ins/check-ins";
+import {
+  getCheckInItem,
+  getCheckInNote,
+  getCheckInPause,
+  listCheckInItems,
+  listCheckIns,
+} from "./api/generated/check-ins/check-ins";
+import {
+  getChiefOfStaff,
+  getChiefOfStaffInstructions,
+  listChiefOfStaffApps,
+  listChiefOfStaffClosedItems,
+  listChiefOfStaffCoverage,
+  listChiefOfStaffInstructionVersions,
+} from "./api/generated/chief-of-staff/chief-of-staff";
 import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import { listEventWakeUps } from "./api/generated/event-wake-ups/event-wake-ups";
+import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
+import { listProactivityActivity } from "./api/generated/proactivity-activity/proactivity-activity";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
-import { listTasks } from "./api/generated/tasks/tasks";
-import { everyTeam, loadDestinations, loadPublished } from "./bot-context";
-import { WAITS_ON_YOU, waitingTasks } from "./tasks";
+import {
+  getMorningBriefSettings,
+  getTask,
+  listTaskListEntries,
+  listTasks,
+} from "./api/generated/tasks/tasks";
+import { loadDestinations, loadPublished } from "./bot-context";
+import { SEARCH_PAGE, searchText } from "./conversation-search";
+import { type LoadPages, PAGE_SIZE } from "./load-pages";
+import type { NewestLoad } from "./newest-pages";
+import { ASKED_WAITING, STOPPED, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
 export const KINDS = {
@@ -46,6 +71,31 @@ export const KINDS = {
 
 /** getRoutine's answer for a routine that isn't there, or isn't the person's. */
 const ROUTINE_NOT_FOUND = "ROUTINE_NOT_FOUND";
+
+/** The answer of a person with no Chief of Staff yet, where a part of it is asked for. */
+const CHIEF_OF_STAFF_NOT_FOUND = "CHIEF_OF_STAFF_NOT_FOUND";
+
+/**
+ * Whether a read was refused because this OpenBot doesn't have the address at all: one from before Chief of Staff, or
+ * before what a Bot learned and pausing. It answers 404 or 405 with no code of the feature's own (`known`), and the
+ * phone then leaves the feature off rather than saying something failed.
+ */
+export function notOffered(error: unknown, known: readonly string[] = []) {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.status === 405) &&
+    !(error.code && known.includes(error.code))
+  );
+}
+
+/**
+ * How much of the server's Tasks list the phone reads: the API's most in one page. Past it, an entry is placed by the
+ * phone's own rule, and the badge still says the server's count of the whole list.
+ */
+const TASK_LIST_PAGE = 100;
+
+/** How many of a Bot's looks its Proactivity screen lists, newest first, in one page. */
+const RECENT_LOOKS = 20;
 
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
@@ -99,14 +149,58 @@ export const queries = {
     queryKey: [...KINDS.bots, botId, "destinations"],
     queryFn: () => loadDestinations(botId),
   }),
-  /** The newest conversations, every Bot's, or one Bot's (`botId`). */
-  conversations: (botId?: string) => ({
+  /**
+   * The conversations newest first, every Bot's or one Bot's (`botId`), a page at a time (./use-newest-pages.ts). A
+   * conversation's activity reads the newest page again (./live-updates.ts), never the older pages read before it.
+   * The Chats tab asks for 100 a page, as it always has; a Bot's page for 50.
+   */
+  conversationPages: (botId?: string): NewestLoad<ConversationSummary> => ({
     queryKey: [...KINDS.conversations, "list", botId ?? null],
-    queryFn: () =>
-      listConversations(ORGANIZATION_ID, {
-        limit: 100,
+    pageSize: botId ? PAGE_SIZE : 100,
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
         ...(botId ? { botId } : {}),
-      }),
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
+  }),
+  /**
+   * The person's chats that match a search, from their whole history, {@link SEARCH_PAGE} at a time. Its own key under
+   * `search`, so a message read in no chat doesn't read a search again; ./live-updates.ts writes a chat's newest
+   * message into the matches the phone holds instead.
+   */
+  conversationSearch: (typed: string): LoadPages<ConversationSummary> => {
+    const q = searchText(typed);
+    return {
+      queryKey: [...KINDS.conversations, "search", q],
+      pageSize: SEARCH_PAGE,
+      readPage: async (page) => {
+        const answer = await listConversations(ORGANIZATION_ID, {
+          q,
+          ...page,
+        });
+        return { items: answer.conversations, nextCursor: answer.nextCursor };
+      },
+    };
+  },
+  /**
+   * One Bot's newest conversations, to pick which one Slack, Teams or a phone continues (app/bot-reach.tsx), older ones
+   * a page at a time as the person asks. Under `reach`, which a chat's activity reads again only when it names a
+   * conversation this page doesn't have (./live-updates.ts): a new message in a chat already listed changes nothing
+   * the picker shows.
+   */
+  reachConversations: (botId: string): NewestLoad<ConversationSummary> => ({
+    queryKey: [...KINDS.conversations, "reach", botId],
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
+        botId,
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
   }),
   conversation: (channelId: string) => ({
     queryKey: [...KINDS.conversations, channelId],
@@ -127,19 +221,53 @@ export const queries = {
       ),
   }),
   /**
+   * The person's proactive checks, every page: what each Bot watches and whether it looks on the Chief of Staff's
+   * schedule (`followsChiefOfStaff`). Under `needsYou`, with the Chief of Staff, so a change of what it covers or of
+   * its schedule reads them again.
+   */
+  proactiveChecks: () => ({
+    queryKey: [...KINDS.needsYou, "proactiveChecks"],
+    queryFn: () =>
+      everyPage(
+        (page) => listCheckIns(ORGANIZATION_ID, page),
+        (page) => page.checkIns,
+      ),
+  }),
+  /**
    * The tasks that wait on the person, in Needs you's order, for Needs you and its badge. Asked of the server by status;
    * an OpenBot older than the filter answers every task, so they are kept to those here too.
    */
   waitingTasks: () => ({
     queryKey: [...KINDS.needsYou, "tasks", "waiting"],
-    queryFn: async () =>
-      waitingTasks(
-        await everyPage(
+    queryFn: async () => {
+      /*
+       * `stopped` ON ITS OWN. A server from before it refuses a `status` it doesn't know with a 400,
+       * for the whole list: asked together, Needs you showed nothing on any older OpenBot. Its
+       * refusal of the second request alone means it has no stopped task to show.
+       */
+      const [waiting, stopped] = await Promise.all([
+        everyPage(
           (page) =>
-            listTasks(ORGANIZATION_ID, { ...page, status: [...WAITS_ON_YOU] }),
+            listTasks(ORGANIZATION_ID, {
+              ...page,
+              status: [...ASKED_WAITING],
+            }),
           (page) => page.tasks,
         ),
-      ),
+        everyPage(
+          (page) => listTasks(ORGANIZATION_ID, { ...page, status: [STOPPED] }),
+          (page) => page.tasks,
+        ).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 400) return [];
+          throw error;
+        }),
+      ]);
+      const seen = new Set(waiting.map((task) => task.id));
+      return waitingTasks([
+        ...waiting,
+        ...stopped.filter((task) => !seen.has(task.id)),
+      ]);
+    },
   }),
   /**
    * The person's tasks, every page, for a Bot's activity, which shows them all (working, waiting, done). The server
@@ -153,6 +281,14 @@ export const queries = {
         (page) => page.tasks,
       ),
   }),
+  /**
+   * One task as it stands, for the line that opens its conversation: which Bot sent it, and the conversation that
+   * asked for it. Under `needsYou`, with the person's other tasks.
+   */
+  task: (taskId: string) => ({
+    queryKey: [...KINDS.needsYou, "task", taskId],
+    queryFn: async () => (await getTask(ORGANIZATION_ID, taskId)).task,
+  }),
   /** One Bot's check-in items: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botCheckIns: (botId: string) => ({
     queryKey: [...KINDS.needsYou, "checkIns", botId],
@@ -163,6 +299,197 @@ export const queries = {
           (page) => page.checkInItems,
         )
       ).filter((item) => item.botId === botId),
+  }),
+  /**
+   * One item, open or not, as it stands now: the card a conversation draws for it and the screen a notification opens
+   * show what became of it. Under `needsYou`, so it is read again when what waits on the person changes.
+   */
+  checkInItem: (itemId: string) => ({
+    queryKey: [...KINDS.needsYou, "item", itemId],
+    queryFn: async () =>
+      (await getCheckInItem(ORGANIZATION_ID, itemId)).checkInItem,
+  }),
+  /**
+   * The person's Chief of Staff and whether Proactivity is off for them, or null where this OpenBot has none (one from
+   * before Chief of Staff): every way to it is left off there. Under `needsYou`, with what it raises.
+   */
+  chiefOfStaff: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff"],
+    queryFn: async () => {
+      try {
+        return await getChiefOfStaff(ORGANIZATION_ID, ME);
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
+  }),
+  /** Every Bot the person uses, and how the Chief of Staff covers each: what setting it up would cover, before it is. */
+  chiefOfStaffCoverage: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "coverage"],
+    queryFn: () =>
+      everyPage(
+        (page) => listChiefOfStaffCoverage(ORGANIZATION_ID, ME, page),
+        (page) => page.coverage,
+      ),
+  }),
+  /**
+   * The apps the person connected, each with whether the Chief of Staff reads it (listChiefOfStaffApps), every page.
+   * Null on an OpenBot from before it reads apps, which doesn't have the address: its section is left off there.
+   */
+  chiefOfStaffApps: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "apps"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) => listChiefOfStaffApps(ORGANIZATION_ID, ME, page),
+          (page) => page.apps,
+        );
+      } catch (error) {
+        if (
+          notOffered(error, [
+            "ORGANIZATION_NOT_FOUND",
+            "CHIEF_OF_STAFF_NOT_FOUND",
+          ])
+        )
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The person's morning brief (getMorningBriefSettings): on or off, its time and days. Null on an OpenBot from before
+   * the brief, which doesn't have the address: its section is left off there.
+   */
+  morningBrief: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "morningBrief"],
+    queryFn: async () => {
+      try {
+        return await getMorningBriefSettings(ORGANIZATION_ID, ME);
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
+  }),
+  /** The instructions the Chief of Staff works to now. */
+  chiefOfStaffInstructions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "instructions"],
+    queryFn: () => getChiefOfStaffInstructions(ORGANIZATION_ID, ME),
+  }),
+  /** Every version of its instructions, newest first. */
+  chiefOfStaffVersions: () => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "versions"],
+    queryFn: () =>
+      everyPage(
+        (page) =>
+          listChiefOfStaffInstructionVersions(ORGANIZATION_ID, ME, page),
+        (page) => page.versions,
+      ),
+  }),
+  /**
+   * What the Chief of Staff closed of the Bots' items in the last 30 days, every Bot's or one Bot's: raised to the
+   * person as its own, or held back. Empty for a person with no Chief of Staff, or an OpenBot without one.
+   */
+  closedItems: (botId?: string) => ({
+    queryKey: [...KINDS.needsYou, "chiefOfStaff", "closed", botId ?? "every"],
+    queryFn: async () => {
+      try {
+        return await everyPage(
+          (page) =>
+            listChiefOfStaffClosedItems(ORGANIZATION_ID, ME, {
+              ...page,
+              ...(botId ? { botId } : {}),
+            }),
+          (page) => page.items,
+        );
+      } catch (error) {
+        if (
+          (error instanceof ApiError &&
+            error.code === CHIEF_OF_STAFF_NOT_FOUND) ||
+          notOffered(error, ["ORGANIZATION_NOT_FOUND"])
+        )
+          return [];
+        throw error;
+      }
+    },
+  }),
+  /**
+   * What one Bot has learned is and isn't worth raising for the person, or null where this OpenBot doesn't keep it
+   * (one from before it): the note is left off there.
+   */
+  checkInNote: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "note", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInNote(ORGANIZATION_ID, botId)).checkInNote;
+      } catch (error) {
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /** Whether one Bot's Proactivity paused for the person because nothing it raised got an answer: null while it runs. */
+  checkInPause: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "pause", botId],
+    queryFn: async () => {
+      try {
+        return (await getCheckInPause(ORGANIZATION_ID, botId)).pause;
+      } catch (error) {
+        if (notOffered(error, ["BOT_NOT_FOUND", "ORGANIZATION_NOT_FOUND"]))
+          return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The server's merged Tasks list (listTaskListEntries): its first page, by rank, with its counts of the whole list,
+   * for each entry's part, speed and place. Null on an OpenBot from before the list, which doesn't have the address:
+   * the Tasks tab then places the same records itself (./task-list.ts). Under `needsYou`, with what it orders.
+   */
+  serverTaskList: () => ({
+    queryKey: [...KINDS.needsYou, "taskList"],
+    queryFn: async () => {
+      try {
+        const page = await listTaskListEntries(ORGANIZATION_ID, ME, {
+          limit: TASK_LIST_PAGE,
+        });
+        return { entries: page.entries, counts: page.counts };
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
+  }),
+  /**
+   * The app events one check wakes on (listEventWakeUps), oldest first: one page holds a check's at most 20. Asked only
+   * where `deployment.eventWakeUps` is true, as an OpenBot from before them has no such address.
+   */
+  eventWakeUps: (checkInId: string) => ({
+    queryKey: [...KINDS.needsYou, "eventWakeUps", checkInId],
+    queryFn: async () =>
+      (await listEventWakeUps(ORGANIZATION_ID, checkInId)).eventWakeUps,
+  }),
+  /**
+   * One Bot's recent looks (listProactivityActivity), newest first. Null on an OpenBot from before the activity log,
+   * which doesn't have the address: its screen then leaves Recent looks off.
+   */
+  looks: (botId: string) => ({
+    queryKey: [...KINDS.needsYou, "looks", botId],
+    queryFn: async () => {
+      try {
+        return (
+          await listProactivityActivity(ORGANIZATION_ID, ME, {
+            botId,
+            limit: RECENT_LOOKS,
+          })
+        ).looks;
+      } catch (error) {
+        if (notOffered(error, ["ORGANIZATION_NOT_FOUND"])) return null;
+        throw error;
+      }
+    },
   }),
   /** One Bot's routines: asked of the server by Bot, and kept to it here for an OpenBot older than the filter. */
   botRoutines: (botId: string) => ({
@@ -211,6 +538,4 @@ export const queries = {
     queryKey: ["models", "catalogue"],
     queryFn: () => getModelCatalogue(ORGANIZATION_ID),
   }),
-  /** Every team in the organization. */
-  teams: () => ({ queryKey: ["teams"], queryFn: everyTeam }),
 };

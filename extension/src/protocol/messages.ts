@@ -330,7 +330,37 @@ export type PageToBackground =
   /** Whether the security floor holds this copy (background/security-floor.ts), and Update and restart. */
   | { type: "page.floor" }
   | { type: "page.update" }
-  | { type: "RECORDER_E2E_FLOOD"; count: number }; // e2e variant only: the router ignores it in a release build (Task 9), and a type emits no code
+  /** Whether Bots may use this browser, and the conversations whose Bot uses it now (background/bot-browser). */
+  | { type: "page.browser" }
+  /** The person's switch "Let your Bots use this browser", on the popup or the options page. */
+  | { type: "page.browser.allow"; on: boolean }
+  /** Stop: one conversation's Bot, or every Bot using this browser when `sessionId` is absent. */
+  | { type: "page.browser.stop"; sessionId?: string }
+  /** The consent page's question, and the person's answer to it. */
+  | { type: "page.browser.consent.pending" }
+  | { type: "page.browser.consent"; taskId: string; allow: boolean }
+  | { type: "RECORDER_E2E_FLOOD"; count: number };
+/** A Bot using this browser now, for the popup and the options page. */
+export type BotBrowserSession = {
+  sessionId: string;
+  botName: string;
+  tabs: number;
+};
+/** page.browser's answer. */
+export type BotBrowserState = {
+  ok: true;
+  browser: { allowed: boolean; sessions: BotBrowserSession[] };
+};
+/** page.browser.consent.pending's answer: the question, or null when nothing waits. */
+export type BotConsentState = {
+  ok: true;
+  consent: {
+    taskId: string;
+    botName: string;
+    openbot: string;
+    site: string;
+  } | null;
+}; // e2e variant only: the router ignores it in a release build (Task 9), and a type emits no code
 export type PageStateResponse = {
   ok: true;
   state: RecorderState;
@@ -352,6 +382,8 @@ export type PageStateResponse = {
 };
 export type PageResponse =
   | PageStateResponse
+  | BotBrowserState
+  | BotConsentState
   | {
       ok: true;
       pending: { origin: string; via: "web" | "desktop" } | null;

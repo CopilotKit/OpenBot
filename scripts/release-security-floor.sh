@@ -30,18 +30,18 @@ serial() {
 # not stop the script.
 has() {
   local names
-  names="$(gh release view "$1" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+  names="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release view "$1" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
   grep -qxF "$name" <<<"$names"
 }
 
 if [ -z "$file" ]; then
-  latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
+  latest="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
   if [ -z "$latest" ] || [ "$latest" = "$tag" ] || ! has "$latest"; then
     echo "No security floor to carry to $tag."
     exit 0
   fi
   mkdir "$work/latest"
-  gh release download "$latest" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/latest" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$latest" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/latest" --clobber
   file="$work/latest/$name"
 fi
 
@@ -57,7 +57,7 @@ fi
 
 if has "$tag"; then
   mkdir "$work/held"
-  gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/held" --clobber
+  bash "$(dirname "${BASH_SOURCE[0]}")/retry.sh" gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$name" --dir "$work/held" --clobber
   held="$(serial "$work/held/$name")"
   if [[ "$held" =~ ^[0-9]+$ ]] && [ "$held" -ge "$new" ]; then
     echo "$tag already carries security floor $held, so floor $new is not put there."
@@ -68,5 +68,5 @@ fi
 # The upload names the asset after the file, so it goes up from a copy with the published name.
 mkdir -p "$work/upload"
 cp "$file" "$work/upload/$name"
-gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$work/upload/$name" --clobber
+bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" release upload "$tag" -R "$GITHUB_REPOSITORY" "$work/upload/$name" --clobber
 echo "$tag now carries security floor $new."

@@ -2,11 +2,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
 
@@ -89,12 +86,18 @@ function AddCustomMcp() {
   );
 }
 
+/**
+ * A list's search row, stuck to the top as the list scrolls under it, with a count of what it
+ * shows and, beneath, any filters. The Apps pages draw it, and so does the Bots page's Templates
+ * tab, so a library's search reads the same wherever it is.
+ */
 export function AppsToolbar({
   search,
   onSearch,
   mayAdd,
   ref,
   count,
+  label = "Search apps",
   placeholder = "Search apps",
   children,
 }: {
@@ -103,24 +106,25 @@ export function AppsToolbar({
   mayAdd: boolean;
   ref?: React.Ref<HTMLDivElement>;
   count?: string;
+  /** What the search box is called to a screen reader. */
+  label?: string;
   placeholder?: string;
   children?: ReactNode;
 }) {
   return (
     <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
       <div className="flex items-center gap-2">
-        <InputGroup className="min-w-0 flex-1">
+        <SearchInput
+          aria-label={label}
+          className="min-w-0 flex-1"
+          placeholder={placeholder}
+          value={search}
+          onChange={(event) => onSearch(event.target.value)}
+        >
           <InputGroupAddon>
             <IconSearch aria-hidden="true" />
           </InputGroupAddon>
-          <InputGroupInput
-            type="text"
-            aria-label="Search apps"
-            placeholder={placeholder}
-            value={search}
-            onChange={(event) => onSearch(event.target.value)}
-          />
-        </InputGroup>
+        </SearchInput>
         {count && (
           <span className="text-muted-foreground text-xs tabular-nums">
             {count}

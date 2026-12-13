@@ -1,0 +1,278 @@
+{
+  "jobs": [
+    { "conclusion": "success", "name": "classify", "status": "completed" },
+    { "conclusion": "success", "name": "checks needed", "status": "completed" },
+    { "conclusion": "skipped", "name": "checks", "status": "completed" },
+    { "conclusion": "success", "name": "verify", "status": "completed" },
+    {
+      "conclusion": "success",
+      "name": "images / components",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / OpenBot images",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-crewai amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-crewai arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-agui amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-llamaindex amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-agui arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-llamaindex arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-agno amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-agno arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-ts arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-ts amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-adk amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-pydantic-ai arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-claude-sdk amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-microsoft arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-microsoft amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-adk arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-pydantic-ai amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-openai-agents arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-claude-sdk arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-openai-agents amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands-harness amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langroid amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-ag2 amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-ag2 arm64",
+      "status": "completed"
+    },
+    { "conclusion": "skipped", "name": "release tests", "status": "completed" },
+    {
+      "conclusion": "success",
+      "name": "images / agent-mastra amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langroid arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-antigravity amd64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-mastra arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands-harness arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-antigravity arm64",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-llamaindex manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-crewai manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-adk manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-ts manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langgraph-agui manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-microsoft manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-pydantic-ai manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-claude-sdk manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-openai-agents manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-mastra manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands-harness manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-langroid manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-ag2 manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-antigravity manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "tag and release",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / manifest",
+      "status": "completed"
+    },
+    { "conclusion": "success", "name": "image list", "status": "completed" },
+    { "conclusion": "skipped", "name": "desktop", "status": "completed" },
+    {
+      "conclusion": "success",
+      "name": "images / agent-agno manifest",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "name": "images / agent-strands manifest",
+      "status": "completed"
+    },
+    { "conclusion": "success", "name": "main images", "status": "completed" },
+    {
+      "conclusion": "skipped",
+      "name": "attach unsigned installers",
+      "status": "completed"
+    },
+    { "conclusion": "skipped", "name": "merge back", "status": "completed" }
+  ]
+}

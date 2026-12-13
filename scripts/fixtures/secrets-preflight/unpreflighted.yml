@@ -1,0 +1,14 @@
+name: Unpreflighted
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      SOME_KEY: ${{ secrets.SOME_KEY }}
+    steps:
+      - run: echo "reads it from the job's env"
+  plain:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "reads no secret"

@@ -19,6 +19,7 @@ import {
   updateApprovalPreferences,
   updatePersonApprovalRule,
 } from "../src/api/generated/approvals/approvals";
+import { ruleTitle } from "../src/approval-words";
 import { authClient } from "../src/auth";
 import {
   ChoiceList,
@@ -41,14 +42,21 @@ const BEHAVIOURS = (Object.keys(BEHAVIOUR_LABELS) as RuleBehaviour[]).map(
   (value) => ({ value, label: BEHAVIOUR_LABELS[value] }),
 );
 
-const describe = (rule: ApprovalRule) =>
-  [
-    rule.toolRef === "*" ? "Any tool" : rule.toolRef,
+/**
+ * A rule in its approval card's words, as the web's Approvals list titles it (`ruleTitle`): "Send
+ * email on Gmail", never its stored ref (`composio-gmail/GMAIL_SEND_EMAIL`). Where it applies only
+ * when the title doesn't already say.
+ */
+const describe = (rule: ApprovalRule) => {
+  const { title, place } = ruleTitle(rule);
+  return [
+    title,
     rule.effect === "*" ? null : rule.effect,
-    rule.scope === "*" ? null : rule.scope,
+    rule.scope === "*" || place ? null : rule.scope,
   ]
     .filter(Boolean)
     .join(" · ");
+};
 
 /**
  * Custom rules: what a Bot may do without asking, and the ask-first switches. Opened from a Bot, the header says

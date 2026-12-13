@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list. With search or botId, only the computers that match, in the same order; a cursor is read only with the search and botId it was given with.
  * @summary List the organization's computers
  */
 
@@ -17,6 +17,12 @@ export const ListComputersParams = zod.object({
     ),
 });
 
+export const listComputersQuerySearchMax = 200;
+
+export const listComputersQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listComputersQueryBotIdMax = 200;
+
+export const listComputersQueryBotIdRegExp = new RegExp("^[^\\x00]*$");
 export const listComputersQueryLimitDefault = 50;
 export const listComputersQueryLimitMax = 100;
 
@@ -25,6 +31,23 @@ export const listComputersQueryCursorMax = 4096;
 export const listComputersQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListComputersQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listComputersQuerySearchMax)
+    .regex(listComputersQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of the name or address of the person a computer is for, of the name of its Bot, or of the computer itself (person:<id> or bot:<id>), matched without regard to case. Leading and trailing spaces are ignored; empty lists every computer.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .max(listComputersQueryBotIdMax)
+    .regex(listComputersQueryBotIdRegExp)
+    .optional()
+    .describe(
+      "Only the computers of this Bot: an isolated Bot's own computer, and on a shared computer each person's seat on this Bot. A Bot with none answers an empty page.",
+    ),
   limit: zod
     .int()
     .min(1)
@@ -480,6 +503,83 @@ export const GetWorkspaceSnapshotsResponse = zod.object({
       "The latest restore of this computer, or null when it was never restored.",
     ),
 });
+
+/**
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * @summary Read when an unused computer is removed
+ */
+
+export const getComputerRetentionPathBotIdRegExp = new RegExp("\\S");
+
+export const GetComputerRetentionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getComputerRetentionPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getComputerRetentionQueryComputerMax = 300;
+
+export const getComputerRetentionQueryComputerRegExp = new RegExp(
+  "^(person|bot):\\S+$",
+);
+
+export const GetComputerRetentionQueryParams = zod.object({
+  computer: zod
+    .string()
+    .min(1)
+    .max(getComputerRetentionQueryComputerMax)
+    .regex(getComputerRetentionQueryComputerRegExp)
+    .optional()
+    .describe(
+      "Whose computer, as person:<id> or bot:<id>. Absent, the one this Bot runs on for the caller.",
+    ),
+});
+
+export const getComputerRetentionResponseRemoveUnusedAfterDaysMax = 3650;
+
+export const GetComputerRetentionResponse = zod
+  .object({
+    computer: zod
+      .string()
+      .describe("Whose computer, as person:<id> or bot:<id>."),
+    removeUnusedAfterDays: zod
+      .int()
+      .min(1)
+      .max(getComputerRetentionResponseRemoveUnusedAfterDaysMax)
+      .nullable()
+      .describe(
+        "How many days a computer may go unused before OpenBot removes it. Null where this OpenBot never removes unused computers.",
+      ),
+    unusedSince: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "While the computer is off, when a Bot last used it. Null while it runs, or when there is no computer.",
+      ),
+    removesAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When its files, browser sign-ins and saved copies are removed if nothing uses it first. Null while it runs, when there is no computer, or when removeUnusedAfterDays is null.",
+      ),
+    removedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When OpenBot last removed this computer because no Bot had used it, if that was in the last 30 days. Null otherwise.",
+      ),
+  })
+  .describe(
+    "When OpenBot removes a computer that no Bot has used, and when it last did.",
+  );
 
 /**
  * Put the computer this Bot runs on back the way it was in one of its saved copies, and record it on the audit trail. Nothing is restored unless someone asks: OpenBot first saves the computer as it is now (kept as a copy of kind before-restore), then replaces every file and browser sign-in on it with the copy's and starts it again. Every Bot on that computer goes back, and routines that use it wait until it is back. The answer comes at once, with the restore running; read getWorkspaceSnapshots for how it ends. computer names another person's computer, as in getWorkspaceSnapshots. Only an administrator of the organization, or the person whose computer it is when they own the Bot, may do this. One restore of a computer runs at a time.

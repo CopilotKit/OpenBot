@@ -1,11 +1,14 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { mutationOptions } from "@tanstack/react-query";
 import { createBugReport } from "@/lib/api/generated/bug-reports/bug-reports";
 import type { BugReport, BugReportClient } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { frontEndRelease } from "@/lib/desktop/problems";
+import {
+  type DesktopAppUpdate,
+  desktopAppVersion,
+  invokeDesktop,
+} from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { inBackground } from "@/lib/in-background";
-import { bugReportKeys } from "./queries";
 import { recentFailures } from "./recent-failures";
 
 const FALLBACK = "Couldn't send the report. Try again.";
@@ -25,14 +28,28 @@ export type BugReportInput = {
 };
 
 /**
- * What the app adds to a report itself: its own release, whether it is the web app or OpenBot
- * Desktop, the browser, and its last failed requests by their request ids. Never a body, a token or
- * a query string (lib/bug-reports/recent-failures.ts).
+ * What the app adds to a report itself: its version, whether it is the web app or OpenBot Desktop,
+ * the browser (which names the computer's system), and its last failed requests by their request
+ * ids. Never a body, a token or a query string (lib/bug-reports/recent-failures.ts).
+ *
+ * The version is the one the person sees beside their name (components/layout/openbot-version.tsx):
+ * in a browser the web app's release, inside OpenBot Desktop the desktop app's own. The server adds
+ * its own release and build to every report, so the web app's release inside Desktop is there too.
+ * Found in dogfooding (11 Dec 2026): a report from OpenBot Desktop named the release of the OpenBot
+ * it showed, never the desktop app's, so the version a person read off the window wasn't in it.
  */
-export function clientContext(): BugReportClient {
+export async function clientContext(): Promise<BugReportClient> {
+  const inDesktop = desktopShell() !== null;
+  const shown = inDesktop
+    ? desktopAppVersion(
+        await invokeDesktop<DesktopAppUpdate>("update_offer").catch(
+          () => undefined,
+        ),
+      )
+    : undefined;
   return {
-    appVersion: frontEndRelease().slice(0, 64),
-    platform: desktopShell() === null ? "web" : "desktop",
+    appVersion: (shown ?? frontEndRelease()).slice(0, 64),
+    platform: inDesktop ? "desktop" : "web",
     userAgent: navigator.userAgent.slice(0, 512),
     recentFailures: recentFailures(),
   };
@@ -44,7 +61,11 @@ export function pagePath(path: string | undefined): string | undefined {
   return bare?.startsWith("/") ? bare : undefined;
 }
 
-export function createBugReportMutationOptions(queryClient: QueryClient) {
+/**
+ * Send a report. It goes to CopilotKit and OpenBot keeps no copy, so there is no list to read again
+ * afterwards. A send that fails says so, and the person sends it again.
+ */
+export function createBugReportMutationOptions() {
   return mutationOptions({
     mutationFn: async (input: BugReportInput): Promise<BugReport> => {
       const pageUrl = pagePath(input.pageUrl);
@@ -55,17 +76,12 @@ export function createBugReportMutationOptions(queryClient: QueryClient) {
           whatHappened: input.whatHappened.trim(),
           ...(expected ? { expected } : {}),
           ...(pageUrl ? { pageUrl } : {}),
-          client: clientContext(),
+          client: await clientContext(),
           attachments: input.attachments,
         },
         { "Idempotency-Key": input.idempotencyKey },
         { fallback: FALLBACK },
       );
     },
-    // Sent when the server answers; the reports read again behind the screen.
-    onSuccess: () =>
-      inBackground(
-        queryClient.invalidateQueries({ queryKey: bugReportKeys.all }),
-      ),
   });
 }

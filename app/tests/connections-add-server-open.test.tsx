@@ -136,6 +136,7 @@ describe("Add custom MCP, for a member", () => {
           from: "address",
           title: "Figma",
           url: "https://mcp.figma.com/mcp",
+          visibility: "private",
         },
       ]),
     );

@@ -930,7 +930,7 @@ mod tests {
                     base_url: "https://generativelanguage.googleapis.com/v1beta/openai/".into(),
                     container_base_url: None,
                     api_key: "sentinel-key".into(),
-                    model: "gemini-3-pro".into(),
+                    model: "gemini-3.1-pro-preview".into(),
                 },
                 r#"{"login":"endpoint","provider":"google"}"#,
             ),
@@ -1062,7 +1062,7 @@ mod tests {
         Settled {
             provider: "google".into(),
             login: "endpoint".into(),
-            model: Some("gemini-3-pro".into()),
+            model: Some("gemini-3.1-pro-preview".into()),
             endpoint_host: Some("generativelanguage.googleapis.com".into()),
         }
         .write(&root)

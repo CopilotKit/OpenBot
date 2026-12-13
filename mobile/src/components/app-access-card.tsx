@@ -68,6 +68,7 @@ import { isAdmin } from "../bot-settings";
 import { type CarryOnGroup, noteBlocked, wasSeenBlocked } from "../carry-on";
 import { type ConnectSteps, connectAccount, returnToFor } from "../connect-app";
 import { searchDirectory } from "../directory";
+import { readOrganizationAdmins } from "../organization-admins";
 import { IconClock, IconPlug } from "../icons";
 import { PHONE_CONNECT } from "../phone-connect";
 import { queries } from "../queries";
@@ -130,17 +131,14 @@ async function readApp(
   }
 }
 
-/** The organization's owners and admins, owners first, for a member told only an admin can take a step. */
-async function readAdmins(): Promise<AdminName[]> {
-  const members = await everyPage(
-    (page) => listOrganizationMembers(ORGANIZATION_ID, page),
-    (page) => page.members,
+/**
+ * The organization's owners and admins, owners first, for a member told only an admin can take a step: asked of the
+ * server by role, never every member (../organization-admins.ts).
+ */
+function readAdmins(): Promise<AdminName[]> {
+  return readOrganizationAdmins((params) =>
+    listOrganizationMembers(ORGANIZATION_ID, params),
   );
-  const withRole = (role: string) =>
-    members
-      .filter((one) => one.role === role)
-      .map((one) => ({ name: one.name, email: one.email }));
-  return [...withRole("owner"), ...withRole("admin")];
 }
 
 /**

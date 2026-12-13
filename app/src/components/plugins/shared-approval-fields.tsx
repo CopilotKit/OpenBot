@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { Fragment, useId } from "react";
+import { TeamChecklist } from "@/components/teams/team-checklist";
+import { useTeamSearch, useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Item,
   ItemActions,
@@ -9,14 +9,12 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { failureSaid } from "@/lib/load-failure";
 import {
   type ApprovalMember,
   approvalNamesNobody,
   type SharedUseApproval,
 } from "@/lib/plugins/shared-use";
 import { MISSING_TEAM } from "@/lib/teams/names";
-import { teamListQueryOptions } from "@/lib/teams/queries";
 
 export function sharedSectionSentence(
   effect: "read" | "write",
@@ -96,8 +94,10 @@ export function SharedApprovalFields({
  * can be taken out: a directory group by its own name, and a team that has been deleted since.
  * People are counted, as the line describing an approval counts them.
  *
- * Mounted only for a named audience, so the organization's teams are read once, when they are needed.
- * Stacked in one column for the dialog it sits in.
+ * The teams to tick come from the server's search a page at a time (`TeamChecklist`), and each named
+ * team is read on its own, so an organization with thousands of teams opens this as fast as one with
+ * three. Mounted only for a named audience, so nothing is read until it is needed. Stacked in one
+ * column for the dialog it sits in.
  */
 function NamedMembers({
   value,
@@ -107,12 +107,13 @@ function NamedMembers({
   onChange: (next: SharedUseApproval) => void;
 }) {
   const id = useId();
-  const teams = useQuery(teamListQueryOptions());
-  const chosen = new Set(
-    value.members
-      .filter((member) => member.kind === "team")
-      .map((member) => member.value),
-  );
+  const search = useTeamSearch();
+  const chosenIds = value.members
+    .filter((member) => member.kind === "team")
+    .map((member) => member.value);
+  const chosen = new Set(chosenIds);
+  // Each named team by its own read, so a deleted one is told apart from one past the first page.
+  const named = useTeamsNamed(chosenIds, { known: search.teams ?? [] });
   const without = (gone: ApprovalMember) =>
     value.members.filter(
       (member) => !(member.kind === gone.kind && member.value === gone.value),
@@ -130,14 +131,10 @@ function NamedMembers({
     onChange({ ...value, members: without(member) });
 
   const groups = value.members.filter((member) => member.kind === "group");
-  // Only once the teams have arrived: before that, a team not found is a team not loaded yet.
-  const deleted = teams.data
-    ? value.members.filter(
-        (member) =>
-          member.kind === "team" &&
-          !teams.data.teams.some((team) => team.id === member.value),
-      )
-    : [];
+  // Only once a team is answered gone: before that, a team not found is a team not read yet.
+  const deleted = value.members.filter(
+    (member) => member.kind === "team" && named.byId.get(member.value) === null,
+  );
   const people = value.members.filter(
     (member) => member.kind === "user",
   ).length;
@@ -152,35 +149,13 @@ function NamedMembers({
         <p className="font-medium text-xs leading-none" id={`${id}-teams`}>
           Teams
         </p>
-        {teams.isPending ? null : teams.error ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(teams.error)}
-          </p>
-        ) : teams.data.teams.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            There are no teams yet. Create one on the Teams page.
-          </p>
-        ) : (
-          <div className="max-h-48 space-y-2 overflow-y-auto">
-            {teams.data.teams.map((team) => (
-              // A long name wraps under itself: cut short, two teams could read alike.
-              <div className="flex items-start gap-2" key={team.id}>
-                <Checkbox
-                  checked={chosen.has(team.id)}
-                  className="mt-0.5"
-                  id={`${id}-team-${team.id}`}
-                  onCheckedChange={() => toggle(team.id)}
-                />
-                <label
-                  className="min-w-0 break-words text-sm"
-                  htmlFor={`${id}-team-${team.id}`}
-                >
-                  {team.name}
-                </label>
-              </div>
-            ))}
-          </div>
-        )}
+        <TeamChecklist
+          chosen={chosenIds}
+          label="Teams"
+          onToggle={toggle}
+          search={search}
+          variant="compact"
+        />
       </fieldset>
       {deleted.length > 0 || groups.length > 0 ? (
         <div className="flex flex-col gap-2">
@@ -208,7 +183,7 @@ function NamedMembers({
           {people === 1 ? "1 person is named." : `${people} people are named.`}
         </p>
       ) : null}
-      {approvalNamesNobody(value) && teams.data?.teams.length ? (
+      {approvalNamesNobody(value) && search.teams?.length ? (
         <p className="text-muted-foreground text-sm">Choose a team.</p>
       ) : null}
     </div>

@@ -19,6 +19,8 @@ import { settleReactWork } from "./settle-react-work";
 const originalFetch = globalThis.fetch;
 let grants: { id: string; threadId: string; [key: string]: unknown }[] = [];
 const revoked: string[] = [];
+/** The query each read of the answers was sent with. */
+const asked: string[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -32,8 +34,9 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
+      if (url.pathname === CONVERSATION_GRANTS_PATH) asked.push(url.search);
       {
-        const approvals = approvalInboxResponse(url.pathname, {
+        const approvals = approvalInboxResponse(url.href, {
           enabled: false,
           requests: [],
           rules: [],
@@ -64,6 +67,7 @@ afterEach(() => {
   localStorage.clear();
   grants = [];
   revoked.length = 0;
+  asked.length = 0;
 });
 
 afterAll(async () => {
@@ -115,11 +119,37 @@ test("another conversation's answer isn't shown here", async () => {
   const view = draw("thread-1");
   await settleReactWork();
   await waitFor(() =>
-    expect(queryClient.getQueryData(["approvals", "grants"])).toBeTruthy(),
+    expect(
+      queryClient.getQueryData(["approvals", "grants", "thread-1"]),
+    ).toBeTruthy(),
   );
   expect(
     view.queryByRole("region", { name: "Allowed in this conversation" }),
   ).toBeNull();
+});
+
+/*
+ * FOUND HERE: the line was drawn from the person's answers in every conversation, which stopped at
+ * the newest hundred, so an answer older than a hundred others was in force with no line to see it
+ * by or turn it off. Now the conversation asks for its own answers alone, all of them.
+ */
+test("a conversation asks for its own answers alone, however many others the person has", async () => {
+  grants = [
+    ...Array.from({ length: 150 }, (_, index) => ({
+      ...slackSend,
+      id: `elsewhere-${index}`,
+      threadId: `thread-other-${index}`,
+    })),
+    { ...slackSend, id: "here", threadId: "thread-old" },
+  ];
+  const view = draw("thread-old");
+  const line = await view.findByRole("region", {
+    name: "Allowed in this conversation",
+  });
+  expect(line.textContent).toContain(
+    "Send message on Slack is allowed in this conversation.",
+  );
+  expect(asked).toEqual(["?conversationId=thread-old&limit=100"]);
 });
 
 /*

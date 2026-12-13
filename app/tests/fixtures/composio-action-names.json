@@ -1,0 +1,1594 @@
+{
+  "note": "Cut from Composio's catalogues as recorded read-only on 2026-11-24 (the server's recorded catalogues): each action's slug and the name Composio shows people. Gmail and Slack whole; GitHub's first 120 with its GITHUB_DOWNLOAD_* actions and GITHUB_GET_THE_AUTHENTICATED_USER, each with its description as Composio wrote it. Regenerate rather than hand-edit.",
+  "apps": {
+    "composio-gmail": [
+      {
+        "slug": "GMAIL_ADD_LABEL_TO_EMAIL",
+        "name": "Modify email labels"
+      },
+      {
+        "slug": "GMAIL_BATCH_DELETE_MESSAGES",
+        "name": "Batch delete Gmail messages"
+      },
+      {
+        "slug": "GMAIL_BATCH_MODIFY_MESSAGES",
+        "name": "Batch modify Gmail messages"
+      },
+      {
+        "slug": "GMAIL_CREATE_EMAIL_DRAFT",
+        "name": "Create email draft"
+      },
+      {
+        "slug": "GMAIL_CREATE_FILTER",
+        "name": "Create Gmail filter"
+      },
+      {
+        "slug": "GMAIL_CREATE_LABEL",
+        "name": "Create label"
+      },
+      {
+        "slug": "GMAIL_DELETE_DRAFT",
+        "name": "Delete Draft"
+      },
+      {
+        "slug": "GMAIL_DELETE_FILTER",
+        "name": "Delete Gmail filter"
+      },
+      {
+        "slug": "GMAIL_DELETE_LABEL",
+        "name": "Delete label from account (permanent)"
+      },
+      {
+        "slug": "GMAIL_DELETE_MESSAGE",
+        "name": "Delete message"
+      },
+      {
+        "slug": "GMAIL_DELETE_THREAD",
+        "name": "Delete thread"
+      },
+      {
+        "slug": "GMAIL_FETCH_EMAILS",
+        "name": "Fetch emails"
+      },
+      {
+        "slug": "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+        "name": "Fetch message by message ID"
+      },
+      {
+        "slug": "GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
+        "name": "Fetch Message by Thread ID"
+      },
+      {
+        "slug": "GMAIL_FORWARD_MESSAGE",
+        "name": "Forward email message"
+      },
+      {
+        "slug": "GMAIL_GET_ATTACHMENT",
+        "name": "Get Gmail attachment"
+      },
+      {
+        "slug": "GMAIL_GET_AUTO_FORWARDING",
+        "name": "Get Auto-Forwarding Settings"
+      },
+      {
+        "slug": "GMAIL_GET_CONTACTS",
+        "name": "Get contacts"
+      },
+      {
+        "slug": "GMAIL_GET_DRAFT",
+        "name": "Get Draft"
+      },
+      {
+        "slug": "GMAIL_GET_FILTER",
+        "name": "Get Gmail filter"
+      },
+      {
+        "slug": "GMAIL_GET_LABEL",
+        "name": "Get label details"
+      },
+      {
+        "slug": "GMAIL_GET_LANGUAGE_SETTINGS",
+        "name": "Get Language Settings"
+      },
+      {
+        "slug": "GMAIL_GET_PEOPLE",
+        "name": "Get People"
+      },
+      {
+        "slug": "GMAIL_GET_PROFILE",
+        "name": "Get Profile"
+      },
+      {
+        "slug": "GMAIL_GET_VACATION_SETTINGS",
+        "name": "Get Vacation Settings"
+      },
+      {
+        "slug": "GMAIL_IMPORT_MESSAGE",
+        "name": "Import message"
+      },
+      {
+        "slug": "GMAIL_INSERT_MESSAGE",
+        "name": "Insert message into mailbox"
+      },
+      {
+        "slug": "GMAIL_LIST_CSE_IDENTITIES",
+        "name": "List CSE identities"
+      },
+      {
+        "slug": "GMAIL_LIST_CSE_KEYPAIRS",
+        "name": "List CSE key pairs"
+      },
+      {
+        "slug": "GMAIL_LIST_DRAFTS",
+        "name": "List Drafts"
+      },
+      {
+        "slug": "GMAIL_LIST_FILTERS",
+        "name": "List Gmail filters"
+      },
+      {
+        "slug": "GMAIL_LIST_FORWARDING_ADDRESSES",
+        "name": "List forwarding addresses"
+      },
+      {
+        "slug": "GMAIL_LIST_HISTORY",
+        "name": "List Gmail history"
+      },
+      {
+        "slug": "GMAIL_LIST_LABELS",
+        "name": "List Gmail labels"
+      },
+      {
+        "slug": "GMAIL_LIST_MESSAGES",
+        "name": "List Gmail messages (Deprecated)"
+      },
+      {
+        "slug": "GMAIL_LIST_SEND_AS",
+        "name": "List send-as aliases"
+      },
+      {
+        "slug": "GMAIL_LIST_SMIME_INFO",
+        "name": "List S/MIME configs"
+      },
+      {
+        "slug": "GMAIL_LIST_THREADS",
+        "name": "List threads"
+      },
+      {
+        "slug": "GMAIL_MODIFY_THREAD_LABELS",
+        "name": "Modify thread labels"
+      },
+      {
+        "slug": "GMAIL_MOVE_THREAD_TO_TRASH",
+        "name": "Trash thread"
+      },
+      {
+        "slug": "GMAIL_MOVE_TO_TRASH",
+        "name": "Move to Trash"
+      },
+      {
+        "slug": "GMAIL_PATCH_LABEL",
+        "name": "Patch Label"
+      },
+      {
+        "slug": "GMAIL_PATCH_SEND_AS",
+        "name": "Patch send-as alias"
+      },
+      {
+        "slug": "GMAIL_REMOVE_LABEL",
+        "name": "Remove label (Deprecated)"
+      },
+      {
+        "slug": "GMAIL_REPLY_TO_THREAD",
+        "name": "Reply to email thread"
+      },
+      {
+        "slug": "GMAIL_SEARCH_PEOPLE",
+        "name": "Search People"
+      },
+      {
+        "slug": "GMAIL_SEND_DRAFT",
+        "name": "Send Draft"
+      },
+      {
+        "slug": "GMAIL_SEND_EMAIL",
+        "name": "Send Email"
+      },
+      {
+        "slug": "GMAIL_SETTINGS_GET_IMAP",
+        "name": "Get IMAP Settings"
+      },
+      {
+        "slug": "GMAIL_SETTINGS_GET_POP",
+        "name": "Get POP settings"
+      },
+      {
+        "slug": "GMAIL_SETTINGS_SEND_AS_GET",
+        "name": "Get send-as alias"
+      },
+      {
+        "slug": "GMAIL_STOP_WATCH",
+        "name": "Stop watch notifications"
+      },
+      {
+        "slug": "GMAIL_UNTRASH_MESSAGE",
+        "name": "Untrash Message"
+      },
+      {
+        "slug": "GMAIL_UNTRASH_THREAD",
+        "name": "Untrash thread"
+      },
+      {
+        "slug": "GMAIL_UPDATE_CONTACT",
+        "name": "Update Google Contact"
+      },
+      {
+        "slug": "GMAIL_UPDATE_DRAFT",
+        "name": "Update draft"
+      },
+      {
+        "slug": "GMAIL_UPDATE_IMAP_SETTINGS",
+        "name": "Update IMAP settings"
+      },
+      {
+        "slug": "GMAIL_UPDATE_LABEL",
+        "name": "Update Label"
+      },
+      {
+        "slug": "GMAIL_UPDATE_LANGUAGE_SETTINGS",
+        "name": "Update Language Settings"
+      },
+      {
+        "slug": "GMAIL_UPDATE_POP_SETTINGS",
+        "name": "Update POP settings"
+      },
+      {
+        "slug": "GMAIL_UPDATE_SEND_AS",
+        "name": "Update send-as alias"
+      },
+      {
+        "slug": "GMAIL_UPDATE_VACATION_SETTINGS",
+        "name": "Update Vacation Settings"
+      },
+      {
+        "slug": "GMAIL_WHO_AM_I",
+        "name": "Who Am I"
+      }
+    ],
+    "composio-slack": [
+      {
+        "slug": "SLACK_ADD_CALL_PARTICIPANTS",
+        "name": "Add call participants"
+      },
+      {
+        "slug": "SLACK_ADD_CHANNEL_BOOKMARK",
+        "name": "Add channel bookmark"
+      },
+      {
+        "slug": "SLACK_ADD_EMOJI",
+        "name": "Add emoji"
+      },
+      {
+        "slug": "SLACK_ADD_EMOJI_ALIAS",
+        "name": "Add an emoji alias"
+      },
+      {
+        "slug": "SLACK_ADD_ENTERPRISE_USER_TO_WORKSPACE",
+        "name": "Add Enterprise user to workspace"
+      },
+      {
+        "slug": "SLACK_ADD_REACTION_TO_AN_ITEM",
+        "name": "Add reaction to message"
+      },
+      {
+        "slug": "SLACK_ADD_REMOTE_FILE",
+        "name": "Add a remote file"
+      },
+      {
+        "slug": "SLACK_ADD_STAR",
+        "name": "Add a star to an item"
+      },
+      {
+        "slug": "SLACK_ADMIN_CONVERSATIONS_SEARCH",
+        "name": "Search for channels in Enterprise organization"
+      },
+      {
+        "slug": "SLACK_API_TEST",
+        "name": "Test Slack API connection"
+      },
+      {
+        "slug": "SLACK_ARCHIVE_CONVERSATION",
+        "name": "Archive a Slack conversation"
+      },
+      {
+        "slug": "SLACK_ASSISTANT_SEARCH_CONTEXT",
+        "name": "Real-time search"
+      },
+      {
+        "slug": "SLACK_ASSISTANT_SEARCH_INFO",
+        "name": "Check search capabilities"
+      },
+      {
+        "slug": "SLACK_CHAT_POST_MESSAGE",
+        "name": "Send message"
+      },
+      {
+        "slug": "SLACK_CLOSE_DM",
+        "name": "Close conversation channel"
+      },
+      {
+        "slug": "SLACK_COMPLETE_EXTERNAL_FILE_UPLOAD",
+        "name": "Complete external file upload"
+      },
+      {
+        "slug": "SLACK_CONVERT_CHANNEL_TO_PRIVATE",
+        "name": "Convert public channel to private"
+      },
+      {
+        "slug": "SLACK_CREATE_A_REMINDER",
+        "name": "Create a reminder"
+      },
+      {
+        "slug": "SLACK_CREATE_CANVAS",
+        "name": "Create Slack Canvas"
+      },
+      {
+        "slug": "SLACK_CREATE_CHANNEL",
+        "name": "Create channel"
+      },
+      {
+        "slug": "SLACK_CREATE_CHANNEL_BASED_CONVERSATION",
+        "name": "Create a channel-based conversation"
+      },
+      {
+        "slug": "SLACK_CREATE_ENTERPRISE_TEAM",
+        "name": "Create Enterprise team"
+      },
+      {
+        "slug": "SLACK_CREATE_SLACK_LIST",
+        "name": "Create Slack List"
+      },
+      {
+        "slug": "SLACK_CREATE_SLACK_LIST_ITEM",
+        "name": "Create Slack List item"
+      },
+      {
+        "slug": "SLACK_CREATE_USER_GROUP",
+        "name": "Create a Slack user group"
+      },
+      {
+        "slug": "SLACK_CUSTOMIZE_URL_UNFURL",
+        "name": "Customize URL unfurl"
+      },
+      {
+        "slug": "SLACK_DELETE_CANVAS",
+        "name": "Delete Slack Canvas"
+      },
+      {
+        "slug": "SLACK_DELETE_CHANNEL",
+        "name": "Delete a public or private channel"
+      },
+      {
+        "slug": "SLACK_DELETE_FILE",
+        "name": "Delete a file by ID"
+      },
+      {
+        "slug": "SLACK_DELETE_FILE_COMMENT",
+        "name": "Delete file comment"
+      },
+      {
+        "slug": "SLACK_DELETE_MULTIPLE_SLACK_LIST_ITEMS",
+        "name": "Delete multiple Slack List items"
+      },
+      {
+        "slug": "SLACK_DELETE_REMINDER",
+        "name": "Delete a Slack reminder"
+      },
+      {
+        "slug": "SLACK_DELETES_A_MESSAGE_FROM_A_CHAT",
+        "name": "Delete a message from a chat"
+      },
+      {
+        "slug": "SLACK_DELETE_SCHEDULED_MESSAGE",
+        "name": "Delete scheduled chat message"
+      },
+      {
+        "slug": "SLACK_DELETE_SLACK_LIST_ACCESS",
+        "name": "Delete Slack List access"
+      },
+      {
+        "slug": "SLACK_DELETE_SLACK_LIST_ITEM",
+        "name": "Delete Slack List item"
+      },
+      {
+        "slug": "SLACK_DELETE_USER_PROFILE_PHOTO",
+        "name": "Delete user profile photo"
+      },
+      {
+        "slug": "SLACK_DISABLE_USER_GROUP",
+        "name": "Disable a Slack user group"
+      },
+      {
+        "slug": "SLACK_DOWNLOAD_SLACK_FILE",
+        "name": "Download Slack file"
+      },
+      {
+        "slug": "SLACK_EDIT_CANVAS",
+        "name": "Edit Slack Canvas"
+      },
+      {
+        "slug": "SLACK_ENABLE_PUBLIC_SHARING_OF_A_FILE",
+        "name": "Share file public url"
+      },
+      {
+        "slug": "SLACK_ENABLE_USER_GROUP",
+        "name": "Enable a user group"
+      },
+      {
+        "slug": "SLACK_END_CALL",
+        "name": "End a call"
+      },
+      {
+        "slug": "SLACK_END_DND",
+        "name": "End DND session"
+      },
+      {
+        "slug": "SLACK_END_SNOOZE",
+        "name": "End snooze"
+      },
+      {
+        "slug": "SLACK_FETCH_CONVERSATION_HISTORY",
+        "name": "Fetch conversation history"
+      },
+      {
+        "slug": "SLACK_FETCH_ITEM_REACTIONS",
+        "name": "Fetch item reactions"
+      },
+      {
+        "slug": "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION",
+        "name": "Retrieve conversation replies"
+      },
+      {
+        "slug": "SLACK_FETCH_TEAM_INFO",
+        "name": "Fetch team info"
+      },
+      {
+        "slug": "SLACK_FIND_CHANNELS",
+        "name": "Find channels"
+      },
+      {
+        "slug": "SLACK_FIND_USER_BY_EMAIL_ADDRESS",
+        "name": "Lookup users by email"
+      },
+      {
+        "slug": "SLACK_FIND_USERS",
+        "name": "Find users"
+      },
+      {
+        "slug": "SLACK_GET_APP_PERMISSION_SCOPES",
+        "name": "Get app permission scopes"
+      },
+      {
+        "slug": "SLACK_GET_AUDIT_ACTION_TYPES",
+        "name": "Get Audit Action Types"
+      },
+      {
+        "slug": "SLACK_GET_AUDIT_SCHEMAS",
+        "name": "Get Audit Schemas"
+      },
+      {
+        "slug": "SLACK_GET_BOT_USER",
+        "name": "Fetch bot user information"
+      },
+      {
+        "slug": "SLACK_GET_CALL_INFO",
+        "name": "Retrieve call information"
+      },
+      {
+        "slug": "SLACK_GET_CANVAS",
+        "name": "Get Slack Canvas (Deprecated)"
+      },
+      {
+        "slug": "SLACK_GET_CHANNEL_CONVERSATION_PREFERENCES",
+        "name": "Get channel conversation preferences"
+      },
+      {
+        "slug": "SLACK_GET_REMINDER",
+        "name": "Get reminder information"
+      },
+      {
+        "slug": "SLACK_GET_REMOTE_FILE",
+        "name": "Get remote file"
+      },
+      {
+        "slug": "SLACK_GET_SLACK_LIST_ITEM",
+        "name": "Get Slack List item"
+      },
+      {
+        "slug": "SLACK_GET_TEAM_PROFILE",
+        "name": "Retrieve team profile details"
+      },
+      {
+        "slug": "SLACK_GET_UNREAD_MESSAGES_FROM_USER",
+        "name": "Get unread messages from user"
+      },
+      {
+        "slug": "SLACK_GET_USER_DND_STATUS",
+        "name": "Get team DND status"
+      },
+      {
+        "slug": "SLACK_GET_USER_PRESENCE",
+        "name": "Retrieve user presence"
+      },
+      {
+        "slug": "SLACK_GET_WORKSPACE_CONNECTIONS_FOR_CHANNEL",
+        "name": "Get workspace connections for channel"
+      },
+      {
+        "slug": "SLACK_GET_WORKSPACE_SETTINGS",
+        "name": "Fetch workspace settings information"
+      },
+      {
+        "slug": "SLACK_INVITE_USERS_TO_A_SLACK_CHANNEL",
+        "name": "Invite users to a Slack channel"
+      },
+      {
+        "slug": "SLACK_INVITE_USER_TO_CHANNEL",
+        "name": "Invite users to channel"
+      },
+      {
+        "slug": "SLACK_INVITE_USER_TO_WORKSPACE",
+        "name": "Invite user to workspace"
+      },
+      {
+        "slug": "SLACK_JOIN_AN_EXISTING_CONVERSATION",
+        "name": "Join conversation by channel id"
+      },
+      {
+        "slug": "SLACK_LEAVE_A_CONVERSATION",
+        "name": "Leave conversation channel"
+      },
+      {
+        "slug": "SLACK_LEAVE_CONVERSATION",
+        "name": "Leave conversation channel"
+      },
+      {
+        "slug": "SLACK_LIST_ADMIN_APPS_APPROVED",
+        "name": "List approved apps"
+      },
+      {
+        "slug": "SLACK_LIST_ADMIN_APPS_REQUESTS",
+        "name": "List app requests"
+      },
+      {
+        "slug": "SLACK_LIST_ADMIN_EMOJI",
+        "name": "List admin emoji"
+      },
+      {
+        "slug": "SLACK_LIST_ALL_CHANNELS",
+        "name": "List all channels"
+      },
+      {
+        "slug": "SLACK_LIST_ALL_USERS",
+        "name": "List all users"
+      },
+      {
+        "slug": "SLACK_LIST_APPROVED_WORKSPACE_INVITE_REQUESTS",
+        "name": "List approved workspace invite requests"
+      },
+      {
+        "slug": "SLACK_LIST_AUTH_TEAMS",
+        "name": "List authorized teams"
+      },
+      {
+        "slug": "SLACK_LIST_AVAILABLE_WORKSPACES",
+        "name": "List available workspaces"
+      },
+      {
+        "slug": "SLACK_LIST_CANVASES",
+        "name": "List Slack Canvases (Deprecated)"
+      },
+      {
+        "slug": "SLACK_LIST_CHANNEL_BOOKMARKS",
+        "name": "List channel bookmarks"
+      },
+      {
+        "slug": "SLACK_LIST_CONVERSATIONS",
+        "name": "List conversations"
+      },
+      {
+        "slug": "SLACK_LIST_CUSTOM_EMOJIS",
+        "name": "List team custom emojis"
+      },
+      {
+        "slug": "SLACK_LIST_DENIED_WORKSPACE_INVITE_REQUESTS",
+        "name": "List denied workspace invite requests"
+      },
+      {
+        "slug": "SLACK_LIST_ENTERPRISE_TEAMS",
+        "name": "List Enterprise teams"
+      },
+      {
+        "slug": "SLACK_LIST_FILES_WITH_FILTERS_IN_SLACK",
+        "name": "List Slack files"
+      },
+      {
+        "slug": "SLACK_LIST_IDP_GROUPS_LINKED_TO_CHANNEL",
+        "name": "List IDP groups linked to channel"
+      },
+      {
+        "slug": "SLACK_LIST_PENDING_WORKSPACE_INVITE_REQUESTS",
+        "name": "List pending workspace invite requests"
+      },
+      {
+        "slug": "SLACK_LIST_PINNED_ITEMS",
+        "name": "List pinned items in a channel"
+      },
+      {
+        "slug": "SLACK_LIST_REMINDERS",
+        "name": "List reminders"
+      },
+      {
+        "slug": "SLACK_LIST_REMOTE_FILES",
+        "name": "List remote files"
+      },
+      {
+        "slug": "SLACK_LIST_RESTRICTED_APPS",
+        "name": "List Restricted Apps"
+      },
+      {
+        "slug": "SLACK_LIST_SCHEDULED_MESSAGES",
+        "name": "List scheduled messages"
+      },
+      {
+        "slug": "SLACK_LIST_SLACK_LIST_ITEMS",
+        "name": "List Slack List items"
+      },
+      {
+        "slug": "SLACK_LIST_STARRED_ITEMS",
+        "name": "List starred items"
+      },
+      {
+        "slug": "SLACK_LIST_UNREAD_CHANNEL_MESSAGES",
+        "name": "List unread channel messages"
+      },
+      {
+        "slug": "SLACK_LIST_USER_GROUP_MEMBERS",
+        "name": "List all users in a user group"
+      },
+      {
+        "slug": "SLACK_LIST_USER_GROUPS",
+        "name": "List user groups"
+      },
+      {
+        "slug": "SLACK_LIST_USER_REACTIONS",
+        "name": "List user reactions"
+      },
+      {
+        "slug": "SLACK_LIST_WORKSPACE_ADMINS",
+        "name": "List workspace admins"
+      },
+      {
+        "slug": "SLACK_LIST_WORKSPACE_OWNERS",
+        "name": "List workspace owners"
+      },
+      {
+        "slug": "SLACK_LIST_WORKSPACE_USERS",
+        "name": "List admin users"
+      },
+      {
+        "slug": "SLACK_LOOKUP_CANVAS_SECTIONS",
+        "name": "Lookup Canvas Sections"
+      },
+      {
+        "slug": "SLACK_MANUALLY_SET_USER_PRESENCE",
+        "name": "Set user presence"
+      },
+      {
+        "slug": "SLACK_OPEN_DM",
+        "name": "Open DM"
+      },
+      {
+        "slug": "SLACK_PIN_ITEM",
+        "name": "Pin an item to a channel"
+      },
+      {
+        "slug": "SLACK_READ_AUDIT_LOGS",
+        "name": "Read Audit Logs"
+      },
+      {
+        "slug": "SLACK_REMOVE_CALL_PARTICIPANTS",
+        "name": "Remove call participants"
+      },
+      {
+        "slug": "SLACK_REMOVE_EMOJI",
+        "name": "Remove emoji"
+      },
+      {
+        "slug": "SLACK_REMOVE_REACTION_FROM_ITEM",
+        "name": "Remove reaction from item"
+      },
+      {
+        "slug": "SLACK_REMOVE_REMOTE_FILE",
+        "name": "Remove remote file"
+      },
+      {
+        "slug": "SLACK_REMOVE_STAR",
+        "name": "Remove a star from an item"
+      },
+      {
+        "slug": "SLACK_REMOVE_USER_FROM_CONVERSATION",
+        "name": "Remove user from conversation"
+      },
+      {
+        "slug": "SLACK_REMOVE_USER_FROM_WORKSPACE",
+        "name": "Remove user from workspace"
+      },
+      {
+        "slug": "SLACK_RENAME_CONVERSATION",
+        "name": "Rename a conversation"
+      },
+      {
+        "slug": "SLACK_RENAME_EMOJI",
+        "name": "Rename an emoji"
+      },
+      {
+        "slug": "SLACK_RESERVE_FILE_UPLOAD",
+        "name": "Reserve Slack file upload"
+      },
+      {
+        "slug": "SLACK_RESET_USER_SESSIONS",
+        "name": "Reset user sessions"
+      },
+      {
+        "slug": "SLACK_RESTRICT_APP_INSTALLATION",
+        "name": "Restrict app installation"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_A_USER_S_IDENTITY_DETAILS",
+        "name": "Retrieve a user's identity details"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_CONVERSATION_INFORMATION",
+        "name": "Retrieve conversation information"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST",
+        "name": "Get conversation members"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_CURRENT_USER_DND_STATUS",
+        "name": "Retrieve user DND status"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_DETAILED_INFORMATION_ABOUT_A_FILE",
+        "name": "Retrieve detailed file information"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_DETAILED_USER_INFORMATION",
+        "name": "Retrieve detailed user information"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_MESSAGE_PERMALINK_URL",
+        "name": "Retrieve message permalink"
+      },
+      {
+        "slug": "SLACK_RETRIEVE_USER_PROFILE_INFORMATION",
+        "name": "Retrieve user profile information"
+      },
+      {
+        "slug": "SLACK_REVOKE_FILE_PUBLIC_SHARING",
+        "name": "Revoke a file's public url"
+      },
+      {
+        "slug": "SLACK_RTM_CONNECT",
+        "name": "Start RTM session"
+      },
+      {
+        "slug": "SLACK_RTM_START",
+        "name": "Start RTM session"
+      },
+      {
+        "slug": "SLACK_SCHEDULE_MESSAGE",
+        "name": "Schedule message"
+      },
+      {
+        "slug": "SLACK_SCIM_GET_CONFIG",
+        "name": "Get SCIM service provider configuration"
+      },
+      {
+        "slug": "SLACK_SEARCH_ALL",
+        "name": "Search all content"
+      },
+      {
+        "slug": "SLACK_SEARCH_FILES",
+        "name": "Search Slack files"
+      },
+      {
+        "slug": "SLACK_SEARCH_MESSAGES",
+        "name": "Search messages"
+      },
+      {
+        "slug": "SLACK_SEND_EPHEMERAL_MESSAGE",
+        "name": "Send ephemeral message"
+      },
+      {
+        "slug": "SLACK_SEND_ME_MESSAGE",
+        "name": "Share a me message in a channel"
+      },
+      {
+        "slug": "SLACK_SEND_MESSAGE",
+        "name": "Send message"
+      },
+      {
+        "slug": "SLACK_SET_ADMIN_USER",
+        "name": "Set admin user"
+      },
+      {
+        "slug": "SLACK_SET_CANVAS_ACCESS",
+        "name": "Set canvas access"
+      },
+      {
+        "slug": "SLACK_SET_CONVERSATION_PREFS",
+        "name": "Set conversation preferences"
+      },
+      {
+        "slug": "SLACK_SET_CONVERSATION_PURPOSE",
+        "name": "Set a conversation's purpose"
+      },
+      {
+        "slug": "SLACK_SET_DEFAULT_CHANNELS",
+        "name": "Set default channels"
+      },
+      {
+        "slug": "SLACK_SET_DND_DURATION",
+        "name": "Set DND duration"
+      },
+      {
+        "slug": "SLACK_SET_PROFILE_PHOTO",
+        "name": "Set profile photo"
+      },
+      {
+        "slug": "SLACK_SET_READ_CURSOR_IN_A_CONVERSATION",
+        "name": "Set conversation read cursor"
+      },
+      {
+        "slug": "SLACK_SET_SLACK_LIST_ACCESS",
+        "name": "Set Slack List access"
+      },
+      {
+        "slug": "SLACK_SET_STATUS",
+        "name": "Set Slack user profile information"
+      },
+      {
+        "slug": "SLACK_SET_THE_TOPIC_OF_A_CONVERSATION",
+        "name": "Set conversation topic"
+      },
+      {
+        "slug": "SLACK_SET_USER_ACTIVE",
+        "name": "Mark user as active"
+      },
+      {
+        "slug": "SLACK_SET_USER_PRESENCE",
+        "name": "Set user presence"
+      },
+      {
+        "slug": "SLACK_SET_USER_PROFILE",
+        "name": "Set Slack user profile information"
+      },
+      {
+        "slug": "SLACK_SET_WORKSPACE_DESCRIPTION",
+        "name": "Set workspace description"
+      },
+      {
+        "slug": "SLACK_SET_WORKSPACE_ICON",
+        "name": "Set workspace icon"
+      },
+      {
+        "slug": "SLACK_SET_WORKSPACE_NAME",
+        "name": "Set workspace name"
+      },
+      {
+        "slug": "SLACK_SET_WORKSPACE_OWNER",
+        "name": "Set workspace owner"
+      },
+      {
+        "slug": "SLACK_SET_WORKSPACES_FOR_CHANNEL",
+        "name": "Set workspaces for channel"
+      },
+      {
+        "slug": "SLACK_SHARE_REMOTE_FILE",
+        "name": "Share a remote file in channels"
+      },
+      {
+        "slug": "SLACK_START_CALL",
+        "name": "Start call"
+      },
+      {
+        "slug": "SLACK_TEST_AUTH",
+        "name": "Test authentication"
+      },
+      {
+        "slug": "SLACK_UNARCHIVE_CHANNEL",
+        "name": "Unarchive channel"
+      },
+      {
+        "slug": "SLACK_UNPIN_ITEM",
+        "name": "Unpin message from channel"
+      },
+      {
+        "slug": "SLACK_UPDATE_CALL_INFO",
+        "name": "Update call information"
+      },
+      {
+        "slug": "SLACK_UPDATE_REMOTE_FILE",
+        "name": "Update an existing remote file"
+      },
+      {
+        "slug": "SLACK_UPDATES_A_SLACK_MESSAGE",
+        "name": "Update a Slack message"
+      },
+      {
+        "slug": "SLACK_UPDATE_SLACK_LIST",
+        "name": "Update Slack List"
+      },
+      {
+        "slug": "SLACK_UPDATE_SLACK_LIST_ITEM",
+        "name": "Update Slack List item"
+      },
+      {
+        "slug": "SLACK_UPDATE_USER_GROUP",
+        "name": "Update Slack user group"
+      },
+      {
+        "slug": "SLACK_UPDATE_USER_GROUP_MEMBERS",
+        "name": "Update user group members"
+      },
+      {
+        "slug": "SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
+        "name": "Upload or create a file in Slack"
+      },
+      {
+        "slug": "SLACK_WHO_AM_I",
+        "name": "Who Am I"
+      }
+    ],
+    "composio-github": [
+      {
+        "slug": "GITHUB_ABORT_REPOSITORY_MIGRATION",
+        "name": "Abort Repository Migration",
+        "description": "Tool to abort a repository migration that is queued or in progress. Use when you need to cancel an ongoing migration operation."
+      },
+      {
+        "slug": "GITHUB_ACCEPT_REPOSITORY_INVITATION",
+        "name": "Accept a repository invitation",
+        "description": "Accepts a PENDING repository invitation that has been issued to the authenticated user."
+      },
+      {
+        "slug": "GITHUB_ADD_APP_ACCESS_RESTRICTIONS",
+        "name": "Add app access restrictions",
+        "description": "Adds GitHub Apps to the list of apps allowed to push to a protected branch. The branch must already have protection rules with restrictions enabled. This endpoint only works for organization repositories, not personal repositories. Apps must be installed on the repository with 'contents' write permissions."
+      },
+      {
+        "slug": "GITHUB_ADD_A_REPOSITORY_COLLABORATOR",
+        "name": "Add a repository collaborator",
+        "description": "Adds a GitHub user as a repository collaborator, or updates their permission if already a collaborator; `permission` applies to organization-owned repositories (personal ones default to 'push' and ignore this field), and an invitation may be created or permissions updated directly."
+      },
+      {
+        "slug": "GITHUB_ADD_ASSIGNEES_TO_AN_ISSUE",
+        "name": "Add assignees to an issue",
+        "description": "Adds assignees to a GitHub issue. This action only adds users - it does not remove existing assignees. Changes are silently ignored if the authenticated user lacks push access to the repository."
+      },
+      {
+        "slug": "GITHUB_ADD_EMAIL_ADDRESS_FOR_AUTHENTICATED_USER",
+        "name": "Add email for auth user",
+        "description": "Adds one or more email addresses (which will be initially unverified) to the authenticated user's GitHub account; use this to associate new emails, noting an email verified for another account will error, while an existing email for the current user is accepted."
+      },
+      {
+        "slug": "GITHUB_ADD_FIELD_TO_USER_PROJECT",
+        "name": "Add field to user project",
+        "description": "Tool to add a custom field to a user-owned GitHub Projects V2 project. Use when you need to add fields like status, priority, or custom data to organize project items."
+      },
+      {
+        "slug": "GITHUB_ADD_ITEM_TO_USER_PROJECT",
+        "name": "Add item to user project",
+        "description": "Tool to add an issue or pull request to a user-owned GitHub project. Use when you need to add existing repository items to a project board."
+      },
+      {
+        "slug": "GITHUB_ADD_LABELS_TO_AN_ISSUE",
+        "name": "Add labels to an issue",
+        "description": "Adds labels (provided in the request body) to a repository issue; labels that do not already exist are created."
+      },
+      {
+        "slug": "GITHUB_ADD_ORG_RUNNER_LABELS",
+        "name": "Add org runner labels",
+        "description": "Adds new custom labels to an existing self-hosted runner for an organization; existing labels are not removed, and duplicates are not added."
+      },
+      {
+        "slug": "GITHUB_ADD_OR_UPDATE_TEAM_MEMBERSHIP_FOR_USER",
+        "name": "Add or update team membership for a user",
+        "description": "Adds a GitHub user to a team or updates their role (member or maintainer), inviting them to the organization if not already a member; idempotent, returning current details if no change is made."
+      },
+      {
+        "slug": "GITHUB_ADD_OR_UPDATE_TEAM_PROJECT_PERMISSIONS",
+        "name": "Add or update team project permissions",
+        "description": "Adds a classic organization project to a team or updates the team's permissions. GitHub sunset the Projects (classic) REST API on April 1, 2025; this does not manage Projects V2."
+      },
+      {
+        "slug": "GITHUB_ADD_OR_UPDATE_TEAM_REPOSITORY_PERMISSIONS",
+        "name": "Add or update team repository permissions",
+        "description": "Sets or updates a team's permission level for a repository within an organization; the team must be a member of the organization."
+      },
+      {
+        "slug": "GITHUB_ADD_PROJECT_COLLABORATOR",
+        "name": "Add project collaborator",
+        "description": "Adds a GitHub user as a collaborator to an organization project (classic) with a specified permission level. The Projects (classic) REST API was sunset on GitHub.com on April 1, 2025; adding collaborators requires organization-owner or project-admin access."
+      },
+      {
+        "slug": "GITHUB_ADD_REPOSITORY_TO_APP_INSTALLATION",
+        "name": "Add a repository to an app installation",
+        "description": "Adds a repository to a GitHub App installation, granting the app access; requires authenticated user to have admin rights for the repository and access to the installation."
+      },
+      {
+        "slug": "GITHUB_ADD_REPO_TO_ORG_SECRET_WITH_SELECTED_ACCESS",
+        "name": "Add repo to org secret with selected access",
+        "description": "Adds a repository to an existing organization-level GitHub Actions secret that is configured for 'selected' repository access."
+      },
+      {
+        "slug": "GITHUB_ADD_REPO_TO_ORG_SECRET_WITH_SELECTED_VISIBILITY",
+        "name": "Add selected repo to org secret",
+        "description": "Grants an existing repository access to an existing organization-level Dependabot secret when the secret's visibility is set to 'selected'; the repository must belong to the organization, and the call succeeds without change if access already exists."
+      },
+      {
+        "slug": "GITHUB_ADD_RUNNER_LABELS",
+        "name": "Add runner labels",
+        "description": "Adds and appends custom labels to a self-hosted repository runner, which must be registered and active."
+      },
+      {
+        "slug": "GITHUB_ADD_SELECTED_REPOSITORY_TO_ORGANIZATION_SECRET",
+        "name": "Add selected repository to an organization secret",
+        "description": "Adds a repository to the access list of an organization-level GitHub Codespaces secret with selected visibility."
+      },
+      {
+        "slug": "GITHUB_ADD_SELECTED_REPOSITORY_TO_ORGANIZATION_VARIABLE",
+        "name": "Add selected repository to an organization variable",
+        "description": "Grants a repository access to an organization-level GitHub Actions variable, if that variable's visibility is set to 'selected_repositories'."
+      },
+      {
+        "slug": "GITHUB_ADD_SELECTED_REPOSITORY_TO_USER_SECRET",
+        "name": "Add a selected repository to a user secret",
+        "description": "Grants a specified repository access to an authenticated user's existing Codespaces secret, enabling Codespaces created for that repository to use the secret."
+      },
+      {
+        "slug": "GITHUB_ADD_SOCIAL_ACCOUNTS_FOR_AUTHENTICATED_USER",
+        "name": "Add social accounts for the authenticated user",
+        "description": "Adds one or more social media links (which must be valid, full URLs for platforms supported by GitHub) to the authenticated user's public GitHub profile."
+      },
+      {
+        "slug": "GITHUB_ADD_STATUS_CHECK_CONTEXTS",
+        "name": "Add status check contexts",
+        "description": "Adds status check contexts to a protected branch's required status checks. This action appends new status check contexts to the existing list of required status checks for a protected branch. The branch must already have branch protection enabled with status checks configured. Note: The 'contexts' parameter is deprecated by GitHub in favor of 'checks' array. For new implementations, consider using update_status_check_protection with the 'checks' parameter instead."
+      },
+      {
+        "slug": "GITHUB_ADD_SUB_ISSUE",
+        "name": "Add sub-issue to an issue",
+        "description": "Tool to add a sub-issue to a parent GitHub issue using GraphQL. Use when you need to establish a parent-child relationship between issues. Requires the 'sub_issues' GraphQL feature to be enabled."
+      },
+      {
+        "slug": "GITHUB_ADD_TEAM_ACCESS_RESTRICTIONS",
+        "name": "Add team access restrictions",
+        "description": "Adds teams to the list of teams with push access to a protected branch. This action grants additional teams push access to a protected branch. Unlike 'Set team access restrictions' (PUT), this action adds to the existing list rather than replacing it entirely. Prerequisites: - The repository must be owned by an organization (not a personal account) - The branch must have protection rules enabled - The branch protection must have restrictions configured - The teams must exist in the organization and have repository access"
+      },
+      {
+        "slug": "GITHUB_ADD_USER_ACCESS_RESTRICTIONS",
+        "name": "Add user access restrictions",
+        "description": "Adds users to the list of people allowed to push to a protected branch in an organization repository. Important notes: - This action only works on organization-owned repositories (not personal repos) - The branch must already have protection rules with restrictions enabled - Users must have write access to the repository to be added - The combined total of users, apps, and teams is limited to 100 items"
+      },
+      {
+        "slug": "GITHUB_ADD_USERS_TO_CODESPACES_ACCESS_FOR_ORGANIZATION",
+        "name": "Add users to codespaces access for an organization",
+        "description": "Adds organization members to the list of users granted Codespaces access billed to the organization. IMPORTANT: This endpoint requires the organization's Codespaces billing access to be set to 'selected_members' mode. If not already configured, use the GITHUB_MANAGE_ACCESS_CONTROL_FOR_ORGANIZATION_CODESPACES action first to set visibility to 'selected_members'."
+      },
+      {
+        "slug": "GITHUB_API_ROOT",
+        "name": "Get GitHub API root",
+        "description": "Retrieves a map of all top-level GitHub REST API resource URLs and their templates."
+      },
+      {
+        "slug": "GITHUB_APPROVE_WORKFLOW_RUN_FOR_FORK_PULL_REQUEST",
+        "name": "Approve a workflow run for a fork pull request",
+        "description": "Approves a workflow run from a forked repository's pull request; call this when such a run requires manual approval due to workflow configuration."
+      },
+      {
+        "slug": "GITHUB_ASSIGN_ORGANIZATION_ROLE_TO_TEAM",
+        "name": "Assign an organization role to a team",
+        "description": "Assigns an existing organization-level role (identified by `role_id`) to a team (identified by `team_slug`) within a GitHub organization (`org`), provided the organization, team, and role already exist."
+      },
+      {
+        "slug": "GITHUB_ASSIGN_ORGANIZATION_ROLE_TO_USER",
+        "name": "Assign an organization role to a user",
+        "description": "Assigns a specific organization role to a user who is a member or an outside collaborator in a GitHub organization, using a valid role ID."
+      },
+      {
+        "slug": "GITHUB_AUTH_USER_DOCKER_CONFLICT_PACKAGES_LIST",
+        "name": "List Docker Migration Conflicting Packages",
+        "description": "List Docker packages with migration conflicts for the authenticated user. This endpoint lists all Docker packages owned by the authenticated user that encountered namespace conflicts during the Docker-to-GitHub Container Registry (GHCR) migration. Conflicts occur when a package with the same name exists in both the legacy Docker registry and GHCR. IMPORTANT: The Docker registry for GitHub Packages was deprecated on Feb 24, 2025. This endpoint may return a 400 error with message 'Package migration for docker is no longer supported' as the migration period has ended. In this case, the action returns an informative response instead of failing. Use case: Identifying packages that require manual migration to GHCR. Required scope: read:packages (for OAuth and personal access tokens)."
+      },
+      {
+        "slug": "GITHUB_BLOCK_USER",
+        "name": "Block a user",
+        "description": "Blocks an existing individual GitHub user (not an organization or your own account), preventing them from interacting with your account and repositories."
+      },
+      {
+        "slug": "GITHUB_BLOCK_USER_FROM_ORGANIZATION",
+        "name": "Block a user from an organization",
+        "description": "Blocks a GitHub user from an organization, preventing contributions, collaboration, and forking of its repositories; requires admin or 'Blocking users' organization permission. Certain permission and validation errors return a response with success=false."
+      },
+      {
+        "slug": "GITHUB_CANCEL_GITHUB_PAGES_DEPLOYMENT",
+        "name": "Cancel a GitHub Pages deployment",
+        "description": "Cancels an existing, ongoing or queued GitHub Pages deployment for a repository using its `pages_deployment_id`."
+      },
+      {
+        "slug": "GITHUB_CANCEL_SPONSORSHIP",
+        "name": "Cancel sponsorship",
+        "description": "Tool to cancel an active GitHub sponsorship using GraphQL. Use when you need to terminate a sponsorship relationship between a sponsor and a sponsorable entity. Either sponsor ID/login and sponsorable ID/login must be provided."
+      },
+      {
+        "slug": "GITHUB_CANCEL_WORKFLOW_RUN",
+        "name": "Cancel a workflow run",
+        "description": "Requests cancellation of a workflow run in a GitHub repository if it is in a cancellable state, such as in progress or queued. Returns an acceptance message when GitHub accepts the request; cancellation may take time to complete."
+      },
+      {
+        "slug": "GITHUB_CHECK_FOLLOWING",
+        "name": "Check if following user",
+        "description": "Check if the authenticated user is following a specified person on GitHub. Use this action when you need to verify whether the currently authenticated user follows another GitHub user. The action returns a boolean status and descriptive message."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_GIST_IS_STARRED",
+        "name": "Check if a gist is starred",
+        "description": "Checks whether the authenticated user has starred a GitHub gist. Returns true for HTTP 204 or 304 and false for HTTP 404; an unexpected successful status also yields false with a status message."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_PULL_REQUEST_HAS_BEEN_MERGED",
+        "name": "Check if pull request merged",
+        "description": "Checks if a specified GitHub pull request has been merged, indicated by a 204 HTTP status (merged) or 404 (not merged/found)."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_PULL_REQUEST_MERGED",
+        "name": "Check if pull request merged",
+        "description": "Checks whether a GitHub pull request has been merged. Returns merged=True for HTTP 204 and merged=False for HTTP 404; a 404 can also mean the pull request does not exist."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_REPO_STARRED_BY_AUTH_USER",
+        "name": "Check if repo starred by auth user",
+        "description": "Checks whether the authenticated user has starred a specified GitHub repository. This action is deprecated."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_CAN_BE_ASSIGNED",
+        "name": "Check if a user can be assigned",
+        "description": "Verifies if a GitHub user can be assigned to issues in a repository; assignability is confirmed by an HTTP 204 (No Content) response, resulting in an empty 'data' field in the response."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_CAN_BE_ASSIGNED_TO_ISSUE",
+        "name": "Check if a user can be assigned to an issue",
+        "description": "Checks if a specified GitHub user can be assigned to a given issue within a repository."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_FOLLOWS_ANOTHER_USER",
+        "name": "Check if a user follows another user",
+        "description": "Checks if a GitHub user `username` follows `target_user`; returns a 204 HTTP status if true, 404 if not or if users are invalid."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_IS_BLOCKED_BY_AUTHENTICATED_USER",
+        "name": "Check if a user is blocked by the authenticated user",
+        "description": "Checks whether a specified GitHub user is blocked by the authenticated user. Both a blocked response and a 404 response are returned as an empty result, so the result does not distinguish those cases."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_IS_BLOCKED_BY_ORGANIZATION",
+        "name": "Check if a user is blocked by an organization",
+        "description": "Checks whether a GitHub user is blocked by an organization; requires 'Blocking users' organization permission (read access). Returns is_blocked=True for HTTP 204, False for HTTP 404, and a null status with an error for HTTP 403."
+      },
+      {
+        "slug": "GITHUB_CHECK_IF_USER_IS_REPOSITORY_COLLABORATOR",
+        "name": "Check if a user is a repository collaborator",
+        "description": "Checks whether a user is a collaborator on a GitHub repository, returning a boolean for HTTP 204 or 404; a 404 can also mean the repository or user does not exist. A 403 returns an indeterminate result with a permission error."
+      },
+      {
+        "slug": "GITHUB_CHECK_ORGANIZATION_MEMBERSHIP_FOR_USER",
+        "name": "Check organization membership for user",
+        "description": "Check whether a user has membership visible to the connected account. GitHub documents 404 as a negative result only when the requester is an organization member. It can otherwise indicate hidden membership, insufficient access, or a missing organization or user."
+      },
+      {
+        "slug": "GITHUB_CHECK_PERSON_FOLLOWED_BY_AUTH_USER",
+        "name": "Check if person is followed by authenticated user",
+        "description": "Checks if the authenticated GitHub user follows a target GitHub user. Returns a structured response with is_following=True when following (HTTP 204), or is_following=False when not following (HTTP 404)."
+      },
+      {
+        "slug": "GITHUB_CHECK_PRIVATE_VULNERABILITY_REPORTING_STATUS",
+        "name": "Check private vulnerability reporting status",
+        "description": "Checks if private vulnerability reporting is enabled for the specified repository."
+      },
+      {
+        "slug": "GITHUB_CHECK_PUBLIC_ORGANIZATION_MEMBERSHIP_FOR_USER",
+        "name": "Check public organization membership",
+        "description": "Check whether a user is a public member of a GitHub organization. A 404 is reported as not a public member, but may also indicate that the user or organization does not exist."
+      },
+      {
+        "slug": "GITHUB_CHECK_REPOSITORY_STARRED",
+        "name": "Check if repository is starred",
+        "description": "Check if a repository is starred by the authenticated user. Use this action when you need to verify whether the authenticated user has starred a specific repository. This is useful for confirming star status before performing star/unstar operations or displaying repository status."
+      },
+      {
+        "slug": "GITHUB_CHECK_TEAM_PERMISSIONS_FOR_A_PROJECT",
+        "name": "Check team permissions for a project",
+        "description": "Checks if a team has 'read', 'write', or 'admin' permissions for an organization's specific classic project, returning the project's details if access is confirmed."
+      },
+      {
+        "slug": "GITHUB_CHECK_TEAM_PERMISSIONS_FOR_A_REPOSITORY",
+        "name": "Check team permissions for a repository",
+        "description": "Checks a team's permissions for a specific repository within an organization, including permissions inherited from parent teams."
+      },
+      {
+        "slug": "GITHUB_CHECK_TOKEN",
+        "name": "Check a token",
+        "description": "Checks if a GitHub App or OAuth access_token is valid for the specified client_id and retrieves its details, typically to verify its active status and grants. NOTE: This endpoint requires Basic Authentication using the OAuth App's client_id as username and client_secret as password. The access_token parameter must be an OAuth token issued by the specified OAuth App."
+      },
+      {
+        "slug": "GITHUB_CLEAR_PROJECT_V2_ITEM_FIELD_VALUE",
+        "name": "Clear Project V2 Item Field Value",
+        "description": "Tool to clear the value of a field for an item in a GitHub Project V2. Use when you need to remove or reset a field value (text, number, date, assignees, labels, single-select, iteration, or milestone fields)."
+      },
+      {
+        "slug": "GITHUB_CLEAR_REPOSITORY_CACHE_BY_KEY",
+        "name": "Clear repository cache by key",
+        "description": "Deletes GitHub Actions caches from a repository matching a specific `key` and an optional Git `ref`, used to manage storage or clear outdated/corrupted caches; the action succeeds even if no matching caches are found to delete."
+      },
+      {
+        "slug": "GITHUB_CLEAR_SELF_HOSTED_RUNNER_ORG_LABELS",
+        "name": "Clear self-hosted runner org labels",
+        "description": "Removes all custom labels from a self-hosted runner for an organization; default labels (e.g., 'self-hosted', 'linux', 'x64') will remain."
+      },
+      {
+        "slug": "GITHUB_CLOSE_ISSUE",
+        "name": "Close an issue",
+        "description": "Close a GitHub issue by setting its state to closed. Use this action when you need to mark an issue as resolved or no longer relevant. Optionally specify a reason for closing (completed or not_planned) to provide context."
+      },
+      {
+        "slug": "GITHUB_CLOSE_PULL_REQUEST",
+        "name": "Close a pull request",
+        "description": "Closes an open pull request without merging it. The pull request state is set to \"closed\" and it can be reopened later if needed. Use this action when you want to reject or abandon a pull request without merging the proposed changes into the base branch. You must have write access to the repository to close pull requests."
+      },
+      {
+        "slug": "GITHUB_COMMIT_MULTIPLE_FILES",
+        "name": "Commit Multiple Files",
+        "description": "Creates, updates, or deletes repository files in a commit, with retries for non-fast-forward branch updates; a new branch in a nonempty repository requires a base branch. Empty repository initialization creates separate commits per file and may also write an initialization file to the default branch."
+      },
+      {
+        "slug": "GITHUB_COMPARE_TWO_COMMITS",
+        "name": "Compare two commits",
+        "description": "Compares two commit points (commits, branches, tags, or SHAs) within a repository or across forks, using `BASE...HEAD` or `OWNER:REF...OWNER:REF` format for the `basehead` parameter."
+      },
+      {
+        "slug": "GITHUB_CONFIGURE_JIT_RUNNER_FOR_ORG",
+        "name": "Configure JIT runner for an org",
+        "description": "Generates a JIT configuration for a GitHub organization's new self-hosted runner to run a single job then unregister; requires admin:org scope and the runner_group_id must exist in the organization."
+      },
+      {
+        "slug": "GITHUB_CONFIGURE_OIDC_SUBJECT_CLAIM_TEMPLATE",
+        "name": "Configure OIDC subject claim template",
+        "description": "Sets or updates the OIDC subject claim customization template for an existing GitHub organization by specifying which claims (e.g., 'repo', 'actor') form the OIDC token's subject (`sub`). This action customizes which claim keys are included in the OIDC subject claim for the specified organization. It allows for fine-tuning the content of the subject claim based on organizational needs."
+      },
+      {
+        "slug": "GITHUB_CONVERT_ORG_MEMBER_TO_OUTSIDE_COLLABORATOR",
+        "name": "Convert an organization member to outside collaborator",
+        "description": "Converts a GitHub organization member to an outside collaborator with access restricted to explicitly granted repositories. The conversion can be requested asynchronously; queued and completed responses are both returned as empty results."
+      },
+      {
+        "slug": "GITHUB_CONVERT_PULL_REQUEST_TO_DRAFT",
+        "name": "Convert Pull Request to Draft",
+        "description": "Converts an open pull request to draft status, indicating it is not ready for review. Use this action when you need to mark a PR as work-in-progress after it has been opened. Draft pull requests cannot be merged until they are marked as ready for review. This action is useful when additional work is needed before the PR can be reviewed or merged."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_BLOB",
+        "name": "Create a blob",
+        "description": "Creates a Git blob in a repository, requiring content and encoding ('utf-8' or 'base64'). Requires write access to the repository."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CHECK_RUN",
+        "name": "Create a check run",
+        "description": "Creates a new check run for a specific commit in a repository, used by external services to report status, detailed feedback, annotations, and images directly within the GitHub UI. NOTE: This endpoint requires GitHub App authentication - OAuth tokens and personal access tokens cannot create check runs."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CHECK_SUITE",
+        "name": "Create a check suite",
+        "description": "Creates a new check suite for a specific commit (`head_sha`) in an original repository (not a fork). IMPORTANT: This endpoint requires a GitHub App installation access token - OAuth tokens and classic personal access tokens cannot use this endpoint. GitHub dispatches a `check_suite` webhook event with the `requested` action upon success."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CODESPACE_FOR_THE_AUTHENTICATED_USER",
+        "name": "Create a codespace for the authenticated user",
+        "description": "Creates a GitHub Codespace for the authenticated user, requiring a JSON request body with either `repository_id` (integer) or a `pull_request` object (containing `pull_request_number` (integer) and `repository_id` (integer)). This action allows users to set up a development environment quickly by creating a codespace from a specified repository or pull request."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CODESPACE_FROM_A_PULL_REQUEST",
+        "name": "Create a codespace from a pull request",
+        "description": "Creates a GitHub Codespace for an open pull request in a Codespaces-enabled repository, with options to customize its configuration."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CODESPACE_IN_A_REPOSITORY",
+        "name": "Create a codespace in a repository",
+        "description": "Creates a GitHub Codespace for the authenticated user in a specified repository, which must be accessible and use a valid `devcontainer.json` if `devcontainer_path` is specified."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_COMMIT",
+        "name": "Create a commit",
+        "description": "Creates a Git commit object in a GitHub repository using an existing tree SHA and optional existing parent commit SHAs. It does not update a branch reference."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_COMMIT_COMMENT",
+        "name": "Create a commit comment",
+        "description": "Creates a comment on a specific commit, or on a specific line if `path` and `position` are provided."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_COMMIT_STATUS",
+        "name": "Create a commit status",
+        "description": "Sets a commit's status (e.g., error, failure, pending, success from CI/CD) for a given SHA; max 1000 statuses per SHA/context."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_CUSTOM_ORGANIZATION_ROLE",
+        "name": "Create a custom organization role",
+        "description": "Creates a custom role with defined permissions within a GitHub organization."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DEPLOY_KEY",
+        "name": "Create a deploy key",
+        "description": "Creates a deploy key for a repository; the repository must exist and be accessible, and the provided key must be a valid public SSH key."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DEPLOYMENT",
+        "name": "Create a deployment",
+        "description": "Creates a GitHub deployment for an existing repository, targeting a specific ref (branch, tag, or SHA). By default, it may attempt to merge the default branch into the requested ref if it is behind."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DEPLOYMENT_BRANCH_POLICY",
+        "name": "Create a deployment branch policy",
+        "description": "Creates a deployment branch or tag policy for an existing environment in a GitHub repository, using a Ruby File.fnmatch pattern (where `*` doesn't match `/`) to specify which branches or tags are deployable."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DEPLOYMENT_STATUS",
+        "name": "Create a deployment status",
+        "description": "Creates a status for an existing deployment, updating its operational state, associated URLs, and description."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DISCUSSION",
+        "name": "Create a discussion",
+        "description": "Creates a new discussion post on a specific team's page within an organization."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_DISCUSSION_COMMENT",
+        "name": "Create a discussion comment",
+        "description": "Creates a new comment on an existing team discussion within a GitHub organization."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_FORK",
+        "name": "Create a fork",
+        "description": "Creates a fork of an accessible repository, optionally into a specific organization, with a new name, or copying only the default branch."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_GIST",
+        "name": "Create a gist",
+        "description": "Creates a new gist on GitHub with provided files, an optional description, and public/secret visibility."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_GIST_COMMENT",
+        "name": "Create a gist comment",
+        "description": "Creates a new comment on a specified GitHub gist."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_GITHUB_APP_FROM_A_MANIFEST",
+        "name": "Create a GitHub App from a manifest",
+        "description": "Use this action to complete the GitHub App Manifest flow (step 3 of 3) by exchanging the temporary authorization `code` for the app's full configuration, including credentials and private key. The code is provided via redirect URL after creating the app through GitHub's web interface and must be used within 1 hour."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_GITHUB_PAGES_DEPLOYMENT",
+        "name": "Create a github pages deployment",
+        "description": "Creates a GitHub Pages deployment for a repository using a specified artifact and OIDC token, provided GitHub Pages is enabled and the artifact (containing static assets) is accessible."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_GITHUB_PAGES_SITE",
+        "name": "Create a github pages site",
+        "description": "Creates a GitHub Pages site for a repository, with a choice of build type and source location."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_LABEL",
+        "name": "Create a label",
+        "description": "Creates a label in a specified GitHub repository, provided the repository exists and the user has write permissions. If the label name already exists, it may return a message instead of creating a label."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_MILESTONE",
+        "name": "Create a milestone",
+        "description": "Creates a milestone in a GitHub repository for tracking progress on issues or pull requests; requires repository existence and user write permissions."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_AUTOLINK_REFERENCE_FOR_A_REPOSITORY",
+        "name": "Create an autolink reference for a repository",
+        "description": "Creates a repository autolink to automatically convert text references (e.g., 'TICKET-123') into hyperlinks, using a unique `key_prefix` and a `url_template` that includes `<num>`."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ENVIRONMENT_VARIABLE",
+        "name": "Create an environment variable",
+        "description": "Creates an encrypted environment variable for a pre-existing environment within a GitHub repository; will fail if the variable name already exists."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ISSUE",
+        "name": "Create an issue",
+        "description": "Creates a new issue in a GitHub repository, requiring the repository to exist and have issues enabled; specific fields like assignees, milestone, or labels may require push access."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+        "name": "Create an issue comment",
+        "description": "Creates a new comment on an existing GitHub issue or pull request within the specified repository."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ORGANIZATION_PROJECT",
+        "name": "Create an organization project",
+        "description": "Creates a classic project board in a specified GitHub organization, with a name and optional description, for organizing project work. DEPRECATED: GitHub.com has disabled new classic project creation and sunset the classic REST API. Use GitHub Projects V2 instead."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ORGANIZATION_REPOSITORY",
+        "name": "Create an organization repository",
+        "description": "Creates a new repository within a specified GitHub organization, with options for detailed configuration including visibility, features, merge strategies, initial commit, and templates."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ORGANIZATION_VARIABLE",
+        "name": "Create an organization variable",
+        "description": "Creates a new, uniquely named GitHub Actions variable for an organization, with configurable repository access visibility (all, private, or selected)."
+      },
+      {
+        "slug": "GITHUB_CREATE_AN_ORGANIZATION_WEBHOOK",
+        "name": "Create an organization webhook",
+        "description": "Creates a webhook for a GitHub organization to deliver event notifications to a configured URL."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_PROJECT_CARD",
+        "name": "Create a project card",
+        "description": "Creates a card in a GitHub Projects (classic) column, either as a note or linked to an issue or pull request. DEPRECATED: The Projects (classic) REST API has been sunset, and Projects (classic) was removed from GitHub Enterprise Server 3.17. Use the newer GitHub Projects instead."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_PROJECT_COLUMN",
+        "name": "Create a project column (Classic - Deprecated)",
+        "description": "Creates a named column in a GitHub Projects (classic) project to organize its cards. DEPRECATED: The Projects (classic) REST API has been sunset and this action no longer works on GitHub.com. Use GitHub Projects V2 with its GraphQL API instead."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_PULL_REQUEST",
+        "name": "Create a pull request",
+        "description": "Creates a pull request in a GitHub repository, requiring existing `base` and `head` branches; `title` or `issue` must be provided."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REFERENCE",
+        "name": "Create a reference",
+        "description": "Creates a NEW Git reference (branch or tag) in a repository. IMPORTANT: This action ONLY creates NEW references - if the reference already exists, it will fail with a 422 'Reference already exists' error. To update an existing reference, use the 'Update a reference' (GITHUB_UPDATE_A_REFERENCE) action instead. The repository must not be empty prior to this operation."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_AN_ORGANIZATION",
+        "name": "Create a registration token for an organization",
+        "description": "Generates a temporary (one-hour) registration token to add a new self-hosted runner to an organization for GitHub Actions."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_A_REPOSITORY",
+        "name": "Create a registration token for a repository",
+        "description": "Generates a time-limited token required to register a new self-hosted runner with a specific repository."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_RELEASE",
+        "name": "Create a release",
+        "description": "Creates a release in a GitHub repository for a specified tag; the tag must be unique for published releases, and if a `discussion_category_name` is given, it must already exist."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REMOVE_TOKEN_FOR_AN_ORGANIZATION",
+        "name": "Create a remove token for an organization",
+        "description": "Generates a token, valid for one hour, to authenticate removing a self-hosted runner from an organization."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REMOVE_TOKEN_FOR_A_REPOSITORY",
+        "name": "Create a remove token for a repository",
+        "description": "Generates a temporary (one-hour validity) token required to unregister and remove a self-hosted runner from a repository."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPLY_FOR_A_REVIEW_COMMENT",
+        "name": "Create a reply for a review comment",
+        "description": "Posts a reply to a specific review comment on a GitHub pull request, requiring the repository, pull request, and original comment to exist, and a non-empty reply body."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_DISPATCH_EVENT",
+        "name": "Create a repository dispatch event",
+        "description": "Triggers a GitHub Actions workflow or a webhook on a repository by creating a repository dispatch event, allowing programmatic triggering of workflows based on events outside of GitHub."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_FOR_THE_AUTHENTICATED_USER",
+        "name": "Create a repository for the authenticated user",
+        "description": "Creates a new repository for the authenticated user."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_FROM_AN_UNPUBLISHED_CODESPACE",
+        "name": "Create a repository from an unpublished codespace",
+        "description": "Publishes the specified codespace to a new repository, using the codespace's current state as the initial commit."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_PROJECT",
+        "name": "Create a repository project",
+        "description": "Creates a GitHub Projects V2 project owned by the repository owner and linked to the specified repository. A supplied project description is not applied during creation."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_RULESET",
+        "name": "Create a repository ruleset",
+        "description": "Creates a uniquely named ruleset for a repository, defining rules for branches or tags with specified enforcement, conditions, and bypass actors."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_USING_A_TEMPLATE",
+        "name": "Create a repository using a template",
+        "description": "Creates a new repository from an existing template repository; the authenticated user must have access to the template and, if creating in an organization, repository creation permissions within it."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_VARIABLE",
+        "name": "Create a repository variable",
+        "description": "Creates a new, unencrypted variable in a repository for GitHub Actions workflows; fails if a variable with the same name already exists."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REPOSITORY_WEBHOOK",
+        "name": "Create a repository webhook",
+        "description": "Creates a webhook for a specified repository; requires admin permissions on the repository."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REVIEW_COMMENT_FOR_A_PULL_REQUEST",
+        "name": "Create a review comment for a pull request",
+        "description": "Creates a review comment on a pull request diff at a specific line or range, using a diff position, or as a reply to an existing review comment."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_REVIEW_FOR_A_PULL_REQUEST",
+        "name": "Create a review for a pull request",
+        "description": "Creates a pull request review, allowing approval, change requests, or comments; `body` is required if `event` is `REQUEST_CHANGES` or `COMMENT`, and omitting `event` makes the review `PENDING`."
+      },
+      {
+        "slug": "GITHUB_CREATE_A_SCOPED_ACCESS_TOKEN",
+        "name": "Create a scoped access token",
+        "description": "Creates a repository-scoped and/or permission-scoped GitHub App user access token from a non-scoped user token. The endpoint requires Basic authentication with the app's client ID and client secret; repository scope may be specified by names or IDs."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_AN_ARTIFACT",
+        "name": "Download an artifact",
+        "description": "Downloads a GitHub Actions workflow artifact as a ZIP file. Returns the artifact as a downloadable file. Use GITHUB_LIST_ARTIFACTS_FOR_A_REPOSITORY or GITHUB_LIST_WORKFLOW_RUN_ARTIFACTS to get valid artifact IDs first."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_A_REPOSITORY_ARCHIVE_TAR",
+        "name": "Download a repository tarball",
+        "description": "Gets a redirect URL for downloading a repository tarball at a specific Git reference. For private repositories, the URL expires after five minutes."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_A_REPOSITORY_ARCHIVE_ZIP",
+        "name": "Download a repository archive ZIP",
+        "description": "Requests a ZIP archive of a repository at a specific Git reference (branch, tag, or commit SHA) and returns the redirect URL for downloading it. For private repositories, the URL expires after five minutes."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_JOB_LOGS_FOR_A_WORKFLOW_RUN",
+        "name": "Download job logs for a workflow run",
+        "description": "Downloads logs for a specific job in a GitHub Actions workflow run, contingent on the repository's existence and the job ID being valid and having produced logs."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_WORKFLOW_RUN_ATTEMPT_LOGS",
+        "name": "Download workflow run attempt logs",
+        "description": "Downloads a ZIP archive of logs for a specific workflow run attempt. Returns a downloadable ZIP file containing logs for all jobs and steps in the workflow run."
+      },
+      {
+        "slug": "GITHUB_DOWNLOAD_WORKFLOW_RUN_LOGS",
+        "name": "Download workflow run logs",
+        "description": "Downloads logs for a specific GitHub Actions workflow run as a ZIP archive containing log files for each job in the workflow."
+      },
+      {
+        "slug": "GITHUB_GET_THE_AUTHENTICATED_USER",
+        "name": "Get the authenticated user",
+        "description": "Gets the profile information for the currently authenticated GitHub user, including potentially private details based on user settings."
+      }
+    ]
+  }
+}

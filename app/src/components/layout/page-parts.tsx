@@ -1,4 +1,5 @@
 import type * as React from "react";
+import { useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import {
   Collapsible,
@@ -45,11 +46,26 @@ export function PageColumn({
   bar,
   children,
   className,
+  page,
 }: {
   bar: boolean;
   children: React.ReactNode;
   className?: string;
+  /**
+   * Which page this is, by its address. Another one opens at its top, as a browser opens a new
+   * page: two Bots, two teams or two routines are one route with other params, so React keeps this
+   * scroller between them, and once the next page is drawn at once from what is already known (a
+   * duplicated Bot, a page preloaded on hover) it kept the last page's place, half way down a page
+   * the person had never seen. A change of search alone (a sheet opening over the page) keeps it.
+   */
+  page?: string;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (page === undefined) return;
+    const element = scroller.current;
+    if (element && element.scrollTop !== 0) element.scrollTop = 0;
+  }, [page]);
   return (
     <>
       {/*
@@ -64,7 +80,7 @@ export function PageColumn({
        * Separate from the centred column below so the scrollbar rides the pane's edge instead of
        * appearing inside the measure with content either side of it.
        */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={scroller}>
         <div
           className={cn(
             /*
@@ -247,13 +263,37 @@ export function PageSection({
 }
 
 /**
- * The rows of a list: flat, one under another, split by hairline dividers.
+ * ROWS THAT SAY ALL THEY HOLD, for a screen whose rows are settings: each row's title and
+ * description wrap, however narrow the window, instead of stopping at a line or two with "…", and a
+ * row with a description keeps its switch, picker or chevron at the top, beside the title. Put it on
+ * the screen's frame (`PageShell`'s `className`), so every row on the screen keeps it, whichever file
+ * draws the row.
  *
- * Rows are `<Item size="sm">` with a `<Separator />` between them. There is no card around them, as
- * in ChatGPT's and Claude's settings: a bordered box around every list made each page read as an
- * admin tool. The rows' text lines up with the section's label above it, and a row that is a link
- * shows its hover as a rounded fill a little wider than the text. Rendering nothing when there is
- * nothing is deliberate — an empty list reads as nothing to see yet.
+ * FOUND AT 390PX (Proactivity 2): the Chief of Staff's settings cut "Which Bot is your Chief of
+ * Staff" and "Proactivity from all your Bots" mid-sentence, and the titles of what it closed. A
+ * description is the row's meaning; on a settings screen it is never cut.
+ */
+export const WHOLE_ROWS = cn(
+  "[&_[data-slot=item-description]]:line-clamp-none",
+  "[&_[data-slot=item-title]]:[-webkit-line-clamp:unset] [&_[data-slot=item-title]]:overflow-visible",
+  "[&_[data-slot=item-title]_.truncate]:whitespace-normal [&_[data-slot=item-title]_.truncate]:overflow-visible",
+  "[&_[data-slot=item]:has([data-slot=item-description])]:items-start",
+);
+
+/**
+ * The page's one card, for a list of rows (`PageRows`) and a form (`PageCard`): a hairline border
+ * with a lit top edge, as `Card` draws one, on `card`.
+ */
+const PAGE_CARD = "rounded-lg border border-border border-t-border-lit bg-card";
+
+/**
+ * The rows of a list, in a card, split by hairline dividers.
+ *
+ * Rows are `<Item size="sm">` with a `<Separator />` between them. The card is drawn as Linear draws
+ * its settings: a hairline border with a lit top edge on `card`, each row padded 16px in and 12px
+ * up and down, and the dividers stopping 16px short of either side, where the text starts. A row that
+ * is a link fills edge to edge on hover. Rendering nothing when there is nothing is deliberate: an
+ * empty list reads as nothing to see yet.
  *
  * A row gives itself a leading icon (`ItemMedia variant="icon"`) only where the icon tells rows
  * apart: an app's mark, a file's kind. A glyph beside every row repeats what its title says.
@@ -269,27 +309,23 @@ export function PageRows({
     <div
       className={cn(
         /*
-         * The list reaches 8px past the column on both sides and each row pads 8px back in, so the
-         * rows' text sits on the column's edge, under the section label, and a row's hover fill has
-         * room around the text. The dividers stop at the text, as Linear draws them, at any depth: a
-         * screen may wrap each row and its divider, as Admin does to stagger them in.
+         * The card clips its rows, so a hover fill keeps to its rounded corners, and a row's focus
+         * ring is drawn inside the row where the clip can't cut it. The dividers stop at the text at
+         * any depth: a screen may wrap each row and its divider, as Admin does to stagger them in.
          *
-         * A row here is 8px above and below, where `Item size="sm"` alone is 14px: the dividers do
-         * the separating the padding did. A title over a description comes to about 59px, a lone line
-         * is held up to 48px so it is not stunted beside a switch, and a description that wraps grows
-         * the row. `Item` itself keeps its sizes for rows outside a list.
+         * A title over a description comes to about 60px, a lone line is held up to 60px too so a
+         * list of short rows keeps an even rhythm, and a description that wraps grows the row.
+         * `Item` itself keeps its sizes for rows outside a list.
          */
-        "-mx-2 mt-2",
-        "[&_[data-slot=item]]:rounded-md [&_[data-slot=item]]:px-2 [&_[data-slot=item]]:py-2 [&_[data-slot=item]]:min-h-12",
-        /*
-         * A row's words keep at least 128px. Without a card's padding a row has more room,
-         * so on a phone its actions could just fit beside a long name and leave it a sliver: with a
-         * floor on the words, the actions wrap onto a line of their own instead.
-         */
+        "mt-2 overflow-hidden",
+        PAGE_CARD,
+        "[&_[data-slot=item]]:rounded-none [&_[data-slot=item]]:px-4 [&_[data-slot=item]]:py-3 [&_[data-slot=item]]:min-h-15 [&_[data-slot=item]:focus-visible]:ring-inset",
+        // A row's words keep at least 128px, so on a phone the actions wrap onto a line of their own.
         "[&_[data-slot=item-content]]:min-w-32",
-        "[&_[data-slot=separator][data-orientation=horizontal]]:mx-2 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
-        // A list right under another reads as one, with a divider where the two meet.
-        "[[data-slot=page-rows]+&]:mt-0 [[data-slot=page-rows]+&]:before:mx-2 [[data-slot=page-rows]+&]:before:block [[data-slot=page-rows]+&]:before:h-px [[data-slot=page-rows]+&]:before:bg-border",
+        "[&_[data-slot=separator][data-orientation=horizontal]]:mx-4 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
+        // A list right under another reads as one card, with a divider where the two meet.
+        "[&:has(+[data-slot=page-rows])]:rounded-b-none [&:has(+[data-slot=page-rows])]:border-b-0",
+        "[[data-slot=page-rows]+&]:mt-0 [[data-slot=page-rows]+&]:rounded-t-none [[data-slot=page-rows]+&]:border-t-0 [[data-slot=page-rows]+&]:before:mx-4 [[data-slot=page-rows]+&]:before:block [[data-slot=page-rows]+&]:before:h-(--hairline) [[data-slot=page-rows]+&]:before:bg-border",
         className,
       )}
       data-slot="page-rows"
@@ -303,8 +339,8 @@ export function PageRows({
  * The card a page-sized form sits in: the fields, then its buttons on the right.
  *
  * For a screen that exists to fill something in, reached from a list by its Add button, with
- * `PageShell`'s back button returning to it. A form keeps its card: its fields need an edge to sit
- * in, where a list of rows reads as a list without one.
+ * `PageShell`'s back button returning to it. A form has a card as a list does: its fields need an edge
+ * to sit in.
  */
 export function PageCard({
   children,
@@ -317,9 +353,7 @@ export function PageCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn("rounded-lg border border-border bg-card p-4", className)}
-    >
+    <div className={cn(PAGE_CARD, "p-4", className)}>
       {children}
       {footer ? (
         <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>

@@ -128,6 +128,17 @@ export function adminFrame({ method, url }: ApiRequest): Response | undefined {
   return undefined;
 }
 
+/**
+ * What every page's frame asks for whatever the page is, where a test gives no answer of its own:
+ * the person's imports from other assistants, which list apps to connect again (the moved-apps
+ * notice), answered as for somebody who has imported nothing.
+ */
+function importsFrame(method: string, url: URL): Response | undefined {
+  if (method === "GET" && url.pathname === `${ORGANIZATION}/assistant-imports`)
+    return Response.json({ items: [], nextCursor: null });
+  return undefined;
+}
+
 async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "app-presses.fixture.tsx")],
@@ -249,23 +260,24 @@ export function presses() {
       reducedMotion: "reduce",
     });
     page.on("pageerror", (error) => console.error(error));
-    const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+    const inter = join(packageDir("@fontsource-variable/inter"), "files");
     const unanswered: string[] = [];
     await page.route(`${ORIGIN}/**`, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.pathname === "/screens.js")
         return route.fulfill({ contentType: "text/javascript", body: script });
-      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      const font = join(inter, url.pathname.split("/").pop() ?? "");
       if (url.pathname.startsWith("/files/") && existsSync(font))
         return route.fulfill({ path: font });
       if (url.pathname.startsWith("/api/")) {
         const text = request.postData();
-        const response = await answer({
-          method: request.method(),
-          url,
-          body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-        });
+        const response =
+          (await answer({
+            method: request.method(),
+            url,
+            body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+          })) ?? importsFrame(request.method(), url);
         if (!response) unanswered.push(`${request.method()} ${url.pathname}`);
         return response
           ? route
@@ -290,11 +302,14 @@ export function presses() {
     return { page, unanswered };
   }
 
-  /** Styled, fonts in, and still: ready to look at. */
-  async function ready(page: Page) {
+  /** Styled, fonts in, and still: ready to look at. `heldReads` where the test holds a read back on purpose. */
+  async function ready(
+    page: Page,
+    { heldReads = false }: { heldReads?: boolean } = {},
+  ) {
     await style(page);
     await page.evaluate(() => document.fonts.ready);
-    await still(page);
+    await still(page, { heldReads });
   }
 
   /** Saves the page as `<name>-<engine>-<theme>.png` under OPENBOT_APP_SHOTS, where asked. */

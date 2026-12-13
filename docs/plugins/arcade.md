@@ -166,7 +166,8 @@ than only setting the address.
 
 The shape is Composio's: enable an app, grant its actions to a Bot, and each person connects their
 own account (or an administrator connects a Shared app's account). Two things are different and
-worth reading before pressing **Add**.
+worth reading before pressing **Connect** in the directory, which adds the app and goes straight on
+to the person's own sign-in.
 
 ### Connect asks for the whole app, and each action can still be approved alone
 
@@ -174,9 +175,10 @@ worth reading before pressing **Add**.
 app's actions publish (the `auth.authorize` call, with the app's own authorization requirement read
 off its listing), and the consent comes back through the verifier above, which records the
 connection and lands the person on the app's page under Connections. That is where it lands
-whichever page Connect was pressed on: an administrator who started from the app's page under
-Plugins, or a sign-in started in OpenBot Desktop, ends in the browser on the app's page under
-Connections. Actions name the
+whichever page Connect was pressed on, including an administrator who started from the app's page
+under Admin's Apps. A sign-in started in OpenBot Desktop opens in the person's browser, which is
+handed back to the Desktop window (`/desktop-return`), and the window finishes the connection when
+it comes to the front. Actions name the
 same requirement when they name the same auth provider instance, its `id` (or the same
 `provider_id` where none names an `id`): the live catalogue publishes one instance with and without
 its `provider_id` (`SquareupApi`) and two instances with neither (`XeroApi`). An app whose actions
@@ -220,12 +222,12 @@ what OpenBot asks before running it depends on that classification. Arcade publi
 Curated toolkits classify every tool. Generated API wrappers classify none. An action that is not
 classified is recorded as an **unclassified write** (`unclassified` on `mcp_tools`), because an
 unlabelled action is not claiming to be safe. It asks first wherever a change asks (**Extra
-vigilant**, or an approval rule), and a check-in, a task's unasked read or a memory source never
+vigilant**, or an approval rule), and proactivity, a task's unasked read or a memory source never
 calls it. It is not marked destructive, because Arcade never said it destroys anything: that marker
 is what makes a call ask as deleting does (see [Approvals](../approvals.md)) and what a Bot's page
 draws as "destroys things", and it stays for the actions Arcade flags, such as `Attio.RemoveFromList`. A
-Composio action with no label is recorded the same way. An administrator enabling an unclassified
-toolkit is warned **before** finishing. Where a curated toolkit exists for the app, enable that one.
+Composio action with no label is recorded the same way. A toolkit none of whose actions are
+classified carries a warning on its directory row, **before** anybody presses Connect. Where a curated toolkit exists for the app, enable that one.
 
 ## Least privilege is not an Arcade property
 

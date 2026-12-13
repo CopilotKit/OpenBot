@@ -232,7 +232,9 @@ const CASES: {
     turn: { text: "I can't help with that.", stop: "refusal" },
     code: "OPENBOT_MODEL_REFUSED",
     category: "refusal",
-    words: /I can't help with that\./,
+    // The partial answer before a refusal is discarded, never the reason (Anthropic: "treat any
+    // partial output as incomplete and discard it"). refusal.test.ts holds the rest.
+    words: /^Claude declined to answer this request\.$/,
   },
   {
     name: "Gemini, a key it does not take",

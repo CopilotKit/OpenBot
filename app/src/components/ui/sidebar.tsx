@@ -23,14 +23,16 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { keyOf } from "@/lib/hotkeys/hotkeys";
+import { getHotkey, keyOf } from "@/lib/hotkeys/hotkeys";
+import { isUnmodifiedClick } from "@/lib/link-clicks";
 import { clampSidebarWidth, sidebarCeiling, sidebarFloor } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3.5rem";
-const SIDEBAR_KEYBOARD_SHORTCUT = "b";
+// The key Settings lists for it (lib/hotkeys/hotkeys.ts), so the list says what the key does.
+const SIDEBAR_KEYBOARD_SHORTCUT = getHotkey("toggle-sidebar").combo.key;
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed";
@@ -70,15 +72,7 @@ function useOptionalSidebar() {
  * tab, opens the page somewhere else and leaves the person where they are.
  */
 function followsLinkHere(event: React.MouseEvent): boolean {
-  if (
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  ) {
-    return false;
-  }
+  if (!isUnmodifiedClick(event)) return false;
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null;
   return link !== null && link.getAttribute("target") !== "_blank";

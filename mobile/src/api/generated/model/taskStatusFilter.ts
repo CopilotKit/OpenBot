@@ -14,4 +14,5 @@ export const TaskStatusFilter = {
   resolved: "resolved",
   failed: "failed",
   ready_for_review: "ready_for_review",
+  stopped: "stopped",
 } as const;

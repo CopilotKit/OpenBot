@@ -49,6 +49,7 @@ import {
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin, type KnownRole } from "@/lib/auth/roles";
@@ -506,7 +507,7 @@ function MembersSection({
         Server-side search, as on Admin's People: filtering what already arrived would only search
         the first page, which is the opposite of what somebody looking for a colleague needs.
       */}
-      <Input
+      <SearchInput
         aria-label="Search members"
         className="mt-4"
         maxLength={SEARCH_MAX}

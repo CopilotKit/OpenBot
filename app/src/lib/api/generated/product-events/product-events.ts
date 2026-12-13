@@ -20,6 +20,7 @@ import type {
   PayloadTooLargeResponse,
   ProductEvent,
   RecordAppErrorHeaders,
+  RecordAppOpenHeaders,
   RecordDesktopInstallationHeaders,
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
@@ -186,6 +187,139 @@ export const useRecordDesktopInstallation = <
     getRecordDesktopInstallationMutationOptions(options),
     queryClient,
   );
+};
+export const getRecordAppOpenUrl = () => {
+  return `/api/v2/people/me/app-opens`;
+};
+
+/**
+ * Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person's, not an organization's, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
+ * @summary Record that the caller opened the signed-in app
+ */
+export const recordAppOpen = async (
+  headers: RecordAppOpenHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordAppOpenUrl(), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getRecordAppOpenMutationKey = () => ["recordAppOpen"] as const;
+
+export const getRecordAppOpenMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordAppOpen>>,
+    TError,
+    RecordAppOpenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordAppOpen>>,
+  TError,
+  RecordAppOpenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordAppOpenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordAppOpen>>,
+    RecordAppOpenMutationVariables
+  > = (props) => {
+    const { headers } = props ?? {};
+
+    return recordAppOpen(headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordAppOpenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordAppOpen>>
+>;
+
+export type RecordAppOpenMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordAppOpenMutationVariables = { headers: RecordAppOpenHeaders };
+
+/**
+ * @summary Record that the caller opened the signed-in app
+ */
+export const useRecordAppOpen = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordAppOpen>>,
+      TError,
+      RecordAppOpenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordAppOpen>>,
+  TError,
+  RecordAppOpenMutationVariables,
+  TContext
+> => {
+  return useMutation(getRecordAppOpenMutationOptions(options), queryClient);
 };
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;

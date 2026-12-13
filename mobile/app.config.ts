@@ -30,6 +30,11 @@ const criticalUpdate = (
 /**
  * The screen's background, light and dark (src/scheme.ts), and the orb's width on the splash (src/launch-orb.ts).
  * Written out because Expo reads this file without the app's modules; tests/launch-splash.test.ts holds them equal.
+ *
+ * Until the next store build, the colors stay the ones 1.0.1 was built with, a shade off the scheme's (#fafafa and
+ * #101011 now). They are part of the runtime version, so changing them here would make every update reach
+ * none of the apps installed from the stores. The test lets them differ only while `version` is 1.0.1: move them to
+ * the scheme's in the pull request that raises it.
  */
 export const SPLASH = {
   orbWidth: 112,

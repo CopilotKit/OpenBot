@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The microphone's notice never moves the message box and never lands on anything. Home centres the
@@ -106,7 +108,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class the page uses now, so the stylesheet covers the notice once it shows. */
 async function style(page: Page) {
@@ -152,13 +154,9 @@ async function open(
   await page.goto(
     `${ORIGIN}/?layout=${layout}&theme=${theme}${chips ? "&chips=1" : ""}`,
   );
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   if (chips)
-    await page
-      .getByRole("region", { name: "Starter tasks" })
-      .waitFor({ timeout: 8000 });
+    await page.getByRole("region", { name: "Starter tasks" }).waitFor();
   await style(page);
   return page;
 }
@@ -209,8 +207,8 @@ const overlaps = (a: Rect, b: Rect) =>
 /** The notice shown: the microphone pressed, and the desktop app's answer drawn and styled. */
 async function showNotice(page: Page) {
   await page.getByRole("button", { name: "Dictate a message" }).click();
-  await page.getByRole("alert").waitFor({ timeout: 8000 });
-  expect(await page.getByRole("alert").textContent()).toBe(NOTICE);
+  await page.getByRole("alert").waitFor();
+  await expectSettled(() => page.getByRole("alert").textContent()).toBe(NOTICE);
   await style(page);
 }
 

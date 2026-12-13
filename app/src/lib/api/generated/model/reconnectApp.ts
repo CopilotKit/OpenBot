@@ -30,4 +30,11 @@ export interface ReconnectApp {
    * @minLength 1
    */
   reason?: string;
+  /**
+   * Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.
+   * @minLength 1
+   */
+  importedFrom?: string;
+  /** The MCP server address of an app an import from another assistant named by its address and OpenBot couldn't add yet: it couldn't be reached, it needs a key, or the MCP allowlist doesn't name it. Reconnect adds it at this address. `appId` is then the id it will have here once added. Absent for every other app. */
+  address?: string;
 }

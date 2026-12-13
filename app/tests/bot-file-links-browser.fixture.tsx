@@ -14,11 +14,18 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { ATTACHMENT, FILE_NAME, SIZE_BYTES } from "./bot-file-links.data";
+import {
+  ATTACHMENT,
+  CSV_NAME,
+  CSVS,
+  FILE_NAME,
+  SIZE_BYTES,
+} from "./bot-file-links.data";
 
 /**
  * A conversation in which a Bot made a slide deck, sent it, and linked it in its words by its place
- * on the Bot's computer, then mentioned a draft it never sent. As it is drawn when opened again. For
+ * on the Bot's computer, then mentioned a draft it never sent; then sent two CSVs of one name from
+ * two folders and linked each by its folder. As it is drawn when opened again. For
  * bot-file-links-browser.test.tsx to bundle and load in a real browser.
  */
 const messages: Message[] = [
@@ -62,6 +69,43 @@ const messages: Message[] = [
     id: "a2",
     role: "assistant",
     content: `I made a six-slide deck on the Voynich manuscript. [Download the presentation](${FILE_NAME}) to open it in PowerPoint or Keynote.\n\nI also kept [the first draft](notes/draft.pptx) on my computer, in case you want the longer version.`,
+  },
+  // Two files of one name from two folders, each linked by its folder.
+  { id: "u2", role: "user", content: "Attach both versions of the cleanup." },
+  {
+    id: "a3",
+    role: "assistant",
+    content: "",
+    toolCalls: CSVS.map(({ folder }) => ({
+      id: `call_${folder}`,
+      type: "function" as const,
+      function: {
+        name: SEND_FILE_TOOL,
+        arguments: JSON.stringify({ path: `${folder}/${CSV_NAME}` }),
+      },
+    })),
+  },
+  ...CSVS.map(
+    ({ folder, attachment, bytes }): Message => ({
+      id: `r_${folder}`,
+      role: "tool",
+      toolCallId: `call_${folder}`,
+      content: JSON.stringify({
+        ok: true,
+        file: {
+          attachmentId: attachment,
+          name: CSV_NAME,
+          mimeType: "text/csv",
+          sizeBytes: bytes.length,
+          url: `/api/attachments/${attachment}`,
+        },
+      }),
+    }),
+  ),
+  {
+    id: "a4",
+    role: "assistant",
+    content: `Both are attached: [Original](original/${CSV_NAME}) and [Revised](revised/${CSV_NAME}).`,
   },
 ];
 

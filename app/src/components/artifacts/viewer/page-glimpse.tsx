@@ -6,6 +6,7 @@ import { getDownloadArtifactAssetUrl } from "@/lib/api/generated/artifacts/artif
 import type { ArtifactThumbnail } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { useArtifactBridge } from "@/lib/artifacts/bridge";
+import { useFrameAddress } from "@/lib/artifacts/frame-address";
 import type { SourceFile } from "@/lib/artifacts/source";
 import { SourceView } from "./artifact-preview";
 
@@ -43,26 +44,20 @@ export function PageGlimpse({
   files: readonly SourceFile[];
 }) {
   const dark = useDarkMode();
-  // The frame keeps the address it first loaded: a read again for the picture brings a new ticket,
-  // and a new address would load the page again.
-  const [frameUrl] = useState(contentUrl);
   // Running before the picture came: it runs on until the picture has loaded over it.
   const [ranFirst] = useState(!thumbnail);
   const [shown, setShown] = useState(false);
   const [broken, setBroken] = useState(false);
   const picture =
     thumbnail && !broken ? (dark ? thumbnail.dark : thumbnail.light) : null;
-  const live = frameUrl ?? contentUrl;
+  // Whether there is an artifacts host to run the page from; the address itself is read fresh by the
+  // frame (`useFrameAddress`), since the one in the cached version read may have run out.
+  const live = Boolean(contentUrl);
 
   return (
     <FittedScreen>
       {live && (!picture || (ranFirst && !shown)) ? (
-        <LiveFrame
-          artifactId={artifactId}
-          src={live}
-          title={title}
-          version={version}
-        />
+        <LiveFrame artifactId={artifactId} title={title} version={version} />
       ) : null}
       {picture ? (
         <img
@@ -126,8 +121,33 @@ function FittedScreen({ children }: { children: ReactNode }) {
   );
 }
 
-/** The page running at a 1280 by 720 screen, scaled to the screen's box. */
+/**
+ * The page at an address good now (`useFrameAddress`), kept for the frame's life: a read again for
+ * the picture brings a new ticket, and a new address would load the page again.
+ */
 function LiveFrame({
+  artifactId,
+  version,
+  title,
+}: {
+  artifactId: string;
+  version: number;
+  title: string;
+}) {
+  const address = useFrameAddress(artifactId, version);
+  if (!address) return null;
+  return (
+    <ScaledFrame
+      artifactId={artifactId}
+      src={address}
+      title={title}
+      version={version}
+    />
+  );
+}
+
+/** The page running at a 1280 by 720 screen, scaled to the screen's box. */
+function ScaledFrame({
   artifactId,
   version,
   title,

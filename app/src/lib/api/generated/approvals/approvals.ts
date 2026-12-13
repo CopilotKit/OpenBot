@@ -112,7 +112,7 @@ export const getListApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about before running: the ones still waiting, and the recent ones already decided, newest first, up to the last hundred. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals
  */
 export const listApprovals = async (
@@ -521,7 +521,7 @@ export const getListQuestionsUrl = (
 };
 
 /**
- * Return one page of the questions a person's Bots asked them and still wait on, newest first, up to the last hundred. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the questions a person's Bots asked
  */
 export const listQuestions = async (
@@ -2256,7 +2256,7 @@ export const getListConversationGrantsUrl = (
 };
 
 /**
- * Return one page of the person's "Allow for this conversation" answers still in force, in every conversation, newest first, up to the last hundred. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a person allowed for a conversation
  */
 export const listConversationGrants = async (
@@ -3101,7 +3101,7 @@ export const getListConversationApprovalsUrl = (
 };
 
 /**
- * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps only the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals in one conversation
  */
 export const listConversationApprovals = async (

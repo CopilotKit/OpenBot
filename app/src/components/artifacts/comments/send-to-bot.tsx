@@ -1,23 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import {
+  BotTypeahead,
+  type ExtraChoice,
+} from "@/components/agents/bot-typeahead";
 import { IconChevronDown, IconSparkles } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
 
 /**
- * "Send to Bot": one press for the Bot a thread goes to by default, and beside it a menu of the
+ * "Send to Bot": one press for the Bot a thread goes to by default, and beside it a picker of the
  * person's Bots. The default is the Bot it went to before, when the person may use it; else, for an
  * artifact a Bot made, that Bot (the server picks it when no Bot is named, and refuses one the person
  * can't use). The Bot answers for the person who sent it, with their access, so only Bots they can
- * use are listed. With no default at all, the button itself opens the menu.
+ * use are listed. With no default at all, the button itself opens the picker.
+ *
+ * The picker is a search: the person's pinned Bots (or the first ones by name) until something is
+ * typed, then the server's search of every Bot they can use, a page at a time. Only the default Bot
+ * is read by id; the list of every Bot is never downloaded to fill it.
  */
 export function SendToBotButton({
   defaultBotId,
@@ -33,50 +40,86 @@ export function SendToBotButton({
   /** Send it: to the Bot named, or with none to the one that made the artifact. */
   onSend: (botId: string | undefined) => void;
 }) {
-  const bots = useQuery(agentListQueryOptions());
-  const mine = bots.data ?? [];
+  const [open, setOpen] = useState(false);
+  const byId = useQuery(
+    botsByIdQueryOptions(defaultBotId ? [defaultBotId] : []),
+  );
+  // A Bot the person hid is still theirs to use, but it is not offered here, as their list leaves it out.
   const usable = defaultBotId
-    ? mine.find((bot) => bot.id === defaultBotId)
+    ? byId.data?.find((bot) => bot.id === defaultBotId && !bot.hidden)
     : undefined;
-  const others = mine.filter((bot) => bot.id !== usable?.id);
+  const reading = defaultBotId !== null && byId.isPending;
 
-  const menu = (
-    <DropdownMenuContent align="end" className="w-56">
-      <DropdownMenuGroup>
-        <DropdownMenuLabel>Send to</DropdownMenuLabel>
-        {madeByBot ? (
-          <DropdownMenuItem onClick={() => onSend(undefined)}>
-            <IconSparkles />
-            <span className="truncate">The Bot that made it</span>
-          </DropdownMenuItem>
-        ) : null}
-        {mine.length === 0 && !madeByBot ? (
-          <DropdownMenuItem disabled>You have no Bots yet</DropdownMenuItem>
-        ) : (
-          (usable ? [usable, ...others] : others).map((bot) => (
-            <DropdownMenuItem key={bot.id} onClick={() => onSend(bot.id)}>
-              <BotOrb name={bot.name} seed={bot.avatarSeed} size={16} />
-              <span className="truncate">{bot.name}</span>
-            </DropdownMenuItem>
-          ))
-        )}
-      </DropdownMenuGroup>
-    </DropdownMenuContent>
+  const send = (botId: string | undefined) => {
+    setOpen(false);
+    onSend(botId);
+  };
+
+  const extra: ExtraChoice[] = [
+    ...(madeByBot
+      ? [
+          {
+            key: "made-by-bot",
+            label: "The Bot that made it",
+            media: <IconSparkles className="size-4 text-muted-foreground" />,
+            onChoose: () => send(undefined),
+          },
+        ]
+      : []),
+    ...(usable
+      ? [
+          {
+            key: `bot-${usable.id}`,
+            botId: usable.id,
+            label: usable.name,
+            media: (
+              <BotOrb name={usable.name} seed={usable.avatarSeed} size={20} />
+            ),
+            onChoose: () => send(usable.id),
+          },
+        ]
+      : []),
+  ];
+
+  const picker = (
+    <PopoverContent
+      align="end"
+      className="w-80 max-w-[calc(100vw-2rem)]"
+      collisionPadding={16}
+    >
+      <PopoverTitle className="px-0.5 text-muted-foreground text-xs">
+        Send to
+      </PopoverTitle>
+      {open ? (
+        <BotTypeahead
+          avatar={(bot) => (
+            <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />
+          )}
+          chooseWord="Send"
+          extra={extra}
+          label="Bots to send it to"
+          name="Search your Bots"
+          onChoose={(bot) => send(bot.id)}
+          unavailable={() => null}
+          variant="inline"
+        />
+      ) : null}
+    </PopoverContent>
   );
 
   if (!usable && !madeByBot)
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={disabled || bots.isPending}
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger
+          disabled={disabled || reading}
           render={<Button size="sm" variant="outline" />}
         >
           <IconSparkles data-icon="inline-start" />
           Send to a Bot
           <IconChevronDown data-icon="inline-end" />
-        </DropdownMenuTrigger>
-        {menu}
-      </DropdownMenu>
+        </PopoverTrigger>
+        {picker}
+      </Popover>
     );
 
   return (
@@ -97,8 +140,8 @@ export function SendToBotButton({
           {usable ? `Send to ${usable.name}` : "Send to Bot"}
         </span>
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger
           aria-label="Send to another Bot"
           disabled={disabled}
           render={
@@ -110,9 +153,9 @@ export function SendToBotButton({
           }
         >
           <IconChevronDown />
-        </DropdownMenuTrigger>
-        {menu}
-      </DropdownMenu>
+        </PopoverTrigger>
+        {picker}
+      </Popover>
     </div>
   );
 }

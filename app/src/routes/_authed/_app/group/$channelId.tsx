@@ -15,6 +15,7 @@ import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
@@ -36,44 +37,51 @@ function RouteComponent() {
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
   useMarkOpenChannelRead(channelId);
+  const opensFromHere = useOpensFromHere();
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
   return (
-    <DetailPanel
-      detail={
-        artifact ? (
-          <ArtifactPanelViewer
-            artifactId={artifact}
-            onVersionChange={(next) =>
-              void navigate({
-                replace: true,
-                search: (previous) => ({ ...previous, artifactVersion: next }),
-              })
-            }
-            version={artifactVersion}
-          />
-        ) : null
-      }
-      detailWidth={ARTIFACT_PANEL_WIDTH}
-      onClose={() =>
-        void navigate({
-          search: (previous) => ({
-            ...previous,
-            artifact: undefined,
-            artifactVersion: undefined,
-          }),
-        })
-      }
-      open={artifact !== undefined}
-      title={
-        artifact ? <ArtifactPanelTitle artifactId={artifact} /> : undefined
-      }
-    >
-      <GroupBody
-        channelId={channelId}
-        name={channel.data?.name}
-        agentIds={channel.data?.agentIds ?? []}
-      />
-    </DetailPanel>
+    // A page opened by a press in here goes back to it (lib/history-trail.ts). No box, no layout.
+    <div className="contents" onClickCapture={opensFromHere}>
+      <DetailPanel
+        detail={
+          artifact ? (
+            <ArtifactPanelViewer
+              artifactId={artifact}
+              onVersionChange={(next) =>
+                void navigate({
+                  replace: true,
+                  search: (previous) => ({
+                    ...previous,
+                    artifactVersion: next,
+                  }),
+                })
+              }
+              version={artifactVersion}
+            />
+          ) : null
+        }
+        detailWidth={ARTIFACT_PANEL_WIDTH}
+        onClose={() =>
+          void navigate({
+            search: (previous) => ({
+              ...previous,
+              artifact: undefined,
+              artifactVersion: undefined,
+            }),
+          })
+        }
+        open={artifact !== undefined}
+        title={
+          artifact ? <ArtifactPanelTitle artifactId={artifact} /> : undefined
+        }
+      >
+        <GroupBody
+          channelId={channelId}
+          name={channel.data?.name}
+          agentIds={channel.data?.agentIds ?? []}
+        />
+      </DetailPanel>
+    </div>
   );
 }
 

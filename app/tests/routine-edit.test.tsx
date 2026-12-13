@@ -266,6 +266,76 @@ test("a schedule the picker can't say is kept unless another is picked", async (
   expect(changes).toEqual([{ title: "Twice-daily leads" }]);
 });
 
+test("clearing the time zone's search, with its × or Escape, keeps the routine's time zone", async () => {
+  const changes = serving();
+  const view = draw();
+  const { user, page } = await openEdit(view);
+  const zone = page.getByLabelText("Time zone") as HTMLInputElement;
+  await user.click(zone);
+  // The open list hides the page behind it from the accessibility tree, the box's × with it.
+  await user.click(
+    page.getByRole("button", { name: "Clear search", hidden: true }),
+  );
+  expect(zone.value).toBe("");
+  expect(document.activeElement).toBe(zone);
+  await user.type(zone, "Tok");
+  await user.keyboard("{Escape}");
+  expect(zone.value).toBe("");
+  await replaceText(user, page.getByLabelText("Name"), "Leads");
+  // Left, the box shows the zone still chosen.
+  await waitFor(() => expect(zone.value).toBe("Europe/Madrid"));
+  await user.click(page.getByRole("button", { name: "Save" }));
+  await backOnRoutine(view);
+  // Only the name was sent: emptying the search chose no other zone.
+  expect(changes).toEqual([{ title: "Leads" }]);
+});
+
+/*
+ * Reported in dogfooding: the same routine open in two tabs. One set it to 10:00 and saved; the other
+ * then only renamed it and saved, and the routine went back to 09:00 with no warning. The second
+ * tab's page compared its form (09:00, from when it opened) with the routine as refetched (10:00), so
+ * the rename sent the old time too. A save sends only what this page changed since it opened.
+ */
+test("renaming in a second tab keeps the time another tab saved since", async () => {
+  const changes = serving();
+  const view = draw();
+  const { user, page } = await openEdit(view);
+  expect((page.getByLabelText("Time") as HTMLInputElement).value).toBe("09:00");
+
+  // The other tab sets 10:00 and saves, through the same server.
+  await fetch(`http://openbot.invalid${ROUTINES_PATH}/${ROUTINE.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ cron: "0 10 * * 1-5" }),
+  });
+  // This tab reads the routine again, as it does when the person comes back to it.
+  await queryClient.invalidateQueries();
+  await waitFor(() =>
+    expect(
+      queryClient
+        .getQueriesData<{ routines: RoutineRecord[] }>({})
+        .some(([, data]) =>
+          data?.routines?.some((row) => row.cron === "0 10 * * 1-5"),
+        ),
+    ).toBe(true),
+  );
+
+  await replaceText(user, page.getByLabelText("Name"), "Leads at ten");
+  await user.click(page.getByRole("button", { name: "Save" }));
+  await backOnRoutine(view);
+
+  // This tab sent the name alone, so the time stays the one the other tab saved.
+  expect(changes).toEqual([
+    { cron: "0 10 * * 1-5" },
+    { title: "Leads at ten" },
+  ]);
+  const saved = queryClient
+    .getQueriesData<{ routines: RoutineRecord[] }>({})
+    .flatMap(([, data]) => data?.routines ?? [])
+    .find((row) => row.id === ROUTINE.id);
+  expect(saved?.cron).toBe("0 10 * * 1-5");
+  expect(saved?.title).toBe("Leads at ten");
+});
+
 test("a refusal is said on the page, which stays open", async () => {
   const changes = serving(ROUTINE, {
     status: 400,

@@ -14,20 +14,22 @@ import {
 import type { UpdateMemoryRequest } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
 import {
+  CardRow,
   EmptyState,
+  LoadMore,
   Notice,
-  Rows,
-  ScrollScreen,
+  Refresh,
+  Screen,
+  ScreenSectionList,
   Section,
   Text,
   Toggle,
-  LoadMore,
 } from "../src/components";
 import { headerActions } from "../src/header";
 import { IconBrain, IconPlus } from "../src/icons";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
-import { useLoadPages } from "../src/use-load-pages";
+import { useNewestPages } from "../src/use-newest-pages";
 import { usePull } from "../src/use-pull";
 
 /**
@@ -63,10 +65,11 @@ export default function MemoryScreen() {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<{ id: string; content: string }>();
-  // A page at a time: what the Bots remember only grows.
-  const memories = useLoadPages(
+  // A page at a time, newest first: what the Bots remember only grows.
+  const memories = useNewestPages(
     {
       queryKey: ["memories"],
+      idOf: (memory: Memory) => memory.id,
       readPage: async (page) => {
         const answer = await listMemories(ORGANIZATION_ID, ME, page);
         return { items: answer.memories, nextCursor: answer.nextCursor };
@@ -75,14 +78,18 @@ export default function MemoryScreen() {
     Boolean(session),
   );
   const pull = usePull(memories.refresh);
-  // A Bot remembers things in the conversations, and no event says so: read again when the screen is back in view.
-  useFocusRefresh(memories.refresh);
+  // A Bot remembers things in the conversations, and no event says so: the newest page is read again when the screen
+  // is back in view. The older pages the person scrolled through stay as they were.
+  useFocusRefresh(memories.readNewest);
   if (!session && !isPending) return <Redirect href="/" />;
 
+  // What the person changes is written into the list from the server's answer, not read again page by page.
   const change = (id: string, body: UpdateMemoryRequest) =>
     action.run(id, async () => {
-      await updateMemory(ORGANIZATION_ID, ME, id, body);
-      await memories.refresh();
+      const changed = await updateMemory(ORGANIZATION_ID, ME, id, body);
+      memories.patch((items) =>
+        items.map((memory) => (memory.id === id ? changed : memory)),
+      );
     });
   const add = () => {
     setEditing(undefined);
@@ -98,7 +105,9 @@ export default function MemoryScreen() {
           void action
             .run(memory.id, async () => {
               await deleteMemory(ORGANIZATION_ID, ME, memory.id);
-              await memories.refresh();
+              memories.patch((items) =>
+                items.filter((each) => each.id !== memory.id),
+              );
             })
             .then((deleted) => {
               if (deleted) setEditing(undefined);
@@ -108,110 +117,141 @@ export default function MemoryScreen() {
     ]);
 
   const list = memories.data;
+  // One card of rows, only those near the screen drawn: what a Bot remembers can run to thousands.
+  const sections = list?.length ? [{ data: list }] : [];
+  const problem = action.error || memories.error || undefined;
+  // Above the memories, only while there is something to say or a memory being written.
+  const header =
+    !problem && !adding ? undefined : (
+      <View className="gap-6 pb-6">
+        <Notice message={problem} />
+        {adding ? (
+          <Section title="New memory">
+            <Editor
+              label="New memory"
+              placeholder="Something your Bots should remember"
+              value={draft}
+              onChange={setDraft}
+              busy={Boolean(action.busy)}
+              saveLabel={action.busy === "add" ? "Remembering…" : "Remember"}
+              onCancel={() => {
+                setAdding(false);
+                setDraft("");
+              }}
+              onSave={() => {
+                void action
+                  .run("add", async () => {
+                    const added = await createMemory(ORGANIZATION_ID, ME, {
+                      content: draft.trim(),
+                    });
+                    // The newest first, as the server lists them.
+                    memories.patch((items) => [
+                      added,
+                      ...items.filter((each) => each.id !== added.id),
+                    ]);
+                  })
+                  .then((added) => {
+                    if (!added) return;
+                    setDraft("");
+                    setAdding(false);
+                  });
+              }}
+            />
+          </Section>
+        ) : null}
+      </View>
+    );
   return (
-    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+    <Screen>
       <Stack.Screen
         options={headerActions([
           { label: "Add a memory", sf: "plus", icon: IconPlus, onPress: add },
         ])}
       />
-      <Notice message={action.error || memories.error || undefined} />
-      {adding ? (
-        <Section title="New memory">
-          <Editor
-            label="New memory"
-            placeholder="Something your Bots should remember"
-            value={draft}
-            onChange={setDraft}
-            busy={Boolean(action.busy)}
-            saveLabel={action.busy === "add" ? "Remembering…" : "Remember"}
-            onCancel={() => {
-              setAdding(false);
-              setDraft("");
-            }}
-            onSave={() => {
-              void action
-                .run("add", async () => {
-                  await createMemory(ORGANIZATION_ID, ME, {
-                    content: draft.trim(),
-                  });
-                  await memories.refresh();
-                })
-                .then((added) => {
-                  if (!added) return;
-                  setDraft("");
-                  setAdding(false);
-                });
-            }}
-          />
-        </Section>
-      ) : null}
-      {list?.length === 0 && !adding ? (
-        <EmptyState
-          icon={IconBrain}
-          title="No memories yet"
-          description="Your Bots remember what you add here and what they learn about you."
-          action={
-            <Button size="sm" variant="secondary" onPress={add}>
-              Add a memory
-            </Button>
-          }
-        />
-      ) : null}
-      {list?.length ? (
-        <View className="gap-2">
-          <Rows iconless>
-            {list.map((memory) =>
-              editing?.id === memory.id ? (
-                <View key={memory.id} className="px-3 py-3">
-                  <Editor
-                    label="Edit memory"
-                    value={editing.content}
-                    onChange={(content) =>
-                      setEditing({ id: memory.id, content })
-                    }
-                    busy={Boolean(action.busy)}
-                    saveLabel="Save"
-                    onCancel={() => setEditing(undefined)}
-                    onSave={() => {
-                      void change(memory.id, {
-                        content: editing.content.trim(),
-                      }).then((saved) => {
-                        if (saved) setEditing(undefined);
-                      });
-                    }}
-                    onDelete={() => remove(memory)}
-                  />
-                </View>
-              ) : (
-                <MemoryRow
-                  key={memory.id}
-                  memory={memory}
+      <ScreenSectionList
+        keyboardAware
+        className="flex-1"
+        contentContainerClassName="px-4 pt-6 pb-12"
+        refreshControl={
+          <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+        }
+        sections={sections}
+        keyExtractor={(memory) => memory.id}
+        // The row being edited redraws as its words change, and every row as a change starts and ends.
+        extraData={`${editing?.id}:${editing?.content}:${action.busy}`}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          list?.length === 0 && !adding && !memories.more ? (
+            <EmptyState
+              icon={IconBrain}
+              title="No memories yet"
+              description="Your Bots remember what you add here and what they learn about you."
+              action={
+                <Button size="sm" variant="secondary" onPress={add}>
+                  Add a memory
+                </Button>
+              }
+            />
+          ) : undefined
+        }
+        renderItem={({ item: memory, index, section }) => (
+          <CardRow
+            iconless
+            first={index === 0}
+            last={index === section.data.length - 1}
+          >
+            {editing?.id === memory.id ? (
+              <View className="px-3 py-3">
+                <Editor
+                  label="Edit memory"
+                  value={editing.content}
+                  onChange={(content) => setEditing({ id: memory.id, content })}
                   busy={Boolean(action.busy)}
-                  onEdit={() => {
-                    setAdding(false);
-                    setEditing({ id: memory.id, content: memory.content });
+                  saveLabel="Save"
+                  onCancel={() => setEditing(undefined)}
+                  onSave={() => {
+                    void change(memory.id, {
+                      content: editing.content.trim(),
+                    }).then((saved) => {
+                      if (saved) setEditing(undefined);
+                    });
                   }}
-                  onUse={(enabled) => void change(memory.id, { enabled })}
-                  onConfirm={() =>
-                    void change(memory.id, { reviewState: "confirmed" })
-                  }
+                  onDelete={() => remove(memory)}
                 />
-              ),
+              </View>
+            ) : (
+              <MemoryRow
+                memory={memory}
+                busy={Boolean(action.busy)}
+                onEdit={() => {
+                  setAdding(false);
+                  setEditing({ id: memory.id, content: memory.content });
+                }}
+                onUse={(enabled) => void change(memory.id, { enabled })}
+                onConfirm={() =>
+                  void change(memory.id, { reviewState: "confirmed" })
+                }
+              />
             )}
-          </Rows>
-          <Text variant="caption" tone="muted" className="px-1 leading-4">
-            Your Bots use these facts when they work for you. Switch one off to
-            stop using it without deleting it.
-          </Text>
-        </View>
-      ) : null}
-      <LoadMore
-        more={memories.more}
-        loading={memories.loadingMore}
-        onPress={() => void memories.loadMore()}
+          </CardRow>
+        )}
+        ListFooterComponent={
+          list?.length ? (
+            <View className="gap-6 pt-2">
+              <Text variant="caption" tone="muted" className="px-1 leading-4">
+                Your Bots use these facts when they work for you. Switch one off
+                to stop using it without deleting it.
+              </Text>
+              <LoadMore
+                more={memories.more}
+                loading={memories.loadingMore}
+                onPress={() => void memories.loadMore()}
+              />
+            </View>
+          ) : undefined
+        }
       />
-    </ScrollScreen>
+    </Screen>
   );
 }
 

@@ -35,6 +35,7 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
+import { until } from "./support/until";
 
 const EXTENSION_ID = "test";
 const OFFSCREEN_SENDER = {
@@ -104,13 +105,6 @@ const fakeTimers = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(25);
-async function until(check: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 3_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(2);
-  }
-}
 /** Moves the clock, firing every fake timer that falls due on the way, in order. */
 async function advance(ms: number) {
   const end = now + ms;

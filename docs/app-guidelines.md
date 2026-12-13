@@ -17,13 +17,16 @@ one of the rules below is not merged.
 
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
-`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
+`border-lit`, `input` and `ring`, and the chart and sidebar sets.
 
-The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
-hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
-CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
-(`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
+The grays are nearly neutral, built the way Linear builds its themes: each mode's grays come from
+one base, the sidebar's color, and one contrast level. In light every gray sits on a cool hue, 272,
+with the faintest tint, and the panel is a near-white with none, 1.25:1 above the sidebar. In dark
+they follow Linear's own: a near-black sidebar (#09090a) on hue 286, the panel and the cards each a
+small step above it.
+One indigo, Linear's #5e6ad2, marks only what it means: the `ring`, the selected sidebar row
+(`sidebar-accent`) and the empty pattern. `tokens/tests/grays.test.ts` holds both.
 
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,
@@ -32,8 +35,9 @@ CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar
   colored to decorate it or to make it stand out.
 - **A color means one thing.** `destructive` is for what deletes or what failed. `success` is for
   what worked, or is working. `warning` is for what needs the person: something waits on them, or
-  may not go as they expect. `ring` is for focus. If none of those is what you mean, the answer is
-  no color.
+  may not go as they expect. `in-progress` is for what is under way and has no outcome yet: a run,
+  a task or a step that hasn't finished. `ring` is for focus. If none of those is what you mean,
+  the answer is no color.
 - **The token has the dark value.** Write the class once. No `dark:` override of a color.
 - **Light and dark, both.** A token carries both values, so a screen drawn with tokens has both.
   Check both before you ask for a review.
@@ -55,7 +59,8 @@ copy, and the copies are written, never edited:
 | `desktop/src-tauri/src/first_paint.rs` (the window's color before the page draws) | RGB |
 | `mobile/src/scheme.ts` (OpenBot Mobile's old screens) | Hex, since React Native draws no `oklch()` |
 | `mobile/global.css` (OpenBot Mobile, under HeroUI Native's names) | CSS custom properties, light under `@variant light` and dark under `@variant dark` |
-| `app/public/manifest.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/public/manifest.webmanifest`, `app/public/manifest-staging.webmanifest` (the web app on a phone's home screen or installed) | Hex, the light `background` only |
+| `app/src/lib/artifacts/tokens.css` (the page a Bot builds as an artifact, which has none of the app's stylesheets) | CSS custom properties, light in `:root` and dark in `.dark`, with the app's `--radius` |
 
 To change a color: change it in `tokens/src/scheme.ts`, run `bun run tokens:generate`, and commit
 the scheme with every copy it rewrites. A copy inside a hand-written file sits between two marker
@@ -187,7 +192,9 @@ light and for dark, written by `bun run tokens:generate` with the mapping below 
 
 No other file in `mobile/` has a color value in it, but two: `src/orb-palette.ts`, a Bot's orb
 colors, and `src/brand-logo.tsx`, an AI provider's own mark in its own colors. Those are a Bot's identity, the same on the phone as on
-the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`.
+the web app, and `mobile/tests/orb-palette.test.ts` holds them to `app/src/lib/orb-palette.ts`. The marks, and the
+provider list's names, order and presets, are a written copy of `shared/` (`bun run mobile:shared`), which
+`mobile/tests/ai-providers-copy.test.ts` holds to it.
 
 | HeroUI Native token | Takes the scheme's |
 | --- | --- |
@@ -220,7 +227,8 @@ Native's, and builds its own only when neither fits. The development build shows
   it reaches. `src/icons.ts` imports each icon the app uses from its own file.
 - **HeroUI Native from its own paths:** `heroui-native/button`, never `heroui-native`, for the same
   reason.
-- **The look is the web app's.** Inter, Tabler at a 1.75 line, buttons as rounded rectangles
+- **The look is the web app's, in its own type and icons.** Inter and Tabler at a 1.75 line (the
+  web app and OpenBot Desktop use Inter and Hugeicons), buttons as rounded rectangles
   rather than HeroUI's pills, rows as one card with hairline dividers and 32px icon tiles, the
   person's messages in a quiet bubble and a Bot's as plain text, and the message box the one
   control that lights while someone types.
@@ -230,24 +238,29 @@ Native's, and builds its own only when neither fits. The development build shows
   Welcome, or swells and fades into a signed-in screen. Nothing else draws a loading screen of its
   own while the app opens.
 - **The tabs** are the signed-in app's four, in the platform's tab bar, as icons with no words:
-  Chats, Bots (OpenBot's orb as a flat glyph), Notifications, and your Account. Notifications'
-  badge counts what waits on the person there. Each tab is a stack of its own with the native
+  Chats, Bots (OpenBot's orb as a flat glyph), Tasks, and your Account. Tasks' badge counts
+  what needs the person there. Each tab is a stack of its own with the native
   header, its title at the start of the bar. A conversation, a Bot and everything else opened from
   a tab open in the app's stack over the tabs, so the tab bar steps aside and the message box has
   the bottom to itself.
 - **Account is the settings list.** Under who is signed in, two groups of rows (`SettingRow`), as
-  the web app's settings group them: "You" (General, Notifications, Organization) and "Every Bot"
+  the web app's settings group them: "You" (General, Notifications, Organization, and the Chief of
+  Staff's settings where the server has one) and "Every Bot"
   (AI providers, Approvals, Routines, Memory, Skills, Connections). Each row opens its screen in
-  the app's stack. Sign out and Delete account are the last rows, in red. What only a computer has
+  the app's stack. Sign out and Delete account are the last rows, in red. Under them, in caption
+  type, which OpenBot the phone is signed in to and which OpenBot Mobile this is (its release and
+  the store's build), which a person can copy into a bug report. What only a computer has
   (the computer, the setup checklist, troubleshooting logs) and an admin's consoles stay on the web
   app.
-- **Notifications is one place**, a tab: everything that waits on the person, by kind: approvals
-  and questions from their Bots, what the Bots' check-ins found, and the tasks that wait. While
-  this phone isn't told, its switch is the first row; once it is, the switch goes. Which kinds go
-  where is Account, Notifications. The address `needs-you`, which a ping's notification opens,
-  goes there.
+- **Tasks is one place**, a tab, the web app's Tasks tab at a phone's size: Needs you (approvals
+  and questions from the person's Bots, what their proactivity raised, and the tasks that wait on
+  the person, Now first), Being handled, and today's Done, folded. While this phone isn't told, its
+  switch is the first row; once it is, the switch goes. Which kinds go where is Account,
+  Notifications. Its header button opens the Chief of Staff's conversation. The addresses
+  `needs-you` and `tasks` go there; `chief-of-staff` opens the Chief of Staff's conversation, which
+  is what the morning brief's notification opens. It was Notifications; its route keeps that name.
 - **A tab's own list runs to the screen's edges, with no card** (`ListRow`): Chats, Bots,
-  Notifications, and Organizations, where an organization is a row with its letter and the one
+  Tasks, and Organizations, where an organization is a row with its letter and the one
   worked in has the tick. A
   card of rows with hairlines and icon tiles (`Rows`) is for a page of settings opened from one.
   What a row is about shows in its shape: a person is a circle, a Bot its orb, an organization a
@@ -255,6 +268,11 @@ Native's, and builds its own only when neither fits. The development build shows
 - **A row's own action is a swipe** (`SwipeRow`): the row slides left and one button, its glyph
   alone, is in the room it leaves, as in the phone's own lists. A swipe alone never does it, and what deletes still asks
   first. An organization swipes for Delete (its owner) or Leave (anybody else).
+- **What a Bot raised is a card that swipes both ways** (`SwipeCard`), as Claude Duet's cards do:
+  right, all the way, is Work on it; left, all the way, hides it, with Undo at the foot of the
+  screen for a few seconds before the hide is sent. Its buttons (Work on it, Hide, Useful, Not
+  useful) stay on the card, and a screen reader has both as actions, so the swipe is never the
+  only way.
 - **An empty list says so in the middle of the screen** (`EmptyState`): a glyph, its name, a line or
   two, and one button when the way on is right there. No box around it. A page (`ScrollScreen`) and a
   tab's list (`ScreenList`) are as tall as what the bars leave, so it centers in what the person
@@ -356,35 +374,42 @@ screen takes the step it needs and never sets one of its own. A size changes onl
 changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
-   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
-   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
-   apart. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
-   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
-   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
-   step and no corner of its own (`rounded-[20px]`).
+2. **Type.** Inter on a 15px base, Tailwind's type scale times 15/16: `text-xs` is 11.25px,
+   `text-sm` 13.125px, `text-base` 15px and a page title's `text-2xl` 22.5px. Controls, rows and navigation are
+   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
+   button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
+   `muted-foreground`: the name's weight and color set it apart. No text size written by hand
+   (`text-[13px]`).
+3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
+   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
+   message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
+   off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
-   (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
-   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
-   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
+   (`card`). A card has a hairline border in light and in dark, with a lit top edge (`border-lit`),
+   as menus, dialogs and the message box do. Every line (`border`, a field's `input`, the sidebar's
+   `sidebar-border`) is the text color seen through, 10% in light and 12% in dark, so it is the same
+   small step from any surface: about 1.23:1 in light and 1.30:1 to 1.42:1 in dark. That is a
+   field's edge at rest: under the pointer it darkens to
+   `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
+   and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
+   is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
-   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob, the
-     chosen tab, a checkbox;
+   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob. A
+     checkbox, a radio and the chosen tab are flat;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
-     popovers, tooltips, toasts;
+     popovers, toasts. A tooltip is flat, as the design draws it: its `foreground` fill sets it
+     apart;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.
 
    Nothing else has a shadow, and none is written by hand.
 6. **Sizes.** Heights, padding and spacing come from the primitives and `PageShell`. A screen
    writes no size by hand (`h-[43px]`); it uses the nearest Tailwind step, never a smaller one.
-7. **Rows and sections.** A list is flat rows split by hairline dividers (`PageRows`), with no
-   card around it. A row is as tall as its content: about 59px with a description, never under
-   48px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
+7. **Rows and sections.** A list is rows in a card, split by hairline dividers (`PageRows`), as
+   Linear draws its settings: the card has a hairline border with a lit top edge, each row is padded
+   16px in, and the dividers stop where the text starts. A row is as tall as its content: about 60px
+   with a description, never under 60px. A row has no leading icon, unless the icon tells the rows apart: an app's mark, a file's
    kind, an avatar. There the icon is a 16px glyph in `muted-foreground` on a 32px tile with a
    hairline ring (`ItemMedia variant="icon"`). A section's title is a small label above its rows
    (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
@@ -397,8 +422,8 @@ changes, for every screen at once, in a change agreed first.
    needs another line says why in a comment.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
 11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
-    thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a
-    bordered `bg-card` box by hand.
+    thing such as a Bot's tile. A list of rows is `PageRows`, which draws its own card. No screen
+    draws a bordered `bg-card` box by hand.
 12. **One class, both themes.** No `dark:` override of a color: the token carries both values.
 13. **Home's orb.** Behind Home's message box, OpenBot's orb is spread out as a pale field with
     rings of dots (`components/home/home-field.tsx`), and typing lights it. It is the app's one

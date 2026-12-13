@@ -1,0 +1,34 @@
+{
+  "workflow_runs": [
+    {
+      "conclusion": "success",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678042742",
+      "id": 48678042742,
+      "path": ".github/workflows/ci.yml",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "event": "merge_group",
+      "head_branch": "gh-readonly-queue/main/pr-3441-64c12cdc33356f2104c73baccfa753a1dd72007e",
+      "head_sha": "086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48675653379",
+      "id": 48675653379,
+      "path": ".github/workflows/ci.yml",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "086c2f480ef07573e5965f721cedb2c9b384c5e3",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48678042765",
+      "id": 48678042765,
+      "path": ".github/workflows/publish-release.yml",
+      "status": "completed"
+    }
+  ]
+}

@@ -20,11 +20,14 @@ import type {
   BotGrantPage,
   BotGrantReplay,
   BotGrantTranslation,
+  BotGrantsRead,
+  BotGrantsReadResult,
   GetBotAppParams,
   GiveableAppPage,
   ListBotAppsParams,
   ListBotGrantsParams,
   ListGiveableAppsParams,
+  TeamGrantsChange,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -66,6 +69,51 @@ export const listBotGrants = async (
       method: "GET",
     },
   );
+};
+
+export const getReadBotGrantsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bot-grants/read`;
+};
+
+/**
+ * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
+ * @summary Read what several Bots may use
+ */
+export const readBotGrants = async (
+  organizationId: string,
+  botGrantsRead: BotGrantsRead,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotGrantsReadResult> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotGrantsReadResult>(getReadBotGrantsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(botGrantsRead),
+  });
 };
 
 export const getBatchUpdateBotGrantsUrl = (
@@ -644,6 +692,58 @@ export const replaceAppTeamGrants = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(appTeamGrantsInput),
+    },
+  );
+};
+
+export const getUpdateAppTeamGrantsUrl = (
+  organizationId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/apps/${encodeURIComponent(String(appId))}/team-grants`;
+};
+
+/**
+ * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant an app to some teams, or take it from some
+ */
+export const updateAppTeamGrants = async (
+  organizationId: string,
+  appId: string,
+  teamGrantsChange: TeamGrantsChange,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppTeamGrants> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AppTeamGrants>(
+    getUpdateAppTeamGrantsUrl(organizationId, appId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(teamGrantsChange),
     },
   );
 };

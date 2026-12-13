@@ -8,7 +8,7 @@
  */
 import { everyPage, ORGANIZATION_ID } from "./api";
 import { listApps } from "./api/generated/apps/apps";
-import { searchDirectory } from "./directory";
+import { directoryPage } from "./directory";
 import { useLoad } from "./use-load";
 
 const APPS_STALE_MS = 5 * 60_000;
@@ -48,7 +48,8 @@ export function useAppLogo(
     {
       queryKey: ["apps", "directory-logo", title.toLocaleLowerCase()],
       queryFn: async () => {
-        const entries = await searchDirectory(title);
+        // One page of the search for its name: an app of that very name is among the first matches.
+        const { entries } = await directoryPage(title);
         const named = title.toLocaleLowerCase();
         return (
           entries.find((entry) => entry.title.toLocaleLowerCase() === named)

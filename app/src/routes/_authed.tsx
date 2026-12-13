@@ -1,7 +1,9 @@
+import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
@@ -49,11 +51,16 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
+import {
+  followLinkedOrganization,
+  linkedOrganizationOf,
+} from "../lib/organizations/link-organization";
 import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
@@ -80,7 +87,12 @@ function refused(refusal: EmbedRefusal, href: string) {
 
 type GuardArgs = {
   context: { queryClient: QueryClient };
-  location: { pathname: string; href: string };
+  location: {
+    pathname: string;
+    href: string;
+    /** The router always hands it; a test that calls the gate by itself may not. */
+    search?: Record<string, unknown>;
+  };
   preload: boolean;
 };
 
@@ -192,6 +204,26 @@ async function guard({ context, location, preload }: GuardArgs) {
           preload ? location.href : fittedReturnPath(location.href),
         );
     throw redirect({ to: "/sign", search: next ? { next } : {} });
+  }
+  /*
+   * A link that names its organization opens there (lib/organizations/link-organization.ts): the
+   * app works in it first when it is one of the person's, and the address drops it. One that isn't
+   * theirs stays in the address for the page to say so. A hover changes nothing, and nor does an
+   * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
+   * the person where they were, and the page says what it finds there.
+   */
+  const linked = linkedOrganizationOf(location.search ?? {});
+  if (
+    !preload &&
+    !embedConfig() &&
+    linked !== undefined &&
+    (await followLinkedOrganization(context.queryClient, linked).catch(
+      () => "none" as const,
+    )) === "here"
+  ) {
+    const { [LINK_ORGANIZATION_PARAM]: _named, ...search } =
+      location.search ?? {};
+    throw redirect({ to: location.pathname, search, replace: true } as never);
   }
   /*
    * The questions the gates below decide on go out together, so the wait is the slowest one and
@@ -346,12 +378,16 @@ function AuthedApp() {
           <AppHotkeys />
           {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
           <SignedOutWatch />
+          {/* That the person opened the signed-in app, once per load, session new or kept. */}
+          <AppOpenedReport />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+          <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
           <TeamFeaturesDialog />
           {/*

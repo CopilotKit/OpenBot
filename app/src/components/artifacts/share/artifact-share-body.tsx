@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import {
   IconCopy,
@@ -9,6 +9,7 @@ import {
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
+import { TeamCombobox } from "@/components/teams/team-combobox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -62,7 +63,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { teamListQueryOptions } from "@/lib/teams/queries";
+import { teamPickerPagesQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 const ROLES: Record<ArtifactGrantRole, string> = {
@@ -434,10 +435,14 @@ function AddPeopleAndTeams({
 }) {
   const id = useId();
   const [role, setRole] = useState<ArtifactGrantRole>("viewer");
-  const teams = useQuery(teamListQueryOptions());
   const shared = alreadyShared(sharing);
-  const offered = (teams.data?.teams ?? []).filter(
-    (team) => !shared.teams.has(team.id),
+  // The first short page of teams says whether there is one to add: the picker searches the rest.
+  const firstPage = useInfiniteQuery(teamPickerPagesQueryOptions()).data
+    ?.pages[0];
+  const offerTeams = Boolean(
+    firstPage &&
+      (firstPage.nextCursor ||
+        firstPage.teams.some((team) => !shared.teams.has(team.id))),
   );
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -474,28 +479,18 @@ function AddPeopleAndTeams({
             : null
         }
       />
-      {offered.length > 0 ? (
-        <Select
+      {offerTeams ? (
+        <TeamCombobox
+          className="w-full"
           disabled={busy}
-          items={Object.fromEntries(
-            offered.map((team) => [team.id, team.name]),
-          )}
-          onValueChange={(value) => {
-            if (value) onTeam(String(value), role);
+          label="Add a team"
+          offer={(team) => !shared.teams.has(team.id)}
+          onChange={(team) => {
+            if (team) onTeam(team.id, role);
           }}
+          placeholder="Add a team"
           value={null}
-        >
-          <SelectTrigger aria-label="Add a team" className="w-full">
-            <SelectValue placeholder="Add a team" />
-          </SelectTrigger>
-          <SelectContent>
-            {offered.map((team) => (
-              <SelectItem key={team.id} value={team.id}>
-                {team.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       ) : null}
     </section>
   );

@@ -11,6 +11,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -18,6 +19,7 @@ import {
   type Mock,
   spyOn,
   test,
+  setDefaultTimeout,
 } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +41,9 @@ import {
   type TestPki,
 } from "./fake-management-service";
 
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (40 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
+
 const TIMEOUT_MS = 60_000;
 const installId = "9c4e1f7a-2b3d-4e5f-8a6b-1c2d3e4f5a6b";
 const otherInstall = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -52,6 +57,9 @@ beforeAll(async () => {
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
+});
+// Each test's own spy: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   const realFetch = globalThis.fetch;
   const statusUrl = internalReleaseUrl(agent().config);
   internalStatus = spyOn(globalThis, "fetch").mockImplementation(((
@@ -64,8 +72,8 @@ beforeAll(async () => {
     return realFetch(input, init);
   }) as typeof fetch);
 });
+afterEach(() => internalStatus.mockRestore());
 afterAll(() => {
-  internalStatus.mockRestore();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
 });

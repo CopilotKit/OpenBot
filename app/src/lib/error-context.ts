@@ -1,4 +1,5 @@
 import type { AppError } from "@/lib/api/generated/model";
+import { pageTranslated } from "@/lib/page-translators";
 
 /**
  * WHERE AN ERROR HAPPENED, WITHOUT SAYING WHO OR WHAT WAS ON THE PAGE.
@@ -64,20 +65,6 @@ export function reportRoutesOf(router: {
   routeNow = () => router.state.matches.at(-1)?.fullPath;
 }
 
-/** Whether a page translator has rewritten the page, by the marks it leaves. */
-function translated(): boolean {
-  const html = document.documentElement;
-  if (
-    html.classList.contains("translated-ltr") ||
-    html.classList.contains("translated-rtl")
-  )
-    return true;
-  return (
-    document.querySelector('font[style*="vertical-align"], [_msttexthash]') !==
-    null
-  );
-}
-
 /** What the page is, read as the error is reported. */
 export function pageContext(): Page {
   if (typeof document === "undefined") return {};
@@ -93,7 +80,7 @@ export function pageContext(): Page {
       "pageLanguage",
       fits(document.documentElement.lang || undefined, LANGUAGE, 35),
     ),
-    pageTranslated: translated(),
+    pageTranslated: pageTranslated(),
     ...only(
       "browserLanguage",
       fits(

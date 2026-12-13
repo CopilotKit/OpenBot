@@ -33,8 +33,14 @@ function ItemSeparator({
   );
 }
 
+/*
+ * A row that opens something, rendered as a link or a button, takes `muted` under the pointer, as the
+ * design's card does; a row that only shows something doesn't. Keyboard focus is the button's solid
+ * ring. A screen that draws its own hover on such a row names the same `[a,button]:hover:` so it
+ * replaces this one: a plain `hover:` loses to it.
+ */
 const itemVariants = cva(
-  "group/item flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [a]:transition-colors [a]:hover:bg-muted",
+  "group/item flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [a,button]:hover:bg-muted",
   {
     variants: {
       variant: {

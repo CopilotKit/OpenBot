@@ -34,7 +34,9 @@ import { answerGroupRead, type GroupFixture } from "./conversations-api";
  *  - `reauthenticate`: as clear, and the server asks her to sign in again when she confirms;
  *  - `incomplete`: as clear, and the deletion stops partway when she confirms (503);
  *  - `deleting`: a deletion of her account stopped partway, and the app is only the page that
- *    says it is being deleted.
+ *    says it is being deleted;
+ *  - `after-delete`: as clear, and the deletion goes through when she confirms: the app is only
+ *    the page that says her account is deleted.
  *
  * The server's answers come from a fetch here, as the API gives them, so nothing is asked of a
  * server.
@@ -211,6 +213,30 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         ? { status: "deleting", blockers: [] }
         : { status: "none", blockers: state === "blockers" ? BLOCKERS : [] },
     );
+  // Deleted, answered as a server from 1.2.13 answers it, with a receipt the app doesn't show.
+  if (
+    path === "/api/v2/people/me/account-deletion" &&
+    method === "POST" &&
+    state === "after-delete"
+  )
+    return Response.json({
+      status: "deleted",
+      receipt: {
+        id: "3q2-7wEXAMPLEreceipt0g",
+        status: "deleted",
+        startedAt: "2026-12-06T18:00:00Z",
+        finishedAt: "2026-12-06T18:00:04Z",
+        expiresAt: "2027-01-05T18:00:04Z",
+        systems: [
+          {
+            system: "account",
+            name: "Your OpenBot account",
+            outcome: "deleted",
+            detail: "Your account, sign-ins and API keys are deleted.",
+          },
+        ],
+      },
+    });
   if (
     path === "/api/v2/people/me/account-deletion" &&
     method === "POST" &&

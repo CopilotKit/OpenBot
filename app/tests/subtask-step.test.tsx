@@ -24,10 +24,12 @@ import {
 import type { ReactElement } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { SUBAGENT_POLL_MS } from "@/lib/subagents/queries";
 import { queryClient } from "@/query-client";
 import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
+import { storedPage } from "./stored-thread";
 import { answered, handedBack, type RecordedSubtask } from "./subagent.fixture";
 
 /**
@@ -49,16 +51,19 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
-      const path = new URL(String(input), "http://localhost/").pathname;
+      const url = new URL(String(input), "http://localhost/");
       const id = /^\/api\/copilotkit\/threads\/([^/]+)\/messages$/.exec(
-        path,
+        url.pathname,
       )?.[1];
       const messages = id ? served.get(decodeURIComponent(id)) : undefined;
       if (messages) threadReads++;
       if (messages && buildMs > 0)
         await new Promise((resolve) => setTimeout(resolve, buildMs));
+      // A page where one is asked for, as the server answers (`storedPage`); otherwise all of it.
       return messages
-        ? Response.json({ messages })
+        ? Response.json(
+            storedPage(messages as Record<string, unknown>[], url.searchParams),
+          )
         : Response.json({ error: "not served" }, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -73,6 +78,8 @@ afterEach(() => {
   served.clear();
   buildMs = 0;
   threadReads = 0;
+  // A test that pinned the clock hands the real one back, even when it failed part way.
+  setSystemTime();
 });
 
 afterAll(async () => {
@@ -132,12 +139,14 @@ function wrap(parentThreadId: string, transcript: ReactElement) {
 async function draw(
   subtask: RecordedSubtask,
   { settled, busy }: { settled: boolean; busy: boolean },
-  steps: unknown[] = subtask.subagent,
+  /** The subagent's thread; null when the store holds none, as for one that never started. */
+  steps: unknown[] | null = subtask.subagent,
 ) {
-  served.set(
-    await subagentThreadId(subtask.parentThreadId, subtask.call.id),
-    steps,
-  );
+  if (steps)
+    served.set(
+      await subagentThreadId(subtask.parentThreadId, subtask.call.id),
+      steps,
+    );
   return render(
     wrap(
       subtask.parentThreadId,
@@ -332,6 +341,78 @@ test("when it is done, its row opens to the answer and the steps it took", async
   expect(row.queryByText("In progress")).toBeNull();
 });
 
+/*
+ * A LONG SUBTASK IS READ FROM ITS NEWEST STEPS. Its row read the subagent's whole thread, every five
+ * seconds while it worked, and a long thread read whole is what ran OpenBot Cloud's servers out of
+ * memory. Where the server pages, the row reads the newest page, and earlier steps a page at a time
+ * when the person asks for them.
+ */
+test("a long subtask's row reads its newest steps, and its earlier ones only when asked", async () => {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    runPartsByReference: true,
+    runHistoryByReference: true,
+  });
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const ROWS = 130;
+  const thread: unknown[] = [
+    { id: "task", role: "user", content: "Check every row." },
+  ];
+  for (let row = 0; row < ROWS; row += 1)
+    thread.push(
+      {
+        id: `call-${row}`,
+        role: "assistant",
+        content: null,
+        toolCalls: [{ id: `tc-${row}`, name: `check_row_${row}`, args: "{}" }],
+      },
+      {
+        id: `result-${row}`,
+        role: "tool",
+        toolCallId: `tc-${row}`,
+        content: "fine",
+      },
+    );
+  thread.push({ id: "answer", role: "assistant", content: "All fine." });
+  const long: RecordedSubtask = {
+    ...answered,
+    result: JSON.stringify(
+      JSON.stringify({ answer: "All fine.", threadId, steps: ROWS }),
+    ),
+  };
+  const asked: URLSearchParams[] = [];
+  const serve = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost/");
+      if (url.pathname.endsWith("/messages")) asked.push(url.searchParams);
+      return serve(input, init);
+    },
+    { preconnect: serve.preconnect },
+  );
+  try {
+    const view = await draw(long, { settled: true, busy: false }, thread);
+    const row = await subtaskRow(view);
+
+    // The newest page: its last steps, not its first, and every step counted from the answer.
+    expect(await row.findByText(/Check row 129/)).toBeTruthy();
+    expect(row.queryByText(/Check row 79$/)).toBeNull();
+    expect(row.getAllByText(`${ROWS} steps`).length).toBeGreaterThan(0);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((query) => query.get("limit") === "100")).toBe(true);
+
+    // Earlier steps, a page at a time, as the person asks.
+    fireEvent.click(row.getByRole("button", { name: /earlier steps/i }));
+    expect(await row.findByText(/Check row 79$/)).toBeTruthy();
+    expect(asked.at(-1)?.get("before")).toBe("result-80");
+    expect(asked.every((query) => query.has("limit"))).toBe(true);
+  } finally {
+    globalThis.fetch = serve;
+  }
+});
+
 test("an action it handed back is said plainly, and nothing asks for an approval it cannot give", async () => {
   const view = await draw(handedBack, { settled: true, busy: false });
   await openWork(view);
@@ -365,6 +446,142 @@ test("a subtask its turn left behind says it never finished, and one the server 
   await openWork(refused);
   expect(await refused.findByText("Blocked")).toBeTruthy();
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-10. A Bot started eight subtasks in one step and the person pressed
+ * Send now, which stops the turn. The runtime answered every call still open
+ * `{"status":"stopped",...}`, and each row said "Didn't finish" in warning colour: one stopped while
+ * it worked, six that had never started. Each way a subtask can end now has its own word, and
+ * "Didn't finish" is said only of a subagent that ran and failed.
+ */
+test("each way a subtask can end has its own word, and only a real failure says it didn't finish", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const stoppedByPerson = JSON.stringify({
+    status: "stopped",
+    reason: "stop_requested",
+    message: "Run stopped by user",
+  });
+  const cases: {
+    name: string;
+    result?: string;
+    busy?: boolean;
+    /** The subagent's thread, as the store holds it; undefined when it has none (404). */
+    thread?: unknown[];
+    word: string | RegExp;
+    tone?: "muted" | "warning" | "destructive";
+  }[] = [
+    {
+      name: "running",
+      busy: true,
+      thread: answered.subagent.slice(0, 2),
+      word: "List open tickets · 2 steps",
+    },
+    { name: "finished", result: answered.result, word: "2 steps" },
+    {
+      name: "answered directly",
+      result: JSON.stringify(
+        JSON.stringify({
+          answer: "PONG",
+          threadId,
+          worked: "Answered directly",
+        }),
+      ),
+      word: "Answered directly",
+    },
+    { name: "handed back", result: handedBack.result, word: "Handed back" },
+    {
+      name: "a real failure",
+      result: JSON.stringify(
+        JSON.stringify({
+          error: "The subagent did not finish: The model could not be reached.",
+          threadId,
+          steps: 1,
+        }),
+      ),
+      word: "Didn't finish",
+      tone: "warning",
+    },
+    {
+      name: "stopped while it worked",
+      result: stoppedByPerson,
+      thread: answered.subagent.slice(0, 2),
+      word: "Stopped",
+      tone: "muted",
+    },
+    {
+      name: "never started: no thread",
+      result: stoppedByPerson,
+      word: "Not started",
+      tone: "muted",
+    },
+    {
+      name: "never started: a thread with nothing in it",
+      result: stoppedByPerson,
+      thread: [],
+      word: "Not started",
+      tone: "muted",
+    },
+    {
+      name: "cut off with its server",
+      result: JSON.stringify({
+        status: "error",
+        reason: "missing_terminal_event",
+        message:
+          "The Bot stopped part way because OpenBot restarted. Ask the Bot to carry on.",
+      }),
+      word: "Interrupted",
+      tone: "muted",
+    },
+    {
+      name: "refused",
+      result: JSON.stringify(
+        "Refused. No subagent was started: this answer has started 100 subagents, the most one answer may. Do the rest of the work yourself.",
+      ),
+      word: "Blocked",
+      tone: "destructive",
+    },
+    {
+      name: "an answer nothing here knows",
+      result: JSON.stringify({ report: "Plant garlic in season." }),
+      word: "Ended",
+      tone: "muted",
+    },
+  ];
+  for (const { name, result, busy, thread, word, tone } of cases) {
+    const subtask = { ...answered, result: result ?? answered.result };
+    const view = await draw(
+      subtask,
+      { settled: result !== undefined, busy: busy ?? false },
+      thread ?? (result === stoppedByPerson ? null : answered.subagent),
+    );
+    const subtasks = await view.findByRole("list", { name: "Subtasks" });
+    const line = () =>
+      within(subtasks.querySelector(":scope > li summary") as HTMLElement);
+    // A stopped one says Stopped until its thread is read: read, it must still say so.
+    if (result === stoppedByPerson && thread)
+      await waitFor(() => expect(threadReads).toBeGreaterThan(0));
+    const label = await line().findByText(word, {}, { timeout: 3_000 });
+    if (tone)
+      expect({ name, tone: label.className }).toEqual({
+        name,
+        tone: expect.stringContaining(
+          tone === "muted" ? "text-muted-foreground" : `text-${tone}`,
+        ),
+      });
+    // "Didn't finish" is a real failure's word, and nobody else's.
+    expect({
+      name,
+      didntFinish: view.queryAllByText("Didn't finish").length,
+    }).toEqual({ name, didntFinish: name === "a real failure" ? 1 : 0 });
+    cleanup();
+    forgetOpenedLines();
+    queryClient.clear();
+    served.clear();
+  }
+}, 60_000);
 
 test("subtasks started together are one list of rows while their turn runs, each with its own chevron", async () => {
   // Two calls in one step, neither answered yet: the second row is drawn under the first.
@@ -418,6 +635,13 @@ test("subtasks started together are one list of rows while their turn runs, each
  * closed, says what it was asked, the step it is on and how many it has taken, and keeps up.
  */
 test("while it works, its row shows what it was asked, the step it is on and how many it has taken", async () => {
+  /*
+   * The clock pinned before the row's first read, so the read below comes exactly a poll's interval
+   * after it, on one clock (tests/real-clock-bounds.test.ts): pinned from a real reading taken here,
+   * the read it is compared with could have been taken a moment later.
+   */
+  const started = Date.parse("2026-12-10T09:00:00.000Z");
+  setSystemTime(new Date(started));
   const threadId = await subagentThreadId(
     answered.parentThreadId,
     answered.call.id,
@@ -457,7 +681,7 @@ test("while it works, its row shows what it was asked, the step it is on and how
    * DOM the query library loaded before the window existed and keeps no timers, so the read is asked
    * for here, as its timer would, once a poll's interval has gone by.
    */
-  setSystemTime(new Date(Date.now() + SUBAGENT_POLL_MS));
+  setSystemTime(new Date(started + SUBAGENT_POLL_MS));
   await queryClient.refetchQueries({ queryKey: ["subagents"] });
   setSystemTime();
   expect(

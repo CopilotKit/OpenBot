@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A part of the app that couldn't be fetched is fetched again, and a release that replaced the
@@ -61,36 +64,57 @@ function marksModule(): string {
 /** The fixture and the files it was split into, by name, with which one is the entry. */
 type Build = { entry: string; files: Map<string, string> };
 
+/**
+ * Built by Vite, as the app is: every import of a split file goes through Vite's preload helper,
+ * which tells the window when one fails (`vite:preloadError`), and the next-page reload hears that.
+ * Relative paths, so each build's files load from under its own path.
+ */
 async function bundle(): Promise<Build> {
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "chunk-recovery.fixture.tsx")],
-    target: "browser",
-    splitting: true,
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  const { build: viteBuild } = await import("vite");
+  const react = (await import("@vitejs/plugin-react")).default;
+  const built = await viteBuild({
+    configFile: false,
+    root: APP,
+    base: "./",
+    logLevel: "silent",
+    mode: "production",
+    resolve: { alias: { "@": join(APP, "src") } },
     plugins: [
+      react(),
       {
         name: "marks",
-        setup(build) {
-          build.onResolve({ filter: /^@\/lib\/marks$/ }, () => ({
-            path: "marks",
-            namespace: "marks",
-          }));
-          build.onLoad({ filter: /.*/, namespace: "marks" }, () => ({
-            contents: marksModule(),
-            loader: "js",
-          }));
-        },
+        enforce: "pre",
+        resolveId: (id) => (id === "@/lib/marks" ? "\0marks" : null),
+        load: (id) => (id === "\0marks" ? marksModule() : null),
       },
     ],
+    build: {
+      write: false,
+      minify: false,
+      target: "esnext",
+      modulePreload: { polyfill: false },
+      rolldownOptions: {
+        input: join(import.meta.dir, "chunk-recovery.fixture.tsx"),
+        output: {
+          entryFileNames: "[name]-[hash].js",
+          chunkFileNames: "[name]-[hash].js",
+          assetFileNames: "[name]-[hash][extname]",
+        },
+      },
+    },
   });
-  if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  const outputs = (Array.isArray(built) ? built : [built]).flatMap((result) =>
+    "output" in result ? result.output : [],
+  );
   const files = new Map<string, string>();
   let entry = "";
-  for (const output of built.outputs) {
-    const name = basename(output.path);
-    if (!name.endsWith(".js")) continue;
-    files.set(name, await output.text());
-    if (output.kind === "entry-point") entry = name;
+  for (const output of outputs) {
+    const name = basename(output.fileName);
+    if (output.type === "chunk") {
+      files.set(name, output.code);
+      if (output.isEntry) entry = name;
+    } else if (typeof output.source === "string")
+      files.set(name, output.source);
   }
   if (!entry) throw new Error("bundle has no entry point");
   return { entry, files };
@@ -166,7 +190,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * One OpenBot as the page sees it across releases. `build` is the one it serves now: `/` names it
@@ -185,6 +209,10 @@ type Server = {
   /** How often the page asked which build is served, and whether that goes unanswered. */
   asked: number;
   unreachable?: boolean;
+  /** What `/` answers the page's own question with, in place of the app's page: Cloudflare's challenge. */
+  challenge?: boolean;
+  /** The error reports the page sent (`/api/v2/app-errors`). */
+  reports: { source: string; message: string }[];
 };
 
 function server(): Server {
@@ -194,6 +222,7 @@ function server(): Server {
     refused: new Map(),
     loads: 0,
     asked: 0,
+    reports: [],
   };
 }
 
@@ -217,8 +246,15 @@ function answer(route: Route, state: Server) {
         body: "Not found",
       });
     }
-    return route.fulfill({ contentType: "text/javascript", body: text });
+    return route.fulfill({
+      contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+      body: text,
+    });
   }
+  if (where === "/api/v2/app-errors" && request.method() === "POST")
+    state.reports.push(
+      (request.postDataJSON() as { source: string; message: string }) ?? {},
+    );
   if (where.startsWith("/api/"))
     return route.fulfill({
       status: 404,
@@ -231,6 +267,15 @@ function answer(route: Route, state: Server) {
     state.asked += 1;
     // The OpenBot out of reach: the page's own question about its build gets no answer.
     if (state.unreachable) return route.abort("failed");
+    // Cloudflare in front, answering the page's own request with its challenge, as it answers
+    // my.open.bot for a client it hasn't cleared: 403, `cf-mitigated: challenge`.
+    if (state.challenge)
+      return route.fulfill({
+        status: 403,
+        contentType: "text/html; charset=UTF-8",
+        headers: { "cf-mitigated": "challenge" },
+        body: "<!doctype html><title>Just a moment...</title>",
+      });
   }
   return route.fulfill({
     contentType: "text/html",
@@ -291,10 +336,10 @@ async function open(
         },
       });
     });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return answer(route, state);
@@ -365,6 +410,59 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
         await go(page, "Part");
         await page.locator('[data-loaded="part"]').waitFor({ timeout: 15_000 });
         expect(new URL(page.url()).pathname).toBe("/part");
+        expect(await pageBuildOf(page)).toBe("build-2");
+        expect(state.loads).toBe(2);
+        await expectNoRouterError(page);
+        // An error screen nobody saw is not told as one.
+        expect(state.reports).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`after a release, a card whose part didn't load leaves the next page on the new build, in ${engine}`, async () => {
+      const state = server();
+      const page = await open(engine, "light", state);
+      try {
+        await page.locator("[data-home]").waitFor();
+        state.build = 2;
+        await go(page, "Card");
+        // The card's own boundary keeps its failure: no error screen, and the page stays as it is.
+        await page.locator("[data-card-failed]").waitFor({ timeout: 15_000 });
+        expect(state.loads).toBe(1);
+        await expectNoRouterError(page);
+        // The next page the person goes to is the new build, loaded at its address.
+        await go(page, "Home");
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('script[type="module"][src]')
+              ?.getAttribute("src")
+              ?.startsWith("/build-2/") === true,
+          undefined,
+          { timeout: 15_000 },
+        );
+        await page.locator("[data-home]").waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+        expect(state.loads).toBe(2);
+        // And the card draws on the new build.
+        await go(page, "Card");
+        await page.locator('[data-loaded="card"]').waitFor({ timeout: 15_000 });
+        expect(state.loads).toBe(2);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`behind Cloudflare's challenge, a part of a page still loads the new build, in ${engine}`, async () => {
+      const state = server();
+      const page = await open(engine, "light", state);
+      try {
+        await page.locator("[data-home]").waitFor();
+        state.build = 2;
+        state.challenge = true;
+        await go(page, "Part");
+        await page.locator('[data-loaded="part"]').waitFor({ timeout: 15_000 });
         expect(await pageBuildOf(page)).toBe("build-2");
         expect(state.loads).toBe(2);
         await expectNoRouterError(page);
@@ -446,63 +544,70 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
         const part = chunkHolding(build, "The part");
         state.refuse = (file) => file === part;
         const page = await open(engine, theme, state);
-        try {
-          await page.locator("[data-home]").waitFor();
-          await go(page, "Part");
-          const heading = page.getByRole("heading", {
-            name: "This page didn't load",
-          });
-          await heading.waitFor({ timeout: 15_000 });
-          await expectNoRouterError(page, false);
-          expect(
+        // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+        atTestEnd(() => page.close());
+        await page.locator("[data-home]").waitFor();
+        await go(page, "Part");
+        const heading = page.getByRole("heading", {
+          name: "This page didn't load",
+        });
+        await heading.waitFor({ timeout: 15_000 });
+        await expectNoRouterError(page, false);
+        await expectSettled(
+          async () =>
             await page
               .getByText(
                 "OpenBot couldn't download part of this page. Reload to try again.",
               )
               .isVisible(),
-          ).toBe(true);
-          // The details for a bug report: what failed, where, and on which build.
-          const details =
-            (await page.getByLabel("Error details").textContent()) ?? "";
-          expect(details.startsWith(ENGINE_WORDS[engine as "chromium"])).toBe(
-            true,
-          );
-          expect(details).toContain("Page: /part");
-          expect(details).toContain(`(${build.entry})`);
-          expect(details).toContain("Browser: ");
-          // Loaded again once, failed the same way, and stayed: no loop.
-          expect(state.loads).toBe(2);
-          expect(state.refused.get(part)).toBe(2);
-          // In the pane, beside the sidebar, which stays.
-          expect(
+        ).toBe(true);
+        // The details for a bug report: what failed, where, and on which build.
+        const details =
+          (await page.getByLabel("Error details").textContent()) ?? "";
+        expect(details.startsWith(ENGINE_WORDS[engine as "chromium"])).toBe(
+          true,
+        );
+        expect(details).toContain("Page: /part");
+        expect(details).toContain(`(${build.entry})`);
+        expect(details).toContain("Browser: ");
+        // Loaded again once, failed the same way, and stayed: no loop.
+        expect(state.loads).toBe(2);
+        expect(state.refused.get(part)).toBe(2);
+        // The screen a person saw is told, once.
+        await waitUntil(
+          () => state.reports.length > 0,
+          "the error screen to be reported",
+          { every: 100 },
+        );
+        expect(state.reports.map((report) => report.source)).toEqual([
+          "error_boundary",
+        ]);
+        // In the pane, beside the sidebar, which stays.
+        await expectSettled(
+          async () =>
             await page
               .getByRole("navigation", { name: "Conversations" })
               .isVisible(),
-          ).toBe(true);
-          if (shots) {
-            await style(page);
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(shots, `chunk-recovery-${engine}-${theme}.png`),
-            });
-          }
-          // Copy details puts the same words on the clipboard.
-          await page.getByRole("button", { name: "Copy details" }).click();
-          await page.getByRole("button", { name: "Copied" }).waitFor();
-          if (engine === "chromium")
-            expect(
-              await page.evaluate(() => navigator.clipboard.readText()),
-            ).toBe(details);
-          // Reload loads the page again, and with the file back it draws.
-          state.refuse = () => false;
-          await page.getByRole("button", { name: "Reload" }).click();
-          await page
-            .locator('[data-loaded="part"]')
-            .waitFor({ timeout: 15_000 });
-          expect(state.loads).toBe(3);
-        } finally {
-          await page.close();
+        ).toBe(true);
+        if (shots) {
+          await style(page);
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `chunk-recovery-${engine}-${theme}.png`),
+          });
         }
+        // Copy details puts the same words on the clipboard.
+        await page.getByRole("button", { name: "Copy details" }).click();
+        await page.getByRole("button", { name: "Copied" }).waitFor();
+        if (engine === "chromium")
+          expect(
+            await page.evaluate(() => navigator.clipboard.readText()),
+          ).toBe(details);
+        // Reload loads the page again, and with the file back it draws.
+        state.refuse = () => false;
+        await page.getByRole("button", { name: "Reload" }).click();
+        await page.locator('[data-loaded="part"]').waitFor({ timeout: 15_000 });
+        expect(state.loads).toBe(3);
       }, 60_000);
 
     for (const theme of THEMES)
@@ -517,11 +622,8 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
           await page
             .getByRole("heading", { name: "This page didn't load" })
             .waitFor({ timeout: 15_000 });
-          await page
-            .getByText(
-              "If it keeps happening, share these details and your logs when you ask for help.",
-            )
-            .waitFor();
+          await page.getByRole("button", { name: "Report a bug" }).waitFor();
+          await page.getByRole("button", { name: "Open log folder" }).waitFor();
           const details =
             (await page.getByLabel("Error details").textContent()) ?? "";
           expect(details).toContain("App: OpenBot Desktop 1.4.0 (abc1234)");

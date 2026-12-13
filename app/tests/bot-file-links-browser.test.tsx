@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType } from "playwright-core";
 import { compile } from "tailwindcss";
-import { ATTACHMENT, FILE_NAME } from "./bot-file-links.data";
+import { ATTACHMENT, CSV_NAME, CSVS, FILE_NAME } from "./bot-file-links.data";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's link to the file it sent downloads the file, in a real browser, and nothing in its words
@@ -40,7 +42,8 @@ const FILE_READ = new RegExp(
   `^/api/v2/organizations/[^/]+/attachments/${ATTACHMENT}$`,
 );
 const DECK = Buffer.from("PK\u0003\u0004 a deck, as far as this test cares");
-
+const csvRead = (attachment: string) =>
+  new RegExp(`^/api/v2/organizations/[^/]+/attachments/${attachment}$`);
 async function bundle(): Promise<string> {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "bot-file-links-browser.fixture.tsx")],
@@ -132,7 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(engine: string, theme: Theme, width: number) {
   const browser = browsers.get(engine);
@@ -144,12 +147,12 @@ async function open(engine: string, theme: Theme, width: number) {
     acceptDownloads: true,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The stored deck, as the server serves an attachment: its type, and its name to save it as.
@@ -162,6 +165,17 @@ async function open(engine: string, theme: Theme, width: number) {
           "content-disposition": `attachment; filename="${FILE_NAME}"`,
         },
         body: route.request().method() === "HEAD" ? "" : DECK,
+      });
+    // Each CSV, with its own bytes, under the one name both were sent as.
+    const csv = CSVS.find(({ attachment }) => csvRead(attachment).test(path));
+    if (csv)
+      return route.fulfill({
+        status: 200,
+        headers: {
+          "content-type": "text/csv",
+          "content-disposition": `attachment; filename="${CSV_NAME}"`,
+        },
+        body: route.request().method() === "HEAD" ? "" : csv.bytes,
       });
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
@@ -204,12 +218,12 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
               });
             }
             const reply = page.locator('[data-message-id="a2"]');
-            expect(await reply.textContent()).not.toContain("[blocked]");
+            await expectSettled(() => reply.textContent()).not.toContain(
+              "[blocked]",
+            );
             // The draft it never sent is its words, not a link of any kind.
-            expect(
-              await reply
-                .getByRole("link", { name: "the first draft" })
-                .count(),
+            await expectSettled(() =>
+              reply.getByRole("link", { name: "the first draft" }).count(),
             ).toBe(0);
             // The deck it sent is a link to the stored file, and a click saves the deck, exactly as
             // the card's own Download does.
@@ -219,11 +233,13 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
             const link = reply.getByRole("link", {
               name: "Download the presentation",
             });
-            expect(await link.getAttribute("href")).toMatch(FILE_READ);
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toMatch(
+              FILE_READ,
+            );
+            await expectSettled(() => link.getAttribute("href")).toBe(
               await card.getAttribute("href"),
             );
-            expect(await link.getAttribute("download")).toBe(
+            await expectSettled(() => link.getAttribute("download")).toBe(
               await card.getAttribute("download"),
             );
             for (const each of [card, link]) {
@@ -249,3 +265,41 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
           }
         }, 120_000);
 });
+
+/*
+ * FOUND IN DOGFOODING: a Bot sent two versions of a CSV, of one name, from original/ and revised/,
+ * and linked each by its folder. Both links saved the revised file; each card saved its own. Now
+ * each link is the file sent from its folder, so a click downloads that file.
+ */
+describe.skipIf(!asked)(
+  "two sent files of one name in different folders",
+  () => {
+    for (const engine of engines)
+      test(`each link saves the file from its own folder, in ${engine}`, async () => {
+        const page = await open(engine, "light", 1440);
+        try {
+          const reply = page.locator('[data-message-id="a4"]');
+          for (const { folder, attachment } of CSVS) {
+            const link = reply.getByRole("link", {
+              name: folder === "original" ? "Original" : "Revised",
+            });
+            await expectSettled(() => link.getAttribute("href")).toMatch(
+              csvRead(attachment),
+            );
+            if (engine !== "chromium") continue;
+            // The download the click starts is this folder's file, under the name both share.
+            const [download] = await Promise.all([
+              page.waitForEvent("download"),
+              link.click(),
+            ]);
+            expect(download.suggestedFilename()).toBe(CSV_NAME);
+            expect(new URL(download.url()).pathname).toMatch(
+              csvRead(attachment),
+            );
+          }
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+  },
+);

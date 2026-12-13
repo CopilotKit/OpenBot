@@ -1,5 +1,6 @@
 import { router, Stack } from "expo-router";
 import { useMemo } from "react";
+import { View } from "react-native";
 import { ORGANIZATION_ID, type Routine } from "../src/api";
 import {
   pauseRoutine,
@@ -8,12 +9,14 @@ import {
 import { authClient } from "../src/auth";
 import {
   BotOrb,
+  CardRow,
   EmptyState,
   Notice,
+  Refresh,
   Row,
-  Rows,
-  ScrollScreen,
-  Section,
+  Screen,
+  ScreenSectionList,
+  SectionHeading,
   Toggle,
 } from "../src/components";
 import { headerActions } from "../src/header";
@@ -34,6 +37,7 @@ export default function Routines() {
   const pull = usePull(routines.refresh, bots.refresh);
   // Back from New routine or a routine's page: the list says what changed, on an OpenBot that doesn't say so itself.
   useFocusRefresh(routines.refresh);
+  // A group for each Bot, in one virtualized list: only the rows near the screen are drawn.
   const byBot = useMemo(() => {
     const grouped = new Map<string, Routine[]>();
     for (const routine of routines.data ?? [])
@@ -41,8 +45,9 @@ export default function Routines() {
         ...(grouped.get(routine.botId) ?? []),
         routine,
       ]);
-    return [...grouped.entries()];
+    return [...grouped.entries()].map(([botId, data]) => ({ botId, data }));
   }, [routines.data]);
+  const problem = action.error || routines.error || bots.error;
   async function setActive(routine: Routine, enabled: boolean) {
     await action.run(routine.id, async () => {
       await (enabled ? resumeRoutine : pauseRoutine)(
@@ -53,7 +58,7 @@ export default function Routines() {
     });
   }
   return (
-    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+    <Screen>
       <Stack.Screen
         options={headerActions([
           {
@@ -64,56 +69,75 @@ export default function Routines() {
           },
         ])}
       />
-      <Notice message={action.error || routines.error || bots.error} />
-      {byBot.map(([botId, list]) => {
-        const bot = bots.data?.find((item) => item.id === botId);
-        return (
-          <Section
-            key={botId}
-            title={bot?.name ?? "Bot"}
-            leading={
-              <BotOrb
-                seed={bot?.avatarSeed || botId}
-                name={bot?.name ?? "Bot"}
-                size={16}
-              />
-            }
-          >
-            <Rows iconless>
-              {list.map((routine) => (
-                <Row
-                  key={routine.id}
-                  title={routine.title || routine.instruction}
-                  {...routineLines(routine)}
-                  trailing={
-                    <Toggle
-                      label={`${routine.title || routine.instruction} is active`}
-                      value={routine.enabled}
-                      disabled={Boolean(action.busy)}
-                      onValueChange={(enabled) =>
-                        void setActive(routine, enabled)
-                      }
-                    />
-                  }
-                  onPress={() =>
-                    router.push({
-                      pathname: "/routine",
-                      params: { routineId: routine.id },
-                    })
-                  }
+      <ScreenSectionList
+        className="flex-1"
+        contentContainerClassName="px-4 pt-6 pb-12"
+        refreshControl={
+          <Refresh refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+        }
+        sections={byBot}
+        keyExtractor={(routine) => routine.id}
+        // The switches follow what is being changed.
+        extraData={action.busy}
+        ListHeaderComponent={
+          problem ? (
+            <View className="pb-6">
+              <Notice message={problem} />
+            </View>
+          ) : undefined
+        }
+        renderSectionHeader={({ section }) => {
+          const bot = bots.data?.find((item) => item.id === section.botId);
+          return (
+            <SectionHeading
+              first={section === byBot[0]}
+              title={bot?.name ?? "Bot"}
+              leading={
+                <BotOrb
+                  seed={bot?.avatarSeed || section.botId}
+                  name={bot?.name ?? "Bot"}
+                  size={16}
                 />
-              ))}
-            </Rows>
-          </Section>
-        );
-      })}
-      {routines.data?.length === 0 ? (
-        <EmptyState
-          icon={IconClock}
-          title="No routines yet"
-          description="Ask a Bot in a chat to do something on a schedule."
-        />
-      ) : null}
-    </ScrollScreen>
+              }
+            />
+          );
+        }}
+        renderItem={({ item: routine, index, section }) => (
+          <CardRow
+            iconless
+            first={index === 0}
+            last={index === section.data.length - 1}
+          >
+            <Row
+              title={routine.title || routine.instruction}
+              {...routineLines(routine)}
+              trailing={
+                <Toggle
+                  label={`${routine.title || routine.instruction} is active`}
+                  value={routine.enabled}
+                  disabled={Boolean(action.busy)}
+                  onValueChange={(enabled) => void setActive(routine, enabled)}
+                />
+              }
+              onPress={() =>
+                router.push({
+                  pathname: "/routine",
+                  params: { routineId: routine.id },
+                })
+              }
+            />
+          </CardRow>
+        )}
+        ListEmptyComponent={
+          routines.data?.length === 0 ? (
+            <EmptyState
+              icon={IconClock}
+              title="No routines yet"
+              description="Ask a Bot in a chat to do something on a schedule."
+            />
+          ) : undefined
+        }
+      />
+    </Screen>
   );
 }

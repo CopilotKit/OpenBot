@@ -48,6 +48,8 @@ import type {
   OrganizationInvitationResponse,
   OrganizationMemberPage,
   OrganizationMemberResponse,
+  OrganizationMembers,
+  OrganizationMembersRequest,
   OrganizationNotAllowedResponse,
   OrganizationNotCreatedResponse,
   OrganizationNotDeletedResponse,
@@ -60,6 +62,7 @@ import type {
   OwnerOnlyResponse,
   OwnerStaysResponse,
   PersonNotFoundResponse,
+  ReadOrganizationMembersHeaders,
   RemoveOrganizationMemberHeaders,
   SeatRequiredResponse,
   ServerErrorResponse,
@@ -524,7 +527,7 @@ export const getListOrganizationMembersUrl = (
 };
 
 /**
- * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * Return one page of the organization's members, in the order they joined. Any member can read it. search narrows the list to the members whose name or address matches it, ignoring case, best matches first: those whose name, a word of their name (a first or a last name) or their address starts with it, then those whose name or address holds it, each group in alphabetical order of name, then address. A search finds only this organization's current members: never somebody it removed, somebody turned away from this OpenBot, or a member of another organization only. role narrows the list, or the search, to the members with any of the roles named, such as owner,admin for who to ask when only an admin can take a step, so nobody reads the whole organization to find them. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and the roles that made it, so changing either starts again without one.
  * @summary List an organization's members
  */
 export const listOrganizationMembers = async (
@@ -1053,6 +1056,165 @@ export const useDeleteOrganization = <
 > => {
   return useMutation(
     getDeleteOrganizationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getReadOrganizationMembersUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/members/read`;
+};
+
+/**
+ * Return the members of the organization among the people named, by their ids, in the order they joined: what a screen needs to put a name to the people on the rows it shows, such as an audit trail's, without reading the whole organization. Somebody named who isn't a member now is left out. The ids travel in the body, never the address. Any member can read it, as they can the list. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the members again.
+ * @summary Read the members named, by their ids
+ */
+export const readOrganizationMembers = async (
+  organizationId: string,
+  organizationMembersRequest: OrganizationMembersRequest,
+  headers: ReadOrganizationMembersHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationMembers> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<OrganizationMembers>(
+    getReadOrganizationMembersUrl(organizationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(organizationMembersRequest),
+    },
+  );
+};
+
+export const getReadOrganizationMembersMutationKey = () =>
+  ["readOrganizationMembers"] as const;
+
+export const getReadOrganizationMembersMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readOrganizationMembers>>,
+    TError,
+    ReadOrganizationMembersMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readOrganizationMembers>>,
+  TError,
+  ReadOrganizationMembersMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadOrganizationMembersMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readOrganizationMembers>>,
+    ReadOrganizationMembersMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readOrganizationMembers(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadOrganizationMembersMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readOrganizationMembers>>
+>;
+export type ReadOrganizationMembersMutationBody = OrganizationMembersRequest;
+export type ReadOrganizationMembersMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ReadOrganizationMembersMutationVariables = {
+  organizationId: string;
+  data: OrganizationMembersRequest;
+  headers: ReadOrganizationMembersHeaders;
+};
+
+/**
+ * @summary Read the members named, by their ids
+ */
+export const useReadOrganizationMembers = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readOrganizationMembers>>,
+      TError,
+      ReadOrganizationMembersMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readOrganizationMembers>>,
+  TError,
+  ReadOrganizationMembersMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReadOrganizationMembersMutationOptions(options),
     queryClient,
   );
 };

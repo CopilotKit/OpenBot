@@ -1,23 +1,30 @@
+import { useQuery } from "@tanstack/react-query";
+import type { LinkOptions } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBrain,
-  IconBug,
   IconBuildingBank,
   IconBulb,
+  IconChartBar,
   IconCloudCog,
   IconCode,
   IconFileText,
+  IconHistory,
   IconLayoutGrid,
   IconLockAccess,
+  IconRadar,
   IconShieldCheck,
   IconUsers,
   IconUsersGroup,
   IconZoomQuestion,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import type { LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  HISTORY_SYNC_SENTENCE,
+  HISTORY_SYNC_TITLE,
+} from "@/lib/import-sync/format";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { managePaths } from "@/lib/manage-paths";
 import { MANAGEMENT_SENTENCE } from "@/lib/management/format";
 import {
@@ -41,6 +48,12 @@ const team = managePaths("team");
 /** The Admin page where an organization sets up its own company sign-in. */
 export const IDENTITY_PROVIDERS_PATH = "/admin/identity-providers";
 
+/** Admin's Automatic learning, there only where the organization has Learning (`learning` on the deployment). */
+export const LEARNING_PATH = "/admin/learning";
+
+/** Where an entry goes, as a path. */
+const pathOf = (item: AdminEntry) => (item.linkOptions as { to?: string }).to;
+
 /**
  * Admin's pages, grouped by the thing a Bot has that each one sets for everybody, in the fixed order
  * of `lib/primitives.ts`, then Vault, then the organization itself: its people and the teams they are
@@ -55,10 +68,15 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     title: primitive("routines").label,
     items: [
       {
-        title: primitive("routines").label,
+        /*
+         * Named for what it sets. Routines and goals are each person's own, so the one page under
+         * Routines is Proactivity, and an entry titled "Routines" here opened a page with no routine
+         * on it. The address is the one it always had.
+         */
+        title: "Proactivity",
         description:
-          "Turn check-ins on or off, limit them, and see how often people start what Bots raise.",
-        icon: primitive("routines").icon,
+          "Turn proactivity on or off, limit it, and see how often people start what Bots raise.",
+        icon: IconRadar,
         linkOptions: { to: "/admin/proactive" },
       },
     ],
@@ -77,7 +95,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         description:
           "Learn from finished conversations, review the skills it proposes, and choose whether people may share theirs.",
         icon: IconBulb,
-        linkOptions: { to: "/admin/learning" },
+        linkOptions: { to: LEARNING_PATH },
       },
     ],
   },
@@ -200,6 +218,12 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         linkOptions: { to: "/admin/artifacts" },
       },
       {
+        title: HISTORY_SYNC_TITLE,
+        description: HISTORY_SYNC_SENTENCE,
+        icon: IconHistory,
+        linkOptions: { to: "/admin/history-sync" },
+      },
+      {
         title: "Identity providers",
         description:
           "Configure your company’s sign-in provider for each email domain, and require SSO.",
@@ -212,14 +236,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
           "See which provider serves your Bots' models, and choose which models they may use.",
         icon: IconBrain,
         linkOptions: { to: "/admin/providers" },
-      },
-      {
-        /* Every report sent with Report a bug in the organization; each person sees their own. */
-        title: "Bug reports",
-        description:
-          "See the bugs people in this organization reported, and where each one stands.",
-        icon: IconBug,
-        linkOptions: { to: "/admin/bug-reports" },
       },
     ],
   },
@@ -238,43 +254,73 @@ export const MANAGEMENT_ENTRY: AdminEntry = {
 };
 
 /**
- * Admin's pages, with Managed updates at the end of the organization's when it applies, and without
+ * Usage: how many tokens the organization's model calls used. Not in {@link ADMIN_SECTIONS},
+ * because only an OpenBot that keeps the counts answers it (`tokenUsage` on the deployment);
+ * {@link adminSections} adds it to Activity there, after the trail: both are the record of what
+ * Bots did.
+ */
+export const USAGE_ENTRY: AdminEntry = {
+  title: "Usage",
+  description:
+    "See how many tokens people, teams, Bots and models used, by day, week or month.",
+  icon: IconChartBar,
+  linkOptions: { to: "/admin/usage" },
+};
+
+/**
+ * Admin's pages, with Managed updates at the end of the organization's when it applies, without
  * Identity providers on OpenBot by CopilotKit (`hostedSignIn`): people sign in there with their
- * CopilotKit account, so an organization has no identity provider of its own to set up.
+ * CopilotKit account, so an organization has no identity provider of its own to set up. And with
+ * Usage under Activity where the server keeps token counts. Without Automatic learning where the
+ * organization has no Learning (`learning`), as if Admin had never had it: a group it leaves empty
+ * goes too, so no heading stands over nothing.
  */
 export function adminSections(
   management: boolean,
   hosted = false,
+  tokenUsage = false,
+  learning = true,
 ): readonly AdminSection[] {
-  if (!management && !hosted) return ADMIN_SECTIONS;
-  return ADMIN_SECTIONS.map((section) => {
-    if (section.title !== "Organization") return section;
+  if (!management && !hosted && !tokenUsage && learning) return ADMIN_SECTIONS;
+  return ADMIN_SECTIONS.map((section): AdminSection => {
+    const kept = learning
+      ? section
+      : {
+          ...section,
+          items: section.items.filter((item) => pathOf(item) !== LEARNING_PATH),
+        };
+    if (kept.title === primitive("activity").label)
+      return tokenUsage
+        ? { ...kept, items: [...kept.items, USAGE_ENTRY] }
+        : kept;
+    if (kept.title !== "Organization") return kept;
     const items = hosted
-      ? section.items.filter(
-          (item) =>
-            (item.linkOptions as { to?: string }).to !==
-            IDENTITY_PROVIDERS_PATH,
-        )
-      : section.items;
+      ? kept.items.filter((item) => pathOf(item) !== IDENTITY_PROVIDERS_PATH)
+      : kept.items;
     return {
-      ...section,
+      ...kept,
       items: management ? [...items, MANAGEMENT_ENTRY] : items,
     };
-  });
+  }).filter((section) => section.items.length > 0);
 }
 
 /**
  * The sections the rail and the overview draw. Management is left out while its answer is loading
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
  * where the server says people sign in through OpenBot by CopilotKit; Admin's route has read that
- * answer before any of its pages draws (`admin/route.tsx`).
+ * answer before any of its pages draws (`admin/route.tsx`). Usage is there only where the server says
+ * it keeps token counts. Automatic learning goes only once the server says the organization has no
+ * Learning; Admin's route warms that answer before its pages draw, so it doesn't come and go.
  */
 export function useAdminSections(): readonly AdminSection[] {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const asks = asksForManagement(capabilities);
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
+  const learning = useLearningOffered();
   return adminSections(
     asks && management.data?.applies === true,
     capabilities.data?.hostedSignIn === true,
+    capabilities.data?.tokenUsage === true,
+    learning,
   );
 }

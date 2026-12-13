@@ -10,6 +10,7 @@ import type {
 } from "../../protocol/messages";
 import { COMPANY_SIGN_IN_REQUIRED } from "../../shared/openbot-client";
 import { narrationLanguage } from "../../shared/speech-language";
+import { BotBrowserSection } from "../ui/bot-browser";
 import { Page } from "../ui/page";
 import { ask as askBackground } from "../ui/runtime";
 import { desktopSentence } from "./desktop-sentence";
@@ -319,6 +320,10 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
   };
 
   const shownError = error ?? state.error ?? null;
+  const botBrowserDeps = {
+    ask,
+    ...(deps?.watchState ? { watch: deps.watchState } : {}),
+  };
   return (
     <Page
       title={connection.user.name}
@@ -330,6 +335,8 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
       width="popup"
     >
       <Notices notice={view.notice} kept={state.kept} onDismiss={dismiss} />
+      {/* A Bot using this browser now, first, with Stop. */}
+      <BotBrowserSection compact show="sessions" deps={botBrowserDeps} />
       {state.phase === "idle" ? (
         <AfterStop
           state={state}
@@ -370,6 +377,8 @@ export function Popup({ deps }: { deps?: Partial<PopupDeps> }) {
           onNarration={(on) => void chooseNarration(on)}
         />
       ) : null}
+      {/* The switch that lets Bots use this browser (background/bot-browser). */}
+      <BotBrowserSection compact show="switch" deps={botBrowserDeps} />
       {shownError ? <ErrorLine message={shownError} /> : null}
       {/* Held out until they sign in through their company: the way in is in OpenBot, which shows it on any page. */}
       {shownError === COMPANY_SIGN_IN_REQUIRED ? (

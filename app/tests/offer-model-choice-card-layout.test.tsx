@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -65,6 +66,13 @@ const CATALOGUE = {
       defaultEffort: "medium",
     },
     { id: "gpt-6-luna", label: "GPT-6 Luna", vendor: "openai" },
+    // Dated snapshots, named as the server's catalogue names them: the model, then its date.
+    {
+      id: "gpt-4.1-2025-04-14",
+      label: "GPT-4.1 (2025-04-14)",
+      vendor: "openai",
+    },
+    { id: "o3-2025-04-16", label: "o3 (2025-04-16)", vendor: "openai" },
   ],
   imageModels: [],
   imageModel: null,
@@ -171,7 +179,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The server's side: the person's pick for the conversation, and every save it was sent. */
 type Server = {
@@ -193,13 +201,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === CATALOGUE_PATH) return route.fulfill({ json: CATALOGUE });

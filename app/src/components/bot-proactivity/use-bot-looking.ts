@@ -1,0 +1,30 @@
+import { useQuery } from "@tanstack/react-query";
+import { useProactivityOff } from "@/components/suggestions/proactive-panel";
+import { type BotLooking, botLooking } from "@/lib/bot-proactivity/looking";
+import { botChecks, isProactive } from "@/lib/bot-proactivity/queries";
+import {
+  proactiveSettingsQueryOptions,
+  proactivityPauseQueryOptions,
+} from "@/lib/proactive";
+
+/**
+ * Whether this Bot looks for the person now, and if not why (`botLooking`), or null until that is
+ * known. Every screen that says whether a Bot looks reads this, never its checks' switches alone.
+ *
+ * The pause is asked for only where it can matter, a Bot that is on with proactivity on for the
+ * person, and the answer waits for it, so a paused Bot never reads "Looks every hour" first. A pause
+ * that couldn't be read is not waited for while it is asked again: the answer is the checks' own.
+ */
+export function useBotLooking(botId: string): BotLooking | null {
+  const settings = useQuery(proactiveSettingsQueryOptions());
+  const off = useProactivityOff();
+  const checks = botChecks(settings.data, botId);
+  const asks = settings.isSuccess && isProactive(checks) && off === null;
+  const pause = useQuery({
+    ...proactivityPauseQueryOptions(botId),
+    enabled: asks,
+  });
+  if (!settings.isSuccess) return null;
+  if (asks && pause.isPending && pause.failureCount === 0) return null;
+  return botLooking({ checks, off, pause: pause.data ?? null });
+}

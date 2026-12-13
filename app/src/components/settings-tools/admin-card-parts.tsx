@@ -1,6 +1,6 @@
-import { IconArrowRight, IconUsers } from "@/components/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconArrowRight, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   Item,
@@ -21,7 +21,10 @@ import type {
   ChangeLine,
   ChangeView,
 } from "./admin-tool-results";
-import { ScreenLinks as SettingsScreenLinks } from "./screen-link";
+import { useOutcomeWords } from "./change-tense";
+import type { SettingsToolCallState } from "./registry";
+import { STATE_BADGES } from "./settings-change-card";
+import { openScreen, ScreenLinks as SettingsScreenLinks } from "./screen-link";
 
 /**
  * The pieces every admin settings card is drawn from, so a change a Bot made reads as the Admin
@@ -105,6 +108,7 @@ function Value({ text, was }: { text: string; was?: boolean }) {
 
 /** A before and an after, as two values and an arrow. Added and removed say so. */
 export function BeforeAfter({ line }: { line: ChangeLine }) {
+  const removed = useOutcomeWords("removed");
   if (line.before === null && line.after !== null)
     return (
       <span className="flex flex-wrap items-center gap-1.5">
@@ -120,7 +124,7 @@ export function BeforeAfter({ line }: { line: ChangeLine }) {
           aria-hidden
           className="size-3.5 shrink-0 text-muted-foreground"
         />
-        <Badge tone="negative">Removed</Badge>
+        <Badge tone="negative">{removed}</Badge>
       </span>
     );
   // Two short values sit on one line; a long one stacks, the new value under the old.
@@ -207,7 +211,12 @@ export function AffectedRows({ affected }: { affected: Affected }) {
           <IconUsers />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-2 w-auto">
+          {/*
+           * Never cut: the sentence is who the change reaches, and its end is often the part that
+           * matters ("These people own those Bots.", "It can't be undone."). Drawn as the server
+           * wrote it, which ends the sentence with its full stop; the card adds none.
+           */}
+          <ItemTitle className="line-clamp-none w-auto break-words">
             {affected.summary}
           </ItemTitle>
         </ItemContent>
@@ -259,7 +268,7 @@ export function ScreenLinks({ screens }: { screens: readonly AdminScreen[] }) {
     <SettingsScreenLinks
       links={screens.map((screen) => ({
         to: screen.path,
-        label: `Open ${screen.label}`,
+        label: openScreen(screen.label),
       }))}
     />
   );
@@ -282,7 +291,9 @@ export function AdminChangeDetails({
   return (
     <div className="space-y-3">
       {headline ? (
-        <p className="font-medium text-sm">{result.summary}</p>
+        <p className="font-medium text-sm [overflow-wrap:anywhere]">
+          {result.summary}
+        </p>
       ) : null}
       {result.changes.length > 0 ? (
         <div>
@@ -304,16 +315,8 @@ export function AdminChangeDetails({
   );
 }
 
-/** Where a change is, as the settings card registry says it: being saved, saved, or not. */
-export type AdminCardState = "running" | "done" | "refused" | "failed";
-
-const STATE_BADGES: Record<AdminCardState, { label: string; tone: Tone }> = {
-  // The words every settings card uses (settings-change-card.tsx).
-  running: { label: "Changing", tone: "neutral" },
-  done: { label: "Changed", tone: "positive" },
-  refused: { label: "Not changed", tone: "negative" },
-  failed: { label: "Didn't work", tone: "negative" },
-};
+/** Where a change is, as the settings card registry says it (`settingsResult`). */
+export type AdminCardState = SettingsToolCallState;
 
 /**
  * The card a change leaves in the conversation once it's done, or once it wasn't: the frame every
@@ -340,10 +343,14 @@ export function AdminChangeCard({
   result?: AdminToolResult;
   footer?: ReactNode;
 }) {
+  // The words every settings card uses for its state (settings-change-card.tsx).
   const badge = STATE_BADGES[state];
   return (
     <figure
+      aria-busy={state === "running"}
       className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
+      // A settings card like every other (settings-change-card.tsx), found by the same mark.
+      data-settings-card
       data-slot="admin-change-card"
       data-state={state}
     >
@@ -352,8 +359,13 @@ export function AdminChangeCard({
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm leading-snug">{title}</p>
-          <p className="mt-0.5 text-muted-foreground text-xs">{caption}</p>
+          {/* An address in a title is one long word: it breaks inside, never past the card. */}
+          <p className="font-medium text-sm leading-snug [overflow-wrap:anywhere]">
+            {title}
+          </p>
+          <p className="mt-0.5 text-muted-foreground text-xs [overflow-wrap:anywhere]">
+            {caption}
+          </p>
         </div>
         <span className="flex h-5 shrink-0 items-center">
           <Badge tone={badge.tone}>{badge.label}</Badge>

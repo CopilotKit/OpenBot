@@ -1347,6 +1347,37 @@ impl Api {
         Ok(personal.needs_connecting())
     }
 
+    /**
+    A request in this API's organization for another part of the app (`agent_sync::upload`, the
+    coding agents' sync): `path` under `/api/v2/organizations/{organization}`, with `body` as
+    `content_type`, answered with its status and its body read whole. A POST or PUT carries one
+    Idempotency-Key, the same on every attempt; a 401 and a 429 are handled as for every call here.
+    */
+    pub(crate) fn exchange(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        content_type: Option<&'static str>,
+        body: Option<Vec<u8>>,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let key = idempotency_key();
+        let keyed = matches!(method, reqwest::Method::POST | reqwest::Method::PUT);
+        let answered = self.send(method, &self.in_organization(path), &|request| {
+            let mut request = request;
+            if keyed {
+                request = request.header("Idempotency-Key", &key);
+            }
+            if let Some(content_type) = content_type {
+                request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+            }
+            match &body {
+                Some(body) => request.body(body.clone()),
+                None => request,
+            }
+        })?;
+        Ok((answered.status, answered.body))
+    }
+
     fn send(
         &self,
         method: reqwest::Method,

@@ -38,6 +38,7 @@ import {
   deletionResumed,
   deletionToResume,
   resumeDeletionAfterSignIn,
+  showAccountDeleted,
   showBeingDeleted,
 } from "@/lib/account-deletion/being-deleted";
 import { requestAccountDeletionMutationOptions } from "@/lib/account-deletion/mutations";
@@ -60,11 +61,13 @@ import {
   WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { forgetSignedIn } from "@/lib/auth/was-signed-in";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedConfig } from "@/lib/embed/config";
+import { markEmbeddedSignedOut } from "@/lib/embed/session";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
@@ -292,11 +295,12 @@ function OpenInOrganization({
 /**
  * Says what deleting the account does, asks for the person's email address and the phrase (as
  * GitHub asks), and deletes it at once with its one Delete account, which waits for both to match.
- * Then the person is signed out and sent to sign-in: the account is gone. A session too old to
- * delete an account is offered Sign in again, which comes back to this dialog. A deletion that
- * stopped partway, or one another request is making right now, is said in the error line, and the
- * same Delete account sends it again. A sign-in the request ended (the account may be gone) is sent
- * to sign-in.
+ * Then the app says the account is deleted, and Done there signs out: the account is gone. A session
+ * too old to delete an account is offered Sign in again, which comes back to this dialog. A deletion
+ * that stopped partway, or one another request is making right now, is sent again by itself a few
+ * times (requestAccountDeletionMutationOptions); still refused, it is said in the error line, and
+ * the same Delete account sends it again. A sign-in the request ended (the account may be gone) is
+ * sent to sign-in.
  *
  * Settings' and the being-deleted page's alike. Opened in Settings, being told the account is being
  * deleted waits until it closes (being-deleted.ts), so a refusal never takes away what was typed.
@@ -318,7 +322,6 @@ export function DeleteAccountDialog({
     requestAccountDeletionMutationOptions(queryClient),
   );
   const { reset } = request;
-  const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
   const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
@@ -335,7 +338,7 @@ export function DeleteAccountDialog({
   const [typedEmail, setTypedEmail] = useState("");
   const [typedPhrase, setTypedPhrase] = useState("");
   const confirmed = sameEmail(typedEmail, email) && samePhrase(typedPhrase);
-  const busy = request.isPending || signOutNow.isPending;
+  const busy = request.isPending;
   const reauthenticate = reauthenticationRequired(request.error);
 
   // Each opening starts empty, and a refusal from the last one is not news about this one.
@@ -359,13 +362,14 @@ export function DeleteAccountDialog({
     request.mutate(
       { confirmEmail: typedEmail, confirmPhrase: typedPhrase },
       {
-        onSuccess: async () => {
+        onSuccess: () => {
           onOpenChange(false);
-          // Gone: nothing is left to be signed in to. Whatever the sign-out says, sign-in is next.
-          const out = await signOutNow
-            .mutateAsync()
-            .catch(() => ({ leaving: false }));
-          if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
+          // Gone: nothing is left to be signed in to, so the next visit draws no app frame, and
+          // embedded, nothing signs them back in from the host's assertion. The page that says it
+          // is deleted takes the app's place, and its Done finishes the sign-out.
+          if (embedConfig()) markEmbeddedSignedOut();
+          forgetSignedIn();
+          showAccountDeleted();
         },
         onError: (error) => {
           // An organization, or a Windows computer in one, stops it: the section behind lists it

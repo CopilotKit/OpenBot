@@ -87,3 +87,19 @@ test("who may remove an app: a personal OpenBot's person, an admin, and while ap
     }),
   ).toEqual([]);
 });
+
+test("a server just for the person is always theirs to delete, apps locked down or not", () => {
+  // Listed to its person alone (the server's rule), so whoever sees it is who it is for.
+  const mine = [
+    { id: "wiki", addedBy: "me@example.com", visibility: "private" as const },
+    { id: "team", addedBy: "me@example.com", visibility: "public" as const },
+  ];
+  expect([
+    ...removableApps(mine, {
+      personal: false,
+      admin: false,
+      open: false,
+      email: "me@example.com",
+    }),
+  ]).toEqual(["wiki"]);
+});

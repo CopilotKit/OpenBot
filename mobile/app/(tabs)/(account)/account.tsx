@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { getAccountDeletion } from "../../../src/api/generated/people/people";
 import { authClient, serverUrl } from "../../../src/auth";
+import { offersBugReports } from "../../../src/bug-reports";
 import {
   ListHeading,
   Notice,
@@ -19,6 +20,7 @@ import {
   IconBuilding,
   IconChecks,
   IconClock,
+  IconHierarchy2,
   IconLogout,
   IconPlug,
   IconSettings,
@@ -28,7 +30,7 @@ import {
 } from "../../../src/icons";
 import { unregisterPush } from "../../../src/notifications";
 import { queries } from "../../../src/queries";
-import { useShareDetails } from "../../../src/share-details";
+import { useShareDetails, VERSION_LINE } from "../../../src/share-details";
 import { useFocusRefresh } from "../../../src/use-focus-refresh";
 import { useLoad } from "../../../src/use-load";
 
@@ -73,6 +75,12 @@ export default function Account() {
     { queryKey: ["accountDeletion"], queryFn: () => getAccountDeletion() },
     Boolean(session),
   );
+  // Report a problem is offered unless this OpenBot has bug reporting switched off.
+  const reportable = offersBugReports(
+    useLoad(queries.deployment(), Boolean(session)).data,
+  );
+  // The person's Chief of Staff, or null on an OpenBot from before it: its row is left off there.
+  const chiefOfStaff = useLoad(queries.chiefOfStaff(), Boolean(session));
   // Read again each time the tab comes back: the organization may have changed on the screen over it.
   useFocusRefresh(organizations.refresh);
   async function signOut() {
@@ -128,6 +136,15 @@ export default function Account() {
       ) : null}
       <ListHeading>You</ListHeading>
       {YOU.map(row)}
+      {/* Its settings, as the web app keeps them under its page's Settings. Left off on an OpenBot without one. */}
+      {chiefOfStaff.data ? (
+        <SettingRow
+          icon={IconHierarchy2}
+          title="Chief of Staff"
+          value={chiefOfStaff.data.chiefOfStaff ? undefined : "Set up"}
+          onPress={() => router.push("/chief-of-staff")}
+        />
+      ) : null}
       {listed.length > 0 ? (
         <SettingRow
           icon={IconBuilding}
@@ -140,13 +157,15 @@ export default function Account() {
       {EVERY_BOT.map(row)}
       <View className="pt-7">
         {/* A problem that showed no error: the app and the phone, to paste into a bug report. */}
-        <SettingRow
-          icon={IconBug}
-          title="Report a problem"
-          value="Share this app's details with your report"
-          chevron={false}
-          onPress={() => shareDetails()}
-        />
+        {reportable ? (
+          <SettingRow
+            icon={IconBug}
+            title="Report a problem"
+            value="Share this app's details with your report"
+            chevron={false}
+            onPress={() => shareDetails()}
+          />
+        ) : null}
         <SettingRow
           icon={IconLogout}
           title={busy ? "Signing out…" : "Sign out"}
@@ -167,6 +186,18 @@ export default function Account() {
       </View>
       <Text variant="caption" tone="muted" className="pt-6 text-center">
         {`Signed in to ${server}`}
+      </Text>
+      {/*
+       * Which OpenBot Mobile this is, as the web app and OpenBot Desktop show theirs beside the person's name, and
+       * as ChatGPT's and Slack's phone apps say theirs at the foot of their settings. Held to copy it into a report.
+       */}
+      <Text
+        variant="caption"
+        tone="muted"
+        selectable
+        className="pt-1 text-center tabular-nums"
+      >
+        {VERSION_LINE}
       </Text>
     </ScrollScreen>
   );

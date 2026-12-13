@@ -145,7 +145,8 @@ export function scopesToAsk(listed: readonly string[]): string[] {
 /**
  * The address the browser opens to sign in. `fresh` asks OpenBot to sign the person in again though the browser
  * still remembers them (OpenID Connect's `prompt=login`): what deleting the account needs, which takes only a
- * sign-in from the last ten minutes.
+ * sign-in from the last ten minutes, and the first sign-in after a sign-out on Android (../auth.ts), so a browser that
+ * still remembers the last person shows OpenBot's sign-in page rather than signing them straight back in.
  */
 export function authorizationUrl(
   metadata: Metadata,
@@ -164,6 +165,37 @@ export function authorizationUrl(
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   if (fresh) url.searchParams.set("prompt", "login");
+  return url.href;
+}
+
+/**
+ * Where the browser comes back to once a sign-out has ended its session at OpenBot: OpenBot's signed-out page sends it
+ * here (`?app=1`, the back end's auth/oauth-pages.ts `signedOutPage`), which brings the app to the front and, on
+ * Android, takes the Custom Tab away.
+ */
+export const SIGNED_OUT_URI = "openbotmobile://signed-out";
+
+/** OpenBot's signed-out page, on the origin the browser signs in at. */
+const SIGNED_OUT_PATH = "/api/auth/signed-out";
+
+/**
+ * The address that signs the browser out of OpenBot (OpenID Connect RP-Initiated Logout's `end_session_endpoint`): on
+ * a hosted OpenBot, OpenBot's session in that browser and the person's OpenBot by CopilotKit session with it. It names
+ * this app (`client_id`) and comes back to the signed-out page on the authorization endpoint's origin, which sends the
+ * browser back to the app ({@link SIGNED_OUT_URI}). No `id_token_hint`: the app keeps no ID token. OpenBot Desktop
+ * sends the same, without `?app=1`. Undefined when the server publishes none, as one on a company's own servers.
+ *
+ * A server from before `?app=1` shows its signed-out page as it does for Desktop, and the person closes the tab: both
+ * sessions have ended all the same.
+ */
+export function endSessionUrl(metadata: Metadata): string | undefined {
+  if (!metadata.endSessionEndpoint) return undefined;
+  const url = new URL(metadata.endSessionEndpoint);
+  url.searchParams.set("client_id", CLIENT_ID);
+  url.searchParams.set(
+    "post_logout_redirect_uri",
+    `${new URL(metadata.authorizationEndpoint).origin}${SIGNED_OUT_PATH}?app=1`,
+  );
   return url.href;
 }
 

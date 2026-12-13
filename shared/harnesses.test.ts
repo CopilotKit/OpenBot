@@ -1,3 +1,4 @@
+// ci-reads: shared/marks/*.svg
 import { expect, test } from "bun:test";
 import {
   DEFAULT_BOT_ENGINE,
@@ -23,6 +24,7 @@ test("carries every row the desktop picker offers, in its order", () => {
     "claude-agent-sdk",
     "openai-agents-sdk",
     "strands",
+    "strands-harness",
     "ag2",
     "langroid",
     "mastra",
@@ -62,6 +64,7 @@ test("leads the web list with the partners people look for, keeping the rest in 
     "pydantic-ai",
     "microsoft-agent-framework",
     "strands",
+    "strands-harness",
     "ag2",
     "langroid",
     "mastra",

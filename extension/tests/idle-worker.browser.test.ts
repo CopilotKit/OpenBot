@@ -22,13 +22,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { buildExtension } from "../scripts/build";
+import { until as waitUntil } from "./support/until";
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 
 /** Long enough for the slowest reconnect the content script would make (0.5 s), with room for a busy runner. */
 const AFTER_STOP_MS = 6_000;
-/** Chrome stops an idle extension service worker after 30 s; a busy runner may be later. */
-const IDLE_STOP_MS = 50_000;
+// Chrome stops an idle extension service worker after 30 s, and a busy runner may be later: the wait for it has no
+// limit but its test's 120 s (./support/until.ts).
 
 type Target = { targetId: string; type: string; url: string };
 
@@ -195,20 +196,11 @@ describe.skipIf(!asked)(
           stops.push(Date.now());
       });
       await browser.send("Target.setDiscoverTargets", { discover: true });
-      const until = async (check: () => boolean, label: string, ms: number) => {
-        const deadline = Date.now() + ms;
-        while (!check()) {
-          if (Date.now() > deadline) throw new Error(`Timed out: ${label}`);
-          await Bun.sleep(50);
-        }
-      };
+      const until = (check: () => boolean, label: string) =>
+        waitUntil(check, label, { every: 50 });
       // The install's start ends with the setup page it opens: closed, as a person would. A worker attached to before
       // its start has run has no extension APIs yet.
-      await until(
-        () => pages.length > 0,
-        "the setup page the install opens",
-        15_000,
-      );
+      await until(() => pages.length > 0, "the setup page the install opens");
       for (const targetId of pages)
         await browser
           .send("Target.closeTarget", { targetId })
@@ -217,7 +209,7 @@ describe.skipIf(!asked)(
 
       // Record's injection, every frame, from the worker as it runs now; then nothing stays attached to it.
       const inject = async (): Promise<number | undefined> => {
-        await until(() => running.size === 1, "the Recorder's worker", 15_000);
+        await until(() => running.size === 1, "the Recorder's worker");
         const worker = (
           await browser.send<{ targetInfos: Target[] }>("Target.getTargets")
         ).targetInfos.find(isRecorder)?.targetId;
@@ -264,7 +256,6 @@ describe.skipIf(!asked)(
       await until(
         () => stops.some((at) => at > injectedAt),
         "Chrome stopping the idle worker",
-        IDLE_STOP_MS,
       );
       const stopped = stops.find((at) => at > injectedAt) ?? 0;
       await Bun.sleep(AFTER_STOP_MS);

@@ -20,6 +20,8 @@ loopback port that answers the addresses the app uses as the real one does.
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
+- getPerson as the real one answers it, with the release the server runs, which a test changes as an
+  admin's upgrade does (`runs`);
 - the person's own sign-in requests (read one, submit one), to a Bearer access token or, on
   organization `default`, the install token `INSTALL_TOKEN`;
 - on request, a proxy's idle close of a kept-open connection at the moment it is used.
@@ -230,6 +232,16 @@ struct State {
     /// The scope a token answer says it granted, when a test set one (`grants`); otherwise
     /// `GRANTED_SCOPE`.
     granted: Option<String>,
+    /// Whether the home page, shown through the relay, keeps a value in `localStorage` and reports
+    /// what it found there (`keep_at_home`).
+    keep_at_home: bool,
+    /// How many times that page was served.
+    kept_homes: usize,
+    /// What that page reported, in order.
+    kept: Vec<serde_json::Value>,
+    /// The release getPerson says the server runs (`openbotVersion`, `v1.2.10`), changed by `runs`
+    /// as an admin's upgrade changes it. None is a server built without one, which says null.
+    release: Option<String>,
 }
 
 /// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
@@ -351,6 +363,29 @@ setTimeout(() => {
   link.remove();
 }, 500);
 setTimeout(report, 10000);
+</script>"#;
+
+/// Where the keeping page reports what it found.
+const KEPT_PATH: &str = "/test/kept";
+
+/// The home page shown through the relay, when it keeps (`keep_at_home`): what `localStorage` held
+/// for its origin from the launch before, reported with the origin, then this launch's own value
+/// kept in its place, and the app quit through the page's own Quit a moment later, once WebKit has
+/// had time to write it down, as the web app keeps its settings (the model picker's mode).
+const HOME_KEEPS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Keeping</p>
+<script>
+(async () => {
+  const key = "openbot-e2e-kept";
+  const before = localStorage.getItem(key);
+  localStorage.setItem(key, "__KEPT__");
+  await fetch("/test/kept", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ origin: location.origin, before, now: "__KEPT__" }),
+  });
+  setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 2500);
+})();
 </script>"#;
 
 const HOME_SIGNED_OUT: &str =
@@ -620,6 +655,18 @@ impl FakeOpenBot {
         self.state.lock().unwrap().downloads_served.clone()
     }
 
+    /// From now on the home page, shown through the relay, keeps a value of this launch's own in
+    /// `localStorage` and reports what it found there from the launch before (`HOME_KEEPS`), then
+    /// quits; or, with `sign_out_at_home`, signs out as the window's page does.
+    pub fn keep_at_home(&self, keeps: bool) {
+        self.state.lock().unwrap().keep_at_home = keeps;
+    }
+
+    /// What the keeping page reported, in order: `{ origin, before, now }`.
+    pub fn kept(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().kept.clone()
+    }
+
     /// The `openbot:download` events the download page heard, as it reported them.
     pub fn heard(&self) -> Vec<serde_json::Value> {
         self.state.lock().unwrap().heard.clone()
@@ -847,6 +894,12 @@ impl FakeOpenBot {
             answer.map(|(status, error)| (status, error.map(str::to_owned)));
     }
 
+    /// From now on the server runs `release` (`v1.2.10`), as getPerson says it: an admin upgraded
+    /// it. None is a server built without one.
+    pub fn runs(&self, release: Option<&str>) {
+        self.state.lock().unwrap().release = release.map(str::to_owned);
+    }
+
     /// The `end_session_endpoint` that `Shape::EndSession` publishes.
     pub fn end_session_endpoint(&self) -> String {
         format!("{}{END_SESSION_PATH}", self.address)
@@ -989,6 +1042,7 @@ async fn answer(
                     "authProviders": ["google"],
                     "ssoConfigured": false,
                     "ssoRequired": false,
+                    "artifactsUrl": "https://artifacts.openbot.example",
                 }),
             ),
         },
@@ -1116,6 +1170,30 @@ async fn answer(
             state.page_rejections.extend(list("rejections"));
             json(StatusCode::OK, serde_json::json!({}))
         }
+        ("GET", "/") if shape == Shape::Current && state.lock().unwrap().keep_at_home => {
+            let (signs_out, served) = {
+                let mut state = state.lock().unwrap();
+                state.kept_homes += 1;
+                (state.sign_out_at_home, state.kept_homes)
+            };
+            let page = if signs_out {
+                HOME_SIGNS_OUT.to_owned()
+            } else {
+                // Unique to this stand-in and this load: nothing an earlier run left matches it.
+                HOME_KEEPS.replace("__KEPT__", &format!("{address}#{served}"))
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(page))
+                .unwrap()
+        }
+        ("POST", KEPT_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().kept.push(said);
+            json(StatusCode::OK, serde_json::json!({}))
+        }
         ("GET", "/api/me") => match authorized {
             Some(_) => json(
                 StatusCode::OK,
@@ -1138,10 +1216,27 @@ async fn answer(
         ("GET", people_me)
             if people_me == format!("/api/v2/organizations/{PERSON_ORGANIZATION}/people/me") =>
         {
+            // getPerson, as the real one answers it (`GetPersonResponse`, `MePerson` in
+            // api/openapi/accounts.yaml): the whole person, and the release the server runs.
             match authorized {
                 Some(_) => json(
                     StatusCode::OK,
-                    serde_json::json!({ "person": { "email": PERSON_EMAIL } }),
+                    serde_json::json!({
+                        "person": {
+                            "id": "2fn8w1c6y4tq7h0mbe3s",
+                            "email": PERSON_EMAIL,
+                            "name": "Ada",
+                            "image": null,
+                            "role": "member",
+                            "needsName": false,
+                            "onboarding": { "step": 3, "completedAt": "2026-11-05T10:02:47.000Z" },
+                            "providers": ["google"],
+                            "lastSignedInAt": "2026-11-13T17:41:30.000Z",
+                            "revoked": false,
+                            "configuredAdmin": false,
+                        },
+                        "openbotVersion": state.lock().unwrap().release.clone(),
+                    }),
                 ),
                 None => refused(),
             }

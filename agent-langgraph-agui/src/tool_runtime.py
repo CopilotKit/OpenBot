@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from contextlib import aclosing
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -25,10 +24,15 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END
 
+from .model_retries import sort_model_failure
 from .progress_reminder import out_of_sight
 from .progress_updates import ProgressLines, as_lines
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
+
+# `shared/` is on the path from `model_retries`, as it is for the retry policy.
+from model_call_log import error_fields_of, model_call_failure_line, request_id_of  # noqa: E402
+from model_call_policy import refusal_in_error  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,14 @@ class RunTools:
     # The server retries this run itself (`openbotSendOnce`): the model is asked once per step and
     # a failure is handed back, where the model's own client would have retried it twice first.
     send_once: bool = False
+    # Nobody watches this run (`openbotUnattended`: a routine, a task, a check-in), so a model call
+    # waits out a longer wait the provider asks for (shared/model-retry.json, longestAskedWaitMs).
+    unattended: bool = False
+    # The caller turned this step's tools off and its route turns them off with tool_choice "none"
+    # (`openbotToolChoice`, shared/model-call-policy.json `tools.off_step`): the tools still go, as
+    # the step before sent them, so the provider's cache holds, with tool_choice "none". A step whose
+    # tools are off on another route keeps them as they are, and its caller refuses any call.
+    tool_choice_none: bool = False
     # Gemini's thought signature for each call this run knows of, by call id: those the thread
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
@@ -119,15 +131,13 @@ def provider_refusal(error: BaseException) -> bool:
     return False
 
 
-# What the providers say when the money has run out, in any of their spellings: OpenAI's 429
-# `insufficient_quota` / `credit_balance_exhausted`, xAI's 403 "used all available credits or
-# reached its monthly spending limit", Anthropic's "credit balance is too low" and "usage limits",
-# Google's "exceeded your current quota". The server's `model-billing.ts` reads the same.
-BILLING = re.compile(
-    r"(no credits remaining|credit[_ ]balance|insufficient[_ ]quota|used all available credits"
-    r"|spending limit|exceeded your current quota|usage limits?|purchase (more )?credits)",
-    re.IGNORECASE,
-)
+# A refusal that needs the person to pay, as the one shared retry policy sorts it
+# (shared/model-retry.json): OpenAI's `insufficient_quota`, xAI's "used all available credits",
+# Anthropic's "credit balance is too low" and its spend cap, a 402. Not a daily quota, a limit that
+# resets, which goes to the server in the provider's own words and is said as a usage limit there;
+# and not Gemini's per-minute 429, which says "check your plan and billing details" for every limit
+# it has and is a throttle that passes (its QuotaFailure names the limit).
+BILLING_REASONS = frozenset({"spend", "billing"})
 
 
 def provider_name() -> str:
@@ -207,9 +217,10 @@ def billing_refusal(error: BaseException) -> str | None:
         return None
     if provider_category(error) not in (None, "billing_error"):
         return None
-    said = _provider_detail(error) or str(error)
-    if not BILLING.search(f"{said} {error}"):
+    sorted_answer = sort_model_failure(error)
+    if sorted_answer.cls != "needs_person" or sorted_answer.reason not in BILLING_REASONS:
         return None
+    said = _provider_detail(error) or str(error)
     name = provider_name()
     who = "your model provider" if name == "Your model provider" else name
     return (
@@ -279,6 +290,60 @@ def _links(error: BaseException):
         seen.add(id(error))
         yield error
         error = error.__cause__
+
+
+def _body_text(link: BaseException) -> str:
+    body = getattr(link, "body", None)
+    if isinstance(body, (dict, list)):
+        return json.dumps(body)
+    return body if isinstance(body, str) else ""
+
+
+def _status_of(link: BaseException) -> int | None:
+    status = getattr(link, "status_code", None)
+    return status if isinstance(status, int) and 400 <= status <= 599 else None
+
+
+def provider_declined(error: BaseException) -> str | None:
+    """The refusal's category where the provider declined, by the provider table's shapes.
+
+    An HTTP status or an error event inside a stream, in the shapes `model_call_policy` reads:
+    OpenAI's 400 "your prompt was flagged as potentially violating our usage policy", Anthropic's
+    "Output blocked by content filtering policy". Found on staging (PX-51): read as a malformed
+    request, never tried again, and told as an interruption. "declined" where it names no category.
+    """
+    for link in _links(error):
+        status = _status_of(link)
+        found = refusal_in_error(status, _body_text(link)) or refusal_in_error(
+            status, f"{_provider_detail(link) or ''} {link}"
+        )
+        if found:
+            return found.get("category") or "declined"
+    return None
+
+
+def model_call_failure(error: BaseException) -> dict:
+    """What a failed model call says, in the one log shape the gateway and every engine write."""
+    link = next((one for one in _links(error) if _status_of(one) is not None), None) or next(
+        (one for one in _links(error) if getattr(one, "body", None) is not None), error
+    )
+    status = _status_of(link)
+    fields = error_fields_of(getattr(link, "body", None) or str(link))
+    response = getattr(link, "response", None)
+    request_id = getattr(link, "request_id", None) or request_id_of(
+        getattr(response, "headers", None)
+    )
+    refused = provider_declined(error)
+    return {
+        "at": "status" if status is not None else (
+            "stream" if getattr(link, "body", None) is not None else "no_answer"
+        ),
+        "status": status,
+        **fields,
+        "requestId": request_id,
+        "refusal": refused,
+        "provider": provider_name(),
+    }
 
 
 def model_unreachable(error: BaseException) -> bool:
@@ -422,6 +487,8 @@ class ToolAwareAgent(WholeThreadAgent):
             model=model,
             effort=effort,
             send_once=props.get("openbotSendOnce") is True,
+            unattended=props.get("openbotUnattended") is True,
+            tool_choice_none=props.get("openbotToolChoice") == "none",
             signatures=from_thread(input.messages or []),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
@@ -452,6 +519,9 @@ class ToolAwareAgent(WholeThreadAgent):
                         ended = True
                     yield event
         except Exception as error:
+            if provider_refusal(error):
+                # The failed call in the one shape the gateway and every engine log.
+                logger.warning(model_call_failure_line(model_call_failure(error)))
             billing = billing_refusal(error)
             if billing:
                 # Out of credit is not a sign-in problem: signing in again changes nothing, and the
@@ -500,12 +570,22 @@ class ToolAwareAgent(WholeThreadAgent):
                 # The kind, when the error names it, goes with them as `errorCategory`.
                 message = provider_message(error)
                 category = provider_category(error)
+                # A provider that declined is told as a refusal, which the server tries once more
+                # and then says in words, never as a request it couldn't read.
+                declined = provider_declined(error)
+                metadata = None
+                if declined:
+                    metadata = {"errorCategory": "refusal"}
+                    if declined != "declined":
+                        metadata["refusalCategory"] = declined
+                elif category:
+                    metadata = {"errorCategory": category}
                 logger.warning("The model provider refused the run: %s", message)
                 yield RunErrorEvent(
                     type=EventType.RUN_ERROR,
                     message=message,
                     code="OPENBOT_MODEL_REFUSED",
-                    **({"metadata": {"errorCategory": category}} if category else {}),
+                    **({"metadata": metadata} if metadata else {}),
                 )
             elif ended:
                 raise
@@ -676,7 +756,7 @@ def model_messages(messages):
 
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted
-# as untrusted data by the server (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+# as untrusted data by the server (`PersonalMemoryMiddleware` in the server).
 DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 
 
@@ -706,13 +786,18 @@ def bind_tools(model, cache: bool = False):
     Marked, the tools go in Anthropic's own shape with the last one ending the cached tools, and the
     request carries the top-level mark for the conversation (prompt_cache.py).
     """
-    tools = current_tools().tools
+    run = current_tools()
+    tools = run.tools
+    # Tools off, the route's way: the same tools, and tool_choice "none" (RunTools.tool_choice_none).
+    choice = {"tool_choice": "none"} if run.tool_choice_none and tools else {}
     if cache:
         from .prompt_cache import EPHEMERAL, cached_tools
 
         if not tools:
             return model.bind(cache_control=dict(EPHEMERAL))
-        return model.bind_tools(cached_tools(tools), cache_control=dict(EPHEMERAL))
+        return model.bind_tools(
+            cached_tools(tools), cache_control=dict(EPHEMERAL), **choice
+        )
     if not tools:
         return model
     return model.bind_tools(
@@ -726,7 +811,8 @@ def bind_tools(model, cache: bool = False):
                 },
             }
             for tool in tools
-        ]
+        ],
+        **choice,
     )
 
 

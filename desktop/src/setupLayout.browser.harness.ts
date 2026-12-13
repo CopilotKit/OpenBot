@@ -26,11 +26,15 @@ export type Box = {
 export type Locator = {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
+  /** Choose an `<option>` of a `<select>` by its value, as Playwright's own does. */
+  selectOption(value: string): Promise<string[]>;
   waitFor(options?: {
     state?: "hidden" | "visible";
     timeout?: number;
   }): Promise<void>;
   boundingBox(): Promise<Box>;
+  /** Run a function in the page with the element, as Playwright's own does (`steadyBox`). */
+  evaluate<R>(pageFunction: (element: Element) => R | Promise<R>): Promise<R>;
   textContent(): Promise<string | null>;
   count(): Promise<number>;
   getByRole(

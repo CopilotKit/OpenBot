@@ -1,12 +1,15 @@
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { formatTime } from "@openbot/shared/time-text";
 import {
+  keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { SharedComputersNotice } from "@/components/admin/shared-computers-notice";
 import {
   ClearBrowserDialog,
@@ -17,6 +20,7 @@ import {
   IconBolt,
   IconDeviceDesktop,
   IconDeviceDesktopOff,
+  IconSearch,
 } from "@/components/icons";
 import {
   PageEmpty,
@@ -41,7 +45,9 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -64,7 +70,7 @@ import {
 } from "@/lib/computers/mutations";
 import {
   type ComputerProfile,
-  computerFleetQueryOptions,
+  computerFleetPagesQueryOptions,
   workspaceSnapshotsQueryOptions,
 } from "@/lib/computers/queries";
 import {
@@ -73,6 +79,8 @@ import {
 } from "@/lib/deployment/queries";
 import { FailureNotice, isHeld } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { SEARCH_MAX } from "@/lib/people/queries";
+import { ComputerRetentionNotice } from "./computer-retention-notice";
 import {
   RestoreComputerDialog,
   WorkspaceSnapshotsSection,
@@ -183,9 +191,27 @@ export function ComputersPage({
    * there are none.
    */
   const noComputers = useNoBotComputers();
-  const fleet = useQuery({
-    ...computerFleetQueryOptions(),
+  /*
+   * A page at a time, with Show more, as Admin's People and Teams are. Admin's list is searched on the
+   * server, so a computer past the first page is found; one Bot's page asks for that Bot's alone.
+   */
+  const searchable = !personal && agentId === undefined;
+  const [search, setSearch] = useState("");
+  // Debounced, so typing a name is one request rather than one per keystroke.
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const fleet = useInfiniteQuery({
+    ...computerFleetPagesQueryOptions(
+      agentId !== undefined
+        ? { botId: agentId }
+        : { search: searchable ? query : "" },
+    ),
     enabled: (agentId === undefined || admin) && noComputers === false,
+    // The rows already shown stay while a new search is asked, rather than the list going blank.
+    placeholderData: keepPreviousData,
   });
   /*
    * The copies of the computer this Bot runs on for the person reading: its own section draws them,
@@ -239,10 +265,13 @@ export function ComputersPage({
   });
 
   const computers =
-    fleet.data?.computers.filter(
-      (computer) => agentId === undefined || computer.botId === agentId,
-    ) ?? null;
-  const isolation = fleet.data?.isolation ?? null;
+    fleet.data?.pages
+      .flatMap((page) => page.computers)
+      .filter(
+        (computer) => agentId === undefined || computer.botId === agentId,
+      ) ?? null;
+  const isolation = fleet.data?.pages[0]?.isolation ?? null;
+  const searched = searchable && query !== "";
   /*
    * A list that could not be read. A refused stop, reset or update is said beside the buttons
    * instead, because the top of this page is a long scroll away from them.
@@ -328,7 +357,7 @@ export function ComputersPage({
   /** Whether its browser runs, and when it starts again. */
   const stateOf = (computer: ComputerProfile): string => {
     const since = computer.running
-      ? `Browser running since ${new Date(computer.startedAt ?? "").toLocaleTimeString()}`
+      ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
       : "No browser running";
     if (!isOwnBrowser(computer))
       return computer.running
@@ -343,6 +372,17 @@ export function ComputersPage({
 
   const body = (
     <>
+      {/*
+        First on a Bot's page, under the card that says whether its computer is on: losing its files
+        is the most urgent thing the page can say, and the folders and lists below are a scroll away.
+      */}
+      {agentId ? (
+        <ComputerRetentionNotice
+          botId={agentId}
+          className="mt-4"
+          enabled={noComputers === false}
+        />
+      ) : null}
       <FailureNotice
         className="mt-4"
         error={problem}
@@ -403,6 +443,22 @@ export function ComputersPage({
           }
         >
           <FailureNotice className="mb-3" error={setState.error} />
+          {/*
+            The server's search: filtering what already arrived would only search the pages read so
+            far. Shown once there is a computer to search, or something typed.
+          */}
+          {searchable &&
+          !noComputers &&
+          (search || query || (computers?.length ?? 0) > 0) ? (
+            <SearchInput
+              aria-label="Search computers"
+              className="mb-3"
+              maxLength={SEARCH_MAX}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by person or Bot"
+              value={search}
+            />
+          ) : null}
           {noComputers ? (
             <PageEmpty
               icon={IconDeviceDesktopOff}
@@ -416,7 +472,11 @@ export function ComputersPage({
               icon={IconAlertTriangle}
               title="Couldn't load the list"
             />
-          ) : computers === null ? null : computers.length === 0 ? (
+          ) : computers === null ? null : computers.length === 0 && searched ? (
+            <PageEmpty icon={IconSearch} title="No matches">
+              {`No computer matches "${query}". Clear the search to see them all.`}
+            </PageEmpty>
+          ) : computers.length === 0 ? (
             <PageEmpty
               icon={IconDeviceDesktop}
               title={personal ? "No browsers yet" : "No computers yet"}
@@ -515,6 +575,18 @@ export function ComputersPage({
               ))}
             </PageRows>
           )}
+          {/* Only when the server says there is another page, as on Admin's People. */}
+          {!noComputers && fleet.hasNextPage ? (
+            <Button
+              className="mt-4 self-start"
+              disabled={fleet.isFetchingNextPage}
+              onClick={() => fleet.fetchNextPage()}
+              size="sm"
+              variant="outline"
+            >
+              {fleet.isFetchingNextPage ? "Loading…" : "Show more"}
+            </Button>
+          ) : null}
         </PageSection>
       )}
 
@@ -755,7 +827,9 @@ function HostFoldersSection({
       <FailureNotice className="mb-3" error={problem} />
 
       {desktop && !connected && !loading && !unread ? (
-        <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        <p
+          className={`mb-3 rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
+        >
           The desktop app is offline. Open it to approve folders or run
           commands.
         </p>
@@ -882,7 +956,7 @@ function FolderGrantList({
       ))}
       {botPending.map((request) => (
         <div
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          className={`rounded-md border border-warning/40 px-3 py-2 text-sm ${statusFill.warning}`}
           key={request.operationId}
         >
           {pendingSentence(request, personal)}

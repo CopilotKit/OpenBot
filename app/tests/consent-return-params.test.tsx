@@ -14,6 +14,7 @@ import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connection
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { ME_PATH } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
+import { answerBotsPage } from "./bots-list-server";
 import {
   confirmationResponse,
   connectionPage,
@@ -72,7 +73,7 @@ function gmail(): TodayServer {
 }
 
 /** The API as it answers right after a consent the person allowed. */
-function install() {
+function install(connected = true) {
   const page: AppsFixture = {
     catalogue: [],
     servers: [gmail()],
@@ -96,6 +97,7 @@ function install() {
     const teamGrants = answerNoTeamGrants(input, init);
     if (teamGrants) return teamGrants;
     if (path === MY_CONNECTIONS_PATH) {
+      if (!connected) return connectionPage([]);
       return connectionPage([
         {
           serverId: APP,
@@ -109,13 +111,16 @@ function install() {
     if (path.endsWith("/disconnect-preview"))
       return disconnectPreviewResponse({ siblings: [], unanswered: 0 });
     if (path.endsWith("/confirm")) return confirmationResponse(true);
+    // No Bots: the app page's grants have nobody to list.
+    const bots = answerBotsPage(input, init, []);
+    if (bots) return bots;
     return json({ connections: [], grants: [], nextCursor: null });
   }) as typeof fetch;
 }
 
 type TestRouter = { state: { location: { search: unknown; href: string } } };
 
-function renderAt(where: "settings" | "admin") {
+function renderAt(where: "settings" | "admin", returned = RETURN) {
   const rootRoute = createRootRoute({ component: Outlet });
   const authedRoute = createRoute({
     id: "/_authed",
@@ -152,8 +157,8 @@ function renderAt(where: "settings" | "admin") {
   });
   const start =
     where === "settings"
-      ? `/connections/${APP}${RETURN}`
-      : `/admin/plugins/${APP}${RETURN}`;
+      ? `/connections/${APP}${returned}`
+      : `/admin/plugins/${APP}${returned}`;
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       authedRoute.addChildren([
@@ -192,3 +197,19 @@ for (const where of ["settings", "admin"] as const) {
     );
   });
 }
+
+/*
+ * The broker's report that the sign-in FAILED used to be dropped unsaid, so the person came back to
+ * a page reading "Not connected" with no word about what happened. It is said once, and still
+ * leaves the address.
+ */
+test("back on the person's app page from a sign-in the broker reports as failed, the page says it didn't finish", async () => {
+  install(false);
+  const { view, router } = renderAt("settings", "?status=failed");
+  await waitFor(() =>
+    expect(view.container.textContent).toContain(
+      "The sign-in didn't finish, so nothing was saved.",
+    ),
+  );
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
+});

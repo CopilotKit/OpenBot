@@ -5,7 +5,10 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's edge narrows the sidebar well past where it used to stop, and the sidebar never
@@ -273,7 +276,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The shape's sidebar in a window `size` big, with nothing remembered yet. */
 async function open(
@@ -284,7 +287,7 @@ async function open(
 ): Promise<Page> {
   const page = await browser.newPage({ viewport: size, deviceScaleFactor: 2 });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -295,7 +298,7 @@ async function open(
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     // The app's own typeface, so a heading is as wide here as it is in the app.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -332,8 +335,8 @@ async function measured(page: Page) {
 /** The sidebar's edge pressed, dragged `by` pixels in steps as a hand does, and let go. */
 async function drag(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  expect(await rail.isVisible()).toBe(true);
-  const box = await rail.boundingBox();
+  await expectSettled(() => rail.isVisible()).toBe(true);
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   // Its half over the sidebar: the app's sidebar clips what lies past its own edge.
   const x = box.x + box.width / 4;
@@ -353,7 +356,7 @@ async function drag(page: Page, by: number) {
  */
 async function dragReleasedWithLastMove(page: Page, by: number) {
   const rail = page.locator('[data-slot="sidebar-rail"]');
-  const box = await rail.boundingBox();
+  const box = await steadyBox(rail);
   if (!box) throw new Error("the sidebar's edge has no box");
   const x = box.x + box.width / 4;
   const y = box.y + box.height / 2;

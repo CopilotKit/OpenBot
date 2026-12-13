@@ -34,7 +34,10 @@ import { Toaster } from "@/components/ui/toast";
 import type { PersonRole } from "@/lib/api/generated/model";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationMembersResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import {
+  ListOrganizationMembersResponse,
+  ReadOrganizationMembersResponse,
+} from "@/lib/api/generated/organizations/organizations.zod";
 import { signedInUser } from "@/lib/auth/queries";
 import {
   currentOrganizationId,
@@ -43,7 +46,7 @@ import {
 import { organizationsOnly } from "@/lib/organizations/guard";
 import {
   type OrganizationMemberSummary,
-  organizationMembersQueryOptions,
+  organizationMembersNamedQueryOptions,
   ownOrganizationsQueryOptions,
   type ReceivedInvitation,
   receivedInvitationQueryOptions,
@@ -425,6 +428,17 @@ async function answer(
         ListOrganizationMembersResponse.parse(await answered.json()),
       );
     }
+    if (rest === "members/read" && method === "POST") {
+      // The members among the ids in the body, in the order they joined, as the API answers it.
+      const wanted = new Set((body as { ids: string[] }).ids);
+      return Response.json(
+        ReadOrganizationMembersResponse.parse({
+          members: server.members
+            .filter((one) => wanted.has(one.id))
+            .map((one) => asListed(one, here.role, server.members)),
+        }),
+      );
+    }
     const removed = /^members\/([^/]+)$/.exec(rest as string);
     if (removed && method === "PATCH") {
       const no = refused();
@@ -639,7 +653,7 @@ describe("the words and the controls", () => {
       "Member",
     ]);
     expect(sentInvitationLine(sent("a", "ana@example.com", "pending", 6))).toBe(
-      "Member · Pending · Expires in 6 days",
+      "Member · Pending · Expires in\u00A06\u00A0days",
     );
     expect(
       sentInvitationLine(sent("a", "ana@example.com", "expired", -3)),
@@ -651,7 +665,7 @@ describe("the words and the controls", () => {
       "https://openbot.example/invitations/inv_1",
     );
     expect(receivedInvitationLine(received("a", "pending"))).toBe(
-      "Lee Park invited you to join as a member. Expires in 6 days.",
+      "Lee Park invited you to join as a member. Expires in\u00A06\u00A0days.",
     );
     expect(
       receivedInvitationLine({ ...received("a", "pending"), role: "admin" }),
@@ -759,15 +773,15 @@ describe("the words and the controls", () => {
 });
 
 describe("reading", () => {
-  test("every page of an organization's members is read, in the order they joined", async () => {
+  test("the members named are read by their ids in one request, in the order they joined, never every page", async () => {
     setCurrentOrganization(ACME.id);
     const members = await queryClient.fetchQuery(
-      organizationMembersQueryOptions(ACME.id),
+      organizationMembersNamedQueryOptions(ACME.id, ["sam", "dana", "nobody"]),
     );
-    expect(members.map((one) => one.id)).toEqual(["dana", "lee", "sam"]);
-    expect(
-      requests.filter((request) => request.endsWith("/members")),
-    ).toHaveLength(2);
+    expect(members.map((one) => one.id)).toEqual(["dana", "sam"]);
+    expect(requests.filter((request) => request.includes("/members"))).toEqual([
+      `POST /api/v2/organizations/${ACME.id}/members/read`,
+    ]);
   });
 
   test("an invitation the server does not find for this person is an answer, not a failure", async () => {
@@ -994,7 +1008,7 @@ describe("the account menu", () => {
     const marked = () =>
       [
         ...app.view.container.querySelectorAll(
-          "[data-slot=strip] [aria-current=page], [data-slot=strip] [aria-pressed=true]",
+          "[data-slot=strip] [data-slot=strip-item][data-active]",
         ),
       ].map(
         (item) => item.querySelector("[data-slot=strip-label]")?.textContent,
@@ -1010,7 +1024,7 @@ describe("the account menu", () => {
     );
     expect(marked()).toEqual(["Bots"]);
     // Nor is any row drawn as if it were, by focus or by the pointer the menu left over it.
-    const bots = app.view.getByRole("button", { name: /^Bots/ });
+    const bots = app.view.getByRole("link", { name: /^Bots/ });
     expect(document.activeElement).not.toBe(bots);
   });
 

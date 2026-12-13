@@ -63,7 +63,12 @@ function handedOut(id: string, title: string): Message[] {
 
 function result(id: string, words: string): Message {
   return {
-    id: taskReportMessageId("result", `task-${id}`, "run-1"),
+    // A task OpenBot stopped reports a line that didn't finish, as the server posts it.
+    id: taskReportMessageId(
+      id === "stopped_short" ? "failed" : "result",
+      `task-${id}`,
+      "run-1",
+    ),
     role: "assistant",
     content: words,
   };

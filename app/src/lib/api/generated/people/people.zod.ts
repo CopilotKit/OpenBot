@@ -1200,6 +1200,29 @@ export const GetPreferencesResponse = zod
       .describe(
         "Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.",
       ),
+    modelPicker: zod
+      .union([
+        zod
+          .object({
+            mode: zod
+              .string()
+              .describe(
+                "ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn't know.",
+              ),
+            manualMode: zod
+              .string()
+              .describe(
+                "The way last used with Auto off, which turning Auto off goes back to.",
+              ),
+          })
+          .describe(
+            "How the model picker offers models, as the person chose it.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.",
+      ),
     starterTourChannelId: zod
       .string()
       .optional()
@@ -1289,6 +1312,19 @@ export const UpdatePreferencesBody = zod
         "How OpenBot looks. openbot is OpenBot as it is without a skin.",
       ),
     proactive: zod.enum(["on", "off"]).optional(),
+    modelPicker: zod
+      .object({
+        mode: zod
+          .enum(["auto", "all", "simplified"])
+          .describe(
+            "How the model picker offers models. auto: OpenBot picks, following the default model. all: every model and its thinking efforts. simplified: a slider of sizes on one provider.",
+          ),
+        manualMode: zod
+          .enum(["all", "simplified"])
+          .describe("A way to choose with Auto off, all or simplified."),
+      })
+      .optional()
+      .describe("How the model picker offers models, both halves at once."),
   })
   .describe(
     "The preferences to change. At least one; the rest stay as they are.",
@@ -1365,6 +1401,29 @@ export const UpdatePreferencesResponse = zod
       .enum(["on", "off"])
       .describe(
         "Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.",
+      ),
+    modelPicker: zod
+      .union([
+        zod
+          .object({
+            mode: zod
+              .string()
+              .describe(
+                "ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn't know.",
+              ),
+            manualMode: zod
+              .string()
+              .describe(
+                "The way last used with Auto off, which turning Auto off goes back to.",
+              ),
+          })
+          .describe(
+            "How the model picker offers models, as the person chose it.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.",
       ),
     starterTourChannelId: zod
       .string()
@@ -1531,13 +1590,19 @@ export const GetAccountDeletionResponse = zod
       .describe(
         "The organizations that stop the account being deleted now. Empty when nothing does.",
       ),
+    receiptId: zod
+      .string()
+      .optional()
+      .describe(
+        "Deprecated: the apps no longer show a receipt, and there is nothing to read instead. While status is deleting: the deletion's receipt, read with getAccountDeletionReceipt. Absent otherwise, and from a server from before receipts.",
+      ),
   })
   .describe(
     "Where deleting the caller's account stands. blockers is the server's verdict; a client renders it and never recomputes it.",
   );
 
 /**
- * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. On OpenBot Cloud the person's plan is cancelled first, at once and with no further charge. The answer may carry a receipt, and the 503 and 409 refusals its id as receiptId: both are deprecated, kept for apps from 1.2.13, and the apps no longer show them. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
  * @summary Delete the caller's account
  */
 export const requestAccountDeletionHeaderIdempotencyKeyMax = 128;
@@ -1591,6 +1656,60 @@ export const RequestAccountDeletionBody = zod.object({
 export const RequestAccountDeletionResponse = zod
   .object({
     status: zod.string().describe("deleted."),
+    receipt: zod
+      .object({
+        id: zod.string().describe("The receipt's id."),
+        status: zod
+          .string()
+          .describe(
+            "deleting: the deletion is still finishing. deleted: the account is gone. A later OpenBot may add a state; read one you don't know as deleting.",
+          ),
+        startedAt: zod.iso
+          .datetime({ offset: true })
+          .describe("When the deletion began."),
+        finishedAt: zod.iso
+          .datetime({ offset: true })
+          .nullable()
+          .describe("When the account was gone. Null while deleting."),
+        expiresAt: zod.iso
+          .datetime({ offset: true })
+          .nullable()
+          .describe(
+            "When the receipt is deleted, 30 days after the deletion finished. Null while deleting.",
+          ),
+        systems: zod
+          .array(
+            zod
+              .object({
+                system: zod
+                  .string()
+                  .describe(
+                    "A stable id for the system: account, plan, conversations, bots, memory, files, computers, connected_apps, saved_logins, organization, security_log, sign_in, backups, and on OpenBot Cloud the outside services stripe, stigg, hubspot, loops, resend and posthog. A later OpenBot may add one; show it by its name.",
+                  ),
+                name: zod
+                  .string()
+                  .describe("The system's name, in words to show."),
+                outcome: zod
+                  .string()
+                  .describe(
+                    "deleted: gone, or there was nothing to delete. anonymized: kept for others, without the person's name. kept: kept, and detail says why and for how long. pending: still being done. skipped: not done, and detail says why. A later OpenBot may add an outcome; show one you don't know with its detail, never as deleted.",
+                  ),
+                detail: zod
+                  .string()
+                  .describe("What happened, in words to show."),
+              })
+              .describe(
+                "What became of what one system held about the person.",
+              ),
+          )
+          .describe(
+            "Each system that held something of the person's, in the order to show.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Deprecated: the apps no longer show a receipt, and there is nothing to read instead. What the deletion did, per system: the same receipt getAccountDeletionReceipt answers by its id. Absent from a server from before receipts.",
+      ),
   })
   .describe("The account is deleted.");
 
@@ -1612,3 +1731,73 @@ export const CancelAccountDeletionHeader = zod.object({
 });
 
 export const CancelAccountDeletionResponse = zod.void();
+
+/**
+ * Deprecated: the apps no longer show a receipt. Once an account is deleted they say so and sign out. Kept for apps from 1.2.13, which open it after deleting an account; there is nothing to use instead. Return the receipt for a deleted account: for each system that held something of the person's, whether it was deleted, anonymized (kept for others without their name), kept (with why, and for how long), pending (still being done), or skipped (not done, and why). It is made when the deletion begins and filled in as it goes, so it can be read while the deletion is still finishing. Nobody is signed in to read it: the account is gone by then, and the id, random and shown only to the person, is what reading it takes. It names nobody: no address, name or id of the person. Kept for 30 days after the deletion finishes (expiresAt), then deleted; after that, and for an id that never was, it answers 404. Outside services the person's data was sent to are read when the receipt is opened, so a line can move from pending to done between two reads.
+ * @deprecated
+ * @summary Read what deleting an account did (deprecated)
+ */
+export const getAccountDeletionReceiptPathReceiptIdMax = 64;
+
+export const getAccountDeletionReceiptPathReceiptIdRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const GetAccountDeletionReceiptParams = zod.object({
+  receiptId: zod
+    .string()
+    .min(1)
+    .max(getAccountDeletionReceiptPathReceiptIdMax)
+    .regex(getAccountDeletionReceiptPathReceiptIdRegExp)
+    .describe(
+      "The receipt's id, from requestAccountDeletion's answer, its 409 or 503 refusal, or getAccountDeletion while a deletion is finishing.",
+    ),
+});
+
+export const GetAccountDeletionReceiptResponse = zod
+  .object({
+    id: zod.string().describe("The receipt's id."),
+    status: zod
+      .string()
+      .describe(
+        "deleting: the deletion is still finishing. deleted: the account is gone. A later OpenBot may add a state; read one you don't know as deleting.",
+      ),
+    startedAt: zod.iso
+      .datetime({ offset: true })
+      .describe("When the deletion began."),
+    finishedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When the account was gone. Null while deleting."),
+    expiresAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When the receipt is deleted, 30 days after the deletion finished. Null while deleting.",
+      ),
+    systems: zod
+      .array(
+        zod
+          .object({
+            system: zod
+              .string()
+              .describe(
+                "A stable id for the system: account, plan, conversations, bots, memory, files, computers, connected_apps, saved_logins, organization, security_log, sign_in, backups, and on OpenBot Cloud the outside services stripe, stigg, hubspot, loops, resend and posthog. A later OpenBot may add one; show it by its name.",
+              ),
+            name: zod.string().describe("The system's name, in words to show."),
+            outcome: zod
+              .string()
+              .describe(
+                "deleted: gone, or there was nothing to delete. anonymized: kept for others, without the person's name. kept: kept, and detail says why and for how long. pending: still being done. skipped: not done, and detail says why. A later OpenBot may add an outcome; show one you don't know with its detail, never as deleted.",
+              ),
+            detail: zod.string().describe("What happened, in words to show."),
+          })
+          .describe("What became of what one system held about the person."),
+      )
+      .describe(
+        "Each system that held something of the person's, in the order to show.",
+      ),
+  })
+  .describe(
+    "What deleting an account did, per system. Names nobody. The server's words in name and detail are shown as they are.",
+  );

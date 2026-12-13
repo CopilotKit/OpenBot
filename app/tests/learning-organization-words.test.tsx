@@ -15,6 +15,7 @@ import {
   LEARNING,
   learningConfigurationBody,
   learningContract,
+  learningSettingsChanged,
   ORGANIZATION,
   overviewBody,
   problem,
@@ -127,7 +128,10 @@ function serve(server: Server) {
       if (path === LEARNING.settings) {
         if (request.method === "PATCH") {
           server.saved.push(request.body ?? {});
-          server.settings = { ...server.settings, ...request.body };
+          server.settings = learningSettingsChanged(
+            server.settings,
+            request.body ?? {},
+          );
           return served(
             learningContract.UpdateLearningSettingsResponse,
             configuration(),
@@ -163,6 +167,13 @@ function serve(server: Server) {
               : { configuration: "not_configured", container: undefined },
           ),
         );
+      }
+      // readBots: the Bots with a setting of their own, by id, shown and hidden alike.
+      if (path === `${ORGANIZATION}/bots/read` && request.method === "POST") {
+        const wanted = new Set((request.body as { ids?: string[] })?.ids ?? []);
+        return Response.json({
+          bots: server.bots.filter((one) => wanted.has(one.id)),
+        });
       }
       if (path === `${ORGANIZATION}/bots`)
         return Response.json({

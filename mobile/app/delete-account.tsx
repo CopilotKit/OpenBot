@@ -10,8 +10,8 @@ import {
   blockerWayOn,
   blockerWords,
   DELETE_PHRASE,
+  deleteAccountSendingAgain,
   deleteAgainSaid,
-  refusalKind,
   typedRight,
 } from "../src/account-deletion";
 import { rereadOrganizations } from "../src/api";
@@ -76,9 +76,9 @@ function Outcome({
  * again opens the sign-in once more, which makes a new one. An organization that the person still has to deal
  * with stops the deletion. The sheet lists each one, with the way on from it where the phone has one.
  *
- * The person presses Delete account again to answer two refusals: the deletion stopped partway, or another
- * request deletes the account now. The app says these two in its own words, and every other refusal in the
- * server's own words. The being-deleted page (src/deletion-gate.tsx) opens this same sheet from its Finish
+ * Two refusals are answered by sending the request again: the deletion stopped partway, or another request deletes
+ * the account now. The app sends it again by itself, 3 times. Still refused, the person presses Delete account
+ * again, told in the app's own words. Every other refusal is said in the server's own words. The being-deleted page (src/deletion-gate.tsx) opens this same sheet from its Finish
  * deleting button.
  */
 export default function DeleteAccount() {
@@ -112,30 +112,36 @@ export default function DeleteAccount() {
     setError("");
     setSignInAgain(false);
     try {
-      // No key of its own: src/api/request.ts makes a new Idempotency-Key for each press. So a press after a
-      // refusal really sends the request again, and the server does not answer it as a repeat.
-      await requestAccountDeletion({
-        confirmEmail: typedEmail.trim(),
-        confirmPhrase: typedPhrase.trim(),
-        immediate: true,
-      });
-      // Any answer that is not a refusal means that the account is gone (an OpenBot older than 1.2.4 answers 202).
-      // OpenBot ended every sign-in with it, so the phone forgets its own, and the sign-in screen is next.
-      await authClient.signedOutByOpenBot();
-      Alert.alert("Your account is deleted.");
-    } catch (failure) {
-      const kind = refusalKind(failure);
-      // The sign-in ended with the request, as it does once the account is gone, for example after an answer was
-      // lost on the way back.
-      if (kind === "gone") {
+      const outcome = await deleteAccountSendingAgain(
+        // No key of its own: src/api/request.ts makes a new Idempotency-Key for each request. So a request sent
+        // again really is sent again, and the server does not answer it as a repeat.
+        () =>
+          requestAccountDeletion({
+            confirmEmail: typedEmail.trim(),
+            confirmPhrase: typedPhrase.trim(),
+            immediate: true,
+          }),
+        (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      );
+      if (outcome.kind === "deleted") {
+        // Any answer that is not a refusal means that the account is gone (an OpenBot older than 1.2.4 answers 202).
+        // OpenBot ended every sign-in with it, so the phone forgets its own, and the sign-in screen is next.
+        await authClient.signedOutByOpenBot();
+        Alert.alert("Your account is deleted.");
+        return;
+      }
+      // The sign-in ended with the request, as it does once the account is gone, for example after an answer was lost
+      // on the way back, or another request finished it.
+      if (outcome.kind === "gone") {
         await authClient.signedOutByOpenBot();
         return;
       }
+      const { refusal, failure } = outcome;
       // What stops it is read again, and the list takes the form's place.
-      if (kind === "blocked") await standing.refresh();
-      setSignInAgain(kind === "sign-in-again");
+      if (refusal === "blocked") await standing.refresh();
+      setSignInAgain(refusal === "sign-in-again");
       setError(
-        deleteAgainSaid(kind) ??
+        deleteAgainSaid(refusal) ??
           (failure instanceof Error
             ? failure.message
             : "Couldn't delete your account. Try again."),

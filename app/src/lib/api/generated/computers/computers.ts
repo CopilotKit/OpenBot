@@ -52,6 +52,7 @@ import type {
   ComputerRestore,
   ComputerRestoreConflictResponse,
   ComputerRestoreRequest,
+  ComputerRetention,
   ComputerScreenshot,
   ComputerScroll,
   ComputerSecretAsk,
@@ -68,6 +69,7 @@ import type {
   ComputerUpdated,
   ForbiddenResponse,
   GetComputerControlParams,
+  GetComputerRetentionParams,
   GetComputerScreenshotImageParams,
   GetComputerScreenshotParams,
   GetWorkspaceSnapshotsParams,
@@ -151,7 +153,7 @@ export const getListComputersUrl = (
 };
 
 /**
- * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list. With search or botId, only the computers that match, in the same order; a cursor is read only with the search and botId it was given with.
  * @summary List the organization's computers
  */
 export const listComputers = async (
@@ -1428,6 +1430,276 @@ export function useGetWorkspaceSnapshots<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getGetWorkspaceSnapshotsQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetComputerRetentionUrl = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/retention?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/retention`;
+};
+
+/**
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * @summary Read when an unused computer is removed
+ */
+export const getComputerRetention = async (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerRetention> => {
+  return apiRequest<ComputerRetention>(
+    getGetComputerRetentionUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetComputerRetentionQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/computers/${botId}/retention`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetComputerRetentionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getComputerRetention>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerRetention>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetComputerRetentionQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getComputerRetention>>
+  > = ({ signal }) =>
+    getComputerRetention(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getComputerRetention>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetComputerRetentionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getComputerRetention>>
+>;
+export type GetComputerRetentionQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ComputerBotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ComputerUnavailableResponse
+  | UnexpectedErrorResponse;
+
+export function useGetComputerRetention<
+  TData = Awaited<ReturnType<typeof getComputerRetention>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | GetComputerRetentionParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerRetention>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComputerRetention>>,
+          TError,
+          Awaited<ReturnType<typeof getComputerRetention>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetComputerRetention<
+  TData = Awaited<ReturnType<typeof getComputerRetention>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerRetention>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComputerRetention>>,
+          TError,
+          Awaited<ReturnType<typeof getComputerRetention>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetComputerRetention<
+  TData = Awaited<ReturnType<typeof getComputerRetention>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerRetention>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read when an unused computer is removed
+ */
+
+export function useGetComputerRetention<
+  TData = Awaited<ReturnType<typeof getComputerRetention>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ComputerBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ComputerUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getComputerRetention>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetComputerRetentionQueryOptions(
     organizationId,
     botId,
     params,

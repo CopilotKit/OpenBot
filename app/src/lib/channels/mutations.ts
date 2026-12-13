@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import {
+  carryOnConversation,
   createConversation,
   deleteConversation,
   markConversationRead,
@@ -15,6 +16,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { inBackground } from "@/lib/in-background";
+import { modelKeys } from "@/lib/models/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
@@ -24,6 +26,7 @@ import {
   channelKeys,
   channelOf,
 } from "./queries";
+import { refreshConversations, refreshRoster } from "./roster-head";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -82,7 +85,8 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
     onSuccess: (channel) => {
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+        // The new conversation is at the top: the roster's first page is read, not every page.
+        refreshConversations(queryClient),
         // Creating the first starter-Bot conversation claims this person's tour on the server.
         queryClient.invalidateQueries({
           queryKey: [...settingsKeys.all, "preferences"],
@@ -118,6 +122,39 @@ export function recordChannelActivityMutationOptions() {
       ).catch(() => undefined);
     },
   });
+}
+
+/**
+ * Have the server carry the conversation's Bot on, now the apps its cards asked for are ready, with
+ * nothing sent in the person's name (`Resume` in copilot/carry-on-group.ts). True when it started
+ * the Bot's turn, false when those cards were carried on already. Throws where the server can't: one
+ * released before carryOnConversation, which the caller answers with its message, as before.
+ *
+ * A plain function, not a mutation handle, as `setChannelBusy` is: a card that carries on by itself
+ * does so from the conversation's set of cards, not from a press on a screen. The conversation is
+ * read again once it has, so it reads as working without waiting for the server to say so.
+ */
+export async function carryOnInConversation(
+  queryClient: QueryClient,
+  variables: {
+    channelId: string;
+    botId: string;
+    apps: string[];
+    toolCallIds: string[];
+  },
+): Promise<boolean> {
+  const { channelId, ...request } = variables;
+  const { started } = await carryOnConversation(
+    organizationId(),
+    channelId,
+    request,
+    once(),
+    { fallback: "Couldn't carry the Bot on." },
+  );
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),
+  );
+  return started;
 }
 
 /**
@@ -160,9 +197,8 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: (_done, { channelId, pinned }) => {
       patchRows(queryClient, channelId, { pinned });
-      inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      );
+      // A pin moves it to the first page, which is read again; the pages under it lose it then.
+      inBackground(refreshConversations(queryClient));
     },
   });
 }
@@ -194,7 +230,8 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
        */
       if (name !== "") patchRows(queryClient, channelId, { summary: name });
       const refresh = Promise.all([
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        // The first page; a row further down takes its name from the socket's word of it.
+        refreshRoster(queryClient),
         // A search found it by its old name, or would find it by its new one.
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
@@ -203,6 +240,83 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
       inBackground(refresh);
     },
   });
+}
+
+/**
+ * Carry a conversation on with another Bot, which only the person who started it may.
+ *
+ * The server gives everything said so far to the new Bot as its own history and moves the
+ * conversation onto that Bot's thread, so the answer names a new thread. The conversation's screen
+ * reads it from the cache at once and starts over on the new Bot and thread, with the whole
+ * conversation in it. The lists show the Bot and the name it now has. `key` is the press's: the same
+ * change pressed again carries it, and is answered as the first was, never carried twice.
+ */
+export function changeChannelBotMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      channelId: string;
+      botId: string;
+      key: string;
+    }) =>
+      updateConversation(
+        organizationId(),
+        variables.channelId,
+        { botId: variables.botId },
+        { "Idempotency-Key": variables.key },
+        { fallback: "Couldn't change this conversation's Bot." },
+      ),
+    onSuccess: (changed, { channelId }) => {
+      const { botIds, name, threadId } = changed;
+      if (botIds && threadId) {
+        queryClient.setQueryData<AgentChannel>(
+          channelKeys.detail(channelId),
+          (channel) =>
+            channel && {
+              ...channel,
+              agentIds: botIds,
+              threadId,
+              ...(name === undefined ? {} : { name }),
+            },
+        );
+        patchRows(queryClient, channelId, {
+          agentIds: botIds,
+          threadId,
+          ...(name === undefined ? {} : { name }),
+        });
+      }
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+        refreshRoster(queryClient),
+        queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
+        /*
+         * The new Bot's default is the conversation's now (the server keeps it with the Bot), so
+         * the picker reads it again rather than go on showing the old Bot's default, keyed as it is by
+         * the conversation, which a change of Bot keeps.
+         */
+        queryClient.invalidateQueries({
+          queryKey: modelKeys.conversation(channelId),
+        }),
+      );
+    },
+  });
+}
+
+/**
+ * A mark of a conversation read: its id alone, or with the newest message on screen when that is
+ * known.
+ */
+export type MarkRead =
+  | string
+  | { channelId: string; messageId?: string | undefined };
+
+function markOf(read: MarkRead): { channelId: string; messageId?: string } {
+  if (typeof read === "string") return { channelId: read };
+  return read.messageId === undefined
+    ? { channelId: read.channelId }
+    : { channelId: read.channelId, messageId: read.messageId };
 }
 
 /**
@@ -218,16 +332,28 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (channelId: string) => {
-      await markConversationRead(organizationId(), channelId, once(), {
-        fallback: "Couldn't mark this conversation as read.",
-      });
+    /*
+     * `messageId`: the newest message the person has on screen, when the transcript has said
+     * (`readThrough`), so the list can say where they left off (`lastReadMessageId`). A server from
+     * before it reads the body as nothing, as it did every mark before.
+     */
+    mutationFn: async (read: MarkRead) => {
+      const { channelId, messageId } = markOf(read);
+      await markConversationRead(
+        organizationId(),
+        channelId,
+        once(),
+        // No body at all when no message is named, as every mark was before.
+        messageId === undefined ? undefined : { messageId },
+        { fallback: "Couldn't mark this conversation as read." },
+      );
     },
     onSuccess: () =>
       inBackground(
         queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
       ),
-    onMutate: (channelId) => {
+    onMutate: (read) => {
+      const { channelId, messageId } = markOf(read);
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>
         data && {
@@ -247,6 +373,8 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                       row.lastMessageAt && row.lastMessageAt > now
                         ? row.lastMessageAt
                         : now,
+                    // As the server writes it: the message this read names, or none.
+                    lastReadMessageId: messageId ?? null,
                   }
                 : row,
             ),
@@ -286,7 +414,7 @@ export function deleteChannelMutationOptions(
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
         queryClient.invalidateQueries({ queryKey: agentKeys.lists() }),

@@ -10,6 +10,7 @@ import type {
   ConversationMessage,
   DrawnComponent,
 } from "../api/generated/model";
+import { withoutOpenBotNotes } from "../shared-copy/tool-name";
 
 /** Components drawn as cards that only show something. */
 export const SHOWN = [
@@ -27,8 +28,16 @@ export const SHOWN = [
   "showActivityReport",
 ] as const;
 
-/** Components that asked the person something. The phone shows them, and what was answered. */
-export const DECISIONS = ["askApproval", "askChoice", "askForm"] as const;
+/**
+ * Components that asked the person something. The phone shows them, and what was answered. The last is OpenBot's
+ * own: a run nobody was watching, paused at its limit (../run-paused.ts).
+ */
+export const DECISIONS = [
+  "askApproval",
+  "askChoice",
+  "askForm",
+  "openbot_run_paused",
+] as const;
 
 export type DrawnName = (typeof SHOWN)[number] | (typeof DECISIONS)[number];
 
@@ -113,7 +122,8 @@ export function answerOf(result: unknown): Answer | undefined {
   let read: unknown = result;
   if (typeof result === "string") {
     try {
-      read = JSON.parse(result);
+      // Without OpenBot's notes to the model (shared/openbot-notes.ts): the run guard's after JSON made it unreadable.
+      read = JSON.parse(withoutOpenBotNotes(result));
     } catch {
       return undefined;
     }

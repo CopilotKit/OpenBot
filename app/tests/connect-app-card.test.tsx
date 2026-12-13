@@ -2,6 +2,10 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { CAPABILITIES_HEADER } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER } from "@openbot/shared/client-version";
+import {
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "@openbot/shared/person-time-zone";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -13,11 +17,11 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
-import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
-import { resetConsentTabsForTests } from "@/lib/plugins/consent-tab";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
+import { resetConsentTabsForTests } from "@/lib/plugins/consent-tab";
 import { queryClient as appQueryClient } from "@/query-client";
 import {
   connectionPage,
@@ -125,8 +129,14 @@ function mounted(
       });
     if (url === "/api/plugins/arcade/verify") {
       verifierCalls.push(init ?? {});
-      // The verifier always answers with somewhere to go, which a manual redirect does not follow.
-      return new Response(null, { status: 303, headers: { location: "/" } });
+      // The verifier finished what was held, and sent the window to the app's page.
+      const landed = new Response("<!doctype html>", {
+        headers: { "content-type": "text/html" },
+      });
+      Object.defineProperty(landed, "url", {
+        value: "http://localhost/connections/srv_notion",
+      });
+      return landed;
     }
     if (url.endsWith("/deployment"))
       return json({
@@ -225,6 +235,14 @@ function mounted(
     tabsClaimed: () => claimed,
     closeTab: () => {
       tabGone = true;
+    },
+    /** The person finished the vendor's sign-in: the route has recorded the account. */
+    record: () => {
+      recorded = true;
+    },
+    /** A fresh tab for the next press, as a browser opens one. */
+    reopenTabs: () => {
+      tabGone = false;
     },
     verifierCalls,
     connectBodies,
@@ -490,11 +508,13 @@ test("in OpenBot Desktop, coming back finishes a held consent in the background,
     expect(card.verifierCalls).toEqual([
       {
         credentials: "same-origin",
-        redirect: "manual",
-        // Naming this app, and what it understands, as every request to OpenBot does.
+        // Followed, to read where the verifier sends the window, and whether it held anything.
+        redirect: "follow",
+        // Naming this app, what it understands and the device's zone, as every request to OpenBot does.
         headers: {
           [CLIENT_HEADER]: CLIENT_NAME,
           [CAPABILITIES_HEADER]: CAPABILITIES,
+          [TIME_ZONE_HEADER]: deviceTimeZone() as string,
         },
       },
     ]);
@@ -512,4 +532,60 @@ test("in a browser, coming back asks the verifier nothing", async () => {
   await comeBack(card);
 
   expect(card.verifierCalls).toEqual([]);
+});
+
+/*
+ * A SIGN-IN THE APP REFUSED ON ITS OWN PAGE never strands the person. The app's page said no (they
+ * declined, or their organization has to approve the app) and its words never reach this tab; the
+ * tab is closed and the person comes back. Reported: the card silently went back to Connect and
+ * the person started over from the beginning. It says the sign-in didn't finish, and Connect, one
+ * press, starts it again from here.
+ */
+test("a sign-in tab closed without an account says it didn't finish, with Connect one press away", async () => {
+  const card = mounted();
+  await waitFor(() => card.view.getByRole("button", { name: /^Connect$/ }));
+  press(card);
+
+  await comeBack(card);
+
+  await waitFor(() =>
+    expect(
+      card.view.container.querySelector("[data-sign-in-unfinished]"),
+    ).not.toBeNull(),
+  );
+  expect(
+    card.view.container
+      .querySelector("[data-sign-in-unfinished]")
+      ?.getAttribute("role"),
+  ).toBe("status");
+
+  card.reopenTabs();
+  press(card);
+
+  await waitFor(() =>
+    expect(
+      card.sentTo.filter((url) => url === "https://notion.test/consent"),
+    ).toHaveLength(2),
+  );
+  expect(
+    card.view.container.querySelector("[data-sign-in-unfinished]"),
+  ).toBeNull();
+});
+
+test("a sign-in that finished before the tab closed never says it didn't", async () => {
+  const card = mounted();
+  await waitFor(() => card.view.getByRole("button", { name: /^Connect$/ }));
+  press(card);
+  card.record();
+
+  await comeBack(card);
+
+  await waitFor(() =>
+    expect(card.view.getByRole("status").textContent).toContain(
+      "Notion is connected",
+    ),
+  );
+  expect(
+    card.view.container.querySelector("[data-sign-in-unfinished]"),
+  ).toBeNull();
 });

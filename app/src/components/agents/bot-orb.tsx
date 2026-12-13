@@ -261,9 +261,9 @@ export function BotOrbArt({
  *
  * - `idle`: still.
  * - `working`: live, it breathes.
- * - `waiting`: something from it waits on the person, the next move theirs: still, with two short
- *   arcs of its own color (`orbColor`) at its upper left, like a phone ringing, the Bot calling for
- *   them. They stand clear of the orb, so they read on an orb of any color.
+ * - `waiting`: something from it waits on the person, the next move theirs: still, and bolded, its
+ *   own edge inked in a deeper shade of its color (`orbColor`), heavier toward the lower right, the
+ *   way bold type is the same letter drawn heavier.
  *
  * A new state is one more name here and one more rule there.
  */
@@ -284,7 +284,7 @@ export type BotOrbStartedBy = "routine";
 /**
  * The one color an orb reads as from a step back: halfway between its ground's two colors, the
  * sweep from the top left to the foot that the rest of the drawing lights. What a state draws in the
- * Bot's own color (its waiting arcs) is drawn in this.
+ * Bot's own color (its bold rim while waiting) is drawn in this.
  */
 export function orbColor({ silk: { from, to } }: OrbLook): string {
   const half = (at: 0 | 1 | 2) => Math.round((from[at] + to[at]) / 2);

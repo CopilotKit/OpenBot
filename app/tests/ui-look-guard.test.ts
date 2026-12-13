@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   readdirSync,
@@ -8,6 +8,9 @@ import {
 } from "node:fs";
 import { join, relative } from "node:path";
 import { offences, type Rule } from "./ui-look-rules";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Guard: screens keep the web app's look (docs/app-guidelines.md, "The web app's look").
@@ -223,9 +226,10 @@ const CLEAN = [
   // the allowlist. Until then conversation-row-text.test.ts holds them at 12px.
   // The message box.
   "components/channels/composer/composer.tsx",
-  // Home, and a Bot's tile on it and on Bots.
+  // Home, a Bot's tile on it and on Bots, and its note about a Bot at work.
   "routes/_authed/_app/index.tsx",
   "components/agents/agent-card.tsx",
+  "components/channels/working-now.tsx",
   // Choosing a Bot for a new conversation.
   "routes/_authed/_app/channel/new.tsx",
   "components/channels/recipient-field.tsx",

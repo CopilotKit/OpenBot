@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -20,6 +22,10 @@ import { test } from "./renderer-crash";
  * none asks the frame for a section that has one, Conversations, and that was asked last. And once
  * Bots was open there, Routines' icon did nothing at all: its link went to the page already open, so
  * no new page came to take the strip back from Bots.
+ *
+ * Bots on the strip has since become the way to the Bots page, with its panel beside it
+ * (bots-rail-page-browser.test.tsx), so from Routines it goes there; Conversations still opens its
+ * panel over Routines, and Routines must still take the strip back after either.
  *
  * Rendered in a real browser, because what is wrong is what a person sees and clicks: the icon lit,
  * the panel folded or not. The strip, the panels and the shell are the app's own, with the app's
@@ -200,7 +206,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on `path`, in a window as wide as OpenBot Desktop's by default. */
 async function open(
@@ -213,7 +219,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/")
@@ -223,7 +229,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -249,9 +255,9 @@ function strip(page: Page) {
 /** Click a section's icon on the strip, then move the pointer off it so no tooltip stays. */
 async function choose(page: Page, name: "Chats" | "Bots" | "Routines") {
   const item =
-    name === "Routines"
-      ? strip(page).getByRole("link", { name, exact: true })
-      : strip(page).getByRole("button", { name, exact: true });
+    name === "Chats"
+      ? strip(page).getByRole("button", { name, exact: true })
+      : strip(page).getByRole("link", { name, exact: true });
   await item.click();
   await page.mouse.move(700, 500);
 }
@@ -262,9 +268,7 @@ async function seen(page: Page) {
     const item = (selector: string) =>
       document.querySelector(`[data-slot="strip"] ${selector}`);
     const routines = item('a[href="/routines"]');
-    const bots = [
-      ...document.querySelectorAll('[data-slot="strip"] button'),
-    ].find((button) => button.textContent?.trim() === "Bots");
+    const bots = item('a[href="/bots"]');
     const sidebar = document.querySelector(
       '[data-slot="sidebar-wrapper"] > [data-slot="sidebar"]',
     );
@@ -288,7 +292,7 @@ async function seen(page: Page) {
     return {
       routinesLit: routines?.hasAttribute("data-active") ?? false,
       routinesCurrent: routines?.getAttribute("aria-current") ?? null,
-      botsLit: bots?.getAttribute("aria-pressed") ?? null,
+      botsLit: bots?.hasAttribute("data-active") ?? false,
       sidebar: sidebar?.getAttribute("data-state") ?? null,
       // Folded away, the sidebar is the strip and its gutter; open, the panel takes the rest.
       panelShown:
@@ -306,32 +310,46 @@ type Seen = Awaited<ReturnType<typeof seen>>;
 const ON_ROUTINES: Seen = {
   routinesLit: true,
   routinesCurrent: "page",
-  botsLit: "false",
+  botsLit: false,
   sidebar: "collapsed",
   panelShown: false,
   panel: null,
 };
 
-/** Bots lit with its panel beside Routines, which stays the page (and so is still said current). */
-const BOTS_OVER_ROUTINES: Seen = {
+/** The Bots page, Bots lit with its panel beside it, and Routines neither lit nor current. */
+const ON_BOTS: Seen = {
   routinesLit: false,
-  routinesCurrent: "page",
-  botsLit: "true",
+  routinesCurrent: null,
+  botsLit: true,
   sidebar: "expanded",
   panelShown: true,
   panel: "Bots",
 };
 
-/** What the page shows once the sidebar has finished moving, or what it last showed. */
+/** Conversations' panel opened over Routines, which stays the page (and so is still said current). */
+const CHATS_OVER_ROUTINES: Seen = {
+  routinesLit: false,
+  routinesCurrent: "page",
+  botsLit: false,
+  sidebar: "expanded",
+  panelShown: true,
+  panel: "Conversations",
+};
+
+/**
+ * What the page shows once the sidebar has finished moving to `want`. The test's own limit ends a
+ * wait for a state that never comes, and the wait says what the page last showed.
+ */
 async function settled(page: Page, want: Seen): Promise<Seen> {
-  const deadline = Date.now() + 3_000;
-  let now = await seen(page);
-  while (Date.now() < deadline) {
-    if (JSON.stringify(now) === JSON.stringify(want)) return now;
-    await page.waitForTimeout(50);
-    now = await seen(page);
-  }
-  return now;
+  let now: Seen | undefined;
+  return waitUntil(
+    async () => {
+      now = await seen(page);
+      return JSON.stringify(now) === JSON.stringify(want) ? now : undefined;
+    },
+    () =>
+      `the strip and panel to show ${JSON.stringify(want)} (last showed ${JSON.stringify(now)})`,
+  );
 }
 
 describe.skipIf(!asked)("Routines on the strip", () => {
@@ -349,56 +367,55 @@ describe.skipIf(!asked)("Routines on the strip", () => {
     }
   }, 120_000);
 
-  test("on Routines, Bots lights Bots with its panel, Routines lights Routines again, and back", async () => {
+  test("on Routines, Bots opens the Bots page with its panel, Routines lights Routines again, and back", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/routines");
       try {
         await choose(page, "Bots");
+        await page.locator('[data-page="/bots"]').waitFor();
         expect({
           engine,
           step: "Bots",
-          ...(await settled(page, BOTS_OVER_ROUTINES)),
-        }).toEqual({ engine, step: "Bots", ...BOTS_OVER_ROUTINES });
+          ...(await settled(page, ON_BOTS)),
+        }).toEqual({ engine, step: "Bots", ...ON_BOTS });
         await choose(page, "Routines");
+        await page.locator('[data-page="/routines"]').waitFor();
         expect({
           engine,
           step: "Routines",
           ...(await settled(page, ON_ROUTINES)),
         }).toEqual({ engine, step: "Routines", ...ON_ROUTINES });
         await choose(page, "Bots");
+        await page.locator('[data-page="/bots"]').waitFor();
         expect({
           engine,
           step: "Bots again",
-          ...(await settled(page, BOTS_OVER_ROUTINES)),
-        }).toEqual({ engine, step: "Bots again", ...BOTS_OVER_ROUTINES });
+          ...(await settled(page, ON_BOTS)),
+        }).toEqual({ engine, step: "Bots again", ...ON_BOTS });
         await choose(page, "Routines");
+        await page.locator('[data-page="/routines"]').waitFor();
         expect({
           engine,
           step: "Routines again",
           ...(await settled(page, ON_ROUTINES)),
         }).toEqual({ engine, step: "Routines again", ...ON_ROUTINES });
-        // All of it on the one page: the strip never took the person anywhere else.
-        expect(
-          await page.locator("[data-page]").getAttribute("data-page"),
-        ).toBe("/routines");
       } finally {
         await page.close();
       }
     }
   }, 120_000);
 
-  // The second cause alone: Bots reached by way of Conversations' panel, as it was in the report.
-  test("on Routines, Conversations, Bots and then Routines lights Routines again", async () => {
+  // The second cause alone: a panel opened over Routines, then Routines, as it was in the report.
+  test("on Routines, Conversations and then Routines lights Routines again", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, "/routines");
       try {
         await choose(page, "Chats");
-        await choose(page, "Bots");
         expect({
           engine,
-          step: "Bots",
-          ...(await settled(page, BOTS_OVER_ROUTINES)),
-        }).toEqual({ engine, step: "Bots", ...BOTS_OVER_ROUTINES });
+          step: "Chats",
+          ...(await settled(page, CHATS_OVER_ROUTINES)),
+        }).toEqual({ engine, step: "Chats", ...CHATS_OVER_ROUTINES });
         await choose(page, "Routines");
         expect({
           engine,
@@ -416,6 +433,7 @@ describe.skipIf(!asked)("Routines on the strip", () => {
       const page = await open(browser, "/");
       try {
         await choose(page, "Bots");
+        await page.locator('[data-page="/bots"]').waitFor();
         await choose(page, "Routines");
         await page.locator('[data-page="/routines"]').waitFor();
         expect({ engine, ...(await settled(page, ON_ROUTINES)) }).toEqual({

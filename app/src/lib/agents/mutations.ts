@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createBot,
   deleteBot,
@@ -19,14 +23,21 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
-import { type AgentProfile, agentKeys, type HandoffGrants } from "./queries";
+import {
+  type AgentProfile,
+  agentKeys,
+  agentQueryOptions,
+  type BotPage,
+  type HandoffGrants,
+} from "./queries";
 
 /**
- * What a Bot is created or changed with: api/openapi.yaml's `CreateBotRequest`, generated from the
- * spec. A change sends the same fields; `harness` is read on create only.
+ * What a Bot is created with: api/openapi.yaml's `CreateBotRequest`, generated from the spec. A
+ * change is `UpdateBotRequest`: only the fields that change (`changeBody`).
  */
 export type AgentInput = CreateBotRequest;
 
@@ -51,13 +62,42 @@ function invalidateAgents(queryClient: QueryClient) {
  */
 function putBot(queryClient: QueryClient, bot: AgentProfile) {
   queryClient.setQueryData(agentKeys.detail(bot.id), bot);
-  queryClient.setQueriesData<AgentProfile[]>(
-    { queryKey: agentKeys.lists() },
-    (list) => list?.map((each) => (each.id === bot.id ? bot : each)),
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === bot.id ? bot : each)),
   );
 }
 
-/** A Bot that did not exist a moment ago, on the person's own list too. */
+/**
+ * `change` applied to every list of Bots held: the whole lists (an array) and the ones read a page
+ * at a time (`botPagesQueryOptions`, each page's Bots), so a write shows at once on either.
+ */
+function changeEveryList(
+  queryClient: QueryClient,
+  change: (list: AgentProfile[]) => AgentProfile[],
+) {
+  queryClient.setQueriesData<AgentProfile[] | InfiniteData<BotPage>>(
+    { queryKey: agentKeys.lists() },
+    (data) => {
+      if (data === undefined) return data;
+      if (Array.isArray(data)) return change(data);
+      if ("pages" in data)
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            bots: change(page.bots),
+          })),
+        };
+      return data;
+    },
+  );
+}
+
+/**
+ * A Bot that did not exist a moment ago, on the person's own list too, and at the head of every list
+ * read newest first that holds it (Yours on the Bots page), so the roster draws it on top at once
+ * rather than after the refetch that follows.
+ */
 function putNewBot(queryClient: QueryClient, bot: AgentProfile) {
   putBot(queryClient, bot);
   queryClient.setQueryData<AgentProfile[]>(
@@ -65,6 +105,38 @@ function putNewBot(queryClient: QueryClient, bot: AgentProfile) {
     (list) =>
       list && !list.some((each) => each.id === bot.id) ? [...list, bot] : list,
   );
+  queryClient.setQueriesData<InfiniteData<BotPage>>(
+    {
+      queryKey: [...agentKeys.lists(), "pages"],
+      predicate: (query) => newestListHolds(query.queryKey[3], bot),
+    },
+    (data) => {
+      const [first, ...rest] = data?.pages ?? [];
+      if (!data || !first) return data;
+      if (
+        data.pages.some((page) => page.bots.some((each) => each.id === bot.id))
+      )
+        return data;
+      return {
+        ...data,
+        pages: [{ ...first, bots: [bot, ...first.bots] }, ...rest],
+      };
+    },
+  );
+}
+
+/**
+ * Whether a page-at-a-time list (`botPagesQueryOptions`' key) is read newest first and a new Bot
+ * belongs in it: the person's own list or its Yours, unsearched. A new Bot is theirs, not pinned and
+ * not assigned to them, so it is in no other section.
+ */
+function newestListHolds(key: unknown, bot: AgentProfile): boolean {
+  if (typeof key !== "object" || key === null) return false;
+  const list = key as Record<string, unknown>;
+  if (list.orderBy !== "newest" || list.scope !== "caller") return false;
+  if (list.search !== "" || list.hidden !== bot.hidden) return false;
+  if (list.group === null) return true;
+  return list.group === "mine" && bot.mine && !bot.pinned && !bot.assignedToMe;
 }
 
 /** One Bot changed in place: `change` applied to it wherever it is read. */
@@ -76,12 +148,8 @@ function patchBot(
   queryClient.setQueryData<AgentProfile>(agentKeys.detail(agentId), (bot) =>
     bot ? { ...bot, ...change } : bot,
   );
-  queryClient.setQueriesData<AgentProfile[]>(
-    { queryKey: agentKeys.lists() },
-    (list) =>
-      list?.map((each) =>
-        each.id === agentId ? { ...each, ...change } : each,
-      ),
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === agentId ? { ...each, ...change } : each)),
   );
 }
 
@@ -111,17 +179,55 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * What a change to a Bot is sent as. `change` names only what the person changed (`botChange` in
+ * form.ts), never a field filled in from what the screen read, which another tab or a teammate may
+ * have changed since: sent back, the old copy would overwrite theirs (a lost update).
+ *
+ * A server that says `partialBotChanges` keeps every field a change leaves out, so it gets the change
+ * as it is, the way every major API's partial update takes one (Google AIP-134, Microsoft Graph,
+ * GitHub, Notion, Stripe). Read from the answer the app already holds (every screen's frame reads
+ * it), so a save waits on nothing more. Only an older server, which needs the name, title, what it
+ * does and visibility on every change, or an answer not yet read, gets those four as the Bot was last
+ * read, as every change was sent before; a server that takes changes takes that body too.
+ */
+async function changeBody(
+  queryClient: QueryClient,
+  agentId: string,
+  change: UpdateBotRequest,
+): Promise<UpdateBotRequest> {
+  const capabilities = queryClient.getQueryData(
+    deploymentCapabilitiesQueryOptions().queryKey,
+  );
+  if (capabilities?.partialBotChanges === true) return change;
+  const whole =
+    change.name !== undefined &&
+    change.title !== undefined &&
+    change.roleDescription !== undefined &&
+    change.visibility !== undefined;
+  if (whole) return change;
+  const bot = await queryClient.ensureQueryData(agentQueryOptions(agentId));
+  return {
+    name: bot.name,
+    title: bot.title,
+    roleDescription: bot.roleDescription,
+    visibility: bot.visibility,
+    ...change,
+  };
+}
+
 export function updateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
       agentId: string;
+      /** Only what changes: see `changeBody`. */
       input: UpdateBotRequest;
     }): Promise<AgentProfile> =>
       (
         await updateBot(
           organizationId(),
           variables.agentId,
-          variables.input,
+          await changeBody(queryClient, variables.agentId, variables.input),
           once(),
           { fallback: FALLBACK },
         )
@@ -216,9 +322,8 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
       await queryClient.cancelQueries(itsDelegation);
       queryClient.removeQueries(itsDelegation);
       // Off every list at once, so the roster a delete leads back to no longer shows it.
-      queryClient.setQueriesData<AgentProfile[]>(
-        { queryKey: agentKeys.lists() },
-        (list) => list?.filter((each) => each.id !== agentId),
+      changeEveryList(queryClient, (list) =>
+        list.filter((each) => each.id !== agentId),
       );
       inBackground(
         queryClient.invalidateQueries({ queryKey: botAgentKeys.list() }),

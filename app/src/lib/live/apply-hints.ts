@@ -1,8 +1,16 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import {
+  type InvalidateQueryFilters,
+  partialMatchKey,
+  type QueryClient,
+  type QueryKey,
+  type QueryMeta,
+} from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import { approvalKeys } from "@/lib/approvals";
 import { artifactKeys } from "@/lib/artifacts/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { componentKeys } from "@/lib/components/queries";
 import { computerKeys } from "@/lib/computers/queries";
 import { deliveryKeys } from "@/lib/delivery";
@@ -13,8 +21,10 @@ import { proactiveKeys } from "@/lib/proactive";
 import { responsibilityKeys } from "@/lib/responsibilities";
 import { routineKeys } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
+import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
+  fedBy,
   HINT_KINDS,
   type Hint,
   type HintKind,
@@ -93,6 +103,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         { queryKey: approvalKeys.conversations },
         { queryKey: approvalKeys.grants },
         { queryKey: botLifecycleKeys.attention },
+        // The Tasks list lists what waits on approval, and the morning brief's cards say each as it stands.
+        { queryKey: tasksListKeys.all },
       ];
     case "needsYou":
       return [
@@ -103,11 +115,23 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
             query.queryKey[1] === "list" || query.queryKey[1] === "one",
         },
         { queryKey: proactiveKeys.suggestions },
+        { queryKey: checkInItemKeys.all },
+        { queryKey: chiefOfStaffKeys.state },
+        { queryKey: chiefOfStaffKeys.closedAll },
+        // What a look raised or held back, in the Activity log and a Bot's recent looks.
+        { queryKey: chiefOfStaffKeys.activityAll },
+        {
+          queryKey: ["bot-proactivity", "looks"],
+          predicate: ofBot(botId, 2),
+        },
         { queryKey: botLifecycleKeys.attention },
+        // The Tasks list, and the morning brief's cards, which say each entry as it stands now.
+        { queryKey: tasksListKeys.all },
       ];
     case "bots":
       return [
         { queryKey: agentKeys.all },
+        { queryKey: chiefOfStaffKeys.coverage },
         { queryKey: teamBotKeys.all },
         {
           queryKey: ["bot-lifecycle", "lifecycle"],
@@ -124,11 +148,23 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         },
         { queryKey: responsibilityKeys.all },
         { queryKey: proactiveKeys.settings },
+        { queryKey: ["proactive", "pause"], predicate: ofBot(botId, 2) },
+        // A look started or ended: its status line, its Activity and the looks used.
+        { queryKey: chiefOfStaffKeys.state },
+        { queryKey: chiefOfStaffKeys.activityAll },
+        { queryKey: chiefOfStaffKeys.usage },
+        // A Bot's own recent looks, on its Proactivity tab.
+        {
+          queryKey: ["bot-proactivity", "looks"],
+          predicate: ofBot(botId, 2),
+        },
       ];
     case "routines":
       return [
         { queryKey: routineKeys.all },
         { queryKey: responsibilityKeys.all },
+        // What wakes a Bot between its looks.
+        { queryKey: ["bot-proactivity", "wake-ups"] },
       ];
     case "computers":
       return [
@@ -142,6 +178,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       return [
         { queryKey: artifactKeys.lists() },
         { queryKey: ["artifacts", "sharing"] },
+        // The Chief of Staff's Made tab lists the artifacts its Bots made.
+        { queryKey: chiefOfStaffKeys.made },
       ];
     case "components":
       return [
@@ -158,9 +196,22 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
           queryKey: ["plugins", "for-agent"],
           predicate: ofBot(botId, 2),
         },
+        // The skills of several Bots read together: each read that names this Bot.
+        {
+          queryKey: pluginKeys.forAgents,
+          predicate: (query) => {
+            const ids = (query.queryKey[2] as { ids?: unknown } | undefined)
+              ?.ids;
+            return (
+              botId === undefined || !Array.isArray(ids) || ids.includes(botId)
+            );
+          },
+        },
         { queryKey: ["plugins", "app-access"] },
         { queryKey: sharedUseKeys.requests() },
         { queryKey: pluginKeys.connections() },
+        // The apps whose events can wake a Bot.
+        { queryKey: ["bot-proactivity", "wake-up-sources"] },
       ];
     case "deliveries":
       return [{ queryKey: deliveryKeys.all }];
@@ -181,25 +232,51 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
  */
 export function applyHint(queryClient: QueryClient, hint: Hint): void {
   const seen = new Set<string>();
+  const markStale = (filters: InvalidateQueryFilters) => {
+    const underWay = queryClient.isFetching(filters) > 0;
+    void queryClient
+      .invalidateQueries(filters, { cancelRefetch: false })
+      .then(() =>
+        underWay
+          ? queryClient.invalidateQueries(filters, { cancelRefetch: false })
+          : undefined,
+      );
+  };
   for (const kind of hint.changed)
     for (const reads of readsFor(kind, hint.botId)) {
       const id = JSON.stringify(reads.queryKey) + String(reads.predicate);
       if (seen.has(id)) continue;
       seen.add(id);
-      const filters = {
+      markStale({
         queryKey: reads.queryKey,
         ...(reads.predicate ? { predicate: reads.predicate } : {}),
-      };
-      const underWay = queryClient.isFetching(filters) > 0;
-      void queryClient
-        .invalidateQueries(filters, { cancelRefetch: false })
-        .then(() =>
-          underWay
-            ? queryClient.invalidateQueries(filters, { cancelRefetch: false })
-            : undefined,
-        );
+      });
     }
+  markStale({ predicate: fedButUnlisted(hint) });
   tellHint(hint);
+}
+
+/**
+ * The reads a hint is for that `readsFor` does not list: each read that says it is fed by one of the
+ * hint's kinds (`hinted`, through its query's `meta`), and whose key is under none of the keys
+ * `readsFor` gives that kind. A read under one of those is `readsFor`'s to narrow (one Bot's, say),
+ * and is left to it.
+ */
+export function fedButUnlisted(hint: Hint) {
+  const listed = new Map(
+    hint.changed.map((kind) => [
+      kind,
+      readsFor(kind, hint.botId).map((reads) => reads.queryKey),
+    ]),
+  );
+  return (query: { queryKey: QueryKey; meta?: QueryMeta }) =>
+    fedBy(query.meta).some(
+      (kind) =>
+        listed.has(kind) &&
+        !(listed.get(kind) ?? []).some((key) =>
+          partialMatchKey(query.queryKey, key),
+        ),
+    );
 }
 
 /**

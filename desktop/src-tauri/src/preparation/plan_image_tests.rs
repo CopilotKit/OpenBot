@@ -160,7 +160,7 @@ fn sign_ins() -> Vec<SignIn> {
                 provider: "google".into(),
                 path: "/openbot/model-oauth.json".into(),
                 proxy_token: "proxy".into(),
-                model: "gemini-2.5-pro".into(),
+                model: "gemini-3.1-pro-preview".into(),
             }),
         ),
         SignIn {

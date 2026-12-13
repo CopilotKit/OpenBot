@@ -103,7 +103,9 @@ export const ListGoalsResponse = zod.object({
                     listGoalsResponseGoalsItemSubscriptionsItemEventTypeRegExp,
                   ),
               })
-              .describe("A kind of event that wakes the goal."),
+              .describe(
+                "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+              ),
           ),
           recurring: zod
             .boolean()
@@ -237,7 +239,9 @@ export const CreateGoalBody = zod.object({
             .max(createGoalBodySubscriptionsItemEventTypeMax)
             .regex(createGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(createGoalBodySubscriptionsMax)
     .default(createGoalBodySubscriptionsDefault),
@@ -295,7 +299,9 @@ export const CreateGoalResponse = zod.object({
               .max(createGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(createGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -427,7 +433,9 @@ export const UpdateGoalBody = zod.object({
             .max(updateGoalBodySubscriptionsItemEventTypeMax)
             .regex(updateGoalBodySubscriptionsItemEventTypeRegExp),
         })
-        .describe("A kind of event that wakes the goal."),
+        .describe(
+          "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+        ),
     )
     .max(updateGoalBodySubscriptionsMax)
     .optional(),
@@ -485,7 +493,9 @@ export const UpdateGoalResponse = zod.object({
               .max(updateGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(updateGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -651,7 +661,9 @@ export const PauseGoalResponse = zod.object({
               .max(pauseGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(pauseGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -778,7 +790,9 @@ export const ResumeGoalResponse = zod.object({
               .max(resumeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(resumeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -905,7 +919,9 @@ export const CompleteGoalResponse = zod.object({
               .max(completeGoalResponseGoalSubscriptionsItemEventTypeMax)
               .regex(completeGoalResponseGoalSubscriptionsItemEventTypeRegExp),
           })
-          .describe("A kind of event that wakes the goal."),
+          .describe(
+            "A kind of event that wakes the goal. Only a source getDeployment lists in goalEventSources is matched to a subscription; events from any other source reach a goal through a trigger (createGoalTrigger), so a subscription to one is kept but never wakes the goal.",
+          ),
       ),
       recurring: zod
         .boolean()
@@ -993,7 +1009,7 @@ export const RunGoalResponse = zod.object({
 });
 
 /**
- * Return one page of the goal's newest runs, newest first, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the goal's runs, newest first, every run it ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a goal's runs
  */
 
@@ -1053,7 +1069,11 @@ export const ListGoalRunsResponse = zod.object({
       zod
         .object({
           id: zod.string().describe("The run's id."),
-          status: zod.string(),
+          status: zod
+            .string()
+            .describe(
+              "stopped is a run OpenBot ended before the Bot finished (`stopReason` says why, `error` in words); it is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.",
+            ),
           replyText: zod
             .string()
             .nullable()
@@ -1061,7 +1081,22 @@ export const ListGoalRunsResponse = zod.object({
           error: zod
             .string()
             .nullable()
-            .describe("Why it failed or was skipped, or null."),
+            .describe(
+              "Why it failed, was skipped or was stopped, in one sentence for the person, or null.",
+            ),
+          stopReason: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+            ),
           waiting: zod.union([
             zod
               .looseObject({

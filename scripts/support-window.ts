@@ -30,10 +30,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
+import { DAY, inWindow, WINDOW_DAYS, windowStart } from "./support-window-days";
 
-/** How long the window is: 12 months, both for apps served and for deprecations. */
-export const WINDOW_DAYS = 365;
-const DAY = 24 * 60 * 60 * 1000;
+export { WINDOW_DAYS };
 
 /** A published release, as `gh release list --json tagName,publishedAt,isPrerelease` lists it. */
 export type Release = {
@@ -68,14 +67,16 @@ export function stableReleases(releases: readonly Release[]): Release[] {
     .sort((a, b) => compareVersions(a.tagName, b.tagName));
 }
 
-/** The releases published in the `WINDOW_DAYS` before `now`, oldest first. */
+/**
+ * The releases in the window on `now`, oldest first: those published, by UTC date, no more than
+ * `WINDOW_DAYS` days before `now`'s UTC date (scripts/support-window-days.ts).
+ */
 export function windowReleases(
   releases: readonly Release[],
   now: Date,
 ): Release[] {
-  const since = now.getTime() - WINDOW_DAYS * DAY;
-  return stableReleases(releases).filter(
-    (release) => Date.parse(release.publishedAt) >= since,
+  return stableReleases(releases).filter((release) =>
+    inWindow(release.publishedAt, now),
   );
 }
 
@@ -374,7 +375,7 @@ async function main(args: readonly string[]): Promise<number> {
 
   const window = windowReleases(releases, now);
   console.log(
-    `The window: ${window.length} releases since ${day(new Date(now.getTime() - WINDOW_DAYS * DAY).toISOString())} (${window.map((release) => release.tagName).join(", ") || "none"}).`,
+    `The window: ${window.length} releases since ${day(new Date(windowStart(now)).toISOString())} (${window.map((release) => release.tagName).join(", ") || "none"}).`,
   );
   const violations: string[] = [];
 

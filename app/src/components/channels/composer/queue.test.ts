@@ -693,3 +693,44 @@ describe("restoring a failed run", () => {
     expect(result.queue).toBe(queue);
   });
 });
+
+describe("handed to the Bot mid-turn", () => {
+  test("a message the Bot read leaves the queue, sending nothing and releasing nothing", () => {
+    let queue = park([], "a", "Use the March numbers.");
+    queue = park(queue, "b", "Then chart it.");
+    queue = reduceQueue(queue, { id: "a", type: "handed" }).queue;
+    expect(queue[0]?.handed).toBe(true);
+
+    const result = reduceQueue(queue, { ids: new Set(["a"]), type: "read" });
+
+    expect(result.queue.map((message) => message.id)).toEqual(["b"]);
+    expect(result.run).toBeNull();
+    expect(result.droppedAttachments).toEqual([]);
+  });
+
+  test("a message taken back unread is queued as before, and goes with the next turn", () => {
+    let queue = park([], "a", "Use the March numbers.");
+    queue = reduceQueue(queue, { id: "a", type: "handed" }).queue;
+
+    queue = reduceQueue(queue, {
+      ids: new Set(["a"]),
+      type: "returned",
+    }).queue;
+
+    expect(queue[0]?.handed).toBeUndefined();
+    expect(reduceQueue(queue, { type: "settle" }).run?.text).toBe(
+      "Use the March numbers.",
+    );
+  });
+
+  test("ids the queue does not hold change nothing", () => {
+    const queue = park([], "a", "Use the March numbers.");
+
+    expect(
+      reduceQueue(queue, { ids: new Set(["z"]), type: "read" }).queue,
+    ).toBe(queue);
+    expect(
+      reduceQueue(queue, { ids: new Set(["a"]), type: "returned" }).queue,
+    ).toBe(queue);
+  });
+});

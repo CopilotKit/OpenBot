@@ -39,6 +39,10 @@ import { settleReactWork } from "./settle-react-work";
  * server: by default a short reply.
  */
 
+import { storedPage } from "./stored-thread";
+
+export { storedPage };
+
 export const BOT = "run-parts-bot";
 const channel: AgentChannel = {
   id: "run-parts-channel",
@@ -93,6 +97,12 @@ class QuietSocket {
 }
 
 export const runs: SentRun[] = [];
+
+/** What the conversation's thread holds, in the store's dialect; empty unless a test fills it. */
+export const storedThread: Record<string, unknown>[] = [];
+/** Each read of the thread's messages, as asked. */
+export const threadReads: URLSearchParams[] = [];
+
 /** Every join of the conversation the app sends (`agent/<id>/connect`), as it left. */
 export const joins: SentRun[] = [];
 
@@ -202,8 +212,10 @@ export function setUpApp() {
         runs.push(run);
         return answerRun(run);
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/))
-        return NativeResponse.json({ messages: [] });
+      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+        threadReads.push(url.searchParams);
+        return NativeResponse.json(storedPage(storedThread, url.searchParams));
+      }
       const bots = answerBotsList(url, init, { visible: [] });
       if (bots) return bots;
       if (/^\/api\/plugins\/for\/[^/]+$/.test(url.pathname))
@@ -238,11 +250,13 @@ export async function tearDownApp() {
 export async function openConversation(options: {
   runPartsByReference: boolean | undefined;
   runStateByReference?: boolean;
+  runHistoryByReference?: boolean;
 }) {
   cleanup();
   queryClient.clear();
   runs.length = 0;
   joins.length = 0;
+  threadReads.length = 0;
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     selfHostBanner: false,
@@ -253,6 +267,9 @@ export async function openConversation(options: {
     ...(options.runStateByReference === undefined
       ? {}
       : { runStateByReference: options.runStateByReference }),
+    ...(options.runHistoryByReference === undefined
+      ? {}
+      : { runHistoryByReference: options.runHistoryByReference }),
   } as never);
   const view = render(
     <QueryClientProvider client={queryClient}>

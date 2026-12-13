@@ -2,14 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconBolt } from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { BotSwitchRows } from "@/components/manage/bot-switch-rows";
+import { PagedBots } from "@/components/manage/paged-bots";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { setComponentGrantMutationOptions } from "@/lib/components/mutations";
 import { componentListQueryOptions } from "@/lib/components/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
-const BOTS_FAILED = "Couldn't load your Bots. Try again in a moment.";
 const COMPONENTS_FAILED = "Couldn't load components. Try again in a moment.";
 
 /**
@@ -23,7 +22,7 @@ const COMPONENTS_FAILED = "Couldn't load components. Try again in a moment.";
 export function ComponentBotsPage({ name }: { name: string }) {
   const components = useQuery(componentListQueryOptions());
   // Under Admin, every Bot in the organization, each with its owner (lib/agents/list-scope.tsx).
-  const agents = useQuery(agentListQueryOptions(false, useBotListScope()));
+  const scope = useBotListScope();
   const setGrant = useMutation(setComponentGrantMutationOptions(queryClient));
 
   const back = {
@@ -73,28 +72,34 @@ export function ComponentBotsPage({ name }: { name: string }) {
           {failureSaid(setGrant.error)}
         </p>
       ) : null}
-      {/* A roster that couldn't be read is not a roster of none. */}
-      {agents.isPending ? null : agents.error ? (
-        <p className="text-destructive text-sm" role="alert">
-          {loadFailure(agents.error, BOTS_FAILED)}
-        </p>
-      ) : agents.data.length === 0 ? (
-        <PageEmpty icon={IconBolt} title="No Bots yet">
-          Bots appear here once someone creates one.
-        </PageEmpty>
-      ) : (
-        <BotSwitchRows
-          bots={agents.data}
-          busy={(bot) =>
-            setGrant.isPending && setGrant.variables?.agentId === bot.id
-          }
-          isOn={(bot) => !withheld.has(bot.id)}
-          onChange={(bot, granted) =>
-            setGrant.mutate({ agentId: bot.id, granted, name })
-          }
-          testId={(bot) => `grant-${name}-${bot.id}`}
-        />
-      )}
+      {/*
+       * A page at a time, by name, with a search that asks the server: under Admin this is every
+       * Bot in the organization (`PagedBots`). A list that couldn't be read says so; it is not a list
+       * of none.
+       */}
+      <PagedBots
+        empty={
+          <PageEmpty icon={IconBolt} title="No Bots yet">
+            Bots appear here once someone creates one.
+          </PageEmpty>
+        }
+        scope={scope}
+      >
+        {({ bots, more }) => (
+          <BotSwitchRows
+            bots={bots}
+            busy={(bot) =>
+              setGrant.isPending && setGrant.variables?.agentId === bot.id
+            }
+            isOn={(bot) => !withheld.has(bot.id)}
+            more={more}
+            onChange={(bot, granted) =>
+              setGrant.mutate({ agentId: bot.id, granted, name })
+            }
+            testId={(bot) => `grant-${name}-${bot.id}`}
+          />
+        )}
+      </PagedBots>
     </PageShell>
   );
 }

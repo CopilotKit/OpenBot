@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { frameBrief, readBrief } from "@openbot/shared/orchestration";
+import { readLiveCheckIn } from "@openbot/shared/live-check-in";
 import { frameFiring, readFiring } from "@openbot/shared/routine-firing";
 import type { RefusedTurn } from "./queries";
 
@@ -69,6 +70,8 @@ export function withRefusedTurns(
 
 /** What a refused turn asked, framed as its own kind of turn is, so the transcript draws it so. */
 function asked(initiator: string, text: string): string {
+  // A live check-in's turn is kept framed as it ran, and drawn as one (`readLiveCheckIn`).
+  if (readLiveCheckIn(text) !== null) return text;
   if (initiator === "routine")
     return readFiring(text) !== null ? text : frameFiring(text);
   if (initiator === "task")

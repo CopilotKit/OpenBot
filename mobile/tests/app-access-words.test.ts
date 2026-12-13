@@ -4,6 +4,7 @@
  * app's own functions, so a change to either side's words fails here until the other says the same.
  */
 import { expect, test } from "bun:test";
+import * as notice from "../../app/src/components/bot-profile/own-accounts-notice";
 import * as web from "../../app/src/components/plugins/app-access-action";
 import type { AppAccess } from "../src/app-access";
 import * as phone from "../src/app-access";
@@ -177,6 +178,35 @@ test("every state reads on the phone as it reads on the web, to every person", (
     }
   expect(read).toBeGreaterThan(10_000);
   expect(differ).toEqual([]);
+});
+
+test("the Sharing screen says which apps people use on their own accounts, as the web app says it", () => {
+  const gmail = { displayName: "Gmail" };
+  const drive = { displayName: "Google Drive" };
+  const calendar = { displayName: "Google Calendar" };
+  const lists = [
+    [],
+    [{ ...gmail }],
+    [{ ...gmail, teammatesUse: null }],
+    [{ ...gmail, teammatesUse: "owner" }],
+    [{ ...gmail, teammatesUse: "own" }],
+    [
+      { ...gmail, teammatesUse: "own" },
+      { ...drive, teammatesUse: "own" },
+      { ...calendar, teammatesUse: "own" },
+    ],
+    [
+      { ...gmail, teammatesUse: "own" },
+      { ...drive, teammatesUse: null },
+      { ...calendar, teammatesUse: "something-new" },
+    ],
+  ];
+  for (const apps of lists)
+    expect(phone.ownAccountsWords(apps)).toBe(notice.ownAccountsWords(apps));
+  // Said only for an app on each person's own account, never where the server doesn't say.
+  expect(phone.ownAccountsWords(lists[1] ?? [])).toBeNull();
+  expect(phone.ownAccountsWords(lists[3] ?? [])).toBeNull();
+  expect(phone.ownAccountsWords(lists[4] ?? [])).not.toBeNull();
 });
 
 test("somebody else's Bot reads as the web app says it", () => {

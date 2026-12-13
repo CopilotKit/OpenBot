@@ -1,0 +1,12 @@
+data: {"choices":[{"delta":{"content":"<thought>The user wants to know the weather in Paris.\nI have a","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920447,"id":"ftQaa_vLManKjdoP4YbbgQY","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" tool `get_weather` that takes a `city` as an argument.\nI should call `get_weather","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920448,"id":"ftQaa_vLManKjdoP4YbbgQY","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"(city='Paris')`.\nAfter getting the response, I need to provide the information in a single sentence.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"created":1796920448,"id":"ftQaa_vLManKjdoP4YbbgQY","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"</thought>","role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EiYKJGUyNDgzMGE3LTVjZDYtNDJmZS05OThiLWVlNTM5ZTcyYjljMw=="}},"function":{"arguments":"{\"city\":\"Paris\"}","name":"get_weather"},"id":"call_17464523647205630520","type":"function"}]},"index":0}],"created":1796920449,"id":"ftQaa_vLManKjdoP4YbbgQY","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796920449,"id":"ftQaa_vLManKjdoP4YbbgQY","model":"gemma-4-31b-it","object":"chat.completion.chunk"}
+
+data: [DONE]
+

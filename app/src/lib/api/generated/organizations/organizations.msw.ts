@@ -17,6 +17,8 @@ import type {
   OrganizationInvitationResponse,
   OrganizationMemberPage,
   OrganizationMemberResponse,
+  OrganizationMembers,
+  OrganizationMembersRequest,
   OrganizationPage,
   OrganizationPlan,
   OrganizationResponse,
@@ -95,6 +97,22 @@ export const getUpdateOrganizationResponseMock = (): OrganizationResponse => ({
     personal: false,
   },
 });
+
+export const getReadOrganizationMembersResponseMock =
+  (): OrganizationMembers => ({
+    members: [
+      {
+        id: "usr_01HZX5Q8",
+        email: "ada@example.com",
+        name: "Ada Lovelace",
+        image: null,
+        role: "admin",
+        joinedAt: "2026-11-02T09:14:00.000Z",
+        removable: true,
+        assignableRoles: [],
+      },
+    ],
+  });
 
 export const getUpdateOrganizationMemberResponseMock =
   (): OrganizationMemberResponse => ({
@@ -340,6 +358,42 @@ export const getDeleteOrganizationMockHandler = (
       }
 
       return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getReadOrganizationMembersMockHandler = (
+  overrideResponse?:
+    | OrganizationMembers
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            OrganizationMembersRequest
+          >
+        >[0],
+      ) => Promise<OrganizationMembers> | OrganizationMembers),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, OrganizationMembersRequest>(
+    "*/api/v2/organizations/:organizationId/members/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          OrganizationMembersRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadOrganizationMembersResponseMock(),
+        { status: 200 },
+      );
     },
     options,
   );
@@ -635,6 +689,7 @@ export const getOrganizationsMock = () => [
   getListOrganizationMembersMockHandler(),
   getUpdateOrganizationMockHandler(),
   getDeleteOrganizationMockHandler(),
+  getReadOrganizationMembersMockHandler(),
   getUpdateOrganizationMemberMockHandler(),
   getRemoveOrganizationMemberMockHandler(),
   getListOrganizationInvitationsMockHandler(),

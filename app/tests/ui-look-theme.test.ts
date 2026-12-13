@@ -6,7 +6,7 @@ import * as icons from "../src/components/icons";
 
 /*
  * The two theme values the web app's look changes (docs/app-guidelines.md, "The look"): corners
- * from an 8px radius, and every icon at the icon set's 1.5 line. The scheme's generated block is held to
+ * from a 12px radius, and every icon at the icon set's 1.5 line. The scheme's generated block is held to
  * tokens/src/scheme.ts by tokens/tests/generated.test.ts, not here.
  */
 
@@ -15,10 +15,10 @@ const theme = readFileSync(THEME, "utf8");
 const withoutComments = theme.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("the look's theme values", () => {
-  // The design's radius base (Figma, Primitives > radius > base): 10px, so sm to 4xl are 6 to 26.
-  test(":root's --radius is 0.625rem", () => {
+  // The design's radius base (Figma, Primitives > radius > base): 12px, so sm to 4xl are 7.2 to 31.2.
+  test(":root's --radius is 0.75rem", () => {
     const root = withoutComments.match(/(?:^|[};])\s*:root\s*\{([^}]*)\}/);
-    expect(root?.[1]).toMatch(/--radius:\s*0\.625rem;/);
+    expect(root?.[1]).toMatch(/--radius:\s*0\.75rem;/);
   });
 
   /*
@@ -50,30 +50,27 @@ describe("the look's theme values", () => {
   });
 
   /*
-   * A hairline is the text color, at 10% in light and 12% in dark (Sam, 2026-12-01): about 1.25:1
-   * against a card in light and 1.38:1 in dark. At 20% and 16% (1.6:1) cards and rows read heavy and
-   * boxed beside ChatGPT, Claude and Grok, whose lines are 4% to 10%. One value for lines between
-   * things, a field's edge and the sidebar's lines, so no line in the app is fainter than another.
-   * An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
+   * A hairline is the text color seen through, 10% in light and 12% in dark, as Linear draws its
+   * lines: about 1.23:1 on any surface in light and 1.30:1 to 1.42:1 in dark. One value for lines between things, a field's edge and
+   * the sidebar's lines. On a gray fill it is fainter than on a card: a line never has to carry a
+   * control. An edge that must reach 3:1 (a checkbox's) is `muted-foreground`, never a line.
    */
   test.each([
-    [":root", "10%"],
-    [".dark", "12%"],
-  ])("%s draws every line in the text color at %s", (selector, strength) => {
-    const block =
-      new RegExp(
-        `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
-      ).exec(withoutComments)?.[1] ?? "";
-    const value = (name: string) =>
-      new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
-    const foreground = value("foreground")?.replace(/\)$/, "");
-    expect(foreground).toBeDefined();
-    for (const name of ["border", "input", "sidebar-border"])
-      expect({ name, value: value(name) }).toEqual({
-        name,
-        value: `${foreground} / ${strength})`,
-      });
-  });
+    [":root", "oklch(0.179 0.0108 272 / 10%)"],
+    [".dark", "oklch(0.962 0.002 286 / 12%)"],
+  ])(
+    "%s draws every line in one color, the text seen through: %s",
+    (selector, gray) => {
+      const block =
+        new RegExp(
+          `(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`,
+        ).exec(withoutComments)?.[1] ?? "";
+      const value = (name: string) =>
+        new RegExp(`--${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
+      for (const name of ["border", "input", "sidebar-border"])
+        expect({ name, value: value(name) }).toEqual({ name, value: gray });
+    },
+  );
 
   /*
    * A line is too faint for a mark someone has to find: the thumb that shows a list scrolls, and the

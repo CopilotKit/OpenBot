@@ -1,3 +1,4 @@
+import type { ModelPickerChoice } from "@openbot/shared/user-preferences";
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
@@ -10,15 +11,21 @@ import { useCallback, useSyncExternalStore } from "react";
  *   - `simplified`: a slider of five sizes, Extra small to Extra large, on one provider
  *     (lib/models/sizes.ts).
  *
- * Simplified unless this browser chose otherwise. Turning Auto off goes back to the way last used.
+ * Simplified unless the person chose otherwise. Turning Auto off goes back to the way last used.
+ *
+ * WHERE IT IS KEPT. On the person's account, so it follows them to every device and outlives
+ * whatever a browser or a webview forgets (`PickerModeAccountSync`, which saves each choice made
+ * here and draws the account's over this one). This browser's storage holds a copy, so the picker
+ * opens on the right mode before the account has answered, and is all there is against a server
+ * from before the account kept it.
  */
 export const MANUAL_MODES = ["all", "simplified"] as const;
 export type ManualMode = (typeof MANUAL_MODES)[number];
 export type PickerMode = "auto" | ManualMode;
 
-/** Where this browser remembers the mode. Only this browser: it is not saved to the account. */
+/** Where this browser keeps its copy of the mode. */
 export const PICKER_MODE_STORAGE_KEY = "openbot-model-picker-mode";
-/** Where it remembers the way last used with Auto off, to go back to when Auto is turned off. */
+/** Where it keeps the way last used with Auto off, to go back to when Auto is turned off. */
 export const PICKER_MANUAL_STORAGE_KEY = "openbot-model-picker-manual";
 
 /** The mode a stored value names, Simplified for anything else, a missing value included. */
@@ -27,6 +34,8 @@ export function readPickerMode(stored: string | null): PickerMode {
 }
 
 const listeners = new Set<() => void>();
+/** Told of each choice the person makes here, and only those: not one drawn from the account. */
+const choiceListeners = new Set<(choice: ModelPickerChoice) => void>();
 /** The modes chosen in this page, for when storage refuses to keep them. */
 let chosen: PickerMode | null = null;
 let chosenManual: ManualMode | null = null;
@@ -54,6 +63,51 @@ export function lastManualMode(): ManualMode {
   }
 }
 
+/**
+ * The choice this browser holds, or null where it holds none: nothing chosen here, or storage
+ * that refuses to say. A default is not a choice, so it is never put on the account as one.
+ */
+export function storedPickerChoice(): ModelPickerChoice | null {
+  if (chosen) return { mode: chosen, manualMode: lastManualMode() };
+  try {
+    if (window.localStorage.getItem(PICKER_MODE_STORAGE_KEY) === null)
+      return null;
+  } catch {
+    return null;
+  }
+  return { mode: stored(), manualMode: lastManualMode() };
+}
+
+/** Keep `mode` (and, with Auto off, it as the way last used), and redraw every picker. */
+function remember(mode: PickerMode, manualMode: ManualMode) {
+  try {
+    window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, mode);
+    window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, manualMode);
+    chosen = null;
+    chosenManual = null;
+  } catch {
+    // Not remembered past this page, but changed for as long as it stays open.
+    chosen = mode;
+    chosenManual = manualMode;
+  }
+  for (const listener of listeners) listener();
+}
+
+/** Draw the choice the account keeps, over this browser's. Not a choice of the person's here. */
+export function applyPickerChoice(choice: ModelPickerChoice) {
+  if (stored() === choice.mode && lastManualMode() === choice.manualMode)
+    return;
+  remember(choice.mode, choice.manualMode);
+}
+
+/** Be told of each choice the person makes on this page, to keep it on their account. */
+export function onPickerModeChosen(
+  listener: (choice: ModelPickerChoice) => void,
+): () => void {
+  choiceListeners.add(listener);
+  return () => choiceListeners.delete(listener);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -70,18 +124,10 @@ export function usePickerMode(): [PickerMode, (mode: PickerMode) => void] {
     () => "simplified",
   );
   const change = useCallback((next: PickerMode) => {
-    try {
-      window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, next);
-      if (next !== "auto")
-        window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, next);
-      chosen = null;
-      chosenManual = null;
-    } catch {
-      // Not remembered past this page, but changed for as long as it stays open.
-      chosen = next;
-      if (next !== "auto") chosenManual = next;
-    }
-    for (const listener of listeners) listener();
+    const manualMode = next === "auto" ? lastManualMode() : next;
+    remember(next, manualMode);
+    for (const listener of choiceListeners)
+      listener({ mode: next, manualMode });
   }, []);
   return [mode, change];
 }

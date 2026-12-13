@@ -556,7 +556,7 @@ fn inspect_local_volume(
 }
 
 /// A Bot's profile or workspace volume, created by the supervisor in this namespace.
-/// Matches `supervisor/src/names.ts` names and `labelsFor` in `supervisor/src/docker.ts`;
+/// Matches the supervisor names and `labelsFor` in the supervisor;
 /// all three labels are required, so an older or foreign volume is never claimed.
 fn owned_supervisor_volume(
     engine: &Address,
@@ -580,7 +580,7 @@ fn owned_supervisor_volume(
     .then(|| name.to_owned()))
 }
 
-/// The namespace the selected supervisor will run with, as `supervisor/src/names.ts` reads it.
+/// The namespace the selected supervisor will run with, as the supervisor reads it.
 /// No supervisor, or a namespace it would refuse, owns no volumes.
 fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     let supervisor = config["services"]["supervisor"].as_object()?;
@@ -594,7 +594,7 @@ fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     resolve_namespace(configured).map(str::to_owned)
 }
 
-/// Match supervisor/src/names.ts: trim, default only an empty value, then the same 64-character
+/// Match the supervisor: trim, default only an empty value, then the same 64-character
 /// ASCII identifier grammar.
 fn resolve_namespace(configured: &str) -> Option<&str> {
     let namespace = match configured.trim() {
@@ -753,7 +753,7 @@ fn owned_container(
     let labels = &container["Config"]["Labels"];
     let compose_owned = project
         .is_some_and(|project| labels["com.docker.compose.project"].as_str() == Some(project));
-    // Matches `namesFor` in supervisor/src/names.ts and `labelsFor` in supervisor/src/docker.ts.
+    // Matches `namesFor` in the supervisor and `labelsFor` in the supervisor.
     let supervisor_owned = namespace.is_some_and(|namespace| {
         labels["openbot.supervisor"].as_str() == Some("true")
             && labels["openbot.namespace"].as_str() == Some(namespace)
@@ -5096,9 +5096,30 @@ pub fn answering_within(port: u16, path: &str, patience: std::time::Duration) ->
     })
 }
 
-/// Where the app is answering, for the window to be pointed at.
+/**
+Where the app is answering, for the window to be pointed at: `http://127.0.0.1:<port>` whenever it
+answers there, and `http://[::1]:<port>` only when it still doesn't.
+
+WHY. The window's origin is this address, and what the webview keeps for the app (`localStorage`,
+IndexedDB, cookies) is kept by origin: `[::1]` is another origin than `127.0.0.1` at the same port.
+The app is published on both loopbacks (docker-compose.yml), so one late or failed answer at
+`127.0.0.1` (the first page of a server just started) put the window on `[::1]` for that run, with
+none of what the app had kept. When only `[::1]` answered, `127.0.0.1` is asked once more first.
+*/
 pub fn app_url(port: u16) -> Option<String> {
-    answering_at(port, "/")
+    let found = answering_at(port, "/")?;
+    if found.starts_with(&format!("http://{}:", LOOPBACKS[0])) {
+        return Some(found);
+    }
+    let first = format!("http://{}:{port}", LOOPBACKS[0]);
+    let answers_now = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .default_headers(crate::client_version::headers())
+        .build()
+        .ok()
+        .and_then(|client| client.get(format!("{first}/")).send().ok())
+        .is_some_and(|response| response.status().is_success());
+    Some(if answers_now { first } else { found })
 }
 
 /// Wait until the server container answers its health check on both host ports, or say which
@@ -5575,7 +5596,7 @@ logins, is `<bot>`. The personal edition runs no supervisor: every Bot is on the
 profile in `<person>~<bot>` (agent-computer's `seatIdFor`). An installation that moved to it found
 its Bots with no files and signed out of everything. Nothing was lost; it was in the old volumes.
 
-WHAT. The supervisor's own carry-over (`supervisor/src/docker.ts`, `carryOverProfile`) is the rule:
+WHAT. The supervisor's own carry-over (the supervisor, `carryOverProfile`) is the rule:
 copied, never moved, and the old volumes are left exactly as they are; a profile the shared computer
 already has for that Bot wins, whole, because two Chromium profiles cannot be merged; and the copy is
 done by a short-lived container that mounts the volumes, Docker's own way to copy between volumes,
@@ -12457,7 +12478,24 @@ fn main() {
 
     /// The database image an earlier release's Compose file named, which this release's does not.
     const EARLIER_DATABASE: &str = "pgvector/pgvector:pg16";
-    const THIS_DATABASE: &str = "pgvector/pgvector:pg17";
+    /// The database 1.0.3's Compose file named, as it was published: by a tag.
+    const DATABASE_1_0_3: &str = "pgvector/pgvector:pg17";
+
+    /// The database this tree's Compose file runs, as that file names it (by digest since OpenBot
+    /// #3622), read from the file rather than kept here a second time.
+    fn this_database() -> String {
+        let mut in_postgres = false;
+        for line in THIS_RELEASES_COMPOSE.lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") {
+                in_postgres = line.trim_end() == "  postgres:";
+            } else if in_postgres {
+                if let Some(image) = line.trim().strip_prefix("image: ") {
+                    return image.trim().to_string();
+                }
+            }
+        }
+        panic!("this tree's docker-compose.yml names no postgres image");
+    }
 
     /// 1.0.3 as it was published: a server image and a computer image of their own. Its database
     /// is named here by a tag this release's file has moved on from, so an image an earlier
@@ -12465,7 +12503,7 @@ fn main() {
     fn earlier_release() -> Release {
         Release {
             version: "v1.0.3",
-            compose: RELEASED_COMPOSE_1_0_3.replace(THIS_DATABASE, EARLIER_DATABASE),
+            compose: RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, EARLIER_DATABASE),
             images: image_list(
                 "v1.0.3",
                 &[
@@ -12603,7 +12641,16 @@ fn main() {
         engine: &Address,
         label: &str,
     ) -> (PathBuf, PathBuf) {
-        let earlier = earlier_release();
+        running_release_with_images(path, engine, label, &earlier_release())
+    }
+
+    /// `earlier` installed and running on an engine that also holds images that are not OpenBot's.
+    fn running_release_with_images(
+        path: &PathFixture,
+        engine: &Address,
+        label: &str,
+        earlier: &Release,
+    ) -> (PathBuf, PathBuf) {
         let (root, record) = installed_services_root(path, label, &earlier.compose, "");
         std::fs::write(root.join(".fixture-compose-containers"), "").unwrap();
         let others: String = NOT_OPENBOTS
@@ -12622,7 +12669,7 @@ fn main() {
             ),
         )
         .unwrap();
-        lay_out_release(&root, &earlier);
+        lay_out_release(&root, earlier);
         install_release(engine, &root).unwrap();
         up(engine, &root, false, &Secrets::new()).unwrap();
         std::fs::remove_file(&record).unwrap();
@@ -12736,7 +12783,7 @@ fn main() {
                 NOT_OPENBOTS.iter().map(|image| image.to_string()).collect();
             expected.extend([
                 EARLIER_DATABASE.to_string(),
-                THIS_DATABASE.to_string(),
+                this_database(),
                 published("openbot", 'b'),
                 published("openbot-agent-openai-agents", 'b'),
                 shared,
@@ -12752,6 +12799,72 @@ fn main() {
             up(&engine, &root, false, &Secrets::new()).unwrap();
             assert_eq!(crate::superseded_images::remove(&engine, &root), [""; 0]);
             assert_eq!(image_commands(&record), [""; 0], "{name}");
+        }
+    }
+
+    /// FOUND 11 December 2026: the database is pinned by digest now (OpenBot #3622), so a release
+    /// that moves it pulls a new database image, and the earlier one (400 MB and more) stayed on the
+    /// engine for good, because only OpenBot's published images were ever removed. A database the
+    /// earlier release pinned by digest is its own: once the new release has started it is removed
+    /// with the earlier server and computer. One both releases pin stays, and one an earlier release
+    /// named only by a tag (`an_update_removes_the_previous_releases_images…`) stays too. On Docker
+    /// and on Podman.
+    #[test]
+    fn an_update_removes_the_database_image_the_previous_release_pinned_by_digest() {
+        if crate::test_support::isolated_process(
+            "stack::tests::an_update_removes_the_database_image_the_previous_release_pinned_by_digest",
+        ) {
+            return;
+        }
+        let pinned_before = format!(
+            "pgvector/pgvector:0.8.7-pg17-trixie@sha256:{}",
+            "d".repeat(64)
+        );
+        assert_ne!(pinned_before, this_database());
+        let path = PathFixture::with_fake_engine("installed-services");
+        for (name, engine) in ["docker", "podman"]
+            .into_iter()
+            .zip(computer_stop_addresses(&path))
+        {
+            let mut earlier = earlier_release();
+            earlier.compose = RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, &pinned_before);
+            let (root, record) = running_release_with_images(
+                &path,
+                &engine,
+                &format!("pinned-database-{name}"),
+                &earlier,
+            );
+            assert!(engine_images(&root).contains(&pinned_before), "{name}");
+
+            let this = release_with_this_file("v1.0.4", 'b');
+            let mut steps = UpdateToRelease {
+                engine: &engine,
+                root: &root,
+                to: &this,
+            };
+            let ran = crate::upgrade::run(&root, &mut steps);
+            assert!(matches!(ran, crate::upgrade::Ran::Moved), "{name}: {ran:?}");
+            assert_eq!(asked_to_remove(&record), [""; 0], "{name}");
+
+            let removed = crate::superseded_images::remove(&engine, &root);
+            let mut expected_removed = vec![
+                published("openbot-agent-computer", 'a'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-server", 'a'),
+                pinned_before.clone(),
+            ];
+            expected_removed.sort();
+            assert_eq!(removed, expected_removed, "{name}");
+            let left = engine_images(&root);
+            assert!(!left.contains(&pinned_before), "{name}");
+            assert!(left.contains(&this_database()), "{name}");
+            for other in NOT_OPENBOTS {
+                assert!(left.iter().any(|image| image == other), "{name}: {other}");
+            }
+            assert!(
+                !root.join(crate::superseded_images::FILE).exists(),
+                "{name}"
+            );
         }
     }
 
@@ -13074,18 +13187,20 @@ fn main() {
                 assert_eq!(listed_for_removal(&root).len(), 4);
             }
         }
-        // What 1.0.3 and 1.0.4 pulled, without what 1.0.5 runs.
-        assert_eq!(
-            listed_for_removal(&root),
-            [
-                published("openbot-agent-claude-sdk", 'c'),
-                published("openbot-agent-computer", 'a'),
-                published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
-                published("openbot-server", 'a'),
-                published("openbot", 'b'),
-            ]
-        );
+        // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
+        // pinned by digest. What 1.0.5 runs too (the sign-in image, that database) comes off the
+        // list when the removal finds it needed, below, and stays on the engine.
+        let mut expected = vec![
+            published("openbot-agent-claude-sdk", 'c'),
+            published("openbot-agent-computer", 'a'),
+            published("openbot-agent-openai-agents", 'a'),
+            published("openbot-agent-openai-agents", 'b'),
+            published("openbot-server", 'a'),
+            published("openbot", 'b'),
+            this_database(),
+        ];
+        expected.sort();
+        assert_eq!(listed_for_removal(&root), expected);
         assert_eq!(
             crate::superseded_images::remove(&docker, &root),
             [
@@ -13102,6 +13217,7 @@ fn main() {
             published("openbot", 'd'),
             published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
+            this_database(),
         ] {
             assert!(left.contains(&image), "{image} is gone");
         }
@@ -14713,6 +14829,66 @@ fn main() {
         // Port 1 needs privilege to bind, so this asks about a port that cannot quietly be
         // somebody else's server.
         assert_eq!(answering_at(1, "/"), None);
+    }
+
+    /// Answer every request on `listener`: `first` to the first, then 200.
+    fn serve_pages(listener: std::net::TcpListener, first: &'static str) {
+        use std::io::{Read, Write};
+        std::thread::spawn(move || {
+            let mut answered = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n")
+                    && stream.read(&mut byte).is_ok_and(|n| n == 1)
+                {
+                    request.push(byte[0]);
+                }
+                let status = if answered == 0 { first } else { "200 OK" };
+                answered += 1;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+    }
+
+    /**
+    The app is published on both loopbacks. One that fails its first page at `127.0.0.1` (a server
+    just started) and answers at `[::1]` still has the window at `127.0.0.1`: another loopback is
+    another origin, without what the webview kept for the app. Before, the window went to `[::1]`.
+    */
+    #[test]
+    fn the_window_stays_on_127_0_0_1_when_it_answers_late_and_the_other_loopback_answered() {
+        let _ports = crate::test_support::hold_ports();
+        let pair = (0..20).find_map(|_| {
+            let ipv4 = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = ipv4.local_addr().ok()?.port();
+            let ipv6 = std::net::TcpListener::bind(("::1", port)).ok()?;
+            Some((ipv4, ipv6, port))
+        });
+        let Some((ipv4, ipv6, port)) = pair else {
+            return; // no IPv6 loopback on this machine
+        };
+        serve_pages(ipv4, "503 Service Unavailable");
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://127.0.0.1:{port}")));
+    }
+
+    /// An app that answers at `[::1]` alone is shown there: nothing at `127.0.0.1` to keep.
+    #[test]
+    fn the_window_goes_to_the_other_loopback_when_127_0_0_1_never_answers() {
+        let _ports = crate::test_support::hold_ports();
+        let Ok(ipv6) = std::net::TcpListener::bind("[::1]:0") else {
+            return; // no IPv6 loopback on this machine
+        };
+        let port = ipv6.local_addr().unwrap().port();
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://[::1]:{port}")));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import type { ListedRecorderConnection } from "@openbot/shared/recorder-api";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import {
@@ -30,7 +31,7 @@ import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 
 /** When a browser connected, to the minute: two copies with the same name (two Chrome profiles) stay told apart. */
-const connectedAt = new Intl.DateTimeFormat(undefined, {
+const connectedAt = dateTimeFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });

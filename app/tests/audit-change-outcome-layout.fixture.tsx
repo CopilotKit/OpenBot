@@ -10,10 +10,9 @@ import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { OUTCOME_BOT, OUTCOME_ROWS } from "./change-outcome-audit-rows";
-import { seedAuditPage } from "./seed-audit-page";
+import { seedAuditPage, seedPeopleNamed } from "./seed-audit-page";
 
 /**
  * Admin's Activity with a change that failed and one whose end nobody could confirm, as a page of its own for
@@ -35,7 +34,7 @@ queryClient.setQueryData(agentKeys.list(false), [
   { id: OUTCOME_BOT, name: "Notes" },
 ]);
 queryClient.setQueryData(agentKeys.list(true), []);
-queryClient.setQueryData(organizationKeys.members("default"), [
+seedPeopleNamed(queryClient, OUTCOME_ROWS, [
   { id: "ben", email: "ben.okafor@northwind.example", name: "Ben Okafor" },
 ]);
 

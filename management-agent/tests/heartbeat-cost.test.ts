@@ -16,6 +16,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   type Mock,
@@ -64,6 +65,9 @@ beforeAll(async () => {
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
+});
+// Each test's own spies: tests/support/each-test-starts-clean.ts restores every spy after each test.
+beforeEach(() => {
   const realFetch = globalThis.fetch;
   const statusUrl = internalReleaseUrl(agent().config);
   // The server's internal status Service, a cluster name: it answers with `served` where the
@@ -82,14 +86,14 @@ beforeAll(async () => {
   spawn = spyOn(Bun, "spawn");
 });
 afterEach(() => {
+  internalStatus.mockRestore();
+  spawn.mockRestore();
   api?.stop();
   fleet.desired = null;
   fleet.signedDesired = undefined;
   served = null;
 });
 afterAll(() => {
-  internalStatus.mockRestore();
-  spawn.mockRestore();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
 });

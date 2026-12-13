@@ -6,6 +6,19 @@ import type { LimitParameter } from "./limitParameter";
 
 export type ListComputersParams = {
   /**
+   * Part of the name or address of the person a computer is for, of the name of its Bot, or of the computer itself (person:<id> or bot:<id>), matched without regard to case. Leading and trailing spaces are ignored; empty lists every computer.
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  search?: string;
+  /**
+   * Only the computers of this Bot: an isolated Bot's own computer, and on a shared computer each person's seat on this Bot. A Bot with none answers an empty page.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  botId?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

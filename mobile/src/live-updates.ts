@@ -3,7 +3,9 @@
  * conversation events socket (./conversation-events.ts) with the app's sign-in and React Native's WebSocket, and what
  * each message reads again of what the phone holds (./query-client.ts, keys in ./queries.ts).
  *
- * - A conversation's activity reads again the lists of conversations, and that conversation.
+ * - A conversation's activity reads again the newest page of each list of conversations, and that conversation. A
+ *   search's matches take its newest message as said; a Bot's chats to link Slack, Teams or a phone to are read again
+ *   only for a chat they don't have yet; a deleted one is taken out of every list shown.
  * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, bots (only that Bot's, and the
  *   lists, when it names one), activity, what a Bot is doing for the person (only that Bot's, when it names one), and
  *   computers (only that Bot's, when it names one). A kind this app doesn't know is ignored.
@@ -17,6 +19,7 @@ import {
   organizationChoices,
 } from "./api";
 import { authClient, serverUrl } from "./auth";
+import { heardActivity } from "./conversation-activity";
 import {
   EVENTS_PATH,
   type EventsSocket,
@@ -50,13 +53,7 @@ export function startLiveUpdates(): () => void {
       onUnavailable() {
         readAllAgain();
       },
-      onActivity(activity) {
-        readAgain(
-          [...KINDS.conversations, "list"],
-          [...KINDS.conversations, "all"],
-          [...KINDS.conversations, activity.channelId],
-        );
-      },
+      onActivity: heardActivity,
       onDataChanged({ changed, botId }) {
         for (const kind of changed) {
           if (kind === "bots" && botId)

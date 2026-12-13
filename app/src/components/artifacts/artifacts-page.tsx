@@ -11,11 +11,7 @@ import {
 import { PageEmpty, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import {
   Item,
   ItemActions,
@@ -24,6 +20,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -152,17 +149,17 @@ export function ArtifactsPage({
         ))}
       </nav>
       <div className="flex flex-wrap items-center gap-2">
-        <InputGroup className="min-w-0 flex-1 basis-56">
+        <SearchInput
+          aria-label="Search artifacts"
+          className="min-w-0 flex-1 basis-56"
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="Search by title"
+          value={typed}
+        >
           <InputGroupAddon>
             <IconSearch />
           </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search artifacts"
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder="Search by title"
-            value={typed}
-          />
-        </InputGroup>
+        </SearchInput>
         <Select
           items={{ all: "Every kind", ...KIND_NAMES }}
           onValueChange={(value) =>
@@ -367,10 +364,7 @@ function ArtifactRow({
     <Item
       aria-current={open || undefined}
       data-artifact-id={artifact.id}
-      className={cn(
-        "cursor-pointer text-left hover:bg-muted",
-        open && "bg-muted",
-      )}
+      className={cn("cursor-pointer text-left", open && "bg-muted")}
       render={<button onClick={() => onOpen(artifact.id)} type="button" />}
       size="sm"
     >

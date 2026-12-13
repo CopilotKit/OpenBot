@@ -10,7 +10,12 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlist,
+  McpAllowlistChange,
+  ModelAllowlist,
+  ModelAllowlistChange,
   ModelUsage,
+  OpenBotUpdate,
   OrganizationSettings,
   SetupChecklist,
   UpdateAppsSettingRequest,
@@ -27,8 +32,10 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   selfHostBanner: false,
   transcription: true,
   voice: false,
+  bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
+  learning: true,
   ssoConfigured: true,
   ssoRequired: false,
   builtInBots: true,
@@ -37,6 +44,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   computerStepsByReference: true,
   runPartsByReference: true,
   runStateByReference: true,
+  runHistoryByReference: true,
   managedWindowsComputers: false,
   attachmentLimits: {
     imageBytes: 104857600,
@@ -45,11 +53,13 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   },
   attachmentUploadsInParts: true,
   attachmentsReadWhole: true,
+  attachmentsSentWithMessage: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
   desktopSignIns: [],
+  artifactsUrl: "https://artifacts.example.com",
 });
 
 export const getGetOrganizationSettingsResponseMock =
@@ -134,6 +144,16 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
+});
+
+export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
+  enabled: true,
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+});
+
+export const getUpdateMcpAllowlistResponseMock = (): McpAllowlist => ({
+  enabled: true,
+  servers: ["linear", "https://mcp.example.com/mcp"],
 });
 
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
@@ -238,6 +258,15 @@ export const getCheckSetupResponseMock = (): SetupChecklist => ({
       fix: { kind: "page", label: "Apps", path: "/admin/plugins" },
     },
   ],
+});
+
+export const getGetOpenBotUpdateResponseMock = (): OpenBotUpdate => ({
+  current: "1.2.10",
+  latest: "1.2.18",
+  updateAvailable: true,
+  security: false,
+  releaseNotesUrl: "https://open.bot/changelog",
+  checkedAt: "2026-12-11T09:00:00Z",
 });
 
 export const getGetArtifactCollaborationSettingResponseMock =
@@ -425,6 +454,66 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getUpdateModelAllowlistMockHandler = (
+  overrideResponse?:
+    | ModelAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+        >[0],
+      ) => Promise<ModelAllowlist> | ModelAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, ModelAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/model-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateModelAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMcpAllowlistMockHandler = (
+  overrideResponse?:
+    | McpAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+        >[0],
+      ) => Promise<McpAllowlist> | McpAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, McpAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/mcp-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMcpAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetWindowsAllowlistMockHandler = (
   overrideResponse?:
     | WindowsAllowlist
@@ -591,6 +680,32 @@ export const getCheckSetupMockHandler = (
   );
 };
 
+export const getGetOpenBotUpdateMockHandler = (
+  overrideResponse?:
+    | OpenBotUpdate
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OpenBotUpdate> | OpenBotUpdate),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/openbot-update",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetOpenBotUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetArtifactCollaborationSettingMockHandler = (
   overrideResponse?:
     | ArtifactCollaborationSetting
@@ -666,12 +781,15 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getUpdateModelAllowlistMockHandler(),
+  getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),
   getCheckSetupMockHandler(),
+  getGetOpenBotUpdateMockHandler(),
   getGetArtifactCollaborationSettingMockHandler(),
   getUpdateArtifactCollaborationSettingMockHandler(),
 ];

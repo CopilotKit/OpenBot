@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Run now on a routine's page, in a real browser, in light and dark, wide and on a phone. Before
@@ -123,12 +125,13 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
+  search = "",
 ): Promise<Page> {
   const playwright = await import("playwright-core");
   const engine = playwright[name];
@@ -155,7 +158,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${ORIGIN}/${search}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: RUN_BUTTON }).waitFor();
   await style(page);
   return page;
@@ -270,6 +273,33 @@ describe.skipIf(!asked)("Run now on a routine's page", () => {
             return { button: !!button, outside };
           });
           expect(runNow).toEqual({ button: true, outside: [] });
+          await page.close();
+        }, 60_000);
+      }
+});
+
+/*
+ * A routine an import brought has no conversation until its first run. Its page says so in the row
+ * that would open it, inside the page's column, and links nowhere. Saved as
+ * routine-no-conversation-<engine>-<theme>-<width>.png.
+ */
+describe.skipIf(!asked || before)("A routine with no conversation yet", () => {
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of WINDOWS) {
+        test(`says where its first run posts, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, "?conversation=none");
+          await page
+            .getByText("No conversation yet", { exact: true })
+            .waitFor();
+          await shoot(
+            page,
+            `routine-no-conversation-${engine}-${theme}-${window.width}.png`,
+          );
+          expect(await sideways(page)).toBe(false);
+          await expectSettled(() =>
+            page.getByRole("link", { name: /Open conversation/ }).count(),
+          ).toBe(0);
           await page.close();
         }, 60_000);
       }

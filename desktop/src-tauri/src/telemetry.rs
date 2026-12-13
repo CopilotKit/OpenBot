@@ -114,6 +114,31 @@ pub struct Telemetry {
     launch: Mutex<Option<LaunchSeen>>,
     /// When the queue may be sent again after the sink failed or asked for time.
     retry: Mutex<Retry>,
+    /// The time the sink's wait is read against.
+    clock: Clock,
+}
+
+/// The time the sink's wait is read against: the system's, unless a test stopped it
+/// (`stop_clock`). Stopped, it moves only by `pass_time`, so a wait reads the same however long
+/// the test's own work takes on a busy computer.
+#[derive(Debug, Default)]
+struct Clock {
+    #[cfg(test)]
+    stopped: Mutex<Option<Instant>>,
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(at) = *self
+            .stopped
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        {
+            return at;
+        }
+        Instant::now()
+    }
 }
 
 /// The wait before the queue is sent again: none until the sink fails or asks for time, then a
@@ -287,6 +312,7 @@ impl Telemetry {
                 update_ended,
             })),
             retry: Mutex::default(),
+            clock: Clock::default(),
         }))
     }
 
@@ -377,6 +403,7 @@ impl Telemetry {
             client: client()?,
             launch: Mutex::new(None),
             retry: Mutex::default(),
+            clock: Clock::default(),
         })
     }
 
@@ -688,7 +715,7 @@ impl Telemetry {
                 .map_err(|_| TelemetryError::Poisoned)?
                 .not_before
             {
-                if Instant::now() < not_before {
+                if self.clock.now() < not_before {
                     return Ok(());
                 }
             }
@@ -741,7 +768,7 @@ impl Telemetry {
                         .and_then(|response| retry_after(response.headers(), SystemTime::now()));
                     let mut retry = self.retry.lock().map_err(|_| TelemetryError::Poisoned)?;
                     let wait = crate::backoff::at_least(asked, retry.backoff.next_wait());
-                    retry.not_before = Some(Instant::now() + wait);
+                    retry.not_before = Some(self.clock.now() + wait);
                     return match response {
                         Ok(_) => Ok(()),
                         Err(error) => Err(TelemetryError::Http(error)),
@@ -773,7 +800,13 @@ impl Telemetry {
         let mut retry = self.retry.lock().unwrap();
         retry.not_before = retry
             .not_before
-            .map(|at| at.checked_sub(by).unwrap_or_else(Instant::now));
+            .map(|at| at.checked_sub(by).unwrap_or_else(|| self.clock.now()));
+    }
+
+    /// Stops the sink's clock where it is: from now on time passes only by `pass_time`.
+    #[cfg(test)]
+    fn stop_clock(&self) {
+        *self.clock.stopped.lock().unwrap() = Some(Instant::now());
     }
 
     /// How long until the queue may be sent again, if it is waiting.
@@ -783,7 +816,7 @@ impl Telemetry {
             .lock()
             .unwrap()
             .not_before
-            .map(|at| at.saturating_duration_since(Instant::now()))
+            .map(|at| at.saturating_duration_since(self.clock.now()))
     }
 
     /// The setup step this launch is on, while setup has not yet activated.
@@ -4807,11 +4840,15 @@ mod tests {
 
     /// A 429 says how long to wait. Every event recorded meanwhile flushed the queue at once, so
     /// the sink was asked again on every one.
+    ///
+    /// The clock is stopped: the hundred events are each written to disk, which took over five
+    /// seconds on a busy Windows runner and ate into the wait being measured.
     #[test]
     fn a_429_is_not_asked_again_before_its_retry_after_however_many_events_come() {
         let _ports = crate::test_support::hold_ports();
         let sink = ScriptedSink::start(&["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120"]);
         let telemetry = sending_to("rate-limited", &sink);
+        telemetry.stop_clock();
         telemetry.record(EventData::Activated).unwrap();
         telemetry.flush().unwrap();
         assert_eq!(sink.taken(), 1);

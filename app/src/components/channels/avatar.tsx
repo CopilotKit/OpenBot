@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
  * are hidden from screen readers: the row beside the avatar names the conversation, and an id read
  * aloud would name nothing.
  *
- * `waiting` puts the waiting arcs on a lone Bot's orb (`BotOrb`'s state), for a conversation with
+ * `waiting` bolds a lone Bot's orb (`BotOrb`'s state), for a conversation with
  * something new in it; where the avatar is not one orb (`useOneOrb`) it draws nothing, and the row
  * says it another way. `routine` draws the routine's clock inside that orb (`BotOrb`'s
  * `startedBy`), for a conversation a routine spoke in last; elsewhere it draws nothing.
@@ -75,9 +75,8 @@ export const ChannelAvatar = memo(function ChannelAvatar({
 });
 
 /**
- * Whether a conversation's avatar is one Bot's orb: the one avatar that can wear the waiting arcs. A
- * group's faces are cut to fit round each other, which would cut the arcs too, and a face has no orb
- * to draw them on.
+ * Whether a conversation's avatar is one Bot's orb: the one avatar that can be bolded or wear the
+ * routine's clock. A group's faces are cut to fit round each other, and a face has no orb to draw on.
  */
 export function useOneOrb(participantIds: readonly string[]): boolean {
   return useBotLook() === "orb" && participantIds.length === 1;

@@ -1,4 +1,4 @@
-//! Shared with server/src/provider-oauth-lock.ts. Keep the directory and lock
+//! Shared with the server. Keep the directory and lock
 //! inode permanently; OS handle ownership releases exclusion after a crash.
 use std::{
     fs::{File, OpenOptions},

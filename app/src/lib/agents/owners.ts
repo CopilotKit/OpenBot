@@ -119,6 +119,19 @@ export function botLabels(bots: readonly OwnedBot[]): Map<string, string> {
 }
 
 /**
+ * A Bot's name with whose it is, as `botLabels` writes a name that repeats, for a sentence that
+ * names a few Bots picked from Admin's list of every Bot, where any person's copy of a Bot could be
+ * the one picked: "General Assistant (Sam Lee)", "General Assistant (yours)". A Bot made for
+ * everyone keeps its name alone, as it has no copies.
+ */
+export function labelWithOwner(bot: OwnedBot): string {
+  if (forEveryone(bot)) return bot.name;
+  if (bot.mine) return `${bot.name} (yours)`;
+  const owner = ownerName(bot);
+  return owner ? `${bot.name} (${owner})` : `${bot.name} (another person's)`;
+}
+
+/**
  * Whether each of these Bots is known to be a different person's: every one is yours or names its
  * owner, and no owner comes twice. Only then can a row say "6 people each have one".
  */
@@ -183,6 +196,40 @@ export function botEntries<T extends OwnedBot>(
     if (a.kind !== b.kind) return a.kind === "copies" ? -1 : 1;
     return a.kind === "bot" && b.kind === "bot" ? byOwner(a.bot, b.bot) : 0;
   });
+}
+
+/**
+ * `botEntries` for a list read a page at a time in the server's name order (listBots
+ * `orderBy=name`): the same rows, gathered the same way, but in the order the Bots came, so a page
+ * read later adds rows under the ones already drawn and never moves them.
+ */
+export function pagedBotEntries<T extends OwnedBot>(
+  bots: readonly T[],
+): BotEntry<T>[] {
+  const owned = new Map<string, T[]>();
+  for (const bot of bots) {
+    if (forEveryone(bot)) continue;
+    const held = owned.get(bot.name);
+    if (held) held.push(bot);
+    else owned.set(bot.name, [bot]);
+  }
+  const entries: BotEntry<T>[] = [];
+  const drawn = new Set<string>();
+  for (const bot of bots) {
+    const group = forEveryone(bot) ? undefined : owned.get(bot.name);
+    if (!group || group.length === 1) {
+      entries.push({ kind: "bot", bot });
+      continue;
+    }
+    if (drawn.has(bot.name)) continue;
+    drawn.add(bot.name);
+    entries.push({
+      kind: "copies",
+      name: bot.name,
+      bots: [...group].sort(byOwner),
+    });
+  }
+  return entries;
 }
 
 /** The Bots in the order their rows are drawn: by name, and within a name yours first, then by owner. */

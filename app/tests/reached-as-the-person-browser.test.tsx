@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin's page of an app added by its address and reached as the person asking, in a real browser:
@@ -126,14 +128,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
-/** The app's page, styled and still, once its "How this is reached" row is drawn. */
+/** The app's page, styled and still, once its "How this is reached" row (or `drawn`) is drawn. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
   app: string,
+  drawn = "How this is reached",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -143,12 +146,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === SCRIPT)
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -159,9 +162,13 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/?app=${app}&theme=${theme}`);
-  await page
-    .getByText("How this is reached", { exact: true })
-    .waitFor({ timeout: 15_000 });
+  await page.getByText(drawn, { exact: true }).waitFor({ timeout: 15_000 });
+  await restyle(page);
+  return page;
+}
+
+/** The app's stylesheet for every class drawn now, such as a screen opened since, and still. */
+async function restyle(page: Page): Promise<void> {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -170,7 +177,6 @@ async function open(
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   await still(page);
-  return page;
 }
 
 type Row = {
@@ -268,18 +274,81 @@ describe.skipIf(!asked)(
                 expect(sideways).toBe(false);
                 expect(await read(page)).toEqual(EXPECTED[app]);
                 // Nothing to paste: no row offers a token.
-                expect(
-                  await page.getByText("Access token", { exact: true }).count(),
+                await expectSettled(() =>
+                  page.getByText("Access token", { exact: true }).count(),
                 ).toBe(0);
                 // The other way in is not offered beside it.
                 const other =
                   app === "orders" ? "Microsoft Entra" : "auth.example.com";
-                expect(
-                  await page.getByText(other, { exact: true }).count(),
+                await expectSettled(() =>
+                  page.getByText(other, { exact: true }).count(),
                 ).toBe(0);
               } finally {
                 await page.close();
               }
             });
+  },
+);
+
+/*
+ * A server added by its address and reached on a shared key, where the deployment can reach it as
+ * the person asking instead: the row offering it, and the screen it opens, whole inside the window.
+ */
+describe.skipIf(!asked)(
+  "reaching a server on a shared key as the person asking instead, on Admin's page",
+  () => {
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        for (const window of [
+          { width: 1440, height: 900 },
+          { width: 390, height: 844 },
+        ])
+          test(`the offer and its screen, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(
+              engine,
+              theme,
+              window,
+              "wiki",
+              "Reach as the person asking",
+            );
+            try {
+              const shot = async (name: string) => {
+                if (!shots) return;
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `host-token-${name}-${engine}-${theme}-${window.width}.png`,
+                  ),
+                  fullPage: true,
+                });
+              };
+              await shot("offer");
+              const sideways = () =>
+                page.evaluate(
+                  () => document.documentElement.scrollWidth > innerWidth,
+                );
+              expect(await sideways()).toBe(false);
+              await page
+                .getByRole("link", { name: /Reach as the person asking/ })
+                .click();
+              await page.waitForURL("**/admin/plugins/wiki/host-token");
+              const endpoint = page.getByLabel("Token endpoint");
+              await endpoint.waitFor();
+              await restyle(page);
+              await shot("screen");
+              expect(await sideways()).toBe(false);
+              const box = await endpoint.boundingBox();
+              expect(box).not.toBeNull();
+              if (box) {
+                expect(box.x).toBeGreaterThanOrEqual(0);
+                expect(box.x + box.width).toBeLessThanOrEqual(
+                  window.width + 0.5,
+                );
+              }
+            } finally {
+              await page.close();
+            }
+          });
   },
 );

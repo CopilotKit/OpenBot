@@ -10,6 +10,7 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { ChatReportAction } from "./chat-report-action";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
@@ -20,17 +21,22 @@ const ResultContext = createContext<{
 function ResultCopyButton(
   props: ComponentProps<typeof CopilotChatAssistantMessage.CopyButton>,
 ) {
-  const { reference } = useContext(ResultContext);
+  const { reference, settled } = useContext(ResultContext);
   return (
-    <CopilotChatAssistantMessage.CopyButton
-      {...props}
-      onClick={async (event) => {
-        const copied: unknown = await props.onClick?.(event);
-        if (copied === true && reference)
-          void recordResultAction("result_copied", reference);
-        return copied;
-      }}
-    />
+    <>
+      <CopilotChatAssistantMessage.CopyButton
+        {...props}
+        onClick={async (event) => {
+          const copied: unknown = await props.onClick?.(event);
+          if (copied === true && reference)
+            void recordResultAction("result_copied", reference);
+          return copied;
+        }}
+      />
+      {reference && settled && (
+        <ChatReportAction kind="response" {...reference} />
+      )}
+    </>
   );
 }
 

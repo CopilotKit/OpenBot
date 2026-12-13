@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, normalize, sep } from "node:path";
 import type { Browser, Route } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -108,7 +109,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of Object.values(browsers)) await browser?.close();
   if (made) rmSync(made, { recursive: true, force: true });
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The built app at any name, its API answered as somebody signed out would be answered. */
 async function answer(route: Route) {

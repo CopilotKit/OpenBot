@@ -1,8 +1,9 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   getBotActivity,
   getBotLifecycle,
   listBotAttention,
+  listBotCompletedActivity,
   resetBot,
 } from "@/lib/api/generated/bots/bots";
 import type {
@@ -58,6 +59,8 @@ export const botLifecycleKeys = {
     ["bot-lifecycle", "lifecycle", agentId] as const,
   activity: (agentId: string) =>
     ["bot-lifecycle", "activity", agentId] as const,
+  completed: (agentId: string, after: string) =>
+    ["bot-lifecycle", "activity", agentId, "completed", after] as const,
   resetPlan: (agentId: string) =>
     ["bot-lifecycle", "reset-plan", agentId] as const,
 };
@@ -145,6 +148,43 @@ export function botActivityQueryOptions(agentId: string) {
         fallback: "Could not load this Bot's activity",
       }),
     // Read again when the server says what the Bot is doing for the person changed (`activity`).
+    ...hinted("activity"),
+  });
+}
+
+/** One page of the Bot's finished work, newest first, and the cursor of the page after it. */
+export type CompletedActivityPage = {
+  completed: ActivityItem[];
+  nextCursor: string | null;
+};
+
+/** How many finished items each Show more reads: as many as the activity holds to start with. */
+export const COMPLETED_PAGE_SIZE = 25;
+
+/**
+ * The Bot's finished work past what its activity holds, a page at a time, from `after`: the
+ * activity's `completedNextCursor`. Keyed by it, so when newer work finishes and the activity's
+ * newest 25 move on, the pages start again after them and nothing falls between the two.
+ */
+export function botCompletedActivityPagesQueryOptions(
+  agentId: string,
+  after: string,
+) {
+  return infiniteQueryOptions({
+    queryKey: botLifecycleKeys.completed(agentId, after),
+    initialPageParam: after,
+    queryFn: async ({ pageParam, signal }): Promise<CompletedActivityPage> => {
+      const page = await listBotCompletedActivity(
+        organizationId(),
+        agentId,
+        { limit: COMPLETED_PAGE_SIZE, cursor: pageParam },
+        { signal, fallback: "Could not load more of this Bot's finished work" },
+      );
+      return { completed: page.completed, nextCursor: page.nextCursor };
+    },
+    getNextPageParam: (page: CompletedActivityPage) =>
+      page.nextCursor ?? undefined,
+    // Read again when what the Bot is doing for the person changes, as its activity is.
     ...hinted("activity"),
   });
 }

@@ -139,6 +139,64 @@ export function blockerWayOn(blocker: AccountDeletionBlocker): BlockerWayOn {
   return "leave";
 }
 
+/** How many times a deletion that stopped partway, or one another request is making, is sent again by itself. */
+export const DELETE_AGAIN_TIMES = 3;
+
+/** How long to wait before sending it again: the server's Retry-After, else 1, 2 and 4 seconds, never over 10. */
+export function deleteAgainAfterMs(
+  attempt: number,
+  retryAfterMs: number | undefined,
+): number {
+  return Math.min(retryAfterMs ?? 1000 * 2 ** attempt, 10_000);
+}
+
+/**
+ * How sending the deletion ended, after sending it again by itself where the API says to:
+ *
+ * - `deleted`: the account is gone.
+ * - `gone`: the sign-in ended with a request (the account went, another request finishing it, or an answer lost on
+ *   the way back).
+ * - `refused`: anything else, for the screen to say: `refusal` is what it needs next, `failure` what was thrown. A
+ *   deletion still stopping partway, or still being made by another request, ends here too: the person presses
+ *   Delete account again.
+ */
+export type DeleteOutcome =
+  | { kind: "deleted" }
+  | { kind: "gone" }
+  | { kind: "refused"; refusal: RefusalKind; failure: unknown };
+
+/**
+ * Send the deletion (`send`, which makes a new Idempotency-Key each time), and send it again by itself up to
+ * {@link DELETE_AGAIN_TIMES} times while it stops partway or another request is deleting it, waiting what the server
+ * asked (`wait`), before the person is asked to do anything.
+ */
+export async function deleteAccountSendingAgain(
+  send: () => Promise<unknown>,
+  wait: (ms: number) => Promise<void>,
+): Promise<DeleteOutcome> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await send();
+      return { kind: "deleted" };
+    } catch (failure) {
+      const refusal = refusalKind(failure);
+      const again = refusal === "incomplete" || refusal === "under-way";
+      if (again && attempt < DELETE_AGAIN_TIMES) {
+        const asked = (failure as { retryAfterMs?: unknown }).retryAfterMs;
+        await wait(
+          deleteAgainAfterMs(
+            attempt,
+            typeof asked === "number" ? asked : undefined,
+          ),
+        );
+        continue;
+      }
+      if (refusal === "gone") return { kind: "gone" };
+      return { kind: "refused", refusal, failure };
+    }
+  }
+}
+
 /** Whether what the person typed is the organization's name, which deleting it waits for, as the web app does. */
 export function typedOrganizationName(name: string, typed: string): boolean {
   return Boolean(name.trim()) && typed.trim() === name.trim();

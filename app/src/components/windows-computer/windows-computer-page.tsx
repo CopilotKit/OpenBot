@@ -31,6 +31,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { ConnectWindowsComputer } from "@/components/windows-computer/connect-windows-computer";
+import {
+  asleepOrStarting,
+  WindowsComputerAsleep,
+} from "@/components/windows-computer/windows-computer-asleep";
 import type { WindowsComputerRecording } from "@/lib/api/generated/model";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -65,6 +69,10 @@ export function unavailableWords(reason: string | undefined): string {
       return "No Windows computer is connected to OpenBot yet. Connect one on the Windows computer page.";
     case "not_connected":
       return "Your Windows computer isn't connected. It connects by itself when it's on and you're signed in to it.";
+    case "sleeping":
+      return "Your Windows computer is asleep. It wakes when a Bot needs it.";
+    case "starting":
+      return "Starting your Windows computer.";
     default:
       return "Your Windows computer isn't answering right now. It shows here again once it does.";
   }
@@ -152,7 +160,9 @@ export function WindowsComputerPage() {
     );
   return (
     <PageShell description={DESCRIPTION} title={TITLE}>
-      {computer.data.connected === false ? (
+      {asleepOrStarting(computer.data) ? (
+        <WindowsComputerAsleep computer={computer.data} />
+      ) : computer.data.connected === false ? (
         <ConnectWindowsComputer computer={computer.data} />
       ) : (
         <WindowsComputerView computer={computer.data} />

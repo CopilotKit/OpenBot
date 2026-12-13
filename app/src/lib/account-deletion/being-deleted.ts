@@ -58,6 +58,8 @@ export function beingDeletedRefusal(error: unknown): boolean {
 let told = false;
 /** Whether the being-deleted page is in place of the app. */
 let shown = false;
+/** Whether the account is deleted, from this page: the page that says so is in place of the app. */
+let deleted = false;
 /** Whether the person is confirming the deletion in Settings, where they stay until they finish or stop. */
 let confirming = false;
 const listeners = new Set<() => void>();
@@ -69,6 +71,26 @@ function changed(): void {
 /** Whether the app gives way to the being-deleted page. */
 export function beingDeleted(): boolean {
   return shown;
+}
+
+/**
+ * What is in place of the app: the page that says the account is deleted, the being-deleted page,
+ * or nothing (the app itself).
+ */
+export function accountDeletionPage(): "deleted" | "being-deleted" | "none" {
+  if (deleted) return "deleted";
+  return shown ? "being-deleted" : "none";
+}
+
+/**
+ * The account is deleted: the app gives way to the page that says so, whose Done signs out. It
+ * waits for Done because OpenBot Desktop and a hosted OpenBot leave the page when they sign out,
+ * which would take the words away before they were read.
+ */
+export function showAccountDeleted(): void {
+  if (deleted) return;
+  deleted = true;
+  changed();
 }
 
 /**
@@ -94,9 +116,10 @@ export function confirmingDeletion(open: boolean): void {
 
 /** Back to nothing known, as a page opened afresh starts. A test starts each case here. */
 export function forgetBeingDeleted(): void {
-  const was = shown;
+  const was = shown || deleted;
   told = false;
   shown = false;
+  deleted = false;
   confirming = false;
   if (was) changed();
 }

@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { type BotTemplate, botTemplate } from "@openbot/shared/bot-templates";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -32,6 +33,7 @@ import {
   ISOLATION_NOT_ALLOWED,
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
+import type { Skill } from "@/lib/api/generated/model";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
@@ -123,6 +125,77 @@ let models: ModelCatalogue | undefined;
 /** Whether this person may connect an AI provider themselves (OpenBot Cloud's own AI). */
 let mayConnect = false;
 
+/**
+ * The skills the person can see (listSkills), every skill saved under its slug (replaceSkill) and
+ * every grant put on a Bot (replaceBotGrant), as the API answers them.
+ */
+let skillsThere: Skill[] = [];
+let skillsSaved: { slug: string; body: Record<string, unknown> }[] = [];
+let grantsSent: string[] = [];
+/** Slugs the server holds for skills this person can't see, so it refuses a write to them. */
+let skillsHeldUnseen: string[] = [];
+
+const SKILLS_PATH = "/api/v2/organizations/default/skills";
+
+function answerSkillsApi(
+  path: string,
+  init: RequestInit | undefined,
+  body: Record<string, unknown> | undefined,
+): Response | undefined {
+  if (path.split("?")[0] === SKILLS_PATH && (init?.method ?? "GET") === "GET")
+    return Response.json({ skills: skillsThere, nextCursor: null });
+  if (path.startsWith(`${SKILLS_PATH}/`) && init?.method === "PUT" && body) {
+    const slug = decodeURIComponent(path.slice(SKILLS_PATH.length + 1));
+    /*
+     * A slug held by a skill this person can't see: somebody else's own, or one granted to a team
+     * they aren't in. The server refuses the write as it refuses changing somebody else's skill.
+     */
+    if (skillsHeldUnseen.includes(slug))
+      return Response.json(
+        {
+          type: "https://open.bot/errors/permission-denied",
+          title: "Permission denied.",
+          status: 403,
+          detail: `${slug} belongs to somebody else. Only an admin can change it.`,
+          code: "PERMISSION_DENIED",
+          category: "permission",
+          retryable: false,
+        },
+        {
+          status: 403,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    skillsSaved.push({ slug, body });
+    const skill: Skill = {
+      slug,
+      title: String(body.title),
+      summary: String(body.summary ?? ""),
+      instructions: String(body.instructions),
+      tools: (body.tools as string[]) ?? [],
+      ownerId: "usr_me",
+      botIds: [],
+      usableOnYourBots: true,
+    };
+    skillsThere.push(skill);
+    return Response.json(skill);
+  }
+  const grant = /\/bots\/([^/]+)\/grants\/([^/?]+)$/.exec(path);
+  if (grant && init?.method === "PUT") {
+    const id = decodeURIComponent(grant[2] ?? "");
+    grantsSent.push(`${decodeURIComponent(grant[1] ?? "")} ${id}`);
+    const slug = id.replace(/^skill:/, "");
+    return Response.json({
+      id,
+      kind: "skill",
+      ref: slug,
+      action: null,
+      skill: { slug, title: slug, summary: "" },
+    });
+  }
+  return undefined;
+}
+
 const CATALOGUE: ModelCatalogue = {
   provider: "openai",
   source: "openai",
@@ -157,6 +230,10 @@ beforeEach(() => {
   given = [];
   servers = [];
   requested = [];
+  skillsThere = [];
+  skillsSaved = [];
+  grantsSent = [];
+  skillsHeldUnseen = [];
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -225,6 +302,8 @@ beforeEach(() => {
         given.push(String(path));
         return Response.json({ given: [] });
       }
+      const skills = answerSkillsApi(String(path), init, body);
+      if (skills) return skills;
       return new Response(null, { status: 404 });
     },
     { preconnect: originalFetch.preconnect },
@@ -256,10 +335,21 @@ async function draw(screen: ReactNode, drawn: "team" | "personal" = "team") {
   );
 }
 
-/** The sheet open, on its first step: where the Bot will run. */
-async function opened(onCreated: (id: string) => void = () => {}) {
+/**
+ * The sheet open, on its first step: where the Bot will run. Given a template, opened as the
+ * Templates tab's Use template opens it, filled in from that template.
+ */
+async function opened(
+  onCreated: (id: string) => void = () => {},
+  template?: BotTemplate,
+) {
   const view = await draw(
-    <NewBotSheet onClose={() => {}} onCreated={onCreated} open />,
+    <NewBotSheet
+      onClose={() => {}}
+      onCreated={onCreated}
+      open
+      template={template}
+    />,
   );
   await view.findByLabelText("Name");
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -305,13 +395,17 @@ test("opens on New Bot details and creates locally without another screen", asyn
       name: /Claude Agent SDK, LangChain, Google ADK or \d+ other frameworks\.$/,
     }),
   ).toBeTruthy();
-  expect(
-    view.getByRole("button", { name: "Create Bot" }).hasAttribute("disabled"),
-  ).toBe(true);
+  // Never a dead button: with no name, Create says the name is needed and creates nothing.
+  const create = view.getByRole("button", { name: "Create Bot" });
+  expect(create.hasAttribute("disabled")).toBe(false);
+  await user.click(create);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Name is required.",
+  );
+  expect(document.activeElement).toBe(view.getByLabelText("Name"));
+  expect(creates).toHaveLength(0);
   await user.type(view.getByLabelText("Name"), "Expense Review");
-  expect(
-    view.getByRole("button", { name: "Create Bot" }).hasAttribute("disabled"),
-  ).toBe(false);
+  expect(view.queryByRole("alert")).toBeNull();
 });
 
 test("unavailable hosting still permits the custom path", async () => {
@@ -325,13 +419,13 @@ test("unavailable hosting still permits the custom path", async () => {
   expect(
     view.queryByRole("button", { name: /^Bring your own agent/ }),
   ).toBeNull();
-  expect(
-    view.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
-  ).toBe(true);
+  // Continue with no name says so and stays on the details.
+  await user.click(view.getByRole("button", { name: "Continue" }));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Name is required.",
+  );
+  expect(view.queryByRole("button", { name: /^LangChain/ })).toBeNull();
   await user.type(view.getByLabelText("Name"), "External");
-  expect(
-    view.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
-  ).toBe(false);
   await user.click(view.getByRole("button", { name: "Continue" }));
   const framework = view.getByRole("button", { name: /^LangChain/ });
   expect(framework.hasAttribute("aria-pressed")).toBe(false);
@@ -982,4 +1076,290 @@ test("the Default model field offers no Connect more providers, so the half-made
   expect(
     requested.some((path) => path.endsWith("/people/me/ai-connection")),
   ).toBe(false);
+});
+
+/*
+ * Templates. New Bot starts blank, with Browse templates as its one way to the library. Use template
+ * opens it filled in from the template, and Create makes an ordinary Bot through the ordinary writes:
+ * createBot with the template's name and instructions as its role, the template's skill saved as the
+ * person's own and granted to the Bot, and the person's own data app given to it.
+ */
+const BI = (() => {
+  const template = botTemplate("business-intelligence");
+  if (!template) throw new Error("No Business Intelligence template.");
+  return template;
+})();
+
+test("New Bot opens blank, with no templates in it and one link to the library", async () => {
+  const { view } = await opened();
+  expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  expect(
+    (view.getByLabelText(/^Instructions/) as HTMLTextAreaElement).value,
+  ).toBe("");
+  expect(view.queryByText("Start from a template")).toBeNull();
+  expect(view.queryByRole("button", { name: /^Business Intelligence/ })).toBe(
+    null,
+  );
+  expect(view.queryByTestId("new-bot-template")).toBeNull();
+  // A link drawn as a button, as every Button that leads to a page is (`Button`'s `nativeButton`).
+  const browse = view.getByRole("button", { name: "Browse templates" });
+  expect(browse.tagName).toBe("A");
+  expect(browse.getAttribute("href")).toBe("/bots/templates");
+});
+
+test("a Bot started from the Business Intelligence template is made with its name, instructions and skill, and the person's data app", async () => {
+  giveable = [
+    {
+      key: "sales-data",
+      displayName: "Sales data",
+      logo: null,
+      account: "personal",
+    },
+  ];
+  const handedOver: string[] = [];
+  const { view, user } = await opened((id) => handedOver.push(id), BI);
+
+  // The form is filled in, and stays the person's to change.
+  expect((view.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    "Business Intelligence",
+  );
+  expect(
+    (view.getByLabelText(/^Instructions/) as HTMLTextAreaElement).value,
+  ).toBe(BI.instructions);
+  // Which template, what it still needs from the person, and the skill it brings.
+  expect(
+    view.getByText("From the Business Intelligence template"),
+  ).toBeTruthy();
+  expect(view.getByTestId("new-bot-template").textContent).toContain(
+    "Give it the app that holds your data. It comes with the skill /explain-figure.",
+  );
+  // Their data app is on the form, ticked, as for any new Bot.
+  expect(
+    (await view.findByRole("checkbox", { name: "Sales data" })).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("true");
+
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  expect(await view.findByText("Business Intelligence is ready")).toBeTruthy();
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toMatchObject({
+    name: "Business Intelligence",
+    title: "Powered by OpenBot",
+    roleDescription: BI.instructions,
+    visibility: "private",
+    endpoint: "",
+    harness: "langgraph-ts",
+  });
+  // Nothing about the template itself is sent: the server makes an ordinary Bot.
+  expect(Object.keys(creates[0] ?? {}).sort()).toEqual(
+    [
+      "endpoint",
+      "harness",
+      "isolated",
+      "name",
+      "roleDescription",
+      "title",
+      "visibility",
+    ].sort(),
+  );
+
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure"]),
+  );
+  expect(skillsSaved).toEqual([
+    {
+      slug: "explain-figure",
+      body: {
+        title: "Explain a figure",
+        summary: BI.skills[0]?.summary,
+        instructions: BI.skills[0]?.instructions,
+        tools: [],
+        forEveryone: false,
+      },
+    },
+  ]);
+  expect(given).toEqual([`${botAppPath("agent_new", "sales-data")}/give`]);
+
+  // The hand-over waits for the skill and the app, so the Bot's page opens with them on it.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+  });
+  expect(handedOver).toEqual(["agent_new"]);
+});
+
+test("Remove takes back only what the template wrote, and the Bot is made with no skill", async () => {
+  const { view, user } = await opened(undefined, BI);
+  const name = view.getByLabelText("Name") as HTMLInputElement;
+  const instructions = view.getByLabelText(
+    /^Instructions/,
+  ) as HTMLTextAreaElement;
+  // The person makes the name their own; the instructions stay the template's.
+  await user.clear(name);
+  await user.type(name, "Sales answers");
+  expect(instructions.value).toBe(BI.instructions);
+
+  await user.click(
+    view.getByRole("button", {
+      name: "Remove the Business Intelligence template",
+    }),
+  );
+  expect(name.value).toBe("Sales answers");
+  expect(instructions.value).toBe("");
+  expect(view.queryByTestId("new-bot-template")).toBeNull();
+  expect(view.queryByText(/It comes with the skill/)).toBeNull();
+
+  // Removed, Create makes a Bot with no skill.
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  await settle();
+  expect(skillsSaved).toEqual([]);
+  expect(grantsSent).toEqual([]);
+});
+
+/*
+ * A TEMPLATE'S SKILLS ALWAYS REACH THE BOT, under the slugs New Bot names. A slug is one skill in an
+ * organization, and the example package and the person's own skills take common ones. A Deep Research
+ * Bot made where the example package's /whats-changed was already there came with /check-sources
+ * alone, while New Bot said it came with both. The other skill is never rewritten and never put on in
+ * the template's place: the template's is saved under the next free slug, and said.
+ */
+const DEEP_RESEARCH = (() => {
+  const template = botTemplate("deep-research");
+  if (!template) throw new Error("No Deep Research template.");
+  return template;
+})();
+
+/** The example package's /whats-changed: the organization's, granted to no team. */
+const EXAMPLE_WHATS_CHANGED: Skill = {
+  slug: "whats-changed",
+  title: "What changed recently",
+  summary: "List recently changed documents and say who changed them and when.",
+  instructions:
+    "List what has changed recently in the sources you can reach, newest first.",
+  tools: ["google-drive/list_recent_files"],
+  ownerId: null,
+  botIds: [],
+  usableOnYourBots: false,
+};
+
+test.each([
+  ["the organization's, which the person may not put on a Bot", false],
+  ["the person's own, which they may", true],
+] as const)(
+  "a template skill whose slug is taken by another skill, %s, goes on under the next free slug, and New Bot says so",
+  async (_, usable) => {
+    const theirs = {
+      ...EXAMPLE_WHATS_CHANGED,
+      ownerId: usable ? "usr_me" : null,
+      usableOnYourBots: usable,
+    };
+    skillsThere = [theirs];
+    const { view, user } = await opened(undefined, DEEP_RESEARCH);
+    const note = view.getByTestId("new-bot-template");
+    await waitFor(() =>
+      expect(note.textContent).toContain(
+        "It comes with the skills /whats-changed-2, /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+      ),
+    );
+
+    await user.click(view.getByRole("button", { name: "Create Bot" }));
+    await waitFor(() =>
+      expect(grantsSent).toEqual([
+        "agent_new skill:whats-changed-2",
+        "agent_new skill:check-sources",
+      ]),
+    );
+    // Both are the template's own, saved as the person's; theirs is left exactly as it was.
+    const whatsChanged = DEEP_RESEARCH.skills[0];
+    expect(skillsSaved.map((saved) => saved.slug)).toEqual([
+      "whats-changed-2",
+      "check-sources",
+    ]);
+    expect(skillsSaved[0]?.body).toMatchObject({
+      title: whatsChanged?.title,
+      instructions: whatsChanged?.instructions,
+    });
+    expect(skillsThere[0]).toEqual(theirs);
+    // Said again once it is made, with the slug it went under.
+    expect(
+      (await view.findByTestId("new-bot-created-skills")).textContent,
+    ).toBe(
+      "It has /whats-changed-2 and /check-sources. /whats-changed is taken, so this Bot's is /whats-changed-2.",
+    );
+  },
+);
+
+test("a skill already there that is the template's own is put on as it is, not saved again", async () => {
+  const whatsChanged = DEEP_RESEARCH.skills[0];
+  if (!whatsChanged) throw new Error("No /whats-changed in Deep Research.");
+  // From a Deep Research Bot made before: the same instructions, the person's own.
+  skillsThere = [
+    {
+      slug: "whats-changed",
+      title: whatsChanged.title,
+      summary: whatsChanged.summary,
+      instructions: whatsChanged.instructions,
+      tools: [],
+      ownerId: "usr_me",
+      botIds: ["agent_before"],
+      usableOnYourBots: true,
+    },
+  ];
+  const { view, user } = await opened(undefined, DEEP_RESEARCH);
+  await settle();
+  const note = view.getByTestId("new-bot-template").textContent;
+  expect(note).toContain(
+    "It comes with the skills /whats-changed, /check-sources.",
+  );
+  expect(note).not.toContain("taken");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() =>
+    expect(grantsSent).toEqual([
+      "agent_new skill:whats-changed",
+      "agent_new skill:check-sources",
+    ]),
+  );
+  expect(skillsSaved.map((saved) => saved.slug)).toEqual(["check-sources"]);
+  // Nothing moved, so nothing more to say than the note did.
+  await settle();
+  expect(view.queryByTestId("new-bot-created-skills")).toBeNull();
+});
+
+test("a slug held by a skill the person can't see moves the template's to the next free one", async () => {
+  skillsHeldUnseen = ["explain-figure"];
+  const { view, user } = await opened(undefined, BI);
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure-2"]),
+  );
+  expect(skillsSaved.map((saved) => saved.slug)).toEqual(["explain-figure-2"]);
+  expect((await view.findByTestId("new-bot-created-skills")).textContent).toBe(
+    "It has /explain-figure-2. /explain-figure is taken, so this Bot's is /explain-figure-2.",
+  );
+});
+
+/*
+ * Templates work for any Bot. One somebody runs themselves gets the template's instructions as its
+ * role, which OpenBot sends on every run (docs/agent-frameworks.md), exactly as a built-in Bot does.
+ */
+test("a Bot somebody runs themselves, started from the template, is made with the template's instructions as its role", async () => {
+  const { view, user } = await opened(undefined, BI);
+  await user.click(view.getByRole("button", { name: /^Bring your own agent/ }));
+  await user.click(view.getByRole("button", { name: /^LangChain/ }));
+  await user.type(
+    await view.findByLabelText("Agent address"),
+    "https://agent.example.com/ag-ui",
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]).toMatchObject({
+    name: "Business Intelligence",
+    roleDescription: BI.instructions,
+    endpoint: "https://agent.example.com/ag-ui",
+    harness: "langgraph",
+  });
+  await waitFor(() =>
+    expect(grantsSent).toEqual(["agent_new skill:explain-figure"]),
+  );
 });

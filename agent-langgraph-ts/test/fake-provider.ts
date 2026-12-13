@@ -59,6 +59,8 @@ export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
   body: Record<string, unknown>;
+  /** The request body byte for byte, as it came off the wire. */
+  raw: string;
   /** Gemini's refusal of the request, where the thought-signature rule refused it. */
   refused?: unknown;
 };
@@ -718,16 +720,31 @@ function nativeSteps(body: Record<string, unknown>): Step[] {
 }
 
 /**
- * Models Google no longer serves to new keys, with its 404 as both wires send it (seen live on
- * 2026-11-27: "This model models/gemini-2.5-flash is no longer available to new users").
+ * Models Google no longer serves to new keys, with how it words the 404 and the model it names
+ * instead, as both wires send it (seen live on 2026-11-27 and again on 2026-12-10: "This model
+ * models/gemini-2.5-flash is no longer available to new users", and for a model shut down for
+ * everyone, "This model models/gemini-2.0-flash is no longer available").
  */
-const RETIRED_GEMINI = new Set(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+const RETIRED_GEMINI = new Map<string, { to: string; forNewUsers: boolean }>([
+  ["gemini-2.5-flash", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
+  ["gemini-2.5-flash-lite", { to: "gemini-3.5-flash-lite", forNewUsers: true }],
+  ["gemini-2.5-pro", { to: "gemini-3.8-flash", forNewUsers: true }],
+  ["gemini-2.0-flash", { to: "gemini-3.8-flash", forNewUsers: false }],
+  [
+    "gemini-3-pro-preview",
+    { to: "gemini-3.1-pro-preview", forNewUsers: false },
+  ],
+]);
 
 function retired(model: string, wire: "chat" | "native") {
+  const { to, forNewUsers } = RETIRED_GEMINI.get(model) ?? {
+    to: "gemini-3.8-flash",
+    forNewUsers: true,
+  };
   const error = {
     error: {
       code: 404,
-      message: `This model models/${model} is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).`,
+      message: `This model models/${model} is no longer available${forNewUsers ? " to new users" : ""}. Please update your code to use models/${to} for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).`,
       status: "NOT_FOUND",
     },
   };
@@ -770,6 +787,7 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
       path,
       headers: request.headers,
       body: raw ? JSON.parse(raw) : {},
+      raw,
     };
     requests.push(recorded);
     const refused = geminiRefusal(recorded, issued);

@@ -179,7 +179,7 @@ test("the running app step shimmers, beside the steps already done, until it has
       true,
     ),
   );
-  expect(await view.findByText("Here.")).toBeTruthy();
+  expect((await view.findAllByText("Here.")).length).toBeGreaterThan(0);
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {

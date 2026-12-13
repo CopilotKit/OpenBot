@@ -2,10 +2,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { HostTokenPage } from "@/components/manage/host-token-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentKeys } from "@/lib/agents/queries";
@@ -32,6 +36,8 @@ import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
  * reached-as-the-person-browser.test.tsx to bundle and load in a browser, in the team edition as an
  * admin. `?app=orders` is a server reached through the app OpenBot is part of (a token endpoint
  * on the host), and `?app=sharepoint` one reached through Microsoft Entra, for comparison.
+ * `?app=wiki` is one that needs no key, where the deployment offers to reach it as the person instead
+ * (`hostTokenApps`); its row opens that screen, `/admin/plugins/wiki/host-token`.
  * `?theme=dark` draws it dark.
  */
 setCurrentOrganization("default");
@@ -77,6 +83,14 @@ const FIXTURE: AppsFixture = {
       url: "https://sharepoint.example.com/mcp",
       entraScope: "api://sharepoint-mcp/.default",
     },
+    {
+      ...added,
+      id: "wiki",
+      title: "Wiki",
+      vendor: "Wiki",
+      url: "https://wiki.example.com/mcp",
+      hasCredential: false,
+    },
   ],
   catalogue: [],
   composioConfigured: true,
@@ -114,20 +128,46 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   selfHostBanner: false,
   localEvaluation: false,
   edition: "team",
+  hostTokenApps: true,
 });
 seedAppReads(queryClient, FIXTURE);
 queryClient.setQueryData(pluginKeys.connections(), { connections: [] });
 queryClient.setQueryData(agentKeys.list(false), []);
 queryClient.setQueryData(agentKeys.list(true), []);
 
+/** The `$key` of whichever route is drawn, read without the app's route tree. */
+function useKeyParam(): string {
+  return (useParams({ strict: false }) as { key?: string }).key ?? "";
+}
+
+const root = createRootRoute({
+  component: () => (
+    <div className="flex h-svh flex-col bg-background text-foreground">
+      <Outlet />
+    </div>
+  ),
+});
+const first = createRoute({
+  getParentRoute: () => root,
+  path: "/",
+  component: () => <PluginPage pluginKey={key} />,
+});
+const appPage = createRoute({
+  getParentRoute: () => root,
+  path: "/admin/plugins/$key",
+  component: function AppPage() {
+    return <PluginPage pluginKey={useKeyParam()} />;
+  },
+});
+const hostToken = createRoute({
+  getParentRoute: () => root,
+  path: "/admin/plugins/$key/host-token",
+  component: function HostToken() {
+    return <HostTokenPage pluginKey={useKeyParam()} />;
+  },
+});
 const router = createRouter({
-  routeTree: createRootRoute({
-    component: () => (
-      <div className="flex h-svh flex-col bg-background text-foreground">
-        <PluginPage pluginKey={key} />
-      </div>
-    ),
-  }),
+  routeTree: root.addChildren([first, appPage, hostToken]),
   history: createBrowserHistory(),
 });
 

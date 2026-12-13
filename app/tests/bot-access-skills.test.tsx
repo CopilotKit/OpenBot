@@ -85,7 +85,7 @@ const grants: string[] = [];
 /**
  * The server's grants, as the real one keeps them: one set behind both reads, the skills page's
  * `grantedTo` and the Bot's own list. `givesOnListing` is the personal edition giving a Bot every
- * skill the first time its own list is read (server/src/plugins/personal-defaults.ts).
+ * skill the first time its own list is read (the server).
  */
 function serving(options: { held?: string[]; givesOnListing?: boolean } = {}) {
   grants.length = 0;

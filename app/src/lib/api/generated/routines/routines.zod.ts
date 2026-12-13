@@ -101,6 +101,12 @@ export const ListRoutinesResponse = zod.object({
                 .describe(
                   "Whether the conversation was deleted. Such a routine is shown, not hidden.",
                 ),
+              started: zod
+                .boolean()
+                .optional()
+                .describe(
+                  "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+                ),
             })
             .describe("Where a routine posts."),
           enabled: zod
@@ -116,7 +122,20 @@ export const ListRoutinesResponse = zod.object({
                   .string()
                   .nullable()
                   .describe(
-                    "How it ended, or null while it is still open. Only failed is a failure.",
+                    "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+                  ),
+                stopReason: zod
+                  .union([
+                    zod
+                      .string()
+                      .describe(
+                        "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                      ),
+                    zod.null(),
+                  ])
+                  .optional()
+                  .describe(
+                    "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
                   ),
                 at: zod.iso
                   .datetime({ offset: true })
@@ -152,7 +171,7 @@ export const ListRoutinesResponse = zod.object({
 });
 
 /**
- * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a routine
  */
 
@@ -225,7 +244,7 @@ export const CreateRoutineBody = zod.object({
     .max(createRoutineBodyCronMax)
     .regex(createRoutineBodyCronRegExp)
     .describe(
-      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.",
+      "The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.",
     ),
   timezone: zod
     .string()
@@ -280,6 +299,12 @@ export const CreateRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -295,7 +320,20 @@ export const CreateRoutineResponse = zod.object({
               .string()
               .nullable()
               .describe(
-                "How it ended, or null while it is still open. Only failed is a failure.",
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
               ),
             at: zod.iso
               .datetime({ offset: true })
@@ -583,6 +621,12 @@ export const GetRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -598,7 +642,20 @@ export const GetRoutineResponse = zod.object({
               .string()
               .nullable()
               .describe(
-                "How it ended, or null while it is still open. Only failed is a failure.",
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
               ),
             at: zod.iso
               .datetime({ offset: true })
@@ -749,6 +806,12 @@ export const UpdateRoutineResponse = zod.object({
             .describe(
               "Whether the conversation was deleted. Such a routine is shown, not hidden.",
             ),
+          started: zod
+            .boolean()
+            .optional()
+            .describe(
+              "False while the conversation is yet to begin, as for a routine an import brought. Its first run posts in the person's conversation with its Bot, begins one if they have none, and from then on `id` names it. Missing means true. Before then `id` opens nothing, and sent back unchanged as `conversationId` it keeps the routine as it is.",
+            ),
         })
         .describe("Where a routine posts."),
       enabled: zod
@@ -764,7 +827,20 @@ export const UpdateRoutineResponse = zod.object({
               .string()
               .nullable()
               .describe(
-                "How it ended, or null while it is still open. Only failed is a failure.",
+                "How it ended, or null while it is still open. Only failed is a failure. stopped is a run OpenBot ended before the Bot finished (`stopReason` says why); it is not a success. An app reads a value it doesn't know as nothing to say.",
+              ),
+            stopReason: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
               ),
             at: zod.iso
               .datetime({ offset: true })
@@ -947,7 +1023,7 @@ export const RunRoutineResponse = zod.object({
 });
 
 /**
- * Return one page of the routine's newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a routine's runs
  */
 
@@ -1010,7 +1086,7 @@ export const ListRoutineRunsResponse = zod.object({
           status: zod
             .string()
             .describe(
-              "running until it ends; waiting while it waits on the person, for an approval or an answer.",
+              "running until it ends; waiting while it waits on the person, for an approval or an answer. stopped is a run OpenBot ended before the Bot finished, at the step limit of a run nobody watches or because the Bot kept repeating itself (`stopReason`); what the Bot got done is in the conversation, and a reply there carries it on. It is not a success. An app reads a value it doesn't know as nothing to say, and shows `error`.",
             ),
           startedAt: zod.iso
             .datetime({ offset: true })
@@ -1022,7 +1098,22 @@ export const ListRoutineRunsResponse = zod.object({
           error: zod
             .string()
             .nullable()
-            .describe("Why it failed or was skipped, or null."),
+            .describe(
+              "Why it failed, was skipped or was stopped, in one sentence for the person, or null.",
+            ),
+          stopReason: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Why OpenBot stopped it, while `status` is stopped. Null otherwise, and absent from a server that predates it.",
+            ),
           source: zod
             .enum(["schedule", "run_now", "trigger"])
             .describe(

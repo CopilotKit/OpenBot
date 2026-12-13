@@ -1,8 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { TeamCombobox } from "@/components/teams/team-combobox";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,7 +61,11 @@ import {
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
-import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
+import { useDraft } from "@/lib/use-draft";
+import {
+  type TeamSummary,
+  teamPickerPagesQueryOptions,
+} from "@/lib/teams/queries";
 import {
   createWindowsMachineMutationOptions,
   forgetWindowsMachineMutationOptions,
@@ -67,6 +73,7 @@ import {
   type WindowsComputerMachine,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
+import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -221,7 +228,8 @@ export function WindowsAllowlistSection() {
       close();
       return;
     }
-    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
+    // Only the one program added: one added or removed elsewhere since this list was read stays.
+    save.mutate({ addApps: [program] }, { onSuccess: close });
   };
   return (
     <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
@@ -242,7 +250,7 @@ export function WindowsAllowlistSection() {
               aria-label={WINDOWS_ALLOWLIST_TITLE}
               checked={enabled}
               disabled={saving}
-              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+              onCheckedChange={(next) => save.mutate({ enabled: next })}
             />
           </ItemActions>
         </Item>
@@ -261,19 +269,16 @@ export function WindowsAllowlistSection() {
                     <Button
                       aria-label={`Remove ${program}`}
                       disabled={saving}
-                      onClick={() =>
-                        save.mutate({
-                          enabled,
-                          apps: apps.filter((entry) => entry !== program),
-                        })
-                      }
+                      onClick={() => save.mutate({ removeApps: [program] })}
                       size="sm"
                       type="button"
                       variant="ghost"
                     >
                       {/* Still on the list until the server has taken it off. */}
                       {saving &&
-                      save.variables?.apps.includes(program) === false
+                      save.variables &&
+                      "removeApps" in save.variables &&
+                      save.variables.removeApps.includes(program)
                         ? "Removing…"
                         : "Remove"}
                     </Button>
@@ -438,25 +443,6 @@ export function WindowsComputersSection() {
 
 const WINDOWS_COMPUTERS_TITLE = "Windows computers";
 
-function machineState(machine: WindowsComputerMachine): string | null {
-  switch (machine.state) {
-    case "creating":
-      return "Creating. This takes a few minutes.";
-    case "ready":
-      return "Ready";
-    case "failed":
-      return machine.error
-        ? `Couldn't create it. ${machine.error}`
-        : "Couldn't create it.";
-    case "removing":
-      return machine.error
-        ? `Couldn't remove it. ${machine.error}`
-        : "Removing…";
-    default:
-      return null;
-  }
-}
-
 function WindowsComputerRow({
   machine,
   available,
@@ -483,14 +469,15 @@ function WindowsComputerRow({
   const [removing, setRemoving] = useState(false);
   const busy = retry.isPending || remove.isPending || forget.isPending;
   const refusal = retry.error ?? remove.error ?? forget.error;
-  const state = machineState(machine);
+  const state = windowsMachineSaid(machine);
   return (
     <>
       <Item size="sm">
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
+          {/* A reason can be long, and an Azure id has no space to break at. */}
           {state ? (
-            <ItemDescription className="line-clamp-none">
+            <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
               {state}
             </ItemDescription>
           ) : null}
@@ -602,8 +589,20 @@ export function NetworkSection() {
  */
 function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
   const [networkScope, setNetworkScope] = useState<NetworkScope | undefined>();
-  const teams = useQuery(teamListQueryOptions());
-  const known = teams.data?.teams ?? [];
+  // The teams with a policy, each read on its own to name its row: never the whole organization.
+  const teams = useTeamsNamed(
+    data.network
+      .filter((row) => row.scopeKind === "team")
+      .map((row) => row.scopeId),
+  );
+  const known = teams.teams ?? [];
+  const hasPolicy = (team: TeamSummary) =>
+    data.network.some(
+      (row) => row.scopeKind === "team" && row.scopeId === team.id,
+    );
+  // The first short page of teams says whether one is left without a policy; the picker finds the rest.
+  const first = useInfiniteQuery(teamPickerPagesQueryOptions()).data?.pages[0];
+  const firstWithout = first?.teams.find((team) => !hasPolicy(team));
   const organizationPolicy = data.network.find(
     (row) => row.scopeKind === "organization",
   );
@@ -616,7 +615,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
     .filter(
       (row) =>
         row.scopeKind === "group" ||
-        (row.scopeKind === "team" && teams.data !== undefined),
+        (row.scopeKind === "team" && teams.teams !== undefined),
     );
   const titleOf = (policy: NetworkPolicy) => {
     if (policy.scopeKind === "group") return `Group: ${policy.scopeId}`;
@@ -684,12 +683,7 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           )}
         </p>
       ) : null}
-      {known.some(
-        (team) =>
-          !data.network.some(
-            (row) => row.scopeKind === "team" && row.scopeId === team.id,
-          ),
-      ) ? (
+      {firstWithout || first?.nextCursor ? (
         <Button
           className="mt-4"
           onClick={() => setNetworkScope({ scopeKind: "team", scopeId: "" })}
@@ -703,6 +697,8 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
         <NetworkDialog
           data={data}
           initial={networkScope}
+          firstWithout={firstWithout}
+          hasPolicy={hasPolicy}
           onClose={() => setNetworkScope(undefined)}
           teams={known}
         />
@@ -741,31 +737,38 @@ function NetworkDialog({
   data,
   initial,
   teams,
+  firstWithout,
+  hasPolicy,
   onClose,
 }: {
   data: EnterpriseOverview;
   initial: NetworkScope;
-  /** The organization's teams, to pick a new policy's team from. */
+  /** The teams with a policy, to name the one this dialog opened. */
   teams: TeamSummary[];
+  /** The first team without a policy, chosen to start with when a new team policy is made. */
+  firstWithout: TeamSummary | undefined;
+  hasPolicy: (team: TeamSummary) => boolean;
   onClose: () => void;
 }) {
   const existing = data.network.find(
     (row) =>
       row.scopeKind === initial.scopeKind && row.scopeId === initial.scopeId,
   );
-  /* A new team policy is for a team that has none yet: one that has is opened from its row. */
-  const without = teams.filter(
-    (team) =>
-      !data.network.some(
-        (row) => row.scopeKind === "team" && row.scopeId === team.id,
-      ),
-  );
-  const [team, setTeam] = useState(initial.scopeId || without[0]?.id || "");
-  const [mode, setMode] = useState<NetworkMode>(
-    existing?.mode ?? "defaults_plus_allowlist",
-  );
-  const [rules, setRules] = useState(rulesToText(existing?.rules ?? []));
-  const [locked, setLocked] = useState(existing?.locked ?? false);
+  const [team, setTeam] = useState(initial.scopeId || firstWithout?.id || "");
+  /*
+   * The policy's parts as the dialog holds them over the policy as the screen reads it now
+   * (use-draft.ts): a part the admin left alone follows a newer save, from another tab or another
+   * admin, and a save sends only the parts the admin changed, so it never writes back the rest.
+   */
+  const draft = useDraft({
+    mode: existing?.mode ?? ("defaults_plus_allowlist" as NetworkMode),
+    rules: rulesToText(existing?.rules ?? []),
+    locked: existing?.locked ?? false,
+  });
+  const { mode, rules, locked } = draft.values;
+  const setMode = (next: NetworkMode) => draft.set("mode", next);
+  const setRules = (next: string) => draft.set("rules", next);
+  const setLocked = (next: boolean) => draft.set("locked", next);
   const [written, setWritten] = useState<WrittenAllowlist | null>(null);
   const save = useMutation(setNetworkPolicyMutationOptions(queryClient));
   const remove = useMutation(removeNetworkPolicyMutationOptions(queryClient));
@@ -828,13 +831,24 @@ function NetworkDialog({
             onSubmit={(event) => {
               event.preventDefault();
               if (broken) return;
+              const { rules: rulesChanged, ...otherChanges } = draft.changes;
+              const changes = {
+                ...otherChanges,
+                ...(rulesChanged === undefined
+                  ? {}
+                  : { rules: rulesFromText(rulesChanged) }),
+              };
+              // A policy that is already as the dialog holds it has nothing to save.
+              if (existing && Object.keys(changes).length === 0) {
+                onClose();
+                return;
+              }
               save.mutate(
                 {
                   scopeKind: initial.scopeKind,
                   scopeId,
-                  mode,
-                  rules: entries,
-                  locked,
+                  policy: { mode, rules: entries, locked },
+                  ...(existing ? { changes } : {}),
                   ...(written
                     ? {
                         authoring: {
@@ -856,23 +870,13 @@ function NetworkDialog({
                     The policy covers the Bots of the people in this team, and
                     in the teams beneath it.
                   </FieldDescription>
-                  <Select
-                    onValueChange={(value) => setTeam(String(value))}
-                    value={team}
-                  >
-                    <SelectTrigger aria-label="Team">
-                      <SelectValue>{teamName(teams, team)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {without.map((candidate) => (
-                          <SelectItem key={candidate.id} value={candidate.id}>
-                            {candidate.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  {/* A new team policy is for a team that has none yet: one that has is opened from its row. */}
+                  <TeamCombobox
+                    label="Team"
+                    offer={(candidate) => !hasPolicy(candidate)}
+                    onChange={(chosen) => setTeam(chosen?.id ?? "")}
+                    value={team || null}
+                  />
                 </Field>
               ) : scoped ? (
                 <p className="text-muted-foreground text-sm">

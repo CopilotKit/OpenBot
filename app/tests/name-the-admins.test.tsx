@@ -140,6 +140,8 @@ function serving(options: {
   edition?: "team" | "personal";
   /** Whether apps are open. Locked down unless said: naming the admins is locked down's. */
   open?: boolean;
+  /** An OpenBot from before the members list took `role`: it lists everybody. */
+  older?: boolean;
 }) {
   const { role, members = NORTHWIND, edition = "team" } = options;
   const sent: Sent[] = [];
@@ -154,7 +156,8 @@ function serving(options: {
       return appsSettingResponse(options.open !== true);
     if (path === ME_PATH)
       return meResponse({ user: { id: "usr_me", role, name: "Me" } });
-    if (path === MEMBERS_PATH) return membersResponse(url, members);
+    if (path === MEMBERS_PATH)
+      return membersResponse(url, members, { older: options.older ?? false });
     if (path === botPath(BOT))
       return Response.json({ bot: { id: BOT, name: "Expenses" } });
     if (path === APP_SETUP_PATH) return appSetupResponse();
@@ -302,11 +305,51 @@ describe("a member is told who the admins are", () => {
         `This Bot hasn't been given Gmail. Only an admin can give it: ${MANY_NAMED}.`,
       ),
     );
-    // Every page of the members was read, 100 at a time.
+    // Only the owners and admins were asked for: one request, though the members run past a page.
     const pages = sent.filter((each) => each.url.startsWith(MEMBERS_PATH));
     expect(pages.map((each) => each.url)).toEqual([
-      `${MEMBERS_PATH}?limit=100`,
-      `${MEMBERS_PATH}?limit=100&cursor=100`,
+      `${MEMBERS_PATH}?limit=100&role=owner%2Cadmin`,
+    ]);
+  });
+
+  test("an organization of five thousand is one request for its owners and admins, never every member", async () => {
+    const big = [
+      ...filler(1, 2_500),
+      organizationMember("Priya Raman", "priya@northwind.test", "owner"),
+      ...filler(2_501, 2_400),
+      organizationMember("Tom Avery", "tom@northwind.test", "admin"),
+      ...filler(4_901, 100),
+    ];
+    const sent = serving({ role: "member", gmail: notGiven, members: big });
+    const view = drawn(<AppAccessCard prompt={prompt()} />);
+    const found = await card(view);
+    await waitFor(() =>
+      expect(found.textContent).toContain(
+        "Only an admin can give it: Priya Raman (priya@northwind.test) or Tom Avery (tom@northwind.test).",
+      ),
+    );
+    expect(
+      sent.filter((each) => each.url.startsWith(MEMBERS_PATH)),
+    ).toHaveLength(1);
+  });
+
+  test("an OpenBot from before the role filter lists everybody, and the card still names only the admins", async () => {
+    const sent = serving({ role: "member", gmail: notGiven, older: true });
+    const view = drawn(<AppAccessCard prompt={prompt()} />);
+    const found = await card(view);
+    await waitFor(() =>
+      expect(found.textContent).toContain(
+        `This Bot hasn't been given Gmail. Only an admin can give it: ${MANY_NAMED}.`,
+      ),
+    );
+    // It answered everybody, so every page was read, as before.
+    expect(
+      sent
+        .filter((each) => each.url.startsWith(MEMBERS_PATH))
+        .map((each) => each.url),
+    ).toEqual([
+      `${MEMBERS_PATH}?limit=100&role=owner%2Cadmin`,
+      `${MEMBERS_PATH}?limit=100&role=owner%2Cadmin&cursor=100`,
     ]);
   });
 

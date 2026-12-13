@@ -29,6 +29,7 @@ import type {
   ComputerReset,
   ComputerRestore,
   ComputerRestoreRequest,
+  ComputerRetention,
   ComputerScreenshot,
   ComputerScroll,
   ComputerSecretAsk,
@@ -125,6 +126,14 @@ export const getGetWorkspaceSnapshotsResponseMock = (): WorkspaceSnapshots => ({
     finishedAt: "2026-11-21T15:07:55Z",
     error: null,
   },
+});
+
+export const getGetComputerRetentionResponseMock = (): ComputerRetention => ({
+  computer: "person:user_2b8kq4",
+  removeUnusedAfterDays: 30,
+  unusedSince: "2026-11-13T17:42:08Z",
+  removesAt: "2026-12-13T17:42:08Z",
+  removedAt: null,
 });
 
 export const getRestoreComputerResponseMock = (): ComputerRestore => ({
@@ -501,6 +510,36 @@ export const getGetWorkspaceSnapshotsMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetWorkspaceSnapshotsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetComputerRetentionMockHandler = (
+  overrideResponse?:
+    | ComputerRetention
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<ComputerRetention> | ComputerRetention),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/retention",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetComputerRetentionResponseMock(),
         { status: 200 },
       );
     },
@@ -1360,6 +1399,7 @@ export const getComputersMock = () => [
   getGetComputerMockHandler(),
   getWakeComputerMockHandler(),
   getGetWorkspaceSnapshotsMockHandler(),
+  getGetComputerRetentionMockHandler(),
   getRestoreComputerMockHandler(),
   getGetComputerScreenshotMockHandler(),
   getGetComputerScreenshotImageMockHandler(),

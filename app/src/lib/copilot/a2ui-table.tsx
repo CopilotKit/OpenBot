@@ -88,6 +88,21 @@ function CellMarkdown({ text }: { text: string }) {
   );
 }
 
+/**
+ * A number cell as a person reads it: its thousands grouped in the viewer's locale, every decimal
+ * kept. CopilotKit's Table writes a number with `String()`, so 29625000 read as eight digits in a
+ * row (staging, 2026-12-07). Grouping starts at five digits (CLDR's `min2`), so a year or a count
+ * such as 2026 stays as it is written.
+ */
+const GROUPED = new Intl.NumberFormat(undefined, {
+  useGrouping: "min2",
+  maximumFractionDigits: 20,
+});
+
+export function cellNumber(value: number): string {
+  return GROUPED.format(value);
+}
+
 /** Ids for the cells drawn here, apart from any id a Bot gives a component. */
 const CELL_ID = "openbot-table-cell";
 
@@ -111,13 +126,16 @@ export function A2UITable(props: TableProps) {
   const cells: readonly (readonly unknown[])[] | undefined = props.rows;
   const rows = cells?.map((row, rowIndex) =>
     row.map((cell, columnIndex) => {
+      if (typeof cell === "number" && Number.isFinite(cell))
+        return cellNumber(cell);
       if (typeof cell !== "string" || !mayHoldMarkdown(cell)) return cell;
       const componentId = `${CELL_ID}:${rowIndex}:${columnIndex}`;
       drawn.push(<CellMarkdown key={componentId} text={cell} />);
       return { componentId };
     }),
   );
-  if (drawn.length === 0) return <StandardTable {...props} />;
+  if (drawn.length === 0)
+    return <StandardTable {...props} rows={rows as TableProps["rows"]} />;
   // The SDK finds a cell's element by its key, so the Bot's own elements go in as they are.
   const own = Array.isArray(props.cellComponents) ? props.cellComponents : [];
   return (

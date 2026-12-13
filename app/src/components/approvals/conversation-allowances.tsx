@@ -55,7 +55,7 @@ function hiddenWords(count: number, othersShown: boolean): string {
  * lines back to turn off. Nothing at all when nothing is allowed here.
  */
 export function ConversationAllowances({ threadId }: { threadId: string }) {
-  const inbox = useQuery(conversationGrantsOptions());
+  const inbox = useQuery(conversationGrantsOptions(threadId));
   const revoke = useMutation(
     revokeConversationGrantMutationOptions(queryClient),
   );

@@ -10,10 +10,9 @@ import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { OTHER_BOT, WORK_BOT, WORK_ROWS } from "./bot-work-audit-rows";
-import { seedAuditPage } from "./seed-audit-page";
+import { seedAuditPage, seedPeopleNamed } from "./seed-audit-page";
 
 /**
  * Admin's Activity with the rows a Bot's own work writes (its task actions, a file it couldn't send,
@@ -38,7 +37,7 @@ queryClient.setQueryData(agentKeys.list(false), [
 ]);
 queryClient.setQueryData(agentKeys.list(true), []);
 // Who started each row, by the address the People page shows.
-queryClient.setQueryData(organizationKeys.members("default"), [
+seedPeopleNamed(queryClient, WORK_ROWS, [
   { id: "ben", email: "ben.okafor@northwind.example", name: "Ben Okafor" },
 ]);
 

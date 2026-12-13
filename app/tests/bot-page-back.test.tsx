@@ -126,6 +126,8 @@ function drawAt(path: string) {
           <BotSubpage
             agentId={agentId}
             description="What it is doing."
+            // As the app's Activity: it belongs to the Bot's Overview tab.
+            tab="overview"
             title="Activity"
           >
             {() => null}

@@ -48,14 +48,21 @@ export function WhyButton({ event }: { event: AuditEvent }) {
 
   const show = async () => {
     setOpen(true);
-    if (answer || loading) return;
+    if (answer) {
+      // Handed over again as it opens: its link then names an action the tab has, however many
+      // other rows' Why? were opened since.
+      setTryChange(handOver(answer.action, answer.labels));
+      return;
+    }
+    if (loading) return;
     setProblem(null);
     setLoading(true);
     try {
       const explained = await explainAuditEvent(event.id);
       setAnswer(explained);
       // Kept for "Try a change" now, so the link carries a handle rather than the action itself.
-      setTryChange(handOver(explained.action));
+      // With the names it gave the Bot and the person, which the page can't look up in a list of all.
+      setTryChange(handOver(explained.action, explained.labels));
     } catch (thrown) {
       setProblem(failureOf(thrown, String(thrown)));
     } finally {

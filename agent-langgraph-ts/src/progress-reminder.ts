@@ -20,6 +20,10 @@
  * reminders are worked out from it on every call, and land in the same places every time: nothing is
  * remembered between runs, and a reminder never moves once sent.
  *
+ * THE PLAN KEPT CURRENT. A Bot that wrote a plan (update_plan) and then leaves it untouched for five
+ * tool steps while a step is still open is reminded to tick it, by the same rule and in the same
+ * form (shared/plan-reminder.ts). Where both reminders fall on the same results they are one note.
+ *
  * The reminder is only in what the model is sent. The run's thread, its events and its snapshot do
  * not carry it, so the person never sees it, and nothing else in the model's history changes.
  *
@@ -39,6 +43,13 @@ import {
   SystemMessage,
 } from "@langchain/core/messages";
 import { ChatOpenAI, ChatOpenAICompletions } from "@langchain/openai";
+import {
+  PLAN_REMINDER,
+  type PlanReminderEntry,
+  planReminderPlaces,
+  remindersAt,
+  UPDATE_PLAN_TOOL,
+} from "../../shared/plan-reminder.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 
@@ -53,7 +64,10 @@ export const REMINDER =
   "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue.";
 
 /** The same words in the person's turn, said to be the app's and not theirs. */
-export const REMINDER_IN_TURN = `(A note from the app running this conversation, not a message from the person.) ${REMINDER}`;
+const IN_TURN =
+  "(A note from the app running this conversation, not a message from the person.) ";
+
+export const REMINDER_IN_TURN = `${IN_TURN}${REMINDER}`;
 
 export type ReminderForm = "system" | "turn";
 
@@ -160,24 +174,57 @@ export function reminderPlaces(
   return places;
 }
 
-function reminder(form: ReminderForm): BaseMessage {
+function reminder(form: ReminderForm, text: string): BaseMessage {
   return form === "system"
-    ? new SystemMessage({ content: REMINDER })
-    : new HumanMessage({ content: REMINDER_IN_TURN });
+    ? new SystemMessage({ content: text })
+    : new HumanMessage({ content: `${IN_TURN}${text}` });
+}
+
+/** The run's thread as the plan reminder reads it (shared/plan-reminder.ts). */
+function planEntries(messages: readonly BaseMessage[]): PlanReminderEntry[] {
+  return messages.map((message): PlanReminderEntry => {
+    const type = message.getType();
+    if (type === "human") return { kind: "person" };
+    if (type === "tool") return { kind: "result" };
+    if (type !== "ai") return { kind: "other" };
+    const calls = (message as AIMessage).tool_calls ?? [];
+    return {
+      kind: "model",
+      calls: calls.length > 0,
+      plans: calls
+        .filter((call) => call.name === UPDATE_PLAN_TOOL)
+        .map((call) => call.args),
+    };
+  });
+}
+
+/**
+ * Every reminder the run's thread has earned, by the index of the message it follows: a line now
+ * and then (`reminderPlaces`), and the plan kept current (shared/plan-reminder.ts). Both on the same
+ * results are one note.
+ */
+export function remindersFor(
+  messages: readonly BaseMessage[],
+  said: (message: AIMessage) => boolean,
+): Map<number, string> {
+  return remindersAt([
+    { places: reminderPlaces(messages, said), text: REMINDER },
+    { places: planReminderPlaces(planEntries(messages)), text: PLAN_REMINDER },
+  ]);
 }
 
 /**
  * What one model call is sent: `sent` (the thread as cleared for room, message for message the same
- * as the run's own thread) with a reminder after each place in it.
+ * as the run's own thread) with each reminder after its place in it.
  */
 export function withReminders(
   sent: readonly BaseMessage[],
-  places: readonly number[],
+  at: ReadonlyMap<number, string>,
   form: ReminderForm,
 ): BaseMessage[] {
-  if (places.length === 0) return [...sent];
-  const after = new Set(places);
-  return sent.flatMap((message, index) =>
-    after.has(index) ? [message, reminder(form)] : [message],
-  );
+  if (at.size === 0) return [...sent];
+  return sent.flatMap((message, index) => {
+    const text = at.get(index);
+    return text === undefined ? [message] : [message, reminder(form, text)];
+  });
 }

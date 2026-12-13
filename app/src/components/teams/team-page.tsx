@@ -47,6 +47,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   Select,
   SelectContent,
@@ -57,6 +58,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { changedFields } from "@/lib/changed-fields";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
 import { SEARCH_MAX } from "@/lib/people/queries";
@@ -72,17 +74,15 @@ import {
 import {
   isInTeam,
   type OrganizationPerson,
-  possibleParents,
   type TeamPerson,
   type TeamSummary,
-  teamListQueryOptions,
   teamMemberMatchesQueryOptions,
   teamMemberPagesQueryOptions,
   teamQueryOptions,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { parentLabels } from "./new-team-page";
 import { PeopleTypeahead } from "./people-typeahead";
+import { TeamCombobox, useNoParentToChoose } from "./team-combobox";
 import { TeamModelsRow } from "./team-models";
 import {
   backToTeams,
@@ -91,6 +91,7 @@ import {
   teamPaths,
 } from "./team-paths";
 import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
+import { useTeamsNamed } from "./use-teams";
 
 /**
  * One team: what it is called and for, the team it is under, and its people.
@@ -103,7 +104,6 @@ import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
  */
 function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
   const team = useQuery(teamQueryOptions(teamId));
-  const list = useQuery(teamListQueryOptions());
 
   if (team.isPending) return null;
   if (team.error) {
@@ -115,28 +115,22 @@ function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
       </PageShell>
     );
   }
-  return (
-    <TeamDetail paths={paths} team={team.data} teams={list.data?.teams ?? []} />
-  );
+  return <TeamDetail paths={paths} team={team.data} />;
 }
 
-function TeamDetail({
-  paths,
-  team,
-  teams,
-}: {
-  paths: TeamPaths;
-  team: TeamSummary;
-  /** The organization's teams, to name this one's parent and to choose another from. */
-  teams: readonly TeamSummary[];
-}) {
+function TeamDetail({ paths, team }: { paths: TeamPaths; team: TeamSummary }) {
   const [open, setOpen] = useState<"details" | "parent" | "delete" | null>(
     null,
   );
   const fromDirectory = team.source === "directory";
   const canEdit = team.canManage;
   const canMove = team.canMove;
-  const parent = teams.find((other) => other.id === team.parentTeamId);
+  // The parent is read on its own, to name it: never the whole organization.
+  const parentRead = useTeamsNamed(
+    team.parentTeamId ? [team.parentTeamId] : [],
+  );
+  const parent = parentRead.byId.get(team.parentTeamId ?? "") ?? undefined;
+  const parentPending = parentRead.isPending;
   const close = () => setOpen(null);
 
   return (
@@ -196,7 +190,10 @@ function TeamDetail({
               <ItemDescription className="line-clamp-none wrap-break-word">
                 {parent
                   ? `${parent.name}. People here can also use what ${parent.name} is given.`
-                  : "None"}
+                  : team.parentTeamId && parentPending
+                    ? // Its name is on its way: nothing, rather than "None" taken back.
+                      ""
+                    : "None"}
               </ItemDescription>
             </ItemContent>
             {canMove ? (
@@ -230,9 +227,7 @@ function TeamDetail({
       {open === "details" ? (
         <DetailsDialog onClose={close} team={team} />
       ) : null}
-      {open === "parent" ? (
-        <ParentDialog onClose={close} team={team} teams={teams} />
-      ) : null}
+      {open === "parent" ? <ParentDialog onClose={close} team={team} /> : null}
       {open === "delete" ? (
         <DeleteDialog onClose={close} paths={paths} team={team} />
       ) : null}
@@ -309,7 +304,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         the first page. Shown once there is somebody to search, or something typed.
       */}
       {search || query || rows.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search people in this team"
           className="mt-4"
           maxLength={SEARCH_MAX}
@@ -476,6 +471,10 @@ function DetailsDialog({
   const update = useMutation(updateTeamMutationOptions(queryClient));
   const [name, setName] = useState(team.name);
   const [description, setDescription] = useState(team.description ?? "");
+  // What it said when this opened. A save sends only what was changed here (changed-fields.ts).
+  const [opened] = useState(() =>
+    teamDetailsFrom({ name: team.name, description: team.description ?? "" }),
+  );
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
       <DialogContent>
@@ -490,11 +489,17 @@ function DetailsDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
+              const change = changedFields(
+                opened,
+                teamDetailsFrom({ name, description }),
+              );
+              // Nothing changed is not a save.
+              if (Object.keys(change).length === 0) {
+                onClose();
+                return;
+              }
               update.mutate(
-                {
-                  teamId: team.id,
-                  change: teamDetailsFrom({ name, description }),
-                },
+                { teamId: team.id, change },
                 { onSuccess: onClose },
               );
             }}
@@ -551,16 +556,14 @@ function DetailsDialog({
 /** The team this one sits under, chosen from the teams it may be put under, or none. */
 function ParentDialog({
   team,
-  teams,
   onClose,
 }: {
   team: TeamSummary;
-  teams: readonly TeamSummary[];
   onClose: () => void;
 }) {
   const formId = useId();
   const update = useMutation(updateTeamMutationOptions(queryClient));
-  const parents = possibleParents(teams, team.id);
+  const noOther = useNoParentToChoose(team.id) === true;
   const [parentId, setParentId] = useState(team.parentTeamId ?? NO_PARENT);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -590,30 +593,20 @@ function ParentDialog({
           >
             <Field>
               <FieldLabel htmlFor={`${formId}-parent`}>Parent team</FieldLabel>
-              {parents.length === 0 ? (
+              {noOther ? (
                 <FieldDescription>
                   There's no other team to put it under yet.
                 </FieldDescription>
               ) : null}
-              <Select
-                items={parentLabels(parents)}
-                onValueChange={(value) => setParentId(String(value))}
-                value={parentId}
-              >
-                <SelectTrigger className="w-full" id={`${formId}-parent`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={NO_PARENT}>None</SelectItem>
-                    {parents.map((other) => (
-                      <SelectItem key={other.id} value={other.id}>
-                        {other.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <TeamCombobox
+                className="w-full"
+                id={`${formId}-parent`}
+                none="None"
+                notUnder={team.id}
+                onChange={(chosen) => setParentId(chosen?.id ?? NO_PARENT)}
+                parents
+                value={parentId === NO_PARENT ? null : parentId}
+              />
             </Field>
           </form>
           {update.error ? (

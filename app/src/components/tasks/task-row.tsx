@@ -1,3 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { HeldAnswer } from "@/components/approvals/waiting";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -7,10 +10,11 @@ import {
   IconPlayerStop,
   IconProgress,
 } from "@/components/icons";
-import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import type { HeldAnswer } from "@/components/approvals/waiting";
 import { BoardRow } from "@/components/needs-you/board-row";
+import {
+  STOPPED_BY_OPENBOT_ICON,
+  STOPPED_BY_YOU_ICON,
+} from "@/components/tasks/stop-icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
@@ -21,6 +25,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { failureSaid } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { relativeTime } from "@/lib/relative-time";
 import type { ListedTask } from "@/lib/tasks/groups";
@@ -34,17 +39,18 @@ import {
   canTryAgain,
   couldNotFinish,
   failureSentence,
+  stoppedByOpenBot,
   stoppedByYou,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
   TASK_STOPPED,
   TASK_STOPPED_LABEL,
+  TASK_STOPPED_SHORT,
   type TaskStatus,
-  taskStatusLabel,
+  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** Each status's icon. A status a newer server sends that this app doesn't know has a plain circle. */
 const ICONS: Partial<Record<TaskStatus, typeof IconProgress>> = {
@@ -79,22 +85,43 @@ function stopped({ task, status }: ListedTask): boolean {
  * icon and a quiet dot, never the warning triangle and the red one.
  */
 function look(listed: ListedTask): {
-  state: TaskStatus | "stopped";
+  state: TaskStatus | "stopped" | typeof STOPPED_SHORT;
   Icon: typeof IconProgress;
   dot: string | undefined;
 } {
-  return stopped(listed)
-    ? { state: "stopped", Icon: IconPlayerStop, dot: "bg-muted-foreground" }
-    : {
-        state: listed.status,
-        Icon: ICONS[listed.status] ?? IconCircleDashed,
-        dot: DOT[listed.status],
-      };
+  if (stopped(listed))
+    return {
+      state: "stopped",
+      Icon: STOPPED_BY_YOU_ICON,
+      dot: "bg-muted-foreground",
+    };
+  /*
+   * OpenBot stopped its turn before its Bot finished. Not the person's stop, and not a failure: the
+   * card's icon for it, with the dot of what waits on the person, since a reply carries it on.
+   */
+  if (stoppedByOpenBot(listed))
+    return {
+      state: STOPPED_SHORT,
+      Icon: STOPPED_BY_OPENBOT_ICON,
+      dot: "bg-warning",
+    };
+  return {
+    state: listed.status,
+    Icon: ICONS[listed.status] ?? IconCircleDashed,
+    dot: DOT[listed.status],
+  };
 }
 
 /**
- * The task's status in a word or two. One the person stopped reads Stopped, as its card does, and
- * one listed as finished (`settled`) reads Done, as its card does and as the heading over it says.
+ * Where a row stands when OpenBot stopped its task's turn (`data-task-state`), told apart from
+ * "stopped", which is the person's own stop.
+ */
+const STOPPED_SHORT = "stopped_short";
+
+/**
+ * The task's status in a word or two. One the person stopped reads Stopped, as its card does, one
+ * OpenBot stopped says why, and one listed as finished (`settled`) reads Done, as its card does and
+ * as the heading over it says.
  */
 function statusLabel(listed: ListedTask, settled = false): string | null {
   if (stopped(listed)) return TASK_STOPPED_LABEL;
@@ -103,7 +130,7 @@ function statusLabel(listed: ListedTask, settled = false): string | null {
     (listed.status === "ready_for_review" || listed.status === "resolved")
   )
     return TASK_DONE_LABEL;
-  return taskStatusLabel(listed.status);
+  return taskStateLabel({ ...listed.task, status: listed.status });
 }
 
 /**
@@ -116,6 +143,9 @@ function nextLine(listed: ListedTask): string | null {
   const { task, status } = listed;
   if (stopped(listed)) return TASK_STOPPED;
   if (status === "failed") return couldNotFinish(task.failure);
+  // OpenBot stopped it: the server's sentence on why and how it carries on.
+  if (stoppedByOpenBot(listed))
+    return task.failure ? failureSentence(task.failure) : TASK_STOPPED_SHORT;
   const said = taskLine(task.next);
   if (said) return said;
   return status === "working" ? "Just started." : null;
@@ -193,8 +223,12 @@ export function TaskRow({
   const error = resolve.error ?? again.error ?? stop.error;
   // Stop, as on its card: while it works or waits on the person.
   const canStop = status === "working" || status === "needs_input";
+  // Open leads where the task waits on the person: a reply there carries a stopped one on too.
   const openFirst =
-    !settled && (status === "ready_for_review" || status === "needs_input");
+    !settled &&
+    (status === "ready_for_review" ||
+      status === "needs_input" ||
+      stoppedByOpenBot(listed));
   return (
     <Item data-task-state={state} size="sm">
       <ItemMedia className="relative" variant="icon">
@@ -329,7 +363,10 @@ export function TaskBoardRow({
   const { state, Icon } = look(listed);
   const busy = resolve.isPending || again.isPending || stop.isPending;
   const error = resolve.error ?? again.error ?? stop.error;
-  const openFirst = status === "ready_for_review" || status === "needs_input";
+  const openFirst =
+    status === "ready_for_review" ||
+    status === "needs_input" ||
+    stoppedByOpenBot(listed);
   const said = boardStatus(listed);
   const markDone = () => resolve.mutate({ id: task.id, done: true });
   const markDoneWords = resolve.isPending ? "Saving…" : "Mark done";
@@ -456,7 +493,11 @@ export function TaskBoardRow({
        * and a stopped task's line says what stopping did ("Anything it had already done stays
        * done"). Cut to one line at a phone's width it read "Anything it had already...".
        */
-      readDetail={status === "needs_input" || state === "stopped"}
+      readDetail={
+        status === "needs_input" ||
+        state === "stopped" ||
+        state === STOPPED_SHORT
+      }
       icon={<Icon />}
       meta={[
         said.label ? <span key="status">{said.label}</span> : null,

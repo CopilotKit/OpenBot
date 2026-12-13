@@ -23,6 +23,16 @@
  * which keep landing in the box until it ends (a short wait at most), and nothing is sent. Send stops it
  * the same way, waits for those last words, then sends the message, in one press. Typing in the box
  * while listening also stops it, at once, and keeps everything on screen as it is.
+ *
+ * A dictation that ends with no words in it says so, and so does a recognizer that has heard nothing
+ * for `HEARD_NOTHING_MS` or never ends after Stop: the microphone is never silently on. Each one is a
+ * new recognizer, started only once the last one has ended (or `END_WAIT_MS` has passed). This is how
+ * an iPhone or iPad shows WebKit bug 321436 (iOS 26 and 27): after the first dictation, Safari's
+ * recognizers turn the microphone on and never send anything, until Safari is killed or left alone for
+ * a minute or two. Reloading does not clear it; the one workaround its reporters found speaks a phrase
+ * aloud before every dictation. So the sentence names the keyboard's own microphone, which still
+ * works. ChatGPT and Claude record and transcribe on their servers instead, which is the `recording`
+ * path here (recording.ts) when OpenBot has a transcription provider.
  */
 import {
   type Recognition,
@@ -76,6 +86,38 @@ export type LiveState =
 
 /** How long Stop waits for the recognizer's last words before letting it go. */
 export const STOP_GRACE_MS = 2_000;
+/**
+ * How long a recognizer may listen without a single word before it is let go and the person told.
+ * Chrome ends a silent recognition with `no-speech` after about as long by itself. Safari on iPhone
+ * and iPad does not: once one dictation has run, later recognizers can start, turn the microphone on
+ * and then never send a word, an error or an end (WebKit bug 321436, iOS 26 and 27).
+ */
+export const HEARD_NOTHING_MS = 8_000;
+/** How long the next dictation waits for the last recognizer to end before it starts anyway. */
+export const END_WAIT_MS = 1_000;
+
+/** An iPhone or iPad, where every browser is Safari's WebKit. iPadOS says it is a Mac, with touch. */
+export function appleTouchDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  );
+}
+
+/**
+ * What to tell the person when a dictation ended without a single word. On an iPhone or iPad that is
+ * most often WebKit bug 321436, which reloading the page does not clear: the keyboard's own
+ * microphone still works, and waiting a minute or two clears it.
+ */
+export function nothingHeardProblem(
+  platform: LivePlatform,
+  touch = appleTouchDevice(),
+): string {
+  if (platform === "browser" && touch)
+    return "Nothing was heard. After the first dictation, iPhone and iPad sometimes stop passing the microphone to web pages. Use the microphone on your keyboard, or wait a minute and try again.";
+  return "Nothing was heard. Check your microphone, then try again.";
+}
 /** How often, and for how long, to ask again while the person answers the system's questions. */
 const PERMISSION_POLL_MS = 500;
 const PERMISSION_WAIT_MS = 120_000;
@@ -242,8 +284,17 @@ export class LiveDictation {
   private generation = 0;
   private recognition?: Recognition;
   private grace?: ReturnType<typeof setTimeout>;
+  /** Lets go of a recognizer that has heard no words at all (`HEARD_NOTHING_MS`). */
+  private watchdog?: ReturnType<typeof setTimeout>;
   /** Stop was asked for: settles once the last words are in, or listening ended some other way. */
   private stopped?: Deferred<boolean>;
+  /** A recognizer let go whose end has not come yet, waited for (briefly) before the next starts. */
+  private ending?: Promise<void>;
+  /** Waiting for `ending`, so a second press does not start a second recognizer. */
+  private starting = false;
+  /** This listening has put words in the box. */
+  private heard = false;
+  private platform: LivePlatform = "browser";
 
   constructor(
     private readonly deps: {
@@ -280,10 +331,21 @@ export class LiveDictation {
   }
 
   start = async () => {
-    if (this.active) return;
+    if (this.active || this.starting) return;
     const source = this.deps.source();
     if (!source) return;
     this.release();
+    // The last recognizer is let go before the next one listens, so two never hold the microphone.
+    const ending = this.ending;
+    if (ending) {
+      this.starting = true;
+      try {
+        await ending;
+      } finally {
+        this.starting = false;
+      }
+      if (this.active) return;
+    }
     const generation = this.generation;
     const languages = this.deps.languages();
     let language = languages[0] ?? "en-US";
@@ -302,9 +364,16 @@ export class LiveDictation {
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
     let problem: string | null = null;
+    this.heard = false;
+    this.platform = source.platform;
     recognition.onresult = (event) => {
       if (generation !== this.generation) return;
-      this.deps.onText(transcriptOf(event));
+      const transcript = transcriptOf(event);
+      if (transcript) {
+        this.heard = true;
+        clearTimeout(this.watchdog);
+      }
+      this.deps.onText(transcript);
     };
     recognition.onerror = ({ error }) => {
       if (generation !== this.generation) return;
@@ -312,7 +381,13 @@ export class LiveDictation {
     };
     recognition.onend = () => {
       if (generation !== this.generation) return;
-      this.finish(problem ? { phase: "error", error: problem } : idle);
+      this.finish(
+        problem
+          ? { phase: "error", error: problem }
+          : this.heard
+            ? idle
+            : { phase: "error", error: this.nothingHeard() },
+      );
     };
     this.recognition = recognition;
     this.deps.onStart();
@@ -324,8 +399,26 @@ export class LiveDictation {
         phase: "error",
         error: "Dictation couldn't start. Try again.",
       });
+      return;
     }
+    // A recognizer that hears nothing at all is let go, and the person is told: never a silent microphone.
+    this.watchdog = setTimeout(() => {
+      if (generation !== this.generation || this.heard) return;
+      this.giveUp();
+    }, HEARD_NOTHING_MS);
   };
+
+  /** What to say when a listening ended with no words in it, here. */
+  private nothingHeard(): string {
+    return nothingHeardProblem(this.platform);
+  }
+
+  /** Let the recognizer go and say that nothing was heard. */
+  private giveUp() {
+    const error = this.nothingHeard();
+    this.release();
+    this.update({ phase: "error", error });
+  }
 
   /**
    * Stop listening and keep the words, including the last ones still on their way.
@@ -350,6 +443,11 @@ export class LiveDictation {
     this.recognition.stop();
     this.grace = setTimeout(() => {
       if (generation !== this.generation) return;
+      // The recognizer never ended. With words in the box they are kept; with none, it heard nothing.
+      if (!this.heard) {
+        this.giveUp();
+        return;
+      }
       this.settle(true);
       this.release();
     }, STOP_GRACE_MS);
@@ -372,13 +470,32 @@ export class LiveDictation {
     this.settle(false);
     this.generation++;
     clearTimeout(this.grace);
+    clearTimeout(this.watchdog);
     const recognition = this.recognition;
     this.recognition = undefined;
     if (recognition) {
       recognition.onresult = null;
       recognition.onerror = null;
-      recognition.onend = null;
-      recognition.abort();
+      // Its end is still waited for, a short while at most, before the next recognizer starts.
+      let ended = () => {};
+      const ending = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      const bound = setTimeout(ended, END_WAIT_MS);
+      this.ending = ending;
+      recognition.onend = () => {
+        clearTimeout(bound);
+        ended();
+      };
+      void ending.then(() => {
+        recognition.onend = null;
+        if (this.ending === ending) this.ending = undefined;
+      });
+      try {
+        recognition.abort();
+      } catch {
+        ended();
+      }
     }
     if (this.state.phase !== "idle") this.update(idle);
   };
@@ -386,6 +503,7 @@ export class LiveDictation {
   private finish(state: LiveState) {
     this.generation++;
     clearTimeout(this.grace);
+    clearTimeout(this.watchdog);
     this.recognition = undefined;
     this.update(state);
     this.settle(state.phase === "idle");

@@ -75,8 +75,8 @@ function answered(operation: Operation): string[] {
     );
 }
 
-test("the area has its 41 operations", () => {
-  expect(operations).toHaveLength(41);
+test("the area has its 47 operations", () => {
+  expect(operations).toHaveLength(47);
 });
 
 test("only the operations that make, replace or read a trigger's secret answer one", () => {
