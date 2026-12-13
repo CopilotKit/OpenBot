@@ -96,6 +96,8 @@ export interface Deployment {
   runHistoryByReference?: boolean;
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
+  /** Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask. */
+  windowsComputerSelfService?: boolean;
   attachmentLimits?: AttachmentLimits;
   /** Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment. */
   attachmentUploadsInParts?: boolean;

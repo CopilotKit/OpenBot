@@ -49,6 +49,17 @@ export const getWakeWindowsComputerResponseMock = () => ({
   machine: { provider: "azure", state: "waking", error: null },
 });
 
+export const getCreateMyWindowsComputerResponseMock =
+  (): WindowsComputerMachine => ({
+    personId: "person_example",
+    provider: "azure",
+    state: "creating",
+    stateSince: "2026-11-20T09:12:00.000Z",
+    error: null,
+    createdAt: "2026-11-20T09:12:00.000Z",
+    createdBy: "person_example",
+  });
+
 export const getTakeWindowsComputerControlResponseMock =
   (): WindowsComputerControl => ({
     holder: "human",
@@ -186,6 +197,32 @@ export const getWakeWindowsComputerMockHandler = (
             : overrideResponse
           : getWakeWindowsComputerResponseMock(),
         { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getCreateMyWindowsComputerMockHandler = (
+  overrideResponse?:
+    | WindowsComputerMachine
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsComputerMachine> | WindowsComputerMachine),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/windows-computer/machine",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCreateMyWindowsComputerResponseMock(),
+        { status: 202 },
       );
     },
     options,
@@ -500,6 +537,7 @@ export const getForgetPersonWindowsComputerMockHandler = (
 export const getWindowsComputerMock = () => [
   getGetWindowsComputerMockHandler(),
   getWakeWindowsComputerMockHandler(),
+  getCreateMyWindowsComputerMockHandler(),
   getTakeWindowsComputerControlMockHandler(),
   getReleaseWindowsComputerControlMockHandler(),
   getStartWindowsComputerRecordingMockHandler(),

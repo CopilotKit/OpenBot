@@ -57,7 +57,10 @@ import type {
   UpdateOrganizationSettingsRequest,
   UpdateWindowsAllowlistHeaders,
   UpdateWindowsAllowlistRequest,
+  UpdateWindowsComputerSettingsHeaders,
+  UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
+  WindowsComputerSettings,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -1810,6 +1813,384 @@ export const useUpdateWindowsAllowlist = <
 > => {
   return useMutation(
     getUpdateWindowsAllowlistMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetWindowsComputerSettingsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-computers`;
+};
+
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
+export const getWindowsComputerSettings = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerSettings> => {
+  return apiRequest<WindowsComputerSettings>(
+    getGetWindowsComputerSettingsUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetWindowsComputerSettingsQueryKey = (
+  organizationId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/settings/windows-computers`,
+  ] as const;
+};
+
+export const getGetWindowsComputerSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetWindowsComputerSettingsQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>
+  > = ({ signal }) =>
+    getWindowsComputerSettings(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetWindowsComputerSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getWindowsComputerSettings>>
+>;
+export type GetWindowsComputerSettingsQueryError =
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetWindowsComputerSettings<
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getWindowsComputerSettings>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWindowsComputerSettings<
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getWindowsComputerSettings>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWindowsComputerSettings<
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read who may create Windows computers
+ */
+
+export function useGetWindowsComputerSettings<
+  TData = Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputerSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetWindowsComputerSettingsQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateWindowsComputerSettingsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-computers`;
+};
+
+/**
+ * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+ * @summary Choose who may create Windows computers
+ */
+export const updateWindowsComputerSettings = async (
+  organizationId: string,
+  updateWindowsComputerSettingsRequest: UpdateWindowsComputerSettingsRequest,
+  headers: UpdateWindowsComputerSettingsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerSettings> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputerSettings>(
+    getUpdateWindowsComputerSettingsUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateWindowsComputerSettingsRequest),
+    },
+  );
+};
+
+export const getUpdateWindowsComputerSettingsMutationKey = () =>
+  ["updateWindowsComputerSettings"] as const;
+
+export const getUpdateWindowsComputerSettingsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateWindowsComputerSettings>>,
+    TError,
+    UpdateWindowsComputerSettingsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateWindowsComputerSettings>>,
+  TError,
+  UpdateWindowsComputerSettingsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateWindowsComputerSettingsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateWindowsComputerSettings>>,
+    UpdateWindowsComputerSettingsMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateWindowsComputerSettings(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateWindowsComputerSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateWindowsComputerSettings>>
+>;
+export type UpdateWindowsComputerSettingsMutationBody =
+  UpdateWindowsComputerSettingsRequest;
+export type UpdateWindowsComputerSettingsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateWindowsComputerSettingsMutationVariables = {
+  organizationId: string;
+  data: UpdateWindowsComputerSettingsRequest;
+  headers: UpdateWindowsComputerSettingsHeaders;
+};
+
+/**
+ * @summary Choose who may create Windows computers
+ */
+export const useUpdateWindowsComputerSettings = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateWindowsComputerSettings>>,
+      TError,
+      UpdateWindowsComputerSettingsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateWindowsComputerSettings>>,
+  TError,
+  UpdateWindowsComputerSettingsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateWindowsComputerSettingsMutationOptions(options),
     queryClient,
   );
 };
