@@ -215,12 +215,14 @@ describe("main's real-browser jobs run at most once in 20 minutes, on the newest
 
   test("a listing that hangs is cut off at its time, and gives no runs", () => {
     // The real command `changes` passes, run on a `gh` that never answers: the bound is the
-    // command's own, so a stalled request cannot hold the run's other jobs.
-    const started = Date.now();
+    // command's own, so a stalled request cannot hold the run's other jobs. Uncut, its 30 seconds
+    // would outlast this test's own 15.
+    const asked: number[] = [];
     const runs = mainRuns(
       "CopilotKit/OpenBot",
       "ci.yml",
       (_cmd, timeoutMs) => {
+        asked.push(timeoutMs);
         const result = Bun.spawnSync(["sleep", "30"], { timeout: timeoutMs });
         if (result.exitCode !== 0) throw new Error("timed out");
         return result.stdout.toString();
@@ -228,7 +230,7 @@ describe("main's real-browser jobs run at most once in 20 minutes, on the newest
       300,
     );
     expect(runs).toBeUndefined();
-    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(asked).toEqual([300]);
     expect(LISTING_MS).toBeLessThanOrEqual(15_000);
   });
 });
