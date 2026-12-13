@@ -191,8 +191,11 @@ test.each([
     ]);
     // It defers to the artifact rules every Bot is given, rather than saying an interactive answer
     // is always drawn: that contradiction sent an "interactive dinner planner" to a page every time.
+    // Claude's rule (12 Dec 2026, decision D-3): research and analysis are drawn here; an artifact is
+    // for something to keep, save or share, an asked-for document or website, or something
+    // significant and self-contained the person asks for.
     expect(guidanceIn(sent)[0]?.value).toContain(
-      "Draw a quick answer, one view taken in at a glance, here in this conversation whenever an interface helps. An answer with several views, or an analysis across many figures, goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
+      "Draw an answer here in this conversation whenever an interface helps, research and analysis included. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
     );
     // And where the screen offers the canvas, an analysis goes there, as the target's description says.
     expect(guidanceIn(sent)[0]?.value).toContain(

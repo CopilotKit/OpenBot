@@ -53,9 +53,14 @@ describe("artifacts first", () => {
     expect(said).toStartWith("<artifacts>");
     expect(said).toContain("decide where an answer goes");
     expect(said).toContain("artifact_create");
-    // A quick question is answered here, in text or drawn; "keep this" makes it an artifact.
+    /*
+     * Claude's rule (David, 12 Dec 2026, decision D-3): what the person wanted found out or worked
+     * out, research and analysis included, is answered here, once, however long; "keep this" makes
+     * it an artifact (support.claude.com/en/articles/9487310: significant and self-contained, likely
+     * to be edited, reused or referred back to).
+     */
     expect(said).toContain(
-      "answer a quick question here in the conversation: one view they take in at a glance",
+      "answer here in the conversation, once: a question, and what you found out or worked out for them, such as research, an analysis or a summary across many sources, however long it is",
     );
     expect(said).toContain(
       "draw it whenever a component or interface from your tools fits it",
@@ -63,22 +68,24 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "ask you to keep, save or share something you answered here, make it an artifact",
     );
-    // An asked-for document, website or share, and larger or more complex work, is an artifact,
-    // drawn interfaces included.
+    // An artifact only when asked to keep, save or share, for an asked-for document or website, or
+    // for something significant and self-contained they ask for.
     expect(said).toContain(
-      "when they ask for a document or a website, or mention sharing it",
+      "make an artifact with artifact_create only when they ask to keep, save or share something, ask for a document or a website, or ask you to write or make something significant and self-contained",
     );
+    expect(said).toContain("never give the same answer twice");
+    // Sam's larger-work default is gone.
+    expect(said).not.toContain("larger or more complex");
+    expect(said).not.toContain("analysis across many figures");
     // Writing they ask for is a document, however detailed the ask: a launch plan with three
     // launches, owners and goals fits one table, and went into the chat.
     expect(said).toContain(
       "writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask, even when it fits in one table",
     );
+    // Unclear where something to make or build goes: ask, with the two choices.
     expect(said).toContain(
-      "by default too for larger or more complex work: an answer that needs several views or sections, or an analysis across many figures",
+      "when you are asked to make or build something they could use here or keep, and their words do not say where, ask them",
     );
-    expect(said).toContain("that holds for an interface too");
-    // Unclear: ask, with the two choices.
-    expect(said).toContain("neither clearly quick nor clearly larger work");
     expect(said).toContain(
       "two choices: here in the conversation, or as an artifact",
     );
@@ -226,8 +233,11 @@ describe("artifacts first", () => {
     expect(rules).toContain("make a page only for what none of them can hold");
     expect(kind).toContain("use page only for what the typed kinds can't");
     // The tool itself says when not to use it.
-    expect(create).toContain("not for a quick answer they take in at a glance");
-    expect(create).toContain("asks to keep or save something");
+    expect(create).toContain(
+      "not for an answer to what they wanted found out or worked out, research and analysis included, however long",
+    );
+    expect(create).toContain("asks to keep, save or share something");
+    expect(create).not.toContain("larger or more complex");
     // The native guidance's half of this, deferring to these rules, is app/tests/native-ui-guidance.
   });
 
