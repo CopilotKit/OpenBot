@@ -138,6 +138,13 @@ let pace: Pace = PACE;
 const CHUNK_MS = 800;
 /** How often the page asked for it, and how often it got it. */
 const chunks = { asked: 0, sent: 0 };
+/** Who is waiting for every one of them the page asked for to have been sent. */
+const allSent: (() => void)[] = [];
+/** Once every placeholder file the page asked for has been sent: when the last one is, not on a poll. */
+const chunksArrived = () =>
+  chunks.sent >= chunks.asked
+    ? Promise.resolve()
+    : new Promise<void>((done) => allSent.push(done));
 /** Steps held until the test lets them go (a `null` in the pace), by name. */
 const held = new Map<keyof Pace, () => void>();
 let made = 0;
@@ -499,6 +506,8 @@ async function reply(request: Request): Promise<Response> {
     chunks.asked += 1;
     await new Promise((done) => setTimeout(done, CHUNK_MS));
     chunks.sent += 1;
+    if (chunks.sent >= chunks.asked)
+      for (const done of allSent.splice(0)) done();
     return new Response("export {};", {
       headers: { "content-type": "text/javascript" },
     });
@@ -903,8 +912,7 @@ describe.skipIf(!asked)(
             if (sent.adds) await addBot(page, sent.adds);
             // Whatever the page fetched while it was open has arrived, as it has by the time
             // somebody has written a message. What it did not ask for, Send has to fetch.
-            while (chunks.sent < chunks.asked)
-              await new Promise((done) => setTimeout(done, 50));
+            await chunksArrived();
             await sendWatched(page, sent.by);
             const seen = read(await framesToWords(page));
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));

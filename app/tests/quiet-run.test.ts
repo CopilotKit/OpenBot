@@ -242,6 +242,9 @@ test("a server that answers none of the asks in a row ends the turn as unreachab
 });
 
 test("a run that keeps speaking is never asked about, and nothing is asked once it stops being watched", async () => {
+  // On the fake clock: on the real one, a loaded machine could stretch a 10 ms gap past the quiet
+  // period, and the run would be asked about for a quiet it never had.
+  const clock = fakeClock();
   let asked = 0;
   const watch = watchQuietRun({
     quietMs: 30,
@@ -251,12 +254,12 @@ test("a run that keeps speaking is never asked about, and nothing is asked once 
     },
   });
   for (let index = 0; index < 8; index += 1) {
-    await later(10);
+    await clock.advance(10);
     watch.heard();
   }
   expect(asked).toBe(0);
   watch.stop();
-  await later(80);
+  await clock.advance(80);
   expect(asked).toBe(0);
 });
 
@@ -301,6 +304,7 @@ test("a server that stops answering while the browser takes a step ends the turn
 });
 
 test("an answer about a run that spoke while the runtime was being asked is not taken", async () => {
+  const clock = fakeClock();
   let release: (answer: RunLiveness) => void = () => {};
   let asked = 0;
   let settled: string | undefined;
@@ -318,12 +322,12 @@ test("an answer about a run that spoke while the runtime was being asked is not 
   void watch.over.then((outcome) => {
     settled = outcome;
   });
-  await later(40);
+  await clock.advance(40);
   expect(asked).toBe(1);
   // It speaks while the first question is still out, and the answer then says it had no run.
   watch.heard();
   release("over");
-  await later(10);
+  await clock.advance(10);
   expect(settled).toBeUndefined();
   watch.stop();
 });
@@ -334,6 +338,7 @@ test("an answer about a run that spoke while the runtime was being asked is not 
  * connect again and bring the rest, and the turn ended as if the Bot had stopped.
  */
 test("a page shown again gives its socket a moment, and an answer about the time it slept is not taken", async () => {
+  const clock = fakeClock();
   let wake: () => void = () => {};
   let release: (answer: RunLiveness) => void = () => {};
   let asked = 0;
@@ -358,19 +363,19 @@ test("a page shown again gives its socket a moment, and an answer about the time
     settled = outcome;
   });
   // Shown again before the quiet ran out: the socket is given its moment, so nothing is asked yet.
-  await later(25);
+  await clock.advance(25);
   wake();
-  await later(20);
+  await clock.advance(20);
   expect(asked).toBe(0);
   // Asked once that moment is up, and shown again while the answer is on its way.
-  await later(30);
+  await clock.advance(30);
   expect(asked).toBe(1);
   wake();
   release("over");
-  await later(10);
+  await clock.advance(10);
   expect(settled).toBeUndefined();
   // Asked again a moment later, and that answer is taken.
-  await later(40);
+  await clock.advance(40);
   expect(asked).toBe(2);
   release("over");
   expect(await watch.over).toBe("over");
