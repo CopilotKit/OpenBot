@@ -41,6 +41,8 @@ export interface Bot {
   endpoint: string | null;
   /** Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key. */
   hasAuth: boolean;
+  /** True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld. */
+  readonly agentCore?: boolean;
   /** Whether it holds a credential for calling OpenBot's tools back. Never the credential. */
   hasCallbackToken: boolean;
   /** Whether its owner asked for it to have a computer of its own. isolationActive says whether it has one now. */

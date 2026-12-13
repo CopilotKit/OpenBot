@@ -136,6 +136,12 @@ export const ListBotsResponse = zod.object({
           .describe(
             "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
           ),
+        agentCore: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+          ),
         hasCallbackToken: zod
           .boolean()
           .describe(
@@ -497,6 +503,12 @@ export const CreateBotResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -698,6 +710,12 @@ export const GetBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
         ),
       hasCallbackToken: zod
         .boolean()
@@ -1042,6 +1060,12 @@ export const UpdateBotResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1305,6 +1329,635 @@ export const TestBotConnectionResponse = zod
   );
 
 /**
+ * Show this address before sign-in so the app owner can register it. OpenBot derives it from the configured public address of the selected server and the issuer. Cloud and Desktop connected to it use the same HTTPS callback. Local Desktop uses its own loopback host and port. For Cognito a loopback port can vary, but the host and path must match. The path is /api/v2/agentcore/callback/ followed by the lowercase hex SHA-256 digest of the exact issuer in UTF-8. This separates issuers even when the authorization response has no iss parameter. Use this address only for this server and issuer. Switching servers during consent requires starting over.
+ * @summary Read the callback URL for an AWS AgentCore sign-in
+ */
+
+export const GetAgentCoreRedirectUriParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getAgentCoreRedirectUriQueryIssuerMax = 2048;
+
+export const getAgentCoreRedirectUriQueryIssuerRegExp = new RegExp(
+  "^https://[^/?#@\\s]+(?:/[^?#\\s]*)?$",
+);
+
+export const GetAgentCoreRedirectUriQueryParams = zod.object({
+  issuer: zod
+    .url()
+    .max(getAgentCoreRedirectUriQueryIssuerMax)
+    .regex(getAgentCoreRedirectUriQueryIssuerRegExp)
+    .describe(
+      "The issuer or discovery address from the Runtime's JWT authorizer.",
+    ),
+});
+
+export const GetAgentCoreRedirectUriResponse = zod.object({
+  redirectUri: zod
+    .url()
+    .describe("The exact callback URL to register with the app client."),
+});
+
+/**
+ * Validate the Runtime address, issuer metadata, client and requested access before opening the provider's sign-in page. Supply newBot and configuration to start a draft, or botId to connect an existing Bot. Only the caller may sign in for themselves. Bind the short-lived attempt to their session, organization, server, Bot or draft and settings. OpenBot binds the browser to the attempt and checks state, issuer and expiry before redeeming a code. It keeps the verifier and validates the nonce on any ID token. Use the exact redirect from getAgentCoreRedirectUri for both authorization and exchange. The single-use callback returns only to OpenBot, including when Desktop opens a browser without an OpenBot session. Finish from the original setup with finishAgentCoreSignIn.
+ * @summary Start signing in to an AWS AgentCore Bot
+ */
+
+export const StartAgentCoreSignInParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const startAgentCoreSignInHeaderIdempotencyKeyMax = 128;
+
+export const StartAgentCoreSignInHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(startAgentCoreSignInHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const startAgentCoreSignInBodyOneNewBotNameMax = 80;
+
+export const startAgentCoreSignInBodyOneNewBotTitleMax = 120;
+
+export const startAgentCoreSignInBodyOneNewBotRoleDescriptionMax = 5000;
+
+export const startAgentCoreSignInBodyOneConfigurationRuntimeOneMax = 2048;
+
+export const startAgentCoreSignInBodyOneConfigurationRuntimeOneRegExp =
+  new RegExp(
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+  );
+export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoArnRegExp =
+  new RegExp(
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
+  );
+export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoRegionMax = 64;
+
+export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoRegionRegExp =
+  new RegExp("^[a-z0-9-]+$");
+export const startAgentCoreSignInBodyOneConfigurationRuntimeTwoQualifierRegExp =
+  new RegExp("^[a-zA-Z][a-zA-Z0-9_]{0,47}$");
+export const startAgentCoreSignInBodyOneConfigurationIssuerMax = 2048;
+
+export const startAgentCoreSignInBodyOneConfigurationIssuerRegExp = new RegExp(
+  "^https://[^/?#@\\s]+(?:/[^?#\\s]*)?$",
+);
+export const startAgentCoreSignInBodyOneConfigurationClientIdMax = 512;
+
+export const startAgentCoreSignInBodyOneConfigurationClientIdRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+export const startAgentCoreSignInBodyOneConfigurationScopesItemMax = 512;
+
+export const startAgentCoreSignInBodyOneConfigurationScopesItemRegExp =
+  new RegExp("^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$");
+export const startAgentCoreSignInBodyOneConfigurationScopesMax = 64;
+
+export const startAgentCoreSignInBodyOneConfigurationBindingOneResourceMax = 2048;
+
+export const startAgentCoreSignInBodyOneConfigurationBindingTwoAudienceMax = 2048;
+
+export const startAgentCoreSignInBodyOneConfigurationBindingTwoAudienceRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeOneMax = 2048;
+
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeOneRegExp =
+  new RegExp(
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+  );
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoArnRegExp =
+  new RegExp(
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
+  );
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoRegionMax = 64;
+
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoRegionRegExp =
+  new RegExp("^[a-z0-9-]+$");
+export const startAgentCoreSignInBodyTwoConfigurationRuntimeTwoQualifierRegExp =
+  new RegExp("^[a-zA-Z][a-zA-Z0-9_]{0,47}$");
+export const startAgentCoreSignInBodyTwoConfigurationIssuerMax = 2048;
+
+export const startAgentCoreSignInBodyTwoConfigurationIssuerRegExp = new RegExp(
+  "^https://[^/?#@\\s]+(?:/[^?#\\s]*)?$",
+);
+export const startAgentCoreSignInBodyTwoConfigurationClientIdMax = 512;
+
+export const startAgentCoreSignInBodyTwoConfigurationClientIdRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+export const startAgentCoreSignInBodyTwoConfigurationScopesItemMax = 512;
+
+export const startAgentCoreSignInBodyTwoConfigurationScopesItemRegExp =
+  new RegExp("^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$");
+export const startAgentCoreSignInBodyTwoConfigurationScopesMax = 64;
+
+export const startAgentCoreSignInBodyTwoConfigurationBindingOneResourceMax = 2048;
+
+export const startAgentCoreSignInBodyTwoConfigurationBindingTwoAudienceMax = 2048;
+
+export const startAgentCoreSignInBodyTwoConfigurationBindingTwoAudienceRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+
+export const StartAgentCoreSignInBody = zod.union([
+  zod.object({
+    newBot: zod
+      .object({
+        name: zod
+          .string()
+          .min(1)
+          .max(startAgentCoreSignInBodyOneNewBotNameMax)
+          .describe("What the Bot is called, 1 to 80 characters once trimmed."),
+        title: zod
+          .string()
+          .max(startAgentCoreSignInBodyOneNewBotTitleMax)
+          .describe(
+            "The subtitle under its name, up to 120 characters. May be empty.",
+          ),
+        roleDescription: zod
+          .string()
+          .min(1)
+          .max(startAgentCoreSignInBodyOneNewBotRoleDescriptionMax)
+          .describe(
+            "What it does, 1 to 5000 characters once trimmed. A Bot with no endpoint runs on these words.",
+          ),
+        visibility: zod
+          .enum(["public", "private"])
+          .describe(
+            "Public Bots are shared with everybody in the organization.",
+          ),
+        isolated: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Whether it gets a computer of its own. Absent leaves it as it is. True needs the owner's Isolated Bots switch.",
+          ),
+      })
+      .describe(
+        "The Bot to create after the caller signs in and the Runtime answers.",
+      ),
+    configuration: zod
+      .object({
+        runtime: zod.union([
+          zod
+            .url()
+            .max(startAgentCoreSignInBodyOneConfigurationRuntimeOneMax)
+            .regex(startAgentCoreSignInBodyOneConfigurationRuntimeOneRegExp)
+            .describe(
+              "The HTTPS invocation URL for an AG-UI Runtime in the aws partition. Encode the Runtime ARN once as a path segment. The server checks the host against the ARN's region. An omitted qualifier means DEFAULT.",
+            ),
+          zod.object({
+            arn: zod
+              .string()
+              .regex(
+                startAgentCoreSignInBodyOneConfigurationRuntimeTwoArnRegExp,
+              )
+              .describe(
+                "The Runtime ARN. An endpoint ARN or a session address is refused.",
+              ),
+            region: zod
+              .string()
+              .max(startAgentCoreSignInBodyOneConfigurationRuntimeTwoRegionMax)
+              .regex(
+                startAgentCoreSignInBodyOneConfigurationRuntimeTwoRegionRegExp,
+              )
+              .describe("Must match the region in the ARN."),
+            qualifier: zod
+              .string()
+              .regex(
+                startAgentCoreSignInBodyOneConfigurationRuntimeTwoQualifierRegExp,
+              )
+              .optional()
+              .describe("The exact endpoint name, DEFAULT when omitted."),
+          }),
+        ]),
+        issuer: zod
+          .url()
+          .max(startAgentCoreSignInBodyOneConfigurationIssuerMax)
+          .regex(startAgentCoreSignInBodyOneConfigurationIssuerRegExp)
+          .describe(
+            "The approved HTTPS issuer or its OpenID Connect or OAuth authorization server metadata URL. OpenBot verifies the issuer and the endpoints in its metadata. A Cognito pool can use a separate managed login domain.",
+          ),
+        clientId: zod
+          .string()
+          .min(1)
+          .max(startAgentCoreSignInBodyOneConfigurationClientIdMax)
+          .regex(startAgentCoreSignInBodyOneConfigurationClientIdRegExp)
+          .describe("The app client approved for this Runtime."),
+        scopes: zod
+          .array(
+            zod
+              .string()
+              .max(startAgentCoreSignInBodyOneConfigurationScopesItemMax)
+              .regex(startAgentCoreSignInBodyOneConfigurationScopesItemRegExp),
+          )
+          .min(1)
+          .max(startAgentCoreSignInBodyOneConfigurationScopesMax)
+          .describe(
+            "Request only the scopes needed to sign in and invoke the Runtime.",
+          ),
+        binding: zod
+          .union([
+            zod.object({
+              resource: zod
+                .url()
+                .max(
+                  startAgentCoreSignInBodyOneConfigurationBindingOneResourceMax,
+                ),
+            }),
+            zod.object({
+              audience: zod
+                .string()
+                .min(1)
+                .max(
+                  startAgentCoreSignInBodyOneConfigurationBindingTwoAudienceMax,
+                )
+                .regex(
+                  startAgentCoreSignInBodyOneConfigurationBindingTwoAudienceRegExp,
+                ),
+            }),
+          ])
+          .optional()
+          .describe(
+            "Send one parameter only when the issuer supports it and the Runtime requires it. By default send neither.",
+          ),
+      })
+      .describe(
+        "Shared connection settings for an existing JWT-authorized AG-UI Runtime. Only public authorization-code clients with S256 PKCE and token_endpoint_auth_method none are supported. OpenBot checks these settings before consent and sends only the person's access token to the verified Runtime. A change invalidates all previous grants for this Bot once the new settings are verified and saved.",
+      ),
+  }),
+  zod.object({
+    botId: zod
+      .string()
+      .min(1)
+      .describe("An existing AgentCore Bot the caller may use."),
+    configuration: zod
+      .object({
+        runtime: zod.union([
+          zod
+            .url()
+            .max(startAgentCoreSignInBodyTwoConfigurationRuntimeOneMax)
+            .regex(startAgentCoreSignInBodyTwoConfigurationRuntimeOneRegExp)
+            .describe(
+              "The HTTPS invocation URL for an AG-UI Runtime in the aws partition. Encode the Runtime ARN once as a path segment. The server checks the host against the ARN's region. An omitted qualifier means DEFAULT.",
+            ),
+          zod.object({
+            arn: zod
+              .string()
+              .regex(
+                startAgentCoreSignInBodyTwoConfigurationRuntimeTwoArnRegExp,
+              )
+              .describe(
+                "The Runtime ARN. An endpoint ARN or a session address is refused.",
+              ),
+            region: zod
+              .string()
+              .max(startAgentCoreSignInBodyTwoConfigurationRuntimeTwoRegionMax)
+              .regex(
+                startAgentCoreSignInBodyTwoConfigurationRuntimeTwoRegionRegExp,
+              )
+              .describe("Must match the region in the ARN."),
+            qualifier: zod
+              .string()
+              .regex(
+                startAgentCoreSignInBodyTwoConfigurationRuntimeTwoQualifierRegExp,
+              )
+              .optional()
+              .describe("The exact endpoint name, DEFAULT when omitted."),
+          }),
+        ]),
+        issuer: zod
+          .url()
+          .max(startAgentCoreSignInBodyTwoConfigurationIssuerMax)
+          .regex(startAgentCoreSignInBodyTwoConfigurationIssuerRegExp)
+          .describe(
+            "The approved HTTPS issuer or its OpenID Connect or OAuth authorization server metadata URL. OpenBot verifies the issuer and the endpoints in its metadata. A Cognito pool can use a separate managed login domain.",
+          ),
+        clientId: zod
+          .string()
+          .min(1)
+          .max(startAgentCoreSignInBodyTwoConfigurationClientIdMax)
+          .regex(startAgentCoreSignInBodyTwoConfigurationClientIdRegExp)
+          .describe("The app client approved for this Runtime."),
+        scopes: zod
+          .array(
+            zod
+              .string()
+              .max(startAgentCoreSignInBodyTwoConfigurationScopesItemMax)
+              .regex(startAgentCoreSignInBodyTwoConfigurationScopesItemRegExp),
+          )
+          .min(1)
+          .max(startAgentCoreSignInBodyTwoConfigurationScopesMax)
+          .describe(
+            "Request only the scopes needed to sign in and invoke the Runtime.",
+          ),
+        binding: zod
+          .union([
+            zod.object({
+              resource: zod
+                .url()
+                .max(
+                  startAgentCoreSignInBodyTwoConfigurationBindingOneResourceMax,
+                ),
+            }),
+            zod.object({
+              audience: zod
+                .string()
+                .min(1)
+                .max(
+                  startAgentCoreSignInBodyTwoConfigurationBindingTwoAudienceMax,
+                )
+                .regex(
+                  startAgentCoreSignInBodyTwoConfigurationBindingTwoAudienceRegExp,
+                ),
+            }),
+          ])
+          .optional()
+          .describe(
+            "Send one parameter only when the issuer supports it and the Runtime requires it. By default send neither.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Only a manager may replace the shared settings. Omit to sign in or reconnect with the Bot's existing settings.",
+      ),
+  }),
+]);
+
+export const StartAgentCoreSignInResponse = zod.object({
+  signInId: zod
+    .uuid()
+    .describe(
+      "Identifies this attempt to the initiating session. Separate from OAuth state.",
+    ),
+  authorizationUrl: zod
+    .url()
+    .describe(
+      "Open once in the system browser. Never save or log this address.",
+    ),
+  expiresAt: zod.iso
+    .datetime({ offset: true })
+    .describe("When an unfinished sign-in expires."),
+});
+
+/**
+ * Only the initiating session may finish the attempt. Recheck access and configuration before accepting the result. Verify a complete authenticated AG-UI run with no tools before creating the Bot or replacing any connection. Failure leaves any previous Bot unchanged. A repeat cannot redeem a code, run the probe or create a Bot twice. If pending or verifying, check again with a fresh Idempotency-Key. A completed attempt returns the same result until it is removed.
+ * @summary Finish signing in and verify the AWS AgentCore Runtime
+ */
+
+export const FinishAgentCoreSignInParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  signInId: zod
+    .uuid()
+    .describe("The attempt returned by startAgentCoreSignIn."),
+});
+
+export const finishAgentCoreSignInHeaderIdempotencyKeyMax = 128;
+
+export const FinishAgentCoreSignInHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(finishAgentCoreSignInHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const FinishAgentCoreSignInResponse = zod.object({
+  status: zod
+    .string()
+    .describe(
+      "pending waits for the browser, verifying waits for the Runtime. Only connected enables the Bot. Start again after canceled or expired, correct the settings after rejected and try again later after unavailable.",
+    ),
+  botId: zod
+    .string()
+    .optional()
+    .describe("The new or existing Bot's id. Present exactly when connected."),
+  reason: zod
+    .string()
+    .optional()
+    .describe(
+      "What prevented verification. Runtime reachability, a malformed AG-UI stream and a model failure are separate outcomes. No provider response, sign-in code or credential is returned.",
+    ),
+});
+
+/**
+ * Read the shared settings and only the caller's connection status for an AgentCore Bot they may use. Reconnect with startAgentCoreSignIn and this Bot's id. Each run uses the acting person's connection, including a scheduled run or a resumed conversation. Copying a Bot or moving it to a different server never transfers the grant.
+ * @summary Read your AWS AgentCore connection
+ */
+
+export const getBotAgentCoreConnectionPathBotIdRegExp = new RegExp("\\S");
+
+export const GetBotAgentCoreConnectionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotAgentCoreConnectionPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeOneMax = 2048;
+
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeOneRegExp =
+  new RegExp(
+    "^https://bedrock-agentcore\\.([a-z0-9-]+)\\.amazonaws\\.com/runtimes/arn%3[Aa]aws%3[Aa]bedrock-agentcore%3[Aa]\\1%3[Aa][0-9]{12}%3[Aa]runtime%2[Ff][a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}/invocations(?:\\?qualifier=[a-zA-Z][a-zA-Z0-9_]{0,47})?$",
+  );
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoArnRegExp =
+  new RegExp(
+    "^arn:aws:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z][a-zA-Z0-9_]{0,47}-[a-zA-Z0-9]{10}$",
+  );
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoRegionMax = 64;
+
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoRegionRegExp =
+  new RegExp("^[a-z0-9-]+$");
+export const getBotAgentCoreConnectionResponseConfigurationRuntimeTwoQualifierRegExp =
+  new RegExp("^[a-zA-Z][a-zA-Z0-9_]{0,47}$");
+export const getBotAgentCoreConnectionResponseConfigurationIssuerMax = 2048;
+
+export const getBotAgentCoreConnectionResponseConfigurationIssuerRegExp =
+  new RegExp("^https://[^/?#@\\s]+(?:/[^?#\\s]*)?$");
+export const getBotAgentCoreConnectionResponseConfigurationClientIdMax = 512;
+
+export const getBotAgentCoreConnectionResponseConfigurationClientIdRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+export const getBotAgentCoreConnectionResponseConfigurationScopesItemMax = 512;
+
+export const getBotAgentCoreConnectionResponseConfigurationScopesItemRegExp =
+  new RegExp("^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$");
+export const getBotAgentCoreConnectionResponseConfigurationScopesMax = 64;
+
+export const getBotAgentCoreConnectionResponseConfigurationBindingOneResourceMax = 2048;
+
+export const getBotAgentCoreConnectionResponseConfigurationBindingTwoAudienceMax = 2048;
+
+export const getBotAgentCoreConnectionResponseConfigurationBindingTwoAudienceRegExp =
+  new RegExp("^[^\\s\\x00]+$");
+
+export const GetBotAgentCoreConnectionResponse = zod.object({
+  configuration: zod
+    .object({
+      runtime: zod.union([
+        zod
+          .url()
+          .max(getBotAgentCoreConnectionResponseConfigurationRuntimeOneMax)
+          .regex(getBotAgentCoreConnectionResponseConfigurationRuntimeOneRegExp)
+          .describe(
+            "The HTTPS invocation URL for an AG-UI Runtime in the aws partition. Encode the Runtime ARN once as a path segment. The server checks the host against the ARN's region. An omitted qualifier means DEFAULT.",
+          ),
+        zod.object({
+          arn: zod
+            .string()
+            .regex(
+              getBotAgentCoreConnectionResponseConfigurationRuntimeTwoArnRegExp,
+            )
+            .describe(
+              "The Runtime ARN. An endpoint ARN or a session address is refused.",
+            ),
+          region: zod
+            .string()
+            .max(
+              getBotAgentCoreConnectionResponseConfigurationRuntimeTwoRegionMax,
+            )
+            .regex(
+              getBotAgentCoreConnectionResponseConfigurationRuntimeTwoRegionRegExp,
+            )
+            .describe("Must match the region in the ARN."),
+          qualifier: zod
+            .string()
+            .regex(
+              getBotAgentCoreConnectionResponseConfigurationRuntimeTwoQualifierRegExp,
+            )
+            .optional()
+            .describe("The exact endpoint name, DEFAULT when omitted."),
+        }),
+      ]),
+      issuer: zod
+        .url()
+        .max(getBotAgentCoreConnectionResponseConfigurationIssuerMax)
+        .regex(getBotAgentCoreConnectionResponseConfigurationIssuerRegExp)
+        .describe(
+          "The approved HTTPS issuer or its OpenID Connect or OAuth authorization server metadata URL. OpenBot verifies the issuer and the endpoints in its metadata. A Cognito pool can use a separate managed login domain.",
+        ),
+      clientId: zod
+        .string()
+        .min(1)
+        .max(getBotAgentCoreConnectionResponseConfigurationClientIdMax)
+        .regex(getBotAgentCoreConnectionResponseConfigurationClientIdRegExp)
+        .describe("The app client approved for this Runtime."),
+      scopes: zod
+        .array(
+          zod
+            .string()
+            .max(getBotAgentCoreConnectionResponseConfigurationScopesItemMax)
+            .regex(
+              getBotAgentCoreConnectionResponseConfigurationScopesItemRegExp,
+            ),
+        )
+        .min(1)
+        .max(getBotAgentCoreConnectionResponseConfigurationScopesMax)
+        .describe(
+          "Request only the scopes needed to sign in and invoke the Runtime.",
+        ),
+      binding: zod
+        .union([
+          zod.object({
+            resource: zod
+              .url()
+              .max(
+                getBotAgentCoreConnectionResponseConfigurationBindingOneResourceMax,
+              ),
+          }),
+          zod.object({
+            audience: zod
+              .string()
+              .min(1)
+              .max(
+                getBotAgentCoreConnectionResponseConfigurationBindingTwoAudienceMax,
+              )
+              .regex(
+                getBotAgentCoreConnectionResponseConfigurationBindingTwoAudienceRegExp,
+              ),
+          }),
+        ])
+        .optional()
+        .describe(
+          "Send one parameter only when the issuer supports it and the Runtime requires it. By default send neither.",
+        ),
+    })
+    .describe(
+      "The verified issuer and canonical Runtime settings including the endpoint name.",
+    ),
+  redirectUri: zod
+    .url()
+    .describe("The callback on the selected OpenBot server."),
+  status: zod
+    .string()
+    .describe(
+      "The caller's own connection. A second person starts disconnected. An expired or revoked grant that cannot be renewed needs reconnect, including when the person's scheduled run discovers it. A temporary provider failure leaves the grant in place.",
+    ),
+});
+
+/**
+ * Remove the caller's grant and invalidate their pending sign-ins and refreshes for this Bot. Future turns require a new sign-in. Request revocation where supported. A provider outage cannot prevent local removal. Keep the Bot, conversations, shared settings and other people's connections. Disconnecting again has no effect.
+ * @summary Disconnect your account from an AWS AgentCore Bot
+ */
+
+export const disconnectBotAgentCorePathBotIdRegExp = new RegExp("\\S");
+
+export const DisconnectBotAgentCoreParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(disconnectBotAgentCorePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const disconnectBotAgentCoreHeaderIdempotencyKeyMax = 128;
+
+export const DisconnectBotAgentCoreHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(disconnectBotAgentCoreHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const DisconnectBotAgentCoreResponse = zod.void();
+
+/**
  * Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can't see, or that doesn't exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin's list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.
  * @summary Read some Bots by id
  */
@@ -1410,6 +2063,12 @@ export const ReadBotsResponse = zod.object({
           .boolean()
           .describe(
             "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+          ),
+        agentCore: zod
+          .boolean()
+          .optional()
+          .describe(
+            "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
           ),
         hasCallbackToken: zod
           .boolean()
@@ -1628,6 +2287,12 @@ export const DuplicateBotResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -1841,6 +2506,12 @@ export const HideBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
         ),
       hasCallbackToken: zod
         .boolean()
@@ -2056,6 +2727,12 @@ export const UnhideBotResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -2270,6 +2947,12 @@ export const PinBotResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -2483,6 +3166,12 @@ export const UnpinBotResponse = zod.object({
         .boolean()
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
         ),
       hasCallbackToken: zod
         .boolean()
@@ -2740,6 +3429,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
         ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
+        ),
       hasCallbackToken: zod
         .boolean()
         .describe(
@@ -2953,6 +3648,12 @@ export const RemoveBotKeyResponse = zod.object({
         .boolean()
         .describe(
           "Whether a key is set for its address. Never the key. Set or replace it with updateBot's auth, and remove it with removeBotKey. A run its address refuses with 401 or 403 ends in a RUN_ERROR whose code is BOT_KEY_REFUSED, so a client can offer the way to this Bot's key.",
+        ),
+      agentCore: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True for an external AG-UI Bot that requires each person to sign in to AWS AgentCore. Read getBotAgentCoreConnection for the caller's status. This Bot uses no fixed key. Absent or false for other Bots and absent when the Bot's settings are withheld.",
         ),
       hasCallbackToken: zod
         .boolean()
