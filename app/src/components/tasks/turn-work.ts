@@ -97,8 +97,9 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
 }
 
 /**
- * Whether a run of tool lines still waits on the person: a step held for their approval (`waiting`,
- * the approval inbox's open requests by tool call; its card is drawn under the run's line), a step
+ * Whether a run of tool lines still waits on the person, or holds their answer: a step held for their
+ * approval or one they answered (`waiting`, the approvals by tool call; its card, or its "Allowed
+ * once" line, is drawn under the run's line, `useWaitingToolCalls`), a step
  * with no answer in a turn that is over, and a step whose answer asks them to connect or consent.
  * Any of these stays out of the fold, card and all. FOUND BY THE APPROVALS JOURNEYS: a payment's
  * approval card folded into "Worked for 5s", so the thread showed nothing to answer, in a task's
@@ -237,7 +238,9 @@ export function foldTurnWork(
         continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
-        (item.kind === "tool" && isWorkStep(item))
+        (item.kind === "tool" &&
+          isWorkStep(item) &&
+          !waiting.has(item.toolCall.id))
       )
         rows.push({ item, index });
     }

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { ServerWebSocket } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
@@ -94,6 +95,9 @@ type Scene = {
   midTurn: number[];
   stored: unknown[];
   tokens: Set<string>;
+  /** The sockets open now, and whether the gateway refuses new ones (a dropped stream). */
+  sockets: Set<ServerWebSocket<{ open: boolean }>>;
+  refuseSockets: boolean;
 };
 let scene: Scene;
 const freshScene = (firstRunFails: boolean): Scene => ({
@@ -106,6 +110,8 @@ const freshScene = (firstRunFails: boolean): Scene => ({
   midTurn: [],
   stored: [],
   tokens: new Set(),
+  sockets: new Set(),
+  refuseSockets: false,
 });
 
 let origin = "";
@@ -472,7 +478,7 @@ beforeAll(async () => {
       const url = new URL(request.url);
       if (request.headers.get("upgrade") === "websocket") {
         const token = url.searchParams.get("join_token") ?? "";
-        if (!scene.tokens.delete(token))
+        if (scene.refuseSockets || !scene.tokens.delete(token))
           return new Response("forbidden", { status: 403 });
         return bun.upgrade(request, { data: { open: true } })
           ? undefined
@@ -494,8 +500,12 @@ beforeAll(async () => {
       );
     },
     websocket: {
+      open(socket) {
+        scene.sockets.add(socket);
+      },
       close(socket) {
         socket.data.open = false;
+        scene.sockets.delete(socket);
       },
       message(socket, message) {
         const [joinRef, ref, topic, name, payload] = JSON.parse(
@@ -575,6 +585,23 @@ async function watchStopAndNotice(page: Page) {
   });
 }
 
+/** Counts, every frame from now, the frames in which `words` are on the page. Returns how to read it. */
+async function watchSaid(page: Page, words: string) {
+  await page.evaluate((said) => {
+    const global = window as unknown as { saidFrames: number };
+    global.saidFrames = 0;
+    const look = () => {
+      if (document.body.innerText.includes(said)) global.saidFrames += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, words);
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { saidFrames: number }).saidFrames,
+    );
+}
+
 const togetherSeen = (page: Page) =>
   page.evaluate(
     () => (window as unknown as { togetherSeen: number }).togetherSeen,
@@ -650,22 +677,66 @@ describe.skipIf(!asked)(
           expect(await togetherSeen(tab)).toBe(0);
         }, 90_000);
 
-        test(`a run going whose events stall says it is reconnecting, then streams on, in ${engine}, ${window.width}px`, async () => {
+        /*
+         * A RUN GOING THAT SAYS NOTHING, ON A SOCKET THAT ANSWERS, IS A BOT THINKING. Found on
+         * candidate 5 (12 Dec 2026): "Reconnecting…" stood on the turn's line through every model call
+         * over the quiet period, and for half a minute after six approvals, with nothing dropped.
+         */
+        test(`a run going that says nothing on a socket that answers is never said as reconnecting, then streams on, in ${engine}, ${window.width}px`, async () => {
           scene = freshScene(false);
           const tab = await page();
           await open(tab, 2_000);
           await ask(tab);
-          // The server says the run is going and nothing of it reaches here: said on the live line.
+          // Three quiet periods with the run going: still working, never "Reconnecting…".
+          await waitUntil(
+            () => scene.going !== null && scene.stalled,
+            "the run going quietly",
+          );
+          const said = await watchSaid(tab, RECONNECTING_LINE);
+          await tab.waitForTimeout(6_500);
+          // at once: whether the line was ever said in those three quiet periods, counted every frame.
+          expect(await said()).toBe(0);
+          await expectSettled(() =>
+            tab.getByRole("button", { name: "Stop the Bot" }).count(),
+          ).toBe(1);
+          // at once: the turn is still going, so no stopped notice at this moment.
+          expect(await tab.getByTestId("transcript-stopped").count()).toBe(0);
+          await shoot(tab, shot("quiet-1-thinking"));
+
+          unstall();
+          await tab.getByText(`${WORKING}${REST}`).waitFor({ timeout: 15_000 });
+          await tab
+            .getByRole("button", { name: "Stop the Bot" })
+            .waitFor({ state: "detached" });
+          // at once: counted every frame from the first quiet period to the answer.
+          expect(await said()).toBe(0);
+          expect(await togetherSeen(tab)).toBe(0);
+        }, 90_000);
+
+        test(`a run going whose socket drops says it is reconnecting, then streams on, in ${engine}, ${window.width}px`, async () => {
+          scene = freshScene(false);
+          const tab = await page();
+          await open(tab, 2_000);
+          await ask(tab);
+          await waitUntil(
+            () => scene.going !== null && scene.stalled,
+            "the run going quietly",
+          );
+          // The socket drops, and the gateway takes no socket for now.
+          scene.refuseSockets = true;
+          for (const socket of scene.sockets) socket.close();
           const line = tab.getByText(RECONNECTING_LINE);
           await line.first().waitFor({ timeout: 15_000 });
           await expectSettled(() =>
             tab.getByRole("button", { name: "Stop the Bot" }).count(),
           ).toBe(1);
+          // While it says it is reconnecting, no stopped notice beside it.
           await expectSettled(() =>
             tab.getByTestId("transcript-stopped").count(),
           ).toBe(0);
           await shoot(tab, shot("stall-1-reconnecting"));
 
+          scene.refuseSockets = false;
           unstall();
           await tab.getByText(`${WORKING}${REST}`).waitFor({ timeout: 15_000 });
           await line.first().waitFor({ state: "detached", timeout: 15_000 });

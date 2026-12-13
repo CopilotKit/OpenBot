@@ -3651,8 +3651,8 @@ export function ChatTranscript({
   // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
-  // What waits on the person's approval stays out of the fold, its card with it.
-  const waiting = useWaitingToolCalls(queryClient);
+  // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
+  const waiting = useWaitingToolCalls(queryClient, threadId);
   /*
    * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
    * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
