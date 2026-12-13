@@ -4,9 +4,13 @@ FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a4203
 
 WORKDIR /app
 COPY agent-mastra/package.json agent-mastra/bun.lock ./
-RUN bun install --frozen-lockfile
+# Without the dev dependencies: the AG-UI bridge and client are for the tests, which dial this Bot
+# as OpenBot does.
+RUN bun install --frozen-lockfile --production
 
 COPY shared/listen-port.ts /shared/listen-port.ts
+COPY shared/model-call-policy.ts /shared/model-call-policy.ts
+COPY shared/model-call-policy.json /shared/model-call-policy.json
 COPY shared/model-pass.ts /shared/model-pass.ts
 COPY shared/model-providers.ts /shared/model-providers.ts
 COPY shared/model-providers.json /shared/model-providers.json

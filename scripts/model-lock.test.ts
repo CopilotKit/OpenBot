@@ -106,6 +106,11 @@ test("a pin that moved past the lock is caught", () => {
   expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).toContain(
     "@mastra/core",
   );
+  // Not a client only its tests install (the AG-UI bridge they dial it through): its image
+  // installs without dev dependencies, so that client never answers a model.
+  expect(Object.keys(pinnedClients(ROOT, "agent-mastra"))).not.toContain(
+    "@ag-ui/client",
+  );
   // npm's lockfile, for the LangGraph (TypeScript) engine.
   expect(Object.keys(pinnedClients(ROOT, "agent-langgraph-ts"))).toContain(
     "@langchain/core",

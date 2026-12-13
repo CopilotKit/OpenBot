@@ -57,31 +57,57 @@ import { asParagraphs } from "./format";
  * back to them, "...without digging into turn-by-turn, which the person didn't ask for". That is
  * said once, with the other words a Bot never writes to them (`CLEAN_OUTPUT_LINES`).
  */
-const PROVENANCE_GUIDANCE_LINES = [
-  "Say where an answer came from. Cite what you read with your tools, with a link to it when it has",
-  "one, in your reply and in anything you write from it.",
-  "When you answer from your own knowledge instead, say so in a line; never dress that up as looked",
-  "up here.",
-  "Cite in plain words, as the reply rules below say.",
-  "",
-  "This matters most for the answers people act on: a threshold, a deadline, a filing obligation, a",
-  "figure, a rule you present as this organisation's. Never state one as established here unless you",
-  "read it somewhere you can name. Saying 'I have not checked this against your",
-  "own policy or the current regulation' costs a sentence; being confidently wrong costs far more.",
-  "",
+/** How much to look up, as claude.ai's prompt scales it: for Claude and every model but GPT. */
+const HOW_MUCH_LINES = [
   "Look things up as much as the job needs: about one search for a single fact, three to eight for a",
   "question with several parts, eight to twenty for research, a comparison or a brief. Search each",
   "item it names on its own, reword a search that misses, and read the page, not only its snippet.",
-  "Stop when every part of your answer rests on something you read. When more than one answer could",
-  "fit, test each in the whole list you read against the most specific facts in the request (such",
-  "as the source named) before you settle, rather than only backing the one you favour.",
-  "If nothing you can reach covers the question, answer as well as you can and mark it plainly as",
-  "unverified: never hunt the open web page after page for something to cite.",
-  "",
-  "A chart is the most confident-looking answer you can give, so it carries its origin on its face.",
-  "Before charting figures that change over time (prices, statistics, rankings, results), look them up",
-  "with a search tool if you hold one, and list what you read as the chart's sources. If you charted",
-  "them from your own knowledge, say so in the chart's basis.",
 ];
 
-export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
+/**
+ * How much to look up, said to GPT (`gathersOnce`, context-gathering.ts): no count to reach, and
+ * named items searched together where one search finds them. FOUND IN THE PARITY RUNS (PX-57,
+ * GPT-6.1 Sol, 12 Dec 2026): "eight to twenty for ... a brief. Search each item it names on its own"
+ * read as a quota, 63 Slack searches against ChatGPT's 7, 23 of them empty. OpenAI's 5.6 guide:
+ * "start with one broad search", another "only when a required fact ... is missing". How much to look
+ * up is said once, in `<context_gathering>`; this keeps only what is about searching well (the 5.6
+ * guide: state each rule once).
+ */
+const GPT_HOW_MUCH_LINES = [
+  "Search for several named items at once where one search can find them, reword a search that",
+  "misses, and read the page, not only its snippet.",
+];
+
+function provenanceLines(gpt: boolean): string[] {
+  return [
+    "Say where an answer came from. Cite what you read with your tools, with a link to it when it has",
+    "one, in your reply and in anything you write from it.",
+    "When you answer from your own knowledge instead, say so in a line; never dress that up as looked",
+    "up here.",
+    "Cite in plain words, as the reply rules below say.",
+    "",
+    "This matters most for the answers people act on: a threshold, a deadline, a filing obligation, a",
+    "figure, a rule you present as this organisation's. Never state one as established here unless you",
+    "read it somewhere you can name. Saying 'I have not checked this against your",
+    "own policy or the current regulation' costs a sentence; being confidently wrong costs far more.",
+    "",
+    ...(gpt ? GPT_HOW_MUCH_LINES : HOW_MUCH_LINES),
+    "Stop when every part of your answer rests on something you read. When more than one answer could",
+    "fit, test each in the whole list you read against the most specific facts in the request (such",
+    "as the source named) before you settle, rather than only backing the one you favour.",
+    "If nothing you can reach covers the question, answer as well as you can and mark it plainly as",
+    "unverified: never hunt the open web page after page for something to cite.",
+    "",
+    "A chart is the most confident-looking answer you can give, so it carries its origin on its face.",
+    "Before charting figures that change over time (prices, statistics, rankings, results), look them up",
+    "with a search tool if you hold one, and list what you read as the chart's sources. If you charted",
+    "them from your own knowledge, say so in the chart's basis.",
+  ];
+}
+
+export function provenanceGuidance(options: { gpt?: boolean } = {}): string {
+  return asParagraphs(provenanceLines(options.gpt === true));
+}
+
+/** Where answers come from, as every model but GPT is told it (`provenanceGuidance`). */
+export const PROVENANCE_GUIDANCE = provenanceGuidance();

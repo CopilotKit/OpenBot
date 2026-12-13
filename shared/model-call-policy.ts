@@ -90,6 +90,17 @@ export type CachePolicy = {
   readonly key_refusable: boolean;
   /** Headers that carry the same per-thread value for routing to the machine that holds the cache. */
   readonly session_headers: readonly string[];
+  /**
+   * A body field that carries the same per-thread value as the key, where the provider routes by one
+   * of its own ahead of the key (OpenRouter's `session_id`, read before `x-session-id` and the key).
+   */
+  readonly session_body_field?: string | null;
+  /**
+   * Request fields OpenBot never adds on this route: Azure's models before GPT-5.6 answer 400 to
+   * `prompt_cache_options` and `prompt_cache_breakpoint`. A caller's own request is passed on as it
+   * came, as a gateway must (code.claude.com/docs/en/llm-gateway: forward cache fields unchanged).
+   */
+  readonly never_send?: readonly string[];
   readonly marks: CacheMarks | null;
   readonly instructions_placement: string;
   /** How long an entry lives unread, in seconds; null where the provider names no number. */
@@ -109,7 +120,36 @@ export type CachePolicy = {
   } | null;
   /** Tokens at the end of each request a provider leaves uncached even on a hit, per model. */
   readonly uncached_tail_tokens?: PerModel<{ readonly tokens: number }>;
-  readonly min_cacheable_tokens: PerModel<{ readonly tokens: number }>;
+  /**
+   * What must stay the same from call to call of one conversation, or the provider's cache starts
+   * over (Gemini's thinking level, tools, system instruction, generation config and response format;
+   * Groq's tools, tool choice and images). Facts for every caller to keep; the gateway pins only what
+   * it can pin without changing what a call asks for (`reasoning.pin_per_conversation`).
+   */
+  readonly fixed_per_conversation?: readonly string[];
+  /**
+   * The fewest tokens a prefix must hold before this route caches it, per model. `tokens: null` with
+   * `verified: false` where the provider publishes none: read as unknown ({@link minCacheableTokens}).
+   */
+  readonly min_cacheable_tokens: PerModel<{
+    readonly tokens: number | null;
+    readonly verified?: boolean;
+  }>;
+  /** The most tokens of prefix a mark can cache, per model (Nova: 20,000); none past it is placed. */
+  readonly max_cacheable_tokens?: PerModel<{ readonly tokens: number }>;
+};
+
+/**
+ * A dated change to what a route's cache costs, for the cost side as `price_cliffs` is: from `from`
+ * (YYYY-MM-DD), writes for the matching models cost `write_multiplier` times base input, and an
+ * entry is kept at least `min_lifetime_seconds` (Gemini 4 from 2027-01-12). Nothing about how a
+ * call is sent changes with it.
+ */
+export type CacheCharge = {
+  readonly model: string;
+  readonly from: string;
+  readonly write_multiplier: number;
+  readonly min_lifetime_seconds?: number;
 };
 
 export type ReasoningPolicy = {
@@ -190,6 +230,12 @@ export type RoutePolicy = {
   readonly hosts: readonly string[];
   /** The model family a route at a shared address is for. */
   readonly family?: string;
+  /**
+   * Whether this address also serves other makers' models (Microsoft Foundry, a router): a model whose
+   * family has its own row behind an OpenAI-compatible address, and none at this address, takes that
+   * family row here too ({@link routeFor}), so Claude on Foundry keeps Claude's marks.
+   */
+  readonly shared_address?: boolean;
   /** The sign-in this route serves. */
   readonly sign_in?: string;
   readonly wire: Wire;
@@ -197,6 +243,8 @@ export type RoutePolicy = {
   readonly reasoning: ReasoningPolicy;
   readonly tools: ToolsPolicy;
   readonly context: {
+    /** The rule in `room_rules` this route keeps a long run's history by; absent: `clear`. */
+    readonly room_rule?: string;
     readonly native_clearing: NativeClearing | null;
     readonly native_compaction: NativeCompaction | null;
   };
@@ -207,6 +255,8 @@ export type RoutePolicy = {
     readonly default_on: boolean;
   } | null;
   readonly price_cliffs: readonly PriceCliff[];
+  /** Dated changes to what the route's cache costs ({@link CacheCharge}). */
+  readonly cache_charges?: readonly CacheCharge[];
   readonly step_budget: { readonly default_max_output_tokens: number | null };
   /** Where a beta flag goes, where it is not the `anthropic-beta` header. */
   readonly betas_in?: string;
@@ -221,7 +271,77 @@ export type RoutePolicy = {
   readonly model_families?: PerModel<ModelFamily>;
   /** How the provider says its model declined, in an answer or as an error (`refusalIn`). */
   readonly refusals?: RouteRefusals;
+  /** Where the provider counts the tokens a call used, and what a missing cache count means. */
+  readonly usage: UsagePolicy;
   readonly sources: readonly string[];
+};
+
+/** The answer shapes a route's `usage` names: the provider's own, on the route's wire. */
+export const USAGE_SHAPES = [
+  "anthropic",
+  "openai_chat",
+  "openai_responses",
+  "gemini",
+  "converse",
+] as const;
+export type UsageShape = (typeof USAGE_SHAPES)[number];
+
+/** Every shape `usage_shapes` describes: each route's, and AG-UI's own `TokenUsage` entry. */
+export const READ_SHAPES = [...USAGE_SHAPES, "agui"] as const;
+export type ReadShape = (typeof READ_SHAPES)[number];
+
+/**
+ * What a cache-read count the provider left out of a usage block means:
+ * - `zero`: nothing was read. The provider drops a zero (Gemini's JSON drops every zero count) or a
+ *   router drops the details on a miss, so the call is a miss and is counted as one.
+ * - `unknown`: the provider may not count at all (vLLM without its flag), so it stays unreported.
+ * An answer with no usage block at all, or one whose block carries no input count (a stream's
+ * output-only delta), is never read as zero, whatever the row says.
+ */
+export const ABSENT_CACHE_READS = ["zero", "unknown"] as const;
+export type AbsentCacheRead = (typeof ABSENT_CACHE_READS)[number];
+
+/**
+ * A route's `usage` section. Paths are dotted, relative to the usage object the provider sends, and
+ * tried in order: the first that holds a count wins.
+ */
+export type UsagePolicy = {
+  readonly shape: UsageShape;
+  readonly input: string;
+  /** Whether the input count includes the cache's reads and writes (OpenAI, Gemini) or not (Anthropic, Converse). */
+  readonly input_includes_cached: boolean;
+  readonly cache_read: readonly string[];
+  readonly cache_write: readonly string[];
+  readonly absent_cache_read: AbsentCacheRead;
+  /** False where the provider can't measure what it caches: its share is reported unmeasured. */
+  readonly reports_cache: boolean;
+  readonly sources: readonly string[];
+};
+
+/** Where one answer shape keeps its counts (`usage_shapes` in the file). */
+export type UsageShapePaths = {
+  readonly input: string;
+  readonly input_includes_cached: boolean;
+  readonly cache_read: readonly string[];
+  readonly cache_write: readonly string[];
+  /** Added together: the whole output (Gemini counts thoughts apart from the answer). */
+  readonly output_parts: readonly string[];
+  /** The part of the output that was reasoning, where the shape counts it. */
+  readonly reasoning: string | null;
+  readonly sources: readonly string[];
+};
+
+/**
+ * One call's counts, disjoint as Anthropic counts them (and as OpenBot stores them): `inputTokens`
+ * is the input neither read from nor written to a cache; `reasoningTokens` is part of
+ * `outputTokens`. A count nobody reported is absent, never 0.
+ */
+export type UsageCounts = {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheWriteInputTokens?: number;
+  reasoningTokens?: number;
 };
 
 /**
@@ -273,12 +393,18 @@ export type ModelFamily = {
   readonly family: string;
   /** A cache point it takes, caching it does by itself, or none (a mark is refused). */
   readonly cache: "cachePoint" | "automatic" | "none";
+  /** What its card says beside that, where it matters (explicit caching only off Converse). */
+  readonly note?: string;
   readonly reasoning: "signed" | "unsigned" | "none";
   /** Whether its reasoning must be sent back for the next step to work. */
   readonly reasoning_needed_back: boolean;
   readonly tool_choice: readonly string[];
   /** Probed against the provider ("live"), or read from its docs only ("docs"). */
   readonly checked: "live" | "docs";
+  /** Where this family's usage reads apart from the route's (`usageCounts`), merged over it. */
+  readonly usage?: Partial<
+    Pick<UsagePolicy, "absent_cache_read" | "reports_cache">
+  >;
 };
 
 export const ROUTE_IDS = [
@@ -293,6 +419,12 @@ export const ROUTE_IDS = [
   "openai-compatible",
   "compat-claude",
   "compat-gemini",
+  "azure-openai",
+  "openrouter",
+  "openrouter-claude",
+  "openrouter-gemini",
+  "deepseek",
+  "groq",
 ] as const;
 export type RouteId = (typeof ROUTE_IDS)[number];
 
@@ -300,8 +432,10 @@ export type RouteId = (typeof ROUTE_IDS)[number];
 export const DEFAULT_ROUTE: RouteId = "openai-compatible";
 
 export type ContextRoom = {
-  /** How many of the newest tool results every engine keeps whole. */
+  /** How many of the newest tool results Anthropic's own clearing is told to keep (it counts uses). */
   readonly keep_recent_results: number;
+  /** How many tokens of the newest tool results every engine's room keeps whole, by size. */
+  readonly keep_recent_tokens: number;
   /** How much of an older result stays in the conversation, beside the handle to read it back. */
   readonly preview_chars: number;
   /** Whether what was cleared stays cleared, so the next step reads the same prefix from cache. */
@@ -313,6 +447,104 @@ export type ContextRoom = {
   /** Characters per token, only where a provider reported no usage to count by. */
   readonly chars_per_token_fallback: number;
 };
+
+/** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
+export const ROOM_RULE_KINDS = ["clear", "compact"] as const;
+export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
+
+/** The rule a route names where it names none. */
+export const DEFAULT_ROOM_RULE = "clear";
+
+/** A rule a route keeps a long run's history by. */
+export type RoomRulePolicy =
+  | {
+      readonly kind: "clear";
+      readonly sources: readonly string[];
+    }
+  | CompactRulePolicy;
+
+/** How a `compact` rule's compaction is asked for: the model gateway sends it ({@link CompactRulePolicy}). */
+export const COMPACTIONS = ["same_prefix_summary", "openai_server"] as const;
+export type Compaction = (typeof COMPACTIONS)[number];
+
+/**
+ * THE ONE RULE KIND OF THE LEADERS' HARNESSES (Claude Code's, and Codex's): nothing cleared mid-run,
+ * the history only grows, and near the window's edge the model gateway compacts it. Every field is
+ * the route's own, so any route names its own numbers and its own way of compacting:
+ * - the window it counts in: the model's own (its listing's, else `fallback_window_tokens`), held to
+ *   `windows` where one names the model (Claude Code's 400,000 `auto` window on a native-1M Claude);
+ * - the compaction point: `compact_at_share` of that window, or that window less
+ *   `compact_below_tokens` (exactly one);
+ * - the hard cap, where an engine's room makes room as a last resort if nothing compacted:
+ *   `hard_cap_share` of the model's own window, or that window less `hard_cap_below_tokens` (exactly
+ *   one);
+ * - how the gateway compacts: `same_prefix_summary` (OpenBot's summary asked on the request's own
+ *   prefix, Claude Code's way, keeping the newest `keep_recent_tokens` word for word) or
+ *   `openai_server` (OpenAI's own compaction item).
+ */
+export type CompactRulePolicy = {
+  readonly kind: "compact";
+  readonly windows: PerModel<{ readonly tokens: number }>;
+  readonly fallback_window_tokens: number;
+  readonly compact_at_share?: number;
+  readonly compact_below_tokens?: number;
+  readonly hard_cap_share?: number;
+  readonly hard_cap_below_tokens?: number;
+  readonly compaction: Compaction;
+  /**
+   * For `same_prefix_summary`, and for `openai_server` where OpenAI refuses its compaction: the
+   * newest messages kept word for word, in tokens.
+   */
+  readonly keep_recent_tokens?: number;
+  /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
+  readonly keep_user_tokens?: number;
+  /**
+   * For `same_prefix_summary`: the share of the compaction point from which the gateway prepares the
+   * summary in the background, so the request that crosses the point swaps it in without a wait
+   * (Claude Code's `precompute_reuse`). Unset: the summary is made when the point is reached.
+   */
+  readonly prepare_at_share?: number;
+  /**
+   * The provider's context edits every request on the rule carries, identical step to step, where
+   * the route's row offers its context editing and the request thinks: Claude Code's one edit,
+   * `clear_thinking_20251015` keep `"all"` (shared/thinking-edit.ts).
+   */
+  readonly context_edits?: readonly ContextEdit[];
+  /**
+   * Characters a token where the conversation's own rate isn't measured yet: the provider family's
+   * documented ratio. Never a floor: a measured rate counts both ways.
+   */
+  readonly chars_per_token: number;
+  /** Whether the Bot is offered tools that read a summarized or cut result back. */
+  readonly read_back: boolean;
+  readonly sources: readonly string[];
+};
+
+/** One of the provider's context edits a rule sends on every request (`context_edits`). */
+export type ContextEdit = {
+  readonly type: "clear_thinking_20251015";
+  readonly keep: "all";
+};
+
+/** A rule with the name a route gives it. */
+export type NamedRoomRule = RoomRulePolicy & { readonly name: string };
+
+/**
+ * How many input tokens one family of models takes (`windows.models` in the file), matched on the
+ * lowercased id, first match wins. Read only where a provider's listing names no window.
+ */
+export type ModelWindow = {
+  readonly model: string;
+  readonly tokens: number;
+  /** The family in `families`, or the Bedrock family in `model_families`, it answers for. */
+  readonly family: string;
+  readonly source: string;
+  /** False where the number was not read on the provider's own page: read as unknown. */
+  readonly verified?: boolean;
+};
+
+/** The fewest and the most tokens a window in the table may name. */
+const WINDOW_TOKENS_RANGE = [1_000, 100_000_000] as const;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -382,6 +614,88 @@ function requirePerModel(row: JsonObject, path: string, where: string): void {
   });
 }
 
+function isNames(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((one) => typeof one === "string" && one.trim() !== "")
+  );
+}
+
+/**
+ * A route's cache facts beyond the ones every row names: each minimum a number of tokens, or null
+ * where it says it isn't verified; the most a mark can cache; the body field and the fields never
+ * sent; what must stay fixed per conversation.
+ */
+function requireCacheFacts(row: JsonObject, where: string): void {
+  const cache = row.cache;
+  if (!isObject(cache)) fail(`${where}.cache must be an object.`);
+  for (const [index, rule] of (
+    cache.min_cacheable_tokens as JsonObject[]
+  ).entries()) {
+    const at = `${where}.cache.min_cacheable_tokens[${index}]`;
+    const tokens = rule.tokens;
+    if (tokens === null) {
+      if (rule.verified !== false)
+        fail(
+          `${at}.tokens is null, so it must say verified false: the provider publishes none.`,
+        );
+    } else if (
+      typeof tokens !== "number" ||
+      !Number.isInteger(tokens) ||
+      tokens < 0
+    )
+      fail(`${at}.tokens must be a whole number of tokens, or null.`);
+  }
+  if (cache.max_cacheable_tokens !== undefined) {
+    requirePerModel(row, "cache.max_cacheable_tokens", where);
+    for (const [index, rule] of (
+      cache.max_cacheable_tokens as JsonObject[]
+    ).entries())
+      requirePositive(
+        rule.tokens,
+        `${where}.cache.max_cacheable_tokens[${index}].tokens`,
+      );
+  }
+  const body = cache.session_body_field;
+  if (body !== undefined && body !== null) {
+    if (typeof body !== "string" || !body.trim())
+      fail(`${where}.cache.session_body_field must name a field, or be null.`);
+    if (!cache.key_field)
+      fail(
+        `${where}.cache.session_body_field carries the key's value: the row must name a key_field.`,
+      );
+    if (body === cache.key_field)
+      fail(`${where}.cache.session_body_field must not be the key_field.`);
+  }
+  for (const list of ["never_send", "fixed_per_conversation"] as const)
+    if (cache[list] !== undefined && !isNames(cache[list]))
+      fail(`${where}.cache.${list} must list names.`);
+  if (
+    isNames(cache.never_send) &&
+    typeof cache.key_field === "string" &&
+    (cache.never_send as string[]).includes(cache.key_field)
+  )
+    fail(`${where}.cache.never_send must not name the key_field it sends.`);
+}
+
+const CHARGE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A route's dated cache charges: per model, from a date, a write multiplier above zero. */
+function requireCacheCharges(row: JsonObject, where: string): void {
+  requirePerModel(row, "cache_charges", where);
+  for (const [index, charge] of (row.cache_charges as JsonObject[]).entries()) {
+    const at = `${where}.cache_charges[${index}]`;
+    if (typeof charge.from !== "string" || !CHARGE_DATE.test(charge.from))
+      fail(`${at}.from must be a date, YYYY-MM-DD.`);
+    requirePositive(charge.write_multiplier, `${at}.write_multiplier`);
+    if (charge.min_lifetime_seconds !== undefined)
+      requirePositive(
+        charge.min_lifetime_seconds,
+        `${at}.min_lifetime_seconds`,
+      );
+  }
+}
+
 /** A route's refusal shapes, each one a shape `refusalIn` can read. */
 function requireRefusals(value: Json, where: string): void {
   if (!isObject(value)) fail(`${where}.refusals must be an object.`);
@@ -428,11 +742,97 @@ function requireRefusals(value: Json, where: string): void {
     fail(`${where}.refusals.sources must be a list.`);
 }
 
+/** A dotted path into a usage object: `prompt_tokens_details.cached_tokens`. */
+const USAGE_PATH = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
+
+function requireUsagePath(value: unknown, where: string): void {
+  if (typeof value !== "string" || !USAGE_PATH.test(value))
+    fail(`${where} must be a dotted path into the usage object.`);
+}
+
+function requireUsagePaths(value: unknown, where: string): void {
+  if (!Array.isArray(value)) fail(`${where} must be a list of paths.`);
+  for (const [index, path] of value.entries())
+    requireUsagePath(path, `${where}[${index}]`);
+}
+
+function requireSources(value: unknown, where: string): void {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((one) => typeof one === "string" && one)
+  )
+    fail(`${where} must say where each fact was read.`);
+}
+
+/** The rule for a missing cache count and whether the cache is measured, where either is given. */
+function requireUsageRule(value: JsonObject, where: string): void {
+  if (value.absent_cache_read !== undefined)
+    requireOneOf(value, "absent_cache_read", where, ABSENT_CACHE_READS);
+  if (
+    value.reports_cache !== undefined &&
+    typeof value.reports_cache !== "boolean"
+  )
+    fail(`${where}.reports_cache must be true or false.`);
+}
+
+/** A route's `usage` section, its `extends` merged in. */
+function requireUsage(value: Json | undefined, where: string): void {
+  const at = `${where}.usage`;
+  if (!isObject(value))
+    fail(`${at} must say where the provider counts the tokens a call used.`);
+  requireOneOf(value, "shape", at, USAGE_SHAPES);
+  requireUsagePath(value.input, `${at}.input`);
+  if (typeof value.input_includes_cached !== "boolean")
+    fail(`${at}.input_includes_cached must be true or false.`);
+  requireUsagePaths(value.cache_read, `${at}.cache_read`);
+  requireUsagePaths(value.cache_write, `${at}.cache_write`);
+  requireOneOf(value, "absent_cache_read", at, ABSENT_CACHE_READS);
+  if (typeof value.reports_cache !== "boolean")
+    fail(`${at}.reports_cache must be true or false.`);
+  requireSources(value.sources, `${at}.sources`);
+}
+
+/** `usage_shapes`: where each answer shape keeps its counts, every shape described. */
+function readUsageShapes(
+  raw: Json | undefined,
+): Readonly<Record<ReadShape, UsageShapePaths>> {
+  if (!isObject(raw)) fail("usage_shapes must be an object.");
+  for (const name of Object.keys(raw))
+    if (
+      !name.startsWith("_") &&
+      !(READ_SHAPES as readonly string[]).includes(name)
+    )
+      fail(`usage_shapes has a ${name} shape this module has never heard of.`);
+  const shapes = {} as Record<ReadShape, UsageShapePaths>;
+  for (const name of READ_SHAPES) {
+    const where = `usage_shapes.${name}`;
+    const shape = raw[name];
+    if (!isObject(shape)) fail(`${where} is missing.`);
+    requireUsagePath(shape.input, `${where}.input`);
+    if (typeof shape.input_includes_cached !== "boolean")
+      fail(`${where}.input_includes_cached must be true or false.`);
+    requireUsagePaths(shape.cache_read, `${where}.cache_read`);
+    requireUsagePaths(shape.cache_write, `${where}.cache_write`);
+    requireUsagePaths(shape.output_parts, `${where}.output_parts`);
+    if (!Array.isArray(shape.output_parts) || shape.output_parts.length === 0)
+      fail(`${where}.output_parts must name where the output is counted.`);
+    if (shape.reasoning !== null)
+      requireUsagePath(shape.reasoning, `${where}.reasoning`);
+    requireSources(shape.sources, `${where}.sources`);
+    shapes[name] = shape as unknown as UsageShapePaths;
+  }
+  return shapes;
+}
+
 /** Every row as the callers read it: its `extends` chain merged in, then checked. */
 function readPolicy(): {
   routes: Record<RouteId, RoutePolicy>;
   families: ReadonlyArray<readonly [string, RegExp]>;
   room: ContextRoom;
+  windows: readonly ModelWindow[];
+  roomRules: Map<string, NamedRoomRule>;
+  usageShapes: Readonly<Record<ReadShape, UsageShapePaths>>;
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;
@@ -504,9 +904,30 @@ function readPolicy(): {
         `${where}.betas_accepted must map each beta to the beta the route takes.`,
       );
     requirePerModel(row, "cache.min_cacheable_tokens", where);
+    requireCacheFacts(row, where);
     requirePerModel(row, "price_cliffs", where);
-    if (row.model_families !== undefined)
+    if (row.cache_charges !== undefined) requireCacheCharges(row, where);
+    if (
+      row.shared_address !== undefined &&
+      typeof row.shared_address !== "boolean"
+    )
+      fail(`${where}.shared_address must be true or false.`);
+    if (row.model_families !== undefined) {
       requirePerModel(row, "model_families", where);
+      (row.model_families as Json[]).forEach((family, index) => {
+        const usage = (family as JsonObject).usage;
+        if (usage === undefined) return;
+        const at = `${where}.model_families[${index}].usage`;
+        if (!isObject(usage)) fail(`${at} must be an object.`);
+        for (const key of Object.keys(usage))
+          if (key !== "absent_cache_read" && key !== "reports_cache")
+            fail(
+              `${at}.${key} is not something a family may read apart: absent_cache_read or reports_cache.`,
+            );
+        requireUsageRule(usage, at);
+      });
+    }
+    requireUsage(row.usage, where);
     const hosts = row.hosts;
     if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
     for (const [index, host] of hosts.entries())
@@ -533,6 +954,7 @@ function readPolicy(): {
   if (!isObject(room)) fail("context_room must be an object.");
   for (const key of [
     "keep_recent_results",
+    "keep_recent_tokens",
     "preview_chars",
     "clear_at_least_tokens",
     "chars_per_token_fallback",
@@ -547,14 +969,205 @@ function readPolicy(): {
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 
+  const roomRules = readRoomRules(file.room_rules);
+  for (const id of ROUTE_IDS) {
+    const name = routes[id].context.room_rule;
+    if (name !== undefined && !roomRules.has(name))
+      fail(
+        `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
+      );
+  }
+
+  const rawWindows = file.windows;
+  if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
+    fail("windows.models must be a list.");
+  const windows: ModelWindow[] = rawWindows.models.map((entry, index) => {
+    const where = `windows.models[${index}]`;
+    if (!isObject(entry)) fail(`${where} must be an object.`);
+    requirePattern(entry.model, `${where}.model`);
+    const tokens = entry.tokens;
+    if (
+      typeof tokens !== "number" ||
+      !Number.isInteger(tokens) ||
+      tokens < WINDOW_TOKENS_RANGE[0] ||
+      tokens > WINDOW_TOKENS_RANGE[1]
+    )
+      fail(
+        `${where}.tokens must be a whole number of tokens from ${WINDOW_TOKENS_RANGE[0]} to ${WINDOW_TOKENS_RANGE[1]}.`,
+      );
+    for (const key of ["family", "source"] as const)
+      if (typeof entry[key] !== "string" || !entry[key])
+        fail(`${where}.${key} must be said.`);
+    if (entry.verified !== undefined && typeof entry.verified !== "boolean")
+      fail(`${where}.verified must be true or false.`);
+    return entry as unknown as ModelWindow;
+  });
+
   return {
     routes,
     families,
     room: room as unknown as ContextRoom,
+    windows,
+    roomRules,
+    usageShapes: readUsageShapes(file.usage_shapes),
   };
 }
 
-const { routes: ROUTES, families: FAMILIES, room: ROOM } = readPolicy();
+function requireShare(value: unknown, where: string): void {
+  if (typeof value !== "number" || !(value > 0 && value <= 1))
+    fail(`${where} must be a share above 0, at most 1.`);
+}
+
+function requirePositive(value: unknown, where: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || !(value > 0))
+    fail(`${where} must be a number above zero.`);
+}
+
+/** Every rule a route may name (`room_rules`), each checked; `clear` must be one. */
+function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
+  if (!isObject(raw)) fail("room_rules must be an object.");
+  const rules = new Map<string, NamedRoomRule>();
+  for (const [name, rule] of Object.entries(raw)) {
+    if (name.startsWith("_")) continue;
+    const where = `room_rules.${name}`;
+    if (!isObject(rule)) fail(`${where} must be an object.`);
+    const kind = requireOneOf(rule, "kind", where, ROOM_RULE_KINDS);
+    if (!Array.isArray(rule.sources)) fail(`${where}.sources must be a list.`);
+    if (kind === "compact") {
+      requirePerModel(rule, "windows", where);
+      for (const [index, entry] of (rule.windows as Json[]).entries())
+        requirePositive(
+          (entry as JsonObject).tokens,
+          `${where}.windows[${index}].tokens`,
+        );
+      requirePositive(
+        rule.fallback_window_tokens,
+        `${where}.fallback_window_tokens`,
+      );
+      // Each point exactly one way: a share of the window, or the window less some tokens.
+      for (const [share, below] of [
+        ["compact_at_share", "compact_below_tokens"],
+        ["hard_cap_share", "hard_cap_below_tokens"],
+      ] as const) {
+        if ((rule[share] === undefined) === (rule[below] === undefined))
+          fail(`${where} must set exactly one of ${share} and ${below}.`);
+        if (rule[share] !== undefined)
+          requireShare(rule[share], `${where}.${share}`);
+        else requirePositive(rule[below], `${where}.${below}`);
+      }
+      const compaction = requireOneOf(rule, "compaction", where, COMPACTIONS);
+      if (
+        compaction === "same_prefix_summary" ||
+        rule.keep_recent_tokens !== undefined
+      )
+        requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
+        requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
+      if (rule.prepare_at_share !== undefined) {
+        const share = rule.prepare_at_share;
+        if (
+          compaction !== "same_prefix_summary" ||
+          typeof share !== "number" ||
+          !(share > 0 && share < 1)
+        )
+          fail(
+            `${where}.prepare_at_share must be a share between 0 and 1, on a same_prefix_summary rule.`,
+          );
+      }
+      if (rule.context_edits !== undefined) {
+        if (!Array.isArray(rule.context_edits))
+          fail(`${where}.context_edits must be a list.`);
+        for (const [index, edit] of rule.context_edits.entries())
+          if (
+            !isObject(edit) ||
+            edit.type !== "clear_thinking_20251015" ||
+            edit.keep !== "all"
+          )
+            fail(
+              `${where}.context_edits[${index}] must be clear_thinking_20251015 with keep "all".`,
+            );
+      }
+      requirePositive(rule.chars_per_token, `${where}.chars_per_token`);
+      if (typeof rule.read_back !== "boolean")
+        fail(`${where}.read_back must be true or false.`);
+    }
+    rules.set(name, { ...(rule as unknown as RoomRulePolicy), name });
+  }
+  if (rules.get(DEFAULT_ROOM_RULE)?.kind !== "clear")
+    fail(`room_rules.${DEFAULT_ROOM_RULE} must be a rule of kind clear.`);
+  return rules;
+}
+
+const {
+  routes: ROUTES,
+  families: FAMILIES,
+  room: ROOM,
+  windows: WINDOWS,
+  roomRules: ROOM_RULES,
+  usageShapes: USAGE_SHAPE_PATHS,
+} = readPolicy();
+
+/** Where each answer shape keeps its counts (`usage_shapes`). */
+export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
+  USAGE_SHAPE_PATHS;
+
+/** Every rule a route may keep a long run's history by, by name. */
+export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
+
+/**
+ * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where the
+ * route names none or there is no route. The one place a route's rule is picked: every engine asks
+ * here, through `roomRuleFor` in shared/context-room.ts.
+ */
+export function roomRuleOf(
+  route: Pick<RoutePolicy, "context"> | undefined,
+): NamedRoomRule {
+  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
+  if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
+  return rule;
+}
+
+/**
+ * The window a `compact` rule counts in for this model: the model's own window (its listing's, else
+ * the rule's fallback), held to the rule's `windows` where one names the model (Claude Code's
+ * 400,000 `auto` window on the native-1M Claudes).
+ */
+export function compactWindow(
+  rule: CompactRulePolicy,
+  model: string | undefined,
+  window: number | undefined,
+): number {
+  const own = window ?? rule.fallback_window_tokens;
+  const held = firstFor(rule.windows, model)?.tokens;
+  return held === undefined ? own : Math.min(own, held);
+}
+
+/**
+ * A `compact` rule's points for this model: the window it counts in ({@link compactWindow}), the
+ * compaction point in it, and the hard cap on the model's own window (its listing's, else the rule's
+ * fallback), each a share or the window less some tokens, as the rule says.
+ */
+export function compactPoints(
+  rule: CompactRulePolicy,
+  model: string | undefined,
+  window: number | undefined,
+): { window: number; compactAt: number; hardCap: number } {
+  const held = compactWindow(rule, model, window);
+  const own = window ?? rule.fallback_window_tokens;
+  const compactAt =
+    rule.compact_at_share !== undefined
+      ? Math.floor(held * rule.compact_at_share)
+      : held - (rule.compact_below_tokens ?? 0);
+  const hardCap =
+    rule.hard_cap_share !== undefined
+      ? Math.floor(own * rule.hard_cap_share)
+      : own - (rule.hard_cap_below_tokens ?? 0);
+  return { window: held, compactAt, hardCap: Math.max(hardCap, compactAt) };
+}
+
+/** Every model window in the table, in the order it is matched. */
+export const MODEL_WINDOWS: readonly ModelWindow[] = WINDOWS;
 
 /** Every route, its `extends` merged in. */
 export const MODEL_CALL_ROUTES: Readonly<Record<RouteId, RoutePolicy>> = ROUTES;
@@ -572,6 +1185,59 @@ export function familyOf(model: string | undefined): string | undefined {
   const id = model?.trim().toLowerCase();
   if (!id) return undefined;
   return FAMILIES.find(([, pattern]) => pattern.test(id))?.[0];
+}
+
+/** The provider whose own API serves a family's models, for a call whose address names none. */
+const FAMILY_PROVIDERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  gemini: "google",
+  grok: "xai",
+  gpt: "openai",
+};
+
+/** A gateway's or SDK's `provider:` prefix on a model id (`anthropic:claude-opus-5-5`). */
+const PROVIDER_PREFIX =
+  /^(openai|anthropic|google|vertex|xai|bedrock|azure|openrouter):/;
+
+/**
+ * WHO MADE A MODEL: `anthropic`, `openai`, `google`, `xai`, by the model's family wherever it is
+ * served (Claude on Amazon Bedrock is Anthropic's, GPT behind OpenRouter is OpenAI's). Not the wire:
+ * xAI and OpenAI both speak the Responses API and never read each other's reasoning. A model of no
+ * known family is its own maker, `model:<id>`, its router path, `provider:` prefix and dotted
+ * spelling aside. Undefined where no model is named.
+ */
+export function makerOf(model: string | undefined): string | undefined {
+  const id = model?.trim().toLowerCase();
+  if (!id) return undefined;
+  const family = familyOf(id);
+  if (family) return FAMILY_PROVIDERS[family] ?? family;
+  const bare = (id.split("/").pop() ?? id)
+    .replace(PROVIDER_PREFIX, "")
+    .replace(/(\d)\.(\d)/g, "$1-$2");
+  return `model:${bare}`;
+}
+
+/**
+ * THE ONE RULE FOR REASONING ACROSS A MODEL SWITCH, for every engine, the built-in Bot and the
+ * model gateway: whether reasoning `writer` wrote (Claude's signed or redacted thinking, OpenAI's or
+ * xAI's encrypted reasoning, Gemini's thought signatures) may be sent to a run on `reader`.
+ * - Another maker: never. Claude's thinking means nothing to GPT, nor GPT's items to Claude, and
+ *   AG-UI says a value "MUST NOT" go to anything but the producer that issued it
+ *   (docs.ag-ui.com/spec/draft/events/reasoning).
+ * - The same maker, any of its models: yes. Each provider drops what the new model can't read, with
+ *   no error, and reads it again on a switch back, so the thread keeps it: Anthropic ("Switch models
+ *   and back", platform.claude.com/docs/en/build-with-claude/preserved-thinking), OpenAI ("the API
+ *   omits incompatible reasoning", developers.openai.com/api/docs/guides/reasoning), Google
+ *   ("omits incompatible thoughts", docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures).
+ *   All read 12 Dec 2026.
+ * A side whose model is unknown is never the same maker.
+ */
+export function sameMaker(
+  writer: string | undefined,
+  reader: string | undefined,
+): boolean {
+  const made = makerOf(writer);
+  return made !== undefined && made === makerOf(reader);
 }
 
 function hostOf(baseUrl: string | undefined): string | undefined {
@@ -602,6 +1268,9 @@ export type RouteQuestion = {
  * 3. No address: the provider's own row (OpenAI's API for `openai`, and so on).
  * 4. Any other address: the row for the model's family behind it (Claude or Gemini behind a router
  *    gets the marks its family needs), else the OpenAI way.
+ * An address a row names that serves other makers' models too (`shared_address`: Microsoft Foundry,
+ * OpenRouter), with no row at that address for the model's family, is read as step 4 for a family
+ * that has a row of its own there: Claude on Foundry keeps Claude's marks.
  */
 export function routeFor(question: RouteQuestion): RoutePolicy {
   const signIn = question.signIn?.trim().toLowerCase();
@@ -610,6 +1279,13 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     if (bySignIn) return ROUTES[bySignIn];
   }
   const family = familyOf(question.model);
+  const compat = ROUTE_IDS.find(
+    (id) =>
+      family !== undefined &&
+      ROUTES[id].family === family &&
+      ROUTES[id].hosts.length === 0 &&
+      ROUTES[id].sign_in === undefined,
+  );
   const host = hostOf(question.baseUrl);
   if (host) {
     const atHost = ROUTE_IDS.filter((id) =>
@@ -617,6 +1293,16 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     );
     const forFamily = atHost.find((id) => ROUTES[id].family === family);
     const forAny = atHost.find((id) => ROUTES[id].family === undefined);
+    // An address that serves every maker's models (Foundry, a router), with no row of its own for
+    // this family: the family's own row behind an OpenAI-compatible address.
+    if (
+      family &&
+      !forFamily &&
+      compat &&
+      forAny &&
+      ROUTES[forAny].shared_address
+    )
+      return ROUTES[compat];
     const chosen = (family && forFamily) || forAny || atHost[0];
     if (chosen) return ROUTES[chosen];
   } else if (!question.baseUrl?.trim()) {
@@ -626,13 +1312,45 @@ export function routeFor(question: RouteQuestion): RoutePolicy {
     );
     if (own) return ROUTES[own];
   }
-  const compat = ROUTE_IDS.find(
-    (id) =>
-      family !== undefined &&
-      ROUTES[id].family === family &&
-      ROUTES[id].hosts.length === 0,
-  );
   return ROUTES[compat ?? DEFAULT_ROUTE];
+}
+
+/**
+ * OpenBot's own model gateway (`<server>/api/model-provider`: `/v1` for the OpenAI wire, `/anthropic`
+ * for Anthropic's, the xAI and Gemini sign-ins' proxy at `/v1` too). Its address names no provider:
+ * it sends each call on to the organization's connection.
+ */
+const MODEL_GATEWAY_PATH = /\/api\/model-provider(\/|$)/;
+
+/** Whether an address is OpenBot's model gateway, by its path. */
+export function onModelGateway(baseUrl: string | undefined): boolean {
+  if (!baseUrl?.trim()) return false;
+  try {
+    return MODEL_GATEWAY_PATH.test(new URL(baseUrl.trim()).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The question as the provider behind the call answers it. A call to OpenBot's model gateway is
+ * sent on to the connection's own provider, so the gateway's address says nothing of the route: the
+ * call is asked of the provider that serves the model's family (xAI for Grok, Anthropic for Claude,
+ * Google for Gemini, OpenAI for GPT), else of the provider it was saved as, with no address. Any
+ * other question is asked as it is. For what a route charges or keeps (its price cliffs), not for
+ * how a call is sent: the gateway takes that decision itself.
+ */
+export function providerBehind(
+  question: RouteQuestion,
+  gateway: boolean = onModelGateway(question.baseUrl),
+): RouteQuestion {
+  if (!gateway) return question;
+  const family = familyOf(question.model);
+  return {
+    ...(question.signIn ? { signIn: question.signIn } : {}),
+    provider: (family && FAMILY_PROVIDERS[family]) || question.provider,
+    ...(question.model ? { model: question.model } : {}),
+  };
 }
 
 function firstFor<T extends { readonly model: string }>(
@@ -643,12 +1361,27 @@ function firstFor<T extends { readonly model: string }>(
   return rules.find((rule) => new RegExp(rule.model).test(id));
 }
 
-/** The fewest tokens a prefix must hold before this route caches it, for this model. */
+/**
+ * The fewest tokens a prefix must hold before this route caches it, for this model: 0 where the
+ * provider publishes none (`tokens: null`, `verified: false`), so nothing is held back on a guess.
+ */
 export function minCacheableTokens(
   route: RoutePolicy,
   model: string | undefined,
 ): number {
   return firstFor(route.cache.min_cacheable_tokens, model)?.tokens ?? 0;
+}
+
+/**
+ * The most tokens of prefix a mark can cache on this route, for this model (Nova: 20,000), or
+ * undefined where the provider names no ceiling. A mark past it caches nothing and is not placed.
+ */
+export function maxCacheableTokens(
+  route: RoutePolicy,
+  model: string | undefined,
+): number | undefined {
+  const rules = route.cache.max_cacheable_tokens;
+  return rules ? firstFor(rules, model)?.tokens : undefined;
 }
 
 /**
@@ -660,6 +1393,27 @@ export function priceCliff(
   model: string | undefined,
 ): PriceCliff | undefined {
   return firstFor(route.price_cliffs, model);
+}
+
+/**
+ * The table's entry for this model: the first whose pattern matches its lowercased id, whether or
+ * not its number was verified. Undefined where none does.
+ */
+export function windowEntry(
+  model: string | undefined,
+): ModelWindow | undefined {
+  return model?.trim() ? firstFor(WINDOWS, model) : undefined;
+}
+
+/**
+ * How many input tokens this model takes, as the table says (`windows`): a Bedrock profile, a
+ * router's namespace and a Vertex path all find their model. Undefined where no entry matches, or
+ * where the one that matches was not verified on the provider's own page. Read through
+ * `contextWindowFor` (context-window.ts), which asks the provider's listing first.
+ */
+export function tableWindow(model: string | undefined): number | undefined {
+  const entry = windowEntry(model);
+  return entry && entry.verified !== false ? entry.tokens : undefined;
 }
 
 /** How this model's family is called on a route that serves many vendors, if the route says. */
@@ -681,6 +1435,121 @@ export function marksApply(
   if (!marks) return false;
   if (!marks.only_models) return true;
   return new RegExp(marks.only_models).test(model?.trim().toLowerCase() ?? "");
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * THE TOKENS A CALL USED, READ BY THE ROUTE'S OWN RULES
+ *
+ * Every provider counts a call's tokens in its own fields, and three of them leave a cache-read count
+ * out when it is zero: Gemini always (its JSON drops zeros), routers on a miss. Read as "not
+ * reported", those misses vanished from the cache share: OpenBot Cloud's Gemini share read 89.6% on
+ * the calls that reported against a true 59.6%. The leaders read a missing count as 0 where a usage
+ * block came (the AI SDK's Google, Bedrock, Anthropic, OpenAI and xAI providers; OpenAI's Agents
+ * SDK). Each route says it here (`absent_cache_read`), with the paths it counts in, so every reader
+ * (the model gateway, AG-UI run reports, every engine) reads every provider the same way.
+ * --------------------------------------------------------------------------------------------- */
+
+/** A count only where it is one: a whole number, not negative. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function countAt(usage: JsonObject, path: string): number | undefined {
+  let value: unknown = usage;
+  for (const part of path.split(".")) {
+    if (!isObject(value) || !Object.hasOwn(value, part)) return undefined;
+    value = value[part];
+  }
+  return countOf(value);
+}
+
+function firstCount(
+  usage: JsonObject,
+  paths: readonly string[],
+): number | undefined {
+  for (const path of paths) {
+    const found = countAt(usage, path);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A route's usage rules for one model: the route's `usage`, with the family's own over it where the
+ * route serves many vendors' models (Bedrock) and the family reads apart.
+ */
+export function usagePolicy(
+  route: Pick<RoutePolicy, "usage" | "model_families">,
+  model?: string | undefined,
+): UsagePolicy {
+  const family = route.model_families
+    ? firstFor(route.model_families, model)
+    : undefined;
+  return family?.usage ? { ...route.usage, ...family.usage } : route.usage;
+}
+
+export type UsageQuestion = {
+  /**
+   * The shape the usage object came in, where it is not the route's own: the route's other API
+   * (Chat Completions on OpenAI's own address), the model gateway's own translation into Chat
+   * Completions, or an AG-UI `TokenUsage` entry (`agui`). Read by `usage_shapes`, with the route's
+   * own rule for a missing cache count.
+   */
+  readonly shape?: ReadShape;
+  /** The model the call went to, where the route reads some families apart. */
+  readonly model?: string | undefined;
+};
+
+/**
+ * ONE CALL'S COUNTS, DISJOINT, from the usage object the provider sent on this route: the input
+ * neither read from nor written to a cache, the cache's reads and writes, the output, and the part
+ * of it that was reasoning. A cache read the provider left out is 0 only where the route says so
+ * (`absent_cache_read: zero`) and the usage object carries its input count; anything else left out
+ * is absent, never 0. No usage object, no counts.
+ */
+export function usageCounts(
+  route: Pick<RoutePolicy, "usage" | "model_families">,
+  usage: unknown,
+  question: UsageQuestion = {},
+): UsageCounts {
+  if (!isObject(usage)) return {};
+  const rule = usagePolicy(route, question.model);
+  const shape = question.shape ?? rule.shape;
+  const standard = USAGE_SHAPE_PATHS[shape];
+  const paths = shape === rule.shape ? rule : standard;
+  const total = countAt(usage, paths.input);
+  const write = firstCount(usage, paths.cache_write);
+  let read = firstCount(usage, paths.cache_read);
+  if (
+    read === undefined &&
+    total !== undefined &&
+    rule.absent_cache_read === "zero"
+  )
+    read = 0;
+  let input = total;
+  if (total !== undefined && paths.input_includes_cached) {
+    // Where the parts are more than the whole, the producer already counted them apart.
+    const rest = total - (read ?? 0) - (write ?? 0);
+    input = rest >= 0 ? rest : total;
+  }
+  const parts = standard.output_parts
+    .map((path) => countAt(usage, path))
+    .filter((part): part is number => part !== undefined);
+  const output = parts.length
+    ? parts.reduce((sum, part) => sum + part, 0)
+    : undefined;
+  const reasoning = standard.reasoning
+    ? countAt(usage, standard.reasoning)
+    : undefined;
+  const counts: UsageCounts = {};
+  if (input !== undefined) counts.inputTokens = input;
+  if (output !== undefined) counts.outputTokens = output;
+  if (read !== undefined) counts.cacheReadInputTokens = read;
+  if (write !== undefined) counts.cacheWriteInputTokens = write;
+  if (reasoning !== undefined) counts.reasoningTokens = reasoning;
+  return counts;
 }
 
 /* ------------------------------------------------------------------------------------------------

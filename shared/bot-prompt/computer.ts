@@ -66,7 +66,7 @@ const WITHOUT_SEARCH_PERSONAL_LINES = WITHOUT_SEARCH_LINES.slice(0, -1);
  * The prompt requires snapshot-first computer use. Element refs are opaque and valid only with the
  * snapshotId that produced them, so the Bot must read refs from the page before acting.
  */
-const ACTING_LINES = [
+export const ACTING_LINES = [
   "You can also act on a page: fill in forms, click buttons, tick boxes and follow links.",
   "The order matters. First call computer_snapshot, which lists every field and button on the page",
   "with a ref such as e1, its label, and its current value. Then call computer_type and",
@@ -92,13 +92,27 @@ const ACTING_LINES = [
    * take-over, a Bot asked to open Fireflies in its browser handed the person the wheel and had them
    * type their password into the page, when the private form (`computer_request_sign_in`) would have
    * offered their saved login. A take-over stays for what the form is not for.
+   *
+   * AND WHAT THE PERSON ASKS FOR COMES FIRST. Found in the merge run (13 Dec 2026): a task told "I
+   * type my password myself: fill in the username, then ask me to take over your browser" called the
+   * sign-in form, because this said to call it "also when the person says they will sign in
+   * themselves"; and once that was fixed, a Bot asked to "ask me for my password with the masked box"
+   * called the form too, because the masked box said it was not for a sign-in's password. ChatGPT's
+   * agent hands a login to the person by having them take over its browser
+   * (help.openai.com/en/articles/11752874, read 13 Dec 2026).
    */
   "Some pages need a person: a sign-in, a code sent to their phone, a passkey, a CAPTCHA.",
-  "On a sign-in page, call computer_request_sign_in with the site's address. The person gets a",
-  "private sign-in form: they can pick a login they saved, type one in once, or take over your browser",
-  "and sign in by hand. Their login goes straight into the page, you never see it, and you carry on in",
-  "the same session once they are signed in. Call it for every sign-in, also when the person says they",
-  "will sign in or type their password themselves: the form is where they do that.",
+  "What the person asks for comes first. When they ask you to hand them the browser or let",
+  "them take over, or say they will sign in or type something into the page themselves, call",
+  "computer_request_help, on any page, a sign-in page included: they are asking for the wheel, and",
+  "neither the sign-in form nor the masked box is what they asked for, even for a single value. When",
+  "they ask for the masked box, call computer_request_secret, a sign-in's password included. Do what",
+  "they asked of you first, such as filling in their username, and leave the rest to them.",
+  "On a sign-in page where the person has asked for neither, call computer_request_sign_in",
+  "with the site's address. The person gets a private sign-in form: they can pick a login they saved,",
+  "type one in once, or take over your browser and sign in by hand. Their login goes straight into the",
+  "page, you never see it, and you carry on in the same session once they are signed in. Call it also",
+  "when you were given the username or email: the form is where the rest of the login goes.",
   "If you do not hold computer_request_sign_in, call computer_request_help for a sign-in instead.",
   "For anything else only a person can do on a page, such as a CAPTCHA, a one-time code or a passkey,",
   "call computer_request_help and say exactly what you need done. The person takes control of your",
@@ -110,9 +124,6 @@ const ACTING_LINES = [
   "The person is not looking at this page and cannot type into it until you hand it over. Do not ask",
   "them to enter a username, a password or a code, neither into this conversation nor 'on the sign-in",
   "page': you do not need it, should not hold it, and they cannot reach the page anyway.",
-  "When the person asks you to hand them the browser or let them take over a page that is not a",
-  "sign-in, or says they will type something into it themselves, call computer_request_help: they are",
-  "asking for the wheel, and the masked box is not what they asked for, even for a single value.",
   "Otherwise, when you need a single value that is not part of a sign-in, such as a card number, do",
   "not hand over the whole browser. Call computer_request_secret with that field's ref and a short",
   "label, without clicking the field first: clicking a password field hands that step to the person",
@@ -162,11 +173,27 @@ function installedLines(installed: string): string[] {
 }
 
 /**
+ * How to act on a page, use the workspace and hand a page to the person, said once the Bot is about
+ * to: the `computer` guide (`bot-guides.ts`), read with `read_guide`. Every word of it is the same as
+ * when it rode in every call (about 1,000 tokens), as Agent Skills load a skill's body when it is
+ * used and keep its name and description in front (platform.claude.com, Agent Skills, "progressive
+ * disclosure").
+ */
+const ACTING_POINTER_LINES = [
+  "Before you act on a page (fill in a form, click, sign someone in, ask the person to take over or",
+  "type a secret value) or use your workspace files, read how with read_guide('computer'), once per",
+  "conversation.",
+];
+
+/**
  * The computer guidance for one run, chosen by what it holds.
  *
  * A function rather than one constant because the right advice about the browser depends on whether
  * a search tool sits beside it; see `WITH_SEARCH_LINES`. Built-in Bots get it from `copilot.ts`, which
  * knows the tools it is building with.
+ *
+ * What stays in front is what decides where a request goes (a page, the search tool, or the browser
+ * as a search engine) and the person's say over the computer; how to act on a page is the guide's.
  */
 export function computerGuidance(holding: ComputerHolding): string {
   return asParagraphs([
@@ -178,7 +205,7 @@ export function computerGuidance(holding: ComputerHolding): string {
         ? WITHOUT_SEARCH_PERSONAL_LINES
         : WITHOUT_SEARCH_LINES),
     "",
-    ...ACTING_LINES,
+    ...ACTING_POINTER_LINES,
     "",
     ...COMPUTER_WHEN_ASKED_LINES,
     ...(holding.installed ? ["", ...installedLines(holding.installed)] : []),

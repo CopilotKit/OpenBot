@@ -25,6 +25,11 @@ if (query.get("theme") === "dark")
 const described = query.get("item") !== "0";
 
 const DRAFT_ID = "r-3635166802825465024";
+const CHANNEL_ID = "C0CPQKJ2HTN";
+const CHANNEL_NAME = "bot-parity-testing";
+const TS = "1797096216.707399";
+const FIRST_LINE = "Pipeline update – week 50 (EB)";
+const NEW_TEXT = `*${FIRST_LINE}*\n\n*HubSpot S1+ — 81 open deals*\n\n- S1 — Alignment (SQL): 35\n- S2 — Engaged: 26\n- S3 — POC: 18`;
 
 const request = (
   id: string,
@@ -69,7 +74,8 @@ const inbox = {
       "draft",
       "composio-gmail/GMAIL_SEND_DRAFT",
       "composio-gmail",
-      { draft_id: DRAFT_ID },
+      // As the Bot sends it: Gmail's "me" for the signed-in account, which the card leaves off.
+      { user_id: "me", draft_id: DRAFT_ID },
       {
         to: "sam.okafor@acme.example",
         subject: "Q4 numbers",
@@ -87,6 +93,56 @@ const inbox = {
       "Deleting something asks you first.",
       "deleting",
     ),
+    // A Slack post: the server names the channel (`names`), as it is sent in the card's arguments.
+    request(
+      "post",
+      "composio-slack/SLACK_SEND_MESSAGE",
+      "composio-slack",
+      {
+        channel: described ? `#${CHANNEL_NAME}` : CHANNEL_ID,
+        markdown_text: "*EA51 — EPAM Systems, Dec 10*\nQuestions by topic.",
+      },
+      {},
+      "Sending something to other people asks you first.",
+      "sending",
+    ),
+    // A Slack edit, asked about as a share: the channel by name, the message by its first line.
+    {
+      id: "edit",
+      status: "pending",
+      createdAt: "2026-12-12T09:00:00Z",
+      action: {
+        actorId: "me",
+        botId: "assistant",
+        toolRef: "openbot/share_private_information",
+        effect: "write",
+        scope: `external:${CHANNEL_ID}`,
+        threadId: "thread",
+        runId: "run",
+        toolCallId: "call-edit",
+        actionDigest: "digest-edit",
+        args: {
+          audience: `composio-slack: ${described ? `#${CHANNEL_NAME}` : CHANNEL_ID}`,
+          recipients: 0,
+          contentDigest: "9f2c",
+          // Before: the call's keys and ids around the words, as staging's card read (PX-36).
+          preview: described
+            ? NEW_TEXT
+            : `channel: ${CHANNEL_ID}\nts: ${TS}\nmarkdown text: ${NEW_TEXT}`,
+        },
+        target: {
+          kind: "external",
+          id: CHANNEL_ID,
+          ...(described ? { item: { message: FIRST_LINE } } : {}),
+        },
+        policy: {
+          behaviour: "ask",
+          source: "default",
+          reason:
+            "Sharing private information with other people asks you first.",
+        },
+      },
+    },
   ],
 };
 
@@ -118,20 +174,44 @@ const call = (id: string, name: string, args: object) => ({
   ],
 });
 
-const messages: Message[] = [
-  {
-    id: "asked",
-    role: "user",
-    content:
-      "Send Sam the Q4 draft I wrote this morning, and delete the old board deck from Drive.",
-  },
-  call("draft", "mcp__composio-gmail__GMAIL_SEND_DRAFT", {
-    draft_id: DRAFT_ID,
-  }),
-  call("file", "mcp__composio-googledrive__GOOGLEDRIVE_DELETE_FILE", {
-    fileId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
-  }),
-];
+/*
+ * Two calls a conversation waits on at once, as the latest turn draws them: Gmail and Drive, or with
+ * `?set=slack` a Slack post and an edit. More calls in one turn fold into one "Used N apps" line.
+ */
+const messages: Message[] =
+  query.get("set") === "slack"
+    ? [
+        {
+          id: "asked",
+          role: "user",
+          content:
+            "Post the EPAM questions to #bot-parity-testing, and update the pipeline post there.",
+        },
+        call("post", "mcp__composio-slack__SLACK_SEND_MESSAGE", {
+          channel: CHANNEL_ID,
+          markdown_text: "*EA51 — EPAM Systems, Dec 10*\nQuestions by topic.",
+        }),
+        call("edit", "mcp__composio-slack__SLACK_UPDATES_A_SLACK_MESSAGE", {
+          channel: CHANNEL_ID,
+          ts: TS,
+          markdown_text: NEW_TEXT,
+        }),
+      ]
+    : [
+        {
+          id: "asked",
+          role: "user",
+          content:
+            "Send Sam the Q4 draft I wrote this morning, and delete the old board deck from Drive.",
+        },
+        call("draft", "mcp__composio-gmail__GMAIL_SEND_DRAFT", {
+          user_id: "me",
+          draft_id: DRAFT_ID,
+        }),
+        call("file", "mcp__composio-googledrive__GOOGLEDRIVE_DELETE_FILE", {
+          fileId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+        }),
+      ];
 
 const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
