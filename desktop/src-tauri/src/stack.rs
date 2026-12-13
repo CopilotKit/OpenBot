@@ -1715,6 +1715,7 @@ pub fn start_alone(
     alone: Alone,
     secrets: &Secrets,
 ) -> Result<(), Problem> {
+    download_missing_for(engine, root, secrets, alone)?;
     crate::logging::timed("compose up one service", || {
         // The start command, with the overlays Start's own `up` uses, so the service is made with the
         // configuration the next full Start compares it to and is not made again then.
@@ -1742,12 +1743,84 @@ pub fn start_alone(
 /// seconds. A plan's engine answers in seconds once its image is on the computer.
 const ALONE_PATIENCE: &str = "180";
 
+/// The picked Bot's own service, which [`recreate_harness`] starts alone.
+pub const PICKED_HARNESS: Alone = Alone {
+    profile: "harness",
+    service: "agent-harness",
+};
+
+/**
+The image `alone` runs, as the start command resolves it with the settings in `.env` now: what
+[`start_alone`] and [`recreate_harness`] are about to run with `--pull never`.
+*/
+pub fn image_of(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    alone: Alone,
+) -> Result<Vec<String>, Problem> {
+    let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
+    let output = command
+        .args(["--profile", alone.profile])
+        .args(["config", "--images", alone.service])
+        .output()
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot could not check which software to download.",
+                format!("could not run {} compose: {error}", engine.engine.binary()),
+            )
+        })?;
+    if !output.status.success() {
+        return Err(Problem::with(
+            "OpenBot could not check which software to download.",
+            command_said(&output.stderr),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/**
+Download the image `alone` runs when the engine does not have it, before an `up` that never pulls.
+
+What a service OpenBot starts on demand runs is not always on the computer: Install and an update
+pull a plan's engine only for an installation already on that plan, and a Bot the app switches to
+may be one Install never pulled. `up --pull never` then fails with "No such image" (1.2.20: an
+update, then a sign-in to a ChatGPT plan). So every on-demand start fetches what is missing first,
+the way Compose's own `missing` pull policy and Kubernetes' `IfNotPresent` do, through the same
+pull Install uses (`pull_metrics::pull_image`: OpenBot's mirror first, every engine). An image
+already here costs one `image inspect`.
+*/
+fn download_missing_for(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    alone: Alone,
+) -> Result<(), Problem> {
+    for image in image_of(engine, root, secrets, alone)? {
+        if crate::preparation::image_present(engine, &image)? {
+            continue;
+        }
+        log::info!(
+            "[images] downloading {image} for {}, which the engine does not have",
+            alone.service
+        );
+        crate::pull_metrics::pull_image(engine, &image, |_| {}, |_| {})?;
+    }
+    Ok(())
+}
+
 /**
 Recreate the picked harness alone, with the settings now in `.env`, and nothing else: a harness that
 fixes its provider when it starts has to start again to speak the new connection's wire. With the
 harness port overlay `up` uses, so it keeps its port.
 */
 pub fn recreate_harness(engine: &Address, root: &Path, secrets: &Secrets) -> Result<(), Problem> {
+    download_missing_for(engine, root, secrets, PICKED_HARNESS)?;
     crate::logging::timed("compose recreate the picked Bot", || {
         let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
         let output = command
@@ -8306,6 +8379,15 @@ fn main() {
         if actual == ["compose", "config", "--environment"] {
             return;
         }
+        // The image a service started alone runs, and the engine has it: nothing to download.
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "--images") {
+            println!("fixture/plan-engine:1");
+            return;
+        }
+        if actual == ["image", "inspect", "fixture/plan-engine:1"] {
+            println!("[{{}}]");
+            return;
+        }
         if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
             for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
                 if !std::path::Path::new(&pair[1]).is_file() {
@@ -10382,6 +10464,62 @@ fn main() {
             vec![("object-storage".to_string(), "last reason".to_string())]
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    Every service the published Compose file puts behind a profile has a way onto the computer
+    before an `up --pull never` starts it: OpenBot's own (`openbot`), in Install's pull set; one kept
+    for older apps, never started; or one Desktop starts alone (a plan's engine, the picked Bot),
+    which `start_alone` and `recreate_harness` download first when it is missing. A new profiled
+    service that is none of these fails here, before it can fail with "No such image" on a computer.
+    */
+    #[test]
+    fn every_profiled_service_desktop_starts_has_its_image_downloaded_first() {
+        let file = include_str!("../../../docker-compose.yml");
+        let profiles: std::collections::BTreeSet<String> = file
+            .lines()
+            .filter_map(|line| line.strip_prefix("    profiles:"))
+            .flat_map(|value| {
+                value
+                    .split(['[', ']', ',', '"', '\'', ' '])
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut alone: Vec<Alone> = crate::ai_connection::Plan::ALL
+            .into_iter()
+            .map(|plan| plan.alone())
+            .collect();
+        alone.push(PICKED_HARNESS);
+        let mut profiled = std::collections::BTreeSet::new();
+        for profile in &profiles {
+            for service in compose_services_behind(file, profile) {
+                profiled.insert(service.clone());
+                // OpenBot's own services are in every Install's and update's pull set
+                // (`services_with_images`).
+                let covered = profile == OLDER_APPS_PROFILE
+                    || (profile == OPENBOT_PROFILE
+                        && (SERVICES.contains(&service.as_str())
+                            || [WORKER, MIGRATE].contains(&service.as_str())))
+                    || alone.iter().any(|a| a.service == service);
+                assert!(
+                    covered,
+                    "{service} (profile {profile}) is started by nothing that downloads its image first"
+                );
+            }
+        }
+        // And each service Desktop starts alone is behind the profile it is started with, so
+        // `config --images` and `up` both find it.
+        for a in &alone {
+            assert!(
+                compose_services_behind(file, a.profile).contains(&a.service.to_owned()),
+                "{} is not behind profile {}",
+                a.service,
+                a.profile
+            );
+            assert!(profiled.contains(a.service));
+        }
     }
 
     /// Stop has to name both profiles, or what sits behind them keeps running: the one Bot the

@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.20",
+  "version": "v1.2.21",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0277_shared_tool_catalog",
         "0275_work_items_announce_pending",
         "0263_proactive_item_news",
         "0262_chief_of_staff_why",
@@ -43,6 +44,7 @@
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.20",
       "v1.2.19",
       "v1.2.18",
       "v1.2.17",
