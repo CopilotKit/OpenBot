@@ -37,6 +37,7 @@ import {
 } from "./oauth";
 import type { OrganizationStore } from "./organization";
 import { clientHeaders } from "./release";
+import { openSignIn } from "./sign-in-browser";
 
 const configured = process.env.EXPO_PUBLIC_SERVER_URL;
 if (!configured)
@@ -455,12 +456,11 @@ export const authClient = {
 };
 
 /**
- * Open an address in the system browser's sign-in session (ASWebAuthenticationSession on iOS, Custom Tabs on Android),
- * never a web view: a company's sign-in is entered where the person can see whose page it is. Resolves when it comes
- * back to `returnTo` or is closed. Linking the company account opens its single-use ticket here (../link-company.ts).
+ * Open an address in the system browser's sign-in session (./sign-in-browser.ts), never a web view: a company's
+ * sign-in is entered where the person can see whose page it is. Resolves when it comes back to `returnTo` or is
+ * closed. Linking the company account opens its single-use ticket here (../link-company.ts).
  */
-// In the app's own task on Android, so the tab goes when the app comes back (BROWSER_OPTIONS says why).
-export const openInSystemBrowser = openWith(WebBrowser.openAuthSessionAsync);
+export const openInSystemBrowser = openWith(openSignIn);
 
 /**
  * Where each person's pick of organization is kept on this phone (../organization.ts): beside the sign-in, one place
@@ -480,12 +480,12 @@ export const organizationStore: OrganizationStore = {
 };
 
 /**
- * Renew a hosted OpenBot's sign-in: its hosted sign-in (`signIn`, a path on this OpenBot) opened in the in-app browser,
- * as sign-in itself is. Somebody still signed in to OpenBot by CopilotKit goes through it with nothing to type; it
+ * Renew a hosted OpenBot's sign-in: its hosted sign-in (`signIn`, a path on this OpenBot) opened in the browser's
+ * sign-in session (./sign-in-browser.ts). Somebody still signed in to OpenBot by CopilotKit goes through it with nothing to type; it
  * resolves when the browser comes back or is closed, and the request is then sent again.
  */
 export async function renewHostedSignIn(signIn: string): Promise<void> {
   const address = new URL(signIn, serverUrl);
   address.searchParams.set("returnTo", "openbotmobile://renewed");
-  await WebBrowser.openAuthSessionAsync(address.href, "openbotmobile://");
+  await openSignIn(address.href);
 }

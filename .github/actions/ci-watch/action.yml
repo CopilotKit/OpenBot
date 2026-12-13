@@ -7,7 +7,8 @@ description: >-
   request's comments are an issue's), and `pull-requests: read` where `job count over budget` is
   `report`, to find a run's pull request by its commit.
 
-# CI watch's one home. This repository's ci-watch.yml runs it, and so can any other repository that
+# CI watch's one home. This repository runs its script from the CI sweep (ci-sweep.yml, once per
+# completed run), and any other repository that
 # runs this CI process: its own workflow (the `workflow_run` trigger, naming its own workflows)
 # checks itself out and has this as its step, pinned to a full commit sha
 # (`<owner>/<repo>/.github/actions/ci-watch@<sha>`). The runner fetches the whole repository at that
@@ -45,7 +46,7 @@ runs:
   steps:
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
-        bun-version: 1.4.3
+        bun-version: 1.4.5
         no-cache: true
     # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions: this
     # action's own lockfile, and no package's install scripts.

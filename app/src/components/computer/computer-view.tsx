@@ -1,7 +1,8 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { COMPUTER_START_WAIT_MS } from "@openbot/shared/computer-start";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   type CSSProperties,
   type ReactNode,
@@ -40,6 +41,7 @@ import {
   supplySecret,
   waitingReason,
 } from "@/lib/computers/control";
+import { onDriveRequest, takeDriveRequest } from "@/lib/computers/panel-view";
 import {
   type ComputerFailure,
   type ComputerState,
@@ -52,7 +54,12 @@ import {
   startComputer,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
+import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
+import { backToSignInFormMutationOptions } from "@/lib/passwords/mutations";
+import { passwordKeys } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar } from "./bot-browser";
@@ -480,6 +487,11 @@ type Props = {
   toolCallId?: string;
   /** How long to wait for a first frame before calling it a problem. Shortened by tests. */
   startupGraceMs?: number;
+  /**
+   * This is the Computer panel's live screen, which opens full size when the person asks to drive this computer
+   * (`driveComputer`: a sign-in they took over). Only one view of a computer answers that, so only the panel's.
+   */
+  opensToDrive?: boolean;
 };
 
 export function ComputerView({
@@ -494,6 +506,7 @@ export function ComputerView({
   finished,
   toolCallId,
   startupGraceMs = STARTUP_GRACE_MS,
+  opensToDrive = false,
 }: Props) {
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
@@ -914,6 +927,21 @@ export function ComputerView({
         : null;
     setExpanded(true);
   };
+  /*
+   * ASKED TO DRIVE, IT OPENS FULL SIZE. A sign-in the person took over puts them at the wheel and sends them here: the
+   * live browser, large, with the keyboard on it, as ChatGPT, Gemini and Chrome open their agent's browser on "Take
+   * over". Asked before this panel mounted (it opens for the ask), the ask waits for it.
+   */
+  const openToDrive = useRef(openExpanded);
+  openToDrive.current = openExpanded;
+  useEffect(() => {
+    if (!opensToDrive) return;
+    if (takeDriveRequest(computerId)) openToDrive.current();
+    return onDriveRequest((asked) => {
+      if (asked === computerId && takeDriveRequest(computerId))
+        openToDrive.current();
+    });
+  }, [opensToDrive, computerId]);
   /** Back to what opened it, or to the picture that opens it when that has gone. */
   const focusAfterClose = () =>
     opener.current?.isConnected
@@ -1049,6 +1077,45 @@ export function ComputerView({
    * believed somebody was driving it.
    */
   const wheelHere = driving && !settled;
+  /** The sign-in the person holds the wheel for, whose hand-back is "I've signed in" (`useSignInAtWheel`). */
+  const signInAtWheel = useSignInAtWheel(control, wheelHere);
+  /*
+   * THE WAY BACK, WHERE THE PERSON IS. A take-over is one press into this screen, so the private sign-in it came from
+   * is a dialog they have left. Going back is said here, beside why they hold the wheel: the sign-in returns to the
+   * step it was taken from, the server takes the browser back for the Bot, this screen closes, and the private
+   * sign-in opens again (the conversation's card, or the sign-in's own page). Only where the server offers it.
+   */
+  // Asked only while the wheel is held for a sign-in: every view of a computer reading it besides restarted a failed
+  // read of the deployment each time one mounted, under the panel that waits on that same read.
+  const offersBackToForm = useOffersSignInBackToForm(Boolean(signInAtWheel));
+  const goingBack = useMutation(backToSignInFormMutationOptions(queryClient));
+  // Absent where the view is drawn without the app's router (its tests).
+  const router = useRouter({ warn: false });
+  const backToForm =
+    signInAtWheel && offersBackToForm ? (
+      <Button
+        className="h-auto px-0 align-baseline"
+        size="sm"
+        variant="link"
+        disabled={goingBack.isPending}
+        onClick={() => {
+          const id = signInAtWheel.id;
+          goingBack.mutate(id, {
+            onSuccess: () => {
+              setExpanded(false);
+              // No card here to open it (a sign-in opened from a link): its own page.
+              if (!askForPrivateSignIn(id))
+                void router?.navigate({
+                  to: "/sign-in/$requestId",
+                  params: { requestId: id },
+                });
+            },
+          });
+        }}
+      >
+        {goingBack.isPending ? "Going back…" : "Back to private sign-in"}
+      </Button>
+    ) : null;
   /** What the Bot asked for the wheel for, when it asked, and that the page wants a passkey once it does. */
   const reason = waitingReason(control);
   /** The page in front of the person holding the wheel asked for a passkey: the way through, said where they are. */
@@ -1106,11 +1173,15 @@ export function ComputerView({
               if (await changeControl?.("release")) {
                 setLeaving(false);
                 setExpanded(false);
+                if (signInAtWheel)
+                  void queryClient.invalidateQueries({
+                    queryKey: passwordKeys.all,
+                  });
               }
             }}
             size="sm"
           >
-            Hand back
+            {signInAtWheel ? "I've signed in" : "Hand back"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1205,8 +1276,16 @@ export function ComputerView({
    * after "Click and type on t…".
    */
   const wheelNotice = control?.transitioning ? null : driving ? (
-    drivingReason ? (
-      <span className="text-muted-foreground">{drivingReason}</span>
+    drivingReason || backToForm ? (
+      <span className="text-muted-foreground">
+        {drivingReason}
+        {backToForm ? (
+          <>
+            {drivingReason ? " " : null}
+            {backToForm}
+          </>
+        ) : null}
+      </span>
     ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
@@ -1660,7 +1739,11 @@ export function ComputerView({
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
-                    <ComputerControlButton computerId={computerId} />
+                    <ComputerControlButton
+                      computerId={computerId}
+                      // Signed in: back to the conversation, where the Bot carries on (ChatGPT, Gemini, Chrome).
+                      onSignedIn={() => setExpanded(false)}
+                    />
                   )
                 }
                 notice={wheelNotice}

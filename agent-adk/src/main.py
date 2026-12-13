@@ -11,20 +11,30 @@ import os
 import sys
 from pathlib import Path
 
+import litellm
+
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
-from model_providers import bot_settings, litellm_model_id
+from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
+from context_room import room_rule_for
+from context_window import context_window_for, litellm_price_cliff, litellm_route
 import gemini_signatures
+import reasoning_wire
 
 # A tool call handed back to Gemini 3 by a process that did not make it goes with Google's
 # placeholder for its thought signature: `ag_ui_adk` sends no signature out with a client tool's
 # call, so the thread has none to bring back. The process that made the call keeps the real one
 # in its session. See gemini_signatures.py.
 gemini_signatures.install()
+# Each step's reasoning back to the model on every later step and turn, from the thread, not only
+# from this process's session: Claude's signed thinking and the Responses API's encrypted items.
+# `ag_ui_adk` sends reasoning out but never reads it back, and ADK hands a Responses item back as
+# its words only. See reasoning_wire.py.
+reasoning_wire.setup("agent-adk")
 
 from ag_ui.core import (
     AssistantMessage,
@@ -91,14 +101,14 @@ class CompleteToolCallsLiteLlm(LiteLlm):
 
 
 # The ids of the system messages the server writes for a remote Bot: `standingRoleMessage` and
-# `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose id
+# `holdingsMessageFor` in the server. The server drops every incoming message whose id
 # starts with one of these before it adds its own, so in a run only its own carry one. These two
 # are the Bot's instructions; no other system message is.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 
 # The other system rows the server writes, afresh on every run, ahead of the thread: the person's
-# quoted personal-memory records (`PersonalMemoryMiddleware`, server/src/memory/tools.ts) and the
-# learned-skills catalog (server/src/learning/remote.ts). They describe this run, not a point in
+# quoted personal-memory records (`PersonalMemoryMiddleware`, the server) and the
+# learned-skills catalog (the server). They describe this run, not a point in
 # the conversation, so they go with the turn being answered.
 SERVER_RUN_CONTEXT_ID_PREFIX = "openbot:"
 
@@ -368,16 +378,26 @@ def _model_id() -> str:
     `openai/openai/gpt-5.6-terra`. Treating a slash as "already a provider" dropped the prefix,
     and litellm then either routed to a provider nobody configured (`LLM Provider NOT provided`)
     or sent only the second half to the endpoint.
+
+    THE MODEL DECIDES WHICH OPENAI API, by the rule every Bot in the box shares (`openai_api` in
+    model_providers.py): a model that needs the Responses API is named `openai/responses/<model>`,
+    LiteLLM's own way to send a chat call there
+    (https://docs.litellm.ai/docs/providers/openai/responses_api, "Chat Completions Bridge"). Otherwise
+    LiteLLM sends `gpt-6.1-sol` to Chat Completions, which hands no reasoning back at all.
     """
     settings = bot_settings("agent-adk")
     provider = settings.provider
     model = settings.model
+    if provider == "openai" and openai_api(model) == "responses":
+        return litellm_model_id(provider, f"responses/{model}")
     return litellm_model_id(provider, model)
 
 
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")
@@ -400,11 +420,38 @@ async def health():
 # the server sends, with its old tool results cleared, never reaches a live session. ADK's own
 # events compaction does it here instead (https://adk.dev/context/compaction/): after a run whose
 # prompt reached `token_threshold` tokens, the events before the newest `event_retention_size` are
-# summarised by the Bot's own model, and later prompts carry the summary in their place. The same
-# numbers OpenBot's other engines use: past 100,000 tokens, and about the last ten tool calls and
-# their results (one event each) kept as they were.
-COMPACTION_TOKEN_THRESHOLD = 100_000
+# summarised by the Bot's own model, and later prompts carry the summary in their place.
+#
+# The threshold is where every OpenBot engine makes room (shared/context_window.py, the twin of
+# context-window.ts): 150,000 input tokens, Anthropic's default compaction trigger, whatever the
+# window; earlier on a window too small for that; 100,000 where neither litellm nor the shared table
+# (`windows` in shared/model-call-policy.json) knows the model.
+# ADK counts it in the provider's own reported prompt tokens, so no characters-per-token estimate is
+# needed here. The retention is ADK's own: what follows it is a summary, not the room's previews and
+# handles, so it keeps about the last ten tool calls and their results (one event each) as they were.
 COMPACTION_EVENT_RETENTION = 20
+
+
+def compaction_threshold(model_id: str) -> int:
+    """Past how many prompt tokens a run on this model compacts: the shared trigger for its window,
+    a step below the model's price cliff on the route its calls take (Grok 4 from 200,000 prompt
+    tokens, Claude Haiku 5.5 from 100,000; `litellm_price_cliff`, the gateway's address included)."""
+    try:
+        listed = litellm.get_model_info(model_id).get("max_input_tokens")
+    except litellm.exceptions.ModelNotMappedError:
+        listed = None
+    # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
+    # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
+    # By the route's own rule (`room_rule_for`): on the OpenAI routes Codex's, where the provider's
+    # own compaction runs at 90% of the window (the gateway sends it) and ADK's only past the hard
+    # cap; on every other route the shared trigger, as before.
+    rule = room_rule_for(
+        litellm_route(model_id),
+        model_id.rsplit("/", 1)[-1],
+        context_window_for(model_id, listed),
+        litellm_price_cliff(model_id),
+    )
+    return int(rule.trigger)
 
 
 def _app() -> App:
@@ -419,7 +466,7 @@ def _app() -> App:
             instruction="Answer the question you are asked, briefly and correctly.",
         ),
         events_compaction_config=EventsCompactionConfig(
-            token_threshold=COMPACTION_TOKEN_THRESHOLD,
+            token_threshold=compaction_threshold(_model_id()),
             event_retention_size=COMPACTION_EVENT_RETENTION,
         ),
     )

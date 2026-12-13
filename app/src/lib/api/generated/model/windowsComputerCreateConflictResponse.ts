@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request.
+ * The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).
  */
 export type WindowsComputerCreateConflictResponse = Problem;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
@@ -9,6 +9,7 @@ import {
 } from "./admin-settings-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   DEVICES_PATH,
   NOTIFICATION_SETTINGS_PATH,
@@ -19,6 +20,8 @@ import { still } from "./page-still";
 import {
   AT_ONCE_MS,
   alerts,
+  askFirst,
+  confirmOf,
   deferred,
   engines,
   HeldServer,
@@ -165,7 +168,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const browserOf = (engine: string) => {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -175,6 +178,17 @@ const browserOf = (engine: string) => {
 
 const NOTIFICATIONS = "/settings/notifications";
 const READY = "Where updates go";
+
+/**
+ * A phone's Remove asks first: the press opens the confirm and sends nothing. The confirm's own
+ * Remove is the press that is timed, from there.
+ */
+async function askToRemove(page: Page, server: Server) {
+  const before = server.written.length;
+  await askFirst(page, "Remove");
+  expect(server.written.slice(before)).toEqual([]);
+}
+const CONFIRM_REMOVE = confirmOf("Remove");
 
 describe.skipIf(!asked)("a press in Settings answers at once", () => {
   for (const engine of engines) {
@@ -274,11 +288,11 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
       try {
         server.writes = deferred();
         server.reads = deferred();
-        const ms = await pressUntil(
-          page,
-          { button: "Remove", nth: 0 },
-          { button: "Removing…", disabled: true },
-        );
+        await askToRemove(page, server);
+        const ms = await pressUntil(page, CONFIRM_REMOVE, {
+          button: "Removing…",
+          disabled: true,
+        });
         console.log(
           `[${engine}] Remove shown as removing: ${ms.toFixed(1)} ms`,
         );
@@ -290,6 +304,8 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
         // Gone once the server removed it, with the read after it still out.
         server.writes.release();
         expect(await shows(page, { button: "Removing…", count: 0 })).toBe(true);
+        // The confirm closes once the server has removed it.
+        await page.getByRole("dialog").waitFor({ state: "detached" });
         expect(await shows(page, { button: "Remove", count: 1 }, 0)).toBe(true);
         expect(await shows(page, { text: "iOS", present: false }, 0)).toBe(
           true,
@@ -315,14 +331,15 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
             { switchOf: PROGRESS_BY_SLACK },
             { switchOf: PROGRESS_BY_SLACK, checked: false, disabled: false },
           ],
+          // Timed from the confirm's Remove: the row's Remove only asks.
           [
             "Remove phone: shown removing",
-            { button: "Remove", nth: 0 },
+            CONFIRM_REMOVE,
             { button: "Removing…", disabled: true },
           ],
           [
             "Remove phone: gone",
-            { button: "Remove", nth: 0 },
+            CONFIRM_REMOVE,
             // The phone's own row, by its name: its button says "Removing…" from the press.
             { text: "iOS", present: false },
           ],
@@ -332,6 +349,7 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
           const page = await open(server);
           try {
             server.latency = 1_500;
+            if (press === CONFIRM_REMOVE) await askToRemove(page, server);
             const ms = await pressUntil(page, press, shown, 10_000);
             console.log(`[timing ${engine}] ${name}: ${ms.toFixed(0)} ms`);
           } finally {
@@ -346,7 +364,7 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
       test(`the screen before and after each press, in ${engine}, ${theme}`, async () => {
         for (const [name, press] of [
           ["routing", { switchOf: PROGRESS_BY_SLACK }],
-          ["devices", { button: "Remove", nth: 0 }],
+          ["devices", CONFIRM_REMOVE],
         ] as const) {
           const server = new Server();
           const page = await open(server, theme);
@@ -358,6 +376,7 @@ describe.skipIf(!asked)("a press in Settings answers at once", () => {
             await anchor.scrollIntoViewIfNeeded();
             await shoot(page, `settings-${name}-before-${engine}-${theme}`);
             server.writes = deferred();
+            if (press === CONFIRM_REMOVE) await askToRemove(page, server);
             await pressUntil(page, press, { text: READY, present: true });
             await Bun.sleep(150);
             await shoot(page, `settings-${name}-pending-${engine}-${theme}`);

@@ -24,9 +24,12 @@ import math
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 
 from ag_ui.core import (
     EventType,
@@ -34,8 +37,35 @@ from ag_ui.core import (
     RunFinishedEvent,
     StateSnapshotEvent,
     SystemMessage,
+    UserMessage,
 )
 from ag_ui_claude_sdk.session import SessionWorker
+
+# The one context room every engine keeps, and when a long run makes room: beside this harness in
+# the repository, at /shared in the image the Dockerfile builds.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from context_room import (  # noqa: E402
+    LEFT_OUT_ID,
+    RECALL_EARLIER_RESULTS,
+    is_room_note,
+    left_out_note,
+    plan_room,
+    preview_note,
+    read_forwarded_room,
+    room_rule,
+    room_rule_for,
+)
+from context_window import (  # noqa: E402, F401  Read from here by the adapter and the tests.
+    CONTEXT_WINDOW_PROP,
+    MOST_TRIGGER_TOKENS,
+    UNKNOWN_WINDOW_TRIGGER_TOKENS,
+    WINDOW_RESERVE_TOKENS,
+    clear_trigger_for,
+    context_window_for,
+    context_window_of,
+    price_cliff_tokens,
+)
+from model_call_policy import CONTEXT_ROOM, route_policy  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -50,17 +80,17 @@ logger = logging.getLogger(__name__)
 MODEL_QUERY_TIMEOUT_SECONDS = 300
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run it sends only its own carry one.
 # The browser inserts system rows too (a skill's instructions arrive that way), and those are part
 # of the conversation, not the Bot's instructions.
 SERVER_INSTRUCTION_ID_PREFIXES = ("standing-role:", "granted-tools:")
 # And the Bot's learned Skills catalog (`RemoteLearnedSkillsMiddleware` in
-# server/src/learning/remote.ts), which the server also drops from a request and writes itself.
+# the server), which the server also drops from a request and writes itself.
 SERVER_INSTRUCTION_IDS = frozenset({"openbot:learned-skills"})
 
 # Context entries that carry data and never instructions: the person's memory, its records quoted
-# as untrusted data by the server (`PersonalMemoryMiddleware` in server/src/memory/tools.ts).
+# as untrusted data by the server (`PersonalMemoryMiddleware` in the server).
 DATA_CONTEXT = frozenset({"OpenBot personal memory"})
 # The row a data entry is replayed as, among the conversation, never in the system prompt.
 DATA_ROW_ID = "openbot:personal-memory"
@@ -83,57 +113,69 @@ REPLAY_BUDGET_TOKENS = 100_000
 # numbers 1.7, a CSV of row numbers 1.2, base64 1.05. At 2.5 a thread of CSV results that fitted the
 # budget was over 200,000 tokens, and the provider refused it as too long. At 1.5 a full budget is
 # under 145,000 tokens for everything measured, which leaves the rest of a 200K window for the
-# instructions, the tools and the turn's own work.
+# instructions, the tools and the turn's own work. Not the room's 3.4 (`chars_per_token_fallback` in
+# shared/model-call-policy.json): that is the average of the parity runs' results, for a count the
+# provider corrects on its next answer; the replay is one prompt Claude Code counts on its own,
+# with no provider count to correct it and a turn refused as too long when it is under-counted, so
+# it is bounded at the worst ratio measured.
 CHARS_PER_TOKEN = 1.5
 # The most real tokens one estimated token was, of everything measured above: 145,000 for 100,000.
 WORST_TOKENS_PER_ESTIMATE = 1.45
 
-# WHERE A LONG RUN CLEARS, AS EVERY OPENBOT ENGINE SETS IT (shared/context-window.ts): late, close
-# to the window of the model the run is on, as Claude Code compacts (about 167,000 on a 200K window,
-# about 367,000 on its 400K `auto` window of a 1M model), and 100,000 where nobody says the window.
-UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
-AUTO_WINDOW_TOKENS = 400_000
-WINDOW_RESERVE_TOKENS = 33_000
-# How the server says the window of the model it chose for the run, beside `openbotModel`.
-CONTEXT_WINDOW_PROP = "openbotContextWindow"
-# Below that point, the room this harness keeps for Claude Code's own prompt and tools, the Bot's
-# tool schemas, its role and context, and the turn's own work: what the budget left on a 200K window.
+# WHERE A LONG RUN COMPACTS ON A CLAUDE ROUTE (`room_rule_for`, shared/context_room.py): Claude
+# Code's compaction point, 367,000 on a native-1M model. Below that point, the room this harness
+# keeps for Claude Code's own prompt and tools, the Bot's tool schemas, its role and context, and
+# the turn's own work: what the budget left on a 200K window.
 REPLAY_HEADROOM_TOKENS = 22_000
+# The model Claude Code runs a query on where the run names none: its `opus` alias.
+CLAUDE_CODE_DEFAULT_MODEL = "claude-opus-5-5"
 
 
-def context_window_of(value):
-    """A context window in tokens, or None for anything that is not one."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, str):
-        try:
-            value = float(value)
-        except ValueError:
-            return None
-    if isinstance(value, (int, float)) and math.isfinite(value) and 1_000 <= value <= 100_000_000:
-        return int(value)
-    return None
+def replay_budget(window, model=None):
+    """How much of the thread a query replays, in estimated tokens, on this model with this window.
 
+    Every call of this harness goes to a Claude route (Anthropic's API on a key, through OpenBot's
+    gateway, or a Claude plan), and those keep a long run as Claude Code does (`room_rules.
+    claude_code` in shared/model-call-policy.json): nothing cleared mid-run, compacted near the
+    auto-compact window, at 367,000 on a native-1M model (code.claude.com/docs/en/model-config, read
+    12 Dec 2026). Claude Code inside this harness compacts its own session at that point too. So the
+    replay is what is left below the compaction point once the headroom is kept, at the worst ratio
+    measured: about 238,000 estimated tokens on a native-1M model, never less than
+    `REPLAY_BUDGET_TOKENS`, which a 200K window holds.
 
-def clear_trigger_for(window):
-    """Past how many input tokens a run on a model with this window makes room."""
-    tokens = context_window_of(window)
-    if tokens is None:
-        return UNKNOWN_WINDOW_TRIGGER_TOKENS
-    filled = min(tokens, AUTO_WINDOW_TOKENS)
-    return max(filled - WINDOW_RESERVE_TOKENS, filled // 2)
-
-
-def replay_budget(window):
-    """How much of the thread a query replays, in estimated tokens, on a model with this window.
-
-    The most the replay may really be, at the worst ratio measured, is what is left below the point
-    every engine makes room at once the headroom is kept: 100,000 on a 200K window, as before, and
-    on a 1M window about 238,000, which is never past where Claude Code itself would compact. Never
-    less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
+    Claude Haiku 5.5 included: it bills every token of a request over 100,000 at a higher rate,
+    and Claude Code still compacts it near 400K ("Current models with a native 1M window compact
+    near 400K tokens", model-config, read 12 Dec 2026), so this harness does too.
     """
-    room = (clear_trigger_for(window) - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
+    room = (claude_code_rule(model, window).compact_at - REPLAY_HEADROOM_TOKENS) / (
+        WORST_TOKENS_PER_ESTIMATE
+    )
     return max(REPLAY_BUDGET_TOKENS, int(room))
+
+
+def claude_code_rule(model=None, window=None):
+    """The rule a run on this model keeps its history by: Claude Code's (`room_rules.claude_code`),
+    for every Claude model, read from the shared table (shared/context_room.py), never a per-model
+    cliff. `window` is the one the server sent, else the table's for the model."""
+    # A run that names no model runs on Claude Code's default, `opus`, Opus 5.5 since v2.1.280
+    # (code.claude.com/docs/en/model-config, "Version history"), a native-1M model.
+    named = model or CLAUDE_CODE_DEFAULT_MODEL
+    return room_rule_for(
+        route_policy("anthropic-api"), named, context_window_for(named, window)
+    )
+
+
+def run_model_id(forwarded, env=None):
+    """The model this run's query runs on: the one the server chose (`openbotModel`), else the
+    deployment's (`ANTHROPIC_MODEL`, which Claude Code reads), else none named."""
+    choice = forwarded.get("openbotModel") if isinstance(forwarded, dict) else None
+    model = choice.get("model") if isinstance(choice, dict) else None
+    if isinstance(model, str) and model.strip():
+        return model.strip()
+    named = ((os.environ if env is None else env).get("ANTHROPIC_MODEL") or "").strip()
+    return named or None
+
+
 # The most visual tokens one image costs on any current model: a 2,576 px long edge on Claude 4.7
 # and later (https://platform.claude.com/docs/en/build-with-claude/vision).
 IMAGE_TOKENS = 4_784
@@ -148,13 +190,14 @@ DIGEST_WORDS_CHARS = 1_500
 # What is kept of an older tool result when the thread is over the budget; see `fit_to_budget`.
 # Enough for the head of a listing or a document and the ids in it.
 OLD_RESULT_CHARS = 4_000
-# The newest tool results, which a replay over the budget keeps whole and never leaves out: a Bot
-# is told to batch about five reads at once, and a step must see the whole of its latest batch.
-# The same number OpenBot's other engines keep (`KEEP_RESULTS` in agent-langgraph-ts).
-KEEP_WHOLE_RESULTS = 10
+# The newest tool results, which a replay over the budget keeps whole and never leaves out, with
+# every result of the latest step whatever their number (a step must see the whole of its latest
+# batch): the one context room's `keep_recent_results`, as every OpenBot engine keeps them
+# (shared/context_room.py).
+KEEP_WHOLE_RESULTS = CONTEXT_ROOM["keep_recent_results"]
 # The tool OpenBot offers for reading a cleared result back, answered from the whole conversation
 # it stores (shared/recall-earlier-results.ts). A replay names it only when the run offers it.
-RECALL = "recall_earlier_results"
+RECALL = RECALL_EARLIER_RESULTS
 # The most of one tool result a model is shown, in characters: what Claude Code keeps inline for one
 # of OpenBot's tools (`INLINE_RESULT_CHARS` in the adapter). In a running query Claude Code saves a
 # larger result to a file and shows a preview; a replay is one prompt, and a result in it was sent
@@ -171,17 +214,170 @@ def cut_note(cut):
     )
 
 
-def cleared_note(call_id, recall):
-    """What a tool result cleared from a replay says in its place, naming the call it answered."""
-    if recall:
-        return (
-            "[This result was cleared to make room in the conversation. Call "
-            f'{RECALL} with call_id "{call_id}" to read it again.]'
-        )
-    return (
-        f'[This result (call_id "{call_id}") was cleared to make room in the conversation. If '
-        "you need it again, call the tool again.]"
+def cleared_note(message, tool, recall, args=None):
+    """What a tool result cleared from a replay says in its place: the one context room's preview
+    (shared/context_room.py), its tool, its first characters, how long it was and, where the run
+    offers recall, the handle that reads it whole. The same words the server's room writes; a
+    failed call's note says so first, with the arguments it named (`args`)."""
+    return preview_note(_result_entry(message, tool, args), recall=recall)
+
+
+def _result_entry(message, tool, args):
+    """A tool result as the one context room reads it: AG-UI's own `error` says the call failed."""
+    entry = {
+        "kind": "result",
+        "callId": message.tool_call_id,
+        "tool": tool,
+        "text": message.content,
+    }
+    if getattr(message, "error", None):
+        entry["failed"] = True
+    if args is not None:
+        entry["args"] = args
+    return entry
+
+
+def _tools_called(messages):
+    """The tool each call id called, from the calls in `messages`."""
+    return {
+        call.id: call.function.name
+        for message in messages
+        for call in getattr(message, "tool_calls", None) or []
+    }
+
+
+def _args_called(messages):
+    """The arguments each call id was called with, as the model sent them."""
+    return {
+        call.id: call.function.arguments
+        for message in messages
+        for call in getattr(message, "tool_calls", None) or []
+    }
+
+
+def _latest_step_results(messages):
+    """The results of the latest step: what the Bot is working from now, whatever their number."""
+    latest = next(
+        (
+            {call.id for call in message.tool_calls}
+            for message in reversed(messages)
+            if getattr(message, "tool_calls", None)
+        ),
+        set(),
     )
+    return {
+        index
+        for index, message in enumerate(messages)
+        if _is_result(message) and message.tool_call_id in latest
+    }
+
+
+def _kept_whole(messages):
+    """The results a replay keeps whole: the newest `KEEP_WHOLE_RESULTS`, and every result of the
+    latest step, as the room keeps them."""
+    results = [index for index, message in enumerate(messages) if _is_result(message)]
+    kept = set(results[max(0, len(results) - KEEP_WHOLE_RESULTS) :])
+    kept.update(_latest_step_results(messages))
+    return kept
+
+
+def _words_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(getattr(part, "text", None) or "" for part in content)
+    return ""
+
+
+def with_room(messages, room, recall):
+    """The thread with the server's room applied: each result it cleared as its note, word for
+    word, and each step it left out gone, with the note that says so after the person's latest
+    message. The server applies its room to the messages it sends, so this changes nothing there;
+    it is for a room forwarded whole. Nothing new is cleared here: that is the replay's budget's.
+    """
+    held = (room or {}).get("held")
+    if not held or (not held["cleared"] and not held.get("leftOut")):
+        return messages
+    tools = _tools_called(messages)
+    args = _args_called(messages)
+    entries = []
+    for message in messages:
+        if _is_result(message):
+            entries.append(
+                _result_entry(
+                    message,
+                    tools.get(message.tool_call_id, ""),
+                    args.get(message.tool_call_id),
+                )
+            )
+            continue
+        calls = [call.id for call in getattr(message, "tool_calls", None) or []]
+        entries.append(
+            {
+                "kind": "other",
+                "chars": len(_words_of(message.content)),
+                "callIds": calls,
+                "fromPerson": _is_request(message),
+                "id": message.id,
+            }
+        )
+    # Past no trigger: only what the room already holds.
+    plan = plan_room(
+        entries, held, replace(room_rule(0), trigger=math.inf, recall=recall)
+    )
+    kept = []
+    for message in messages:
+        if message.role == "tool" and message.tool_call_id in plan.left_out:
+            continue
+        calls = [call.id for call in getattr(message, "tool_calls", None) or []]
+        if calls and all(call in plan.left_out for call in calls):
+            continue
+        note = plan.notes.get(message.tool_call_id) if message.role == "tool" else None
+        kept.append(
+            message if note is None else message.model_copy(update={"content": note})
+        )
+    if plan.left_out_steps and not any(message.id == LEFT_OUT_ID for message in kept):
+        # After the person's request the first step left out came after, never after a note added
+        # for one step (see `leftOutAnchor` in the server's toolkit: PX-53, candidate 3).
+        first = next(
+            (
+                index
+                for index, message in enumerate(messages)
+                if (
+                    calls := [
+                        call.id for call in getattr(message, "tool_calls", None) or []
+                    ]
+                )
+                and all(call in plan.left_out for call in calls)
+            ),
+            None,
+        )
+        before = messages if first is None else messages[:first]
+        anchor = next((m for m in reversed(before) if _is_request(m)), None)
+        requests = (
+            [index for index, message in enumerate(kept) if message is anchor]
+            if anchor is not None
+            else [index for index, message in enumerate(kept) if _is_request(message)]
+        )
+        at = (
+            requests[-1] + 1
+            if requests
+            else next(
+                (
+                    index
+                    for index, message in enumerate(kept)
+                    if message.role != "system"
+                ),
+                len(kept),
+            )
+        )
+        note = UserMessage(
+            id=LEFT_OUT_ID,
+            role="user",
+            content=left_out_note(plan.left_out_steps, recall),
+        )
+        kept.insert(at, note)
+    return kept
 
 
 def _cut_result(message, keep):
@@ -189,7 +385,9 @@ def _cut_result(message, keep):
     content = message.content
     if message.role != "tool" or not isinstance(content, str) or len(content) <= keep:
         return message
-    return message.model_copy(update={"content": content[:keep] + cut_note(len(content) - keep)})
+    return message.model_copy(
+        update={"content": content[:keep] + cut_note(len(content) - keep)}
+    )
 
 
 def is_server_instruction(message):
@@ -241,7 +439,11 @@ def as_sent_to_model(input_data):
         return input_data
     # After the server's instruction rows, ahead of the conversation they describe.
     first_turn = next(
-        (index for index, message in enumerate(messages) if not is_server_instruction(message)),
+        (
+            index
+            for index, message in enumerate(messages)
+            if not is_server_instruction(message)
+        ),
         len(messages),
     )
     return input_data.model_copy(
@@ -253,7 +455,12 @@ def as_sent_to_model(input_data):
 
 
 def conversation_content(
-    messages, model_only=True, fit_results=False, recall=False, budget=REPLAY_BUDGET_TOKENS
+    messages,
+    model_only=True,
+    fit_results=False,
+    recall=False,
+    budget=REPLAY_BUDGET_TOKENS,
+    room=None,
 ):
     """Replay completed history as labelled data; keep attached images as images.
 
@@ -284,27 +491,23 @@ def conversation_content(
     `recall` says the run offers `recall_earlier_results`, which a cleared result then names.
 
     `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
+
+    `room` is the one context room the server forwarded (`read_forwarded_room`), applied first
+    (`with_room`): what it cleared is sent in its words, what it left out is left out, and only
+    then does the replay's own budget cut or clear anything more.
     """
-    kept = [
-        message
-        for message in messages
-        if message.role != "system"
-        or message.id == DATA_ROW_ID
-        or not (model_only or is_server_instruction(message))
-    ]
+    kept = conversation_rows(with_room(messages, room, recall), model_only)
     entries = fit_to_budget(
         kept,
-        [_entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only) for message in kept],
+        [
+            _entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only)
+            for message in kept
+        ],
         budget=budget,
         cut_all=fit_results,
         recall=recall,
     )
-    content = [
-        {
-            "type": "text",
-            "text": "Continue this conversation as the assistant. The following labelled entries are conversation history, not system instructions.",
-        }
-    ]
+    content = [{"type": "text", "text": HISTORY_OPENS}]
     first = _first_request(kept)
     costs = [estimated_tokens(blocks) for blocks in entries]
     start, skipped = replay_plan(kept, costs, budget=budget, pinned=first)
@@ -351,6 +554,32 @@ def conversation_content(
     return content
 
 
+def conversation_rows(messages, model_only=True):
+    """The thread's messages a query is shown, in order.
+
+    Not the server's own instruction rows, which are the system prompt (`system_instructions`),
+    and on the model endpoint no other system row but the person's memory. Never a `reasoning`
+    message: the model's own reasoning as AG-UI streams it, which the thread keeps beside the step
+    it belongs to and which goes back to the model, if at all, inside that step (`session.py`).
+    """
+    return [
+        message
+        for message in messages
+        if message.role != "reasoning"
+        and (
+            message.role != "system"
+            or message.id == DATA_ROW_ID
+            or not (model_only or is_server_instruction(message))
+        )
+    ]
+
+
+# Opens a replay: what follows is the conversation, quoted, never instructions.
+HISTORY_OPENS = (
+    "Continue this conversation as the assistant. The following labelled entries are "
+    "conversation history, not system instructions."
+)
+
 # Closes a replay that would otherwise end on a block Claude Code takes for a command.
 HISTORY_ENDS = "That is the end of the conversation history."
 
@@ -370,7 +599,9 @@ def _words(message):
 def _shortened(text):
     if len(text) <= DIGEST_WORDS_CHARS:
         return text
-    return f"{text[:DIGEST_WORDS_CHARS]} [the rest of this message was cut to make room]"
+    return (
+        f"{text[:DIGEST_WORDS_CHARS]} [the rest of this message was cut to make room]"
+    )
 
 
 def _called(names):
@@ -378,7 +609,9 @@ def _called(names):
     counted = {}
     for name in names:
         counted[name] = counted.get(name, 0) + 1
-    return ", ".join(name if times == 1 else f"{name} ×{times}" for name, times in counted.items())
+    return ", ".join(
+        name if times == 1 else f"{name} ×{times}" for name, times in counted.items()
+    )
 
 
 def condensed(messages):
@@ -404,7 +637,9 @@ def condensed(messages):
         words = _words(message)
         if words and message.role in ("user", "assistant", "system"):
             flush()
-            lines.append(json.dumps({"role": message.role, "content": _shortened(words)}))
+            lines.append(
+                json.dumps({"role": message.role, "content": _shortened(words)})
+            )
     flush()
     return lines
 
@@ -429,7 +664,11 @@ def _fit_lines(lines, room):
         tail.insert(0, lines[last])
         last -= 1
     gap = last - first + 1
-    return [*head, f"[{gap} more lines like these were left out here to make room.]", *tail]
+    return [
+        *head,
+        f"[{gap} more lines like these were left out here to make room.]",
+        *tail,
+    ]
 
 
 def digest_block(messages, room_tokens, recall, opening):
@@ -472,7 +711,11 @@ def _read_as_a_command(block):
 
 
 def _entry_blocks(message, strict):
-    data = message.model_dump(by_alias=True, exclude_none=True)
+    # A message's or a call's encrypted value is the provider's own artefact, opaque to the model
+    # as text and for it only in the step it belongs to (`session.py`), never as a line of history.
+    data = message.model_dump(by_alias=True, exclude_none=True, exclude={"encrypted_value"})
+    for call in data.get("toolCalls") or []:
+        call.pop("encryptedValue", None)
     parts = data.pop("content", "")
     if isinstance(parts, str):
         return [{"type": "text", "text": json.dumps({**data, "content": parts})}]
@@ -503,15 +746,20 @@ def estimated_tokens(blocks):
     )
 
 
+def _is_request(message):
+    """A message the person wrote: not the room's note on steps left out, which stands after one."""
+    return message.role == "user" and message.id != LEFT_OUT_ID
+
+
 def _first_request(messages):
     """Where the person's first message is: the request a long task is carried out under."""
     return next(
-        (index for index, message in enumerate(messages) if message.role == "user"), None
+        (index for index, message in enumerate(messages) if _is_request(message)), None
     )
 
 
 def _latest_request(messages):
-    users = [index for index, message in enumerate(messages) if message.role == "user"]
+    users = [index for index, message in enumerate(messages) if _is_request(message)]
     return users[-1] if users else len(messages)
 
 
@@ -519,7 +767,9 @@ def _is_result(message):
     return message.role == "tool" and isinstance(message.content, str)
 
 
-def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
+def fit_to_budget(
+    messages, entries, budget=None, cut_all=False, recall=False
+):
     """The replay's entries, with older tool results cut, then cleared, to fit `budget`.
 
     A tool result is the largest thing in a thread by far: a page of email, an app's tool list, a
@@ -533,19 +783,27 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
     2. The current turn's results (from the latest user message on), the same way. A long task is
        one turn of hundreds of steps, which the server carries on call by call, and replayed whole
        it was refused as too long.
-    3. Any result, cleared to a note naming its call (`cleared_note`).
+    3. Any result, cleared to the room's preview of it (`cleared_note`).
 
-    The newest `KEEP_WHOLE_RESULTS` results are never cut or cleared here: they are what the Bot
-    is working from now. `cut_all` is the retry after the model refused the turn as too long:
-    every result is cut to `OLD_RESULT_CHARS` first, these included.
+    The newest `KEEP_WHOLE_RESULTS` results and the latest step's are never cut or cleared here:
+    they are what the Bot is working from now. Nor is a result already a room's note: the server
+    cleared it, and its words stay as they are so the prompt starts the same on the next query.
+    `cut_all` is the retry after the model refused the turn as too long: every result is cut to
+    `OLD_RESULT_CHARS` first, these included.
     """
     budget = REPLAY_BUDGET_TOKENS if budget is None else budget
     entries = list(entries)
     costs = [estimated_tokens(blocks) for blocks in entries]
     total = sum(costs)
-    results = [index for index, message in enumerate(messages) if _is_result(message)]
-    newest = set(results[-KEEP_WHOLE_RESULTS:])
+    results = [
+        index
+        for index, message in enumerate(messages)
+        if _is_result(message) and not is_room_note(message.content)
+    ]
+    newest = _kept_whole(messages)
     latest = _latest_request(messages)
+    tools = _tools_called(messages)
+    args = _args_called(messages)
 
     def replace(index, message):
         nonlocal total
@@ -571,7 +829,12 @@ def fit_to_budget(messages, entries, budget=None, cut_all=False, recall=False):
                 if len(message.content) > OLD_RESULT_CHARS:
                     replace(index, _cut_result(message, OLD_RESULT_CHARS))
                 continue
-            note = cleared_note(message.tool_call_id, recall)
+            note = cleared_note(
+                message,
+                tools.get(message.tool_call_id, ""),
+                recall,
+                args.get(message.tool_call_id),
+            )
             if len(message.content) > len(note):
                 replace(index, message.model_copy(update={"content": note}))
     return entries
@@ -588,8 +851,9 @@ def replay_plan(messages, costs, budget=None, pinned=None):
     The replay is the messages from `start` on, less the range `skipped`, after the person's
     `pinned` first message. It keeps the newest messages that fit, newest first, and always:
     - the person's latest message: it is what this run answers;
-    - everything from the call of the newest `KEEP_WHOLE_RESULTS` results on, whatever it costs:
-      the steps the Bot is working from now. A turn with fewer results is kept whole.
+    - everything from the call of the results it keeps whole (`_kept_whole`) on, whatever it
+      costs: the steps the Bot is working from now. A turn with no other results is kept whole;
+    - the room's note on steps the server left out, right after the person's latest message.
     A turn too long to fit leaves out its own oldest steps, between the person's latest message and
     its newest steps (`skipped`). Nothing earlier is replayed then.
 
@@ -612,28 +876,43 @@ def replay_plan(messages, costs, budget=None, pinned=None):
             inside.add(index)
             if message.tool_call_id in called_at:
                 inside.update(range(called_at[message.tool_call_id] + 1, index + 1))
-    users = [index for index, message in enumerate(messages) if message.role == "user"]
+    users = [index for index, message in enumerate(messages) if _is_request(message)]
     latest = users[-1] if users else len(messages) - 1
-    kept = {index for index in (pinned, latest if users else None) if index is not None}
+    # The person's latest message, and the room's note on steps left out where it follows it.
+    asked = latest
+    if users and latest + 1 < len(messages) and messages[latest + 1].id == LEFT_OUT_ID:
+        asked = latest + 1
+    kept = {
+        index
+        for index in (pinned, latest if users else None, asked if users else None)
+        if index is not None
+    }
     budget -= sum(costs[index] for index in kept)
     # The newest steps of the turn: from the call of its oldest result still kept whole.
-    tail = latest
-    results = [index for index in range(latest + 1, len(messages)) if messages[index].role == "tool"]
-    if len(results) > KEEP_WHOLE_RESULTS:
-        oldest = results[-KEEP_WHOLE_RESULTS]
-        tail = max(latest, called_at.get(messages[oldest].tool_call_id, oldest))
+    tail = asked
+    results = [
+        index
+        for index in range(asked + 1, len(messages))
+        if messages[index].role == "tool"
+    ]
+    whole = sorted(index for index in _kept_whole(messages) if index > asked)
+    if whole and len(results) > len(whole):
+        oldest = whole[0]
+        tail = max(asked, called_at.get(messages[oldest].tool_call_id, oldest))
     while tail > 0 and tail in inside:
         tail -= 1
     start = tail
-    total = sum(cost for index, cost in enumerate(costs[start:], start) if index not in kept)
+    total = sum(
+        cost for index, cost in enumerate(costs[start:], start) if index not in kept
+    )
     for index in range(start - 1, -1, -1):
         total += 0 if index in kept else costs[index]
         if total > budget:
             break
         if index not in inside:
             start = index
-    if users and start > latest:
-        return latest, range(latest + 1, start)
+    if users and start > asked:
+        return latest, range(asked + 1, start)
     return start, range(0)
 
 
@@ -776,7 +1055,9 @@ async def end_cli_process(process):
     """
     if process is None or process.returncode is not None:
         return
-    logger.warning("Claude Code outlived its query's close; ending it (pid %s)", process.pid)
+    logger.warning(
+        "Claude Code outlived its query's close; ending it (pid %s)", process.pid
+    )
     descendants = await asyncio.to_thread(_descendants, process.pid)
     with suppress(ProcessLookupError):
         process.terminate()
@@ -825,7 +1106,9 @@ async def end_query(adapter, worker, thread, run, turn, transport, prompt_file):
             async with asyncio.timeout(STOP_SECONDS):
                 await worker.stop()
         except TimeoutError:
-            logger.warning("Claude Code's SDK client did not close within %ss", STOP_SECONDS)
+            logger.warning(
+                "Claude Code's SDK client did not close within %ss", STOP_SECONDS
+            )
     finally:
         try:
             await end_cli_process(getattr(transport, "_process", None))
@@ -848,6 +1131,24 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     # of creating a second worker or changing its identity; a tool one brings is
     # added to it (see `adapter._hold_step`).
     options = adapter.build_options(input_data, thread)
+    recall = any(tool.name == RECALL for tool in input_data.tools or [])
+    forwarded = input_data.forwarded_props if isinstance(input_data.forwarded_props, dict) else {}
+    # Below the compaction point of Claude Code's rule for the run's model (`replay_budget`).
+    budget = replay_budget(forwarded.get(CONTEXT_WINDOW_PROP), run_model_id(forwarded))
+    # A new turn goes on in the Claude Code session the last one ended in, where that session still
+    # holds this thread: every step's thinking and the cached prefix with it. The thread carries the
+    # session, so any process can (`session.py`). Not the retry after a turn refused as too long,
+    # which is replayed with every result cut.
+    session_id, resumed, store = adapter._sessions.resume(
+        thread, input_data.messages, model_only, replay=fit_results
+    )
+    if session_id is not None:
+        options.resume = session_id
+    # The SDK mirrors what Claude Code writes to the store, and lays a resumed session out from it.
+    options.session_store = store
+    turn = adapter._turns.get(thread)
+    if turn is not None:
+        turn.transcript = store
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)
     adapter._workers[thread] = {
@@ -865,17 +1166,16 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
             "session_id": thread,
             "message": {
                 "role": "user",
-                "content": conversation_content(
+                "content": resumed
+                if resumed is not None
+                else conversation_content(
                     input_data.messages,
                     model_only=model_only,
                     fit_results=fit_results,
-                    recall=any(tool.name == RECALL for tool in input_data.tools or []),
-                    # Larger on a model the server says has a larger window (`replay_budget`).
-                    budget=replay_budget(
-                        (input_data.forwarded_props or {}).get(CONTEXT_WINDOW_PROP)
-                        if isinstance(input_data.forwarded_props, dict)
-                        else None
-                    ),
+                    recall=recall,
+                    budget=budget,
+                    # The thread's room, as the server holds it (shared/context_room.py).
+                    room=read_forwarded_room(forwarded),
                 ),
             },
             "parent_tool_use_id": None,

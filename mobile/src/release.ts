@@ -6,6 +6,8 @@
  */
 import Constants from "expo-constants";
 import { CLIENT_HEADER, clientToken, isVersion } from "./client-version";
+import { DRAWN_CARDS_HEADER, PHONE_DRAWN_CARDS_VALUE } from "./drawn-cards";
+import { deviceTimeZone } from "./shared-copy/tool-name";
 
 const built = (Constants.expoConfig?.extra as { openbotRelease?: unknown })
   ?.openbotRelease;
@@ -27,11 +29,23 @@ export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
 export const CAPABILITIES: readonly string[] = ["conversation-work-turn"];
 
 /**
- * `OpenBot-Client: mobile/<release>` and `OpenBot-Capabilities`, for every request this app sends to OpenBot.
+ * The header the phone's IANA zone is named in on every request, so a person who only uses the phone app has
+ * their zone kept, and their morning brief comes at 8:00 their time (shared/person-time-zone.ts
+ * `TIME_ZONE_HEADER`, which the phone doesn't import; tests/client-capabilities.test.ts holds the copy to it).
+ */
+export const TIME_ZONE_HEADER = "OpenBot-Time-Zone";
+
+/**
+ * `OpenBot-Client: mobile/<release>`, `OpenBot-Capabilities`, `OpenBot-Time-Zone` and `OpenBot-Cards`, for every
+ * request this app sends to OpenBot. The cards matter only on a request that starts a Bot's turn (sending a message,
+ * Carry on), and are short enough to send on every one, so no request that starts a turn can leave them out.
  */
 export function clientHeaders(): Record<string, string> {
+  const zone = deviceTimeZone();
   return {
     ...(RELEASE ? { [CLIENT_HEADER]: clientToken("mobile", RELEASE) } : {}),
     [CAPABILITIES_HEADER]: CAPABILITIES.join(" "),
+    ...(zone ? { [TIME_ZONE_HEADER]: zone } : {}),
+    [DRAWN_CARDS_HEADER]: PHONE_DRAWN_CARDS_VALUE,
   };
 }

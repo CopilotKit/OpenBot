@@ -28,8 +28,16 @@ export const SHOWN = [
   "showActivityReport",
 ] as const;
 
-/** Components that asked the person something. The phone shows them, and what was answered. */
-export const DECISIONS = ["askApproval", "askChoice", "askForm"] as const;
+/**
+ * Components that asked the person something. The phone shows them, and what was answered. The last is OpenBot's
+ * own: a run nobody was watching, paused at its limit (../run-paused.ts).
+ */
+export const DECISIONS = [
+  "askApproval",
+  "askChoice",
+  "askForm",
+  "openbot_run_paused",
+] as const;
 
 export type DrawnName = (typeof SHOWN)[number] | (typeof DECISIONS)[number];
 

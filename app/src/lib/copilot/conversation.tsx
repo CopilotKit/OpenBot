@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { CarryOnGroup, type Resume } from "./carry-on-group";
+import { LeftSaidUnderTurn } from "./left-said-under-turn";
 
 /**
  * Lets transcript-rendered components add a user turn back into the containing conversation.
@@ -23,6 +24,7 @@ const ConversationContext = createContext<Conversation | null>(null);
 export function ConversationProvider({
   ask,
   resume = null,
+  leftSaidUnderTurn = null,
   children,
 }: {
   /**
@@ -35,6 +37,8 @@ export function ConversationProvider({
    * the person's name (`Resume`). Absent, the cards carry on with a message, as before.
    */
   resume?: Resume | null;
+  /** The call whose `left` sentence the turn's own notice says (left-said-under-turn.ts). */
+  leftSaidUnderTurn?: string | null;
   children: ReactNode;
 }) {
   // One for the life of the conversation, whatever `ask` is from render to render.
@@ -45,7 +49,9 @@ export function ConversationProvider({
   const value = useMemo(() => (ask ? { ask, carryOn } : null), [ask, carryOn]);
   return (
     <ConversationContext.Provider value={value}>
-      {children}
+      <LeftSaidUnderTurn.Provider value={leftSaidUnderTurn}>
+        {children}
+      </LeftSaidUnderTurn.Provider>
     </ConversationContext.Provider>
   );
 }

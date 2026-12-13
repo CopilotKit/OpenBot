@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An approval card says what the action does and where it goes, and only a click or a key picks an
@@ -222,7 +225,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -237,7 +240,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -248,7 +251,7 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify(MESSAGES),
       });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -336,7 +339,7 @@ describe.skipIf(!asked)("an approval card", () => {
             const first = cards(page).nth(0);
             for (const answer of [
               "Deny",
-              "Always allow here",
+              APPROVAL_CHOICES.allow_always.label,
               "Allow for this conversation",
             ])
               await first.locator("label", { hasText: answer }).hover();
@@ -362,18 +365,16 @@ describe.skipIf(!asked)("an approval card", () => {
             }
 
             // Nothing was picked by it: the first answer is still the one, and the button says so.
-            expect(
-              await first
-                .getByRole("radio", { name: "Allow once" })
-                .isChecked(),
+            await expectSettled(() =>
+              first.getByRole("radio", { name: "Allow once" }).isChecked(),
             ).toBe(true);
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("radio", { name: "Allow for this conversation" })
                 .isChecked(),
             ).toBe(false);
-            expect(
-              await first.getByRole("button", { name: "Allow once" }).count(),
+            await expectSettled(() =>
+              first.getByRole("button", { name: "Allow once" }).count(),
             ).toBe(1);
             // And nothing looks picked by it: the row under the pointer is painted as the rows
             // nobody has picked, and only the picked row stands out.
@@ -382,7 +383,11 @@ describe.skipIf(!asked)("an approval card", () => {
               0,
               "Allow for this conversation",
             );
-            const unpicked = await background(page, 0, "Always allow here");
+            const unpicked = await background(
+              page,
+              0,
+              APPROVAL_CHOICES.allow_always.label,
+            );
             const picked = await background(page, 0, "Allow once");
             expect(hovered).toBe(unpicked);
             expect(picked).not.toBe(unpicked);
@@ -391,8 +396,8 @@ describe.skipIf(!asked)("an approval card", () => {
             await first
               .locator("label", { hasText: "Allow for this conversation" })
               .click();
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("button", { name: "Allow for this conversation" })
                 .count(),
             ).toBe(1);
@@ -400,9 +405,11 @@ describe.skipIf(!asked)("an approval card", () => {
               .getByRole("radio", { name: "Allow for this conversation" })
               .focus();
             await page.keyboard.press("ArrowDown");
-            expect(
-              await first
-                .getByRole("radio", { name: "Always allow here" })
+            await expectSettled(() =>
+              first
+                .getByRole("radio", {
+                  name: APPROVAL_CHOICES.allow_always.label,
+                })
                 .isChecked(),
             ).toBe(true);
 

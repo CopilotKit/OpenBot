@@ -4,7 +4,9 @@ import {
   PAGE_FRAME_ALLOW,
   PAGE_FRAME_SANDBOX,
 } from "../src/components/artifacts/viewer/page-frame-policy";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A page artifact's own Full screen works: a person presses it, the page's table fills the screen,
@@ -93,10 +95,10 @@ if (asked) {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function said(frame: Frame, words: string | RegExp) {
-  await frame.getByText(words).waitFor({ timeout: 5_000 });
+  await frame.getByText(words).waitFor();
 }
 
 describe.skipIf(!asked)("a page artifact's own Full screen", () => {
@@ -111,7 +113,9 @@ describe.skipIf(!asked)("a page artifact's own Full screen", () => {
         if (!frame) throw new Error("no frame");
         await frame.getByRole("button", { name: "Full screen" }).click();
         await said(frame, /^(full|refused: .*)$/);
-        expect(await frame.locator("#said").textContent()).toBe("full");
+        await expectSettled(() => frame.locator("#said").textContent()).toBe(
+          "full",
+        );
         expect(
           await frame.evaluate(() => document.fullscreenElement?.id ?? null),
         ).toBe("table");

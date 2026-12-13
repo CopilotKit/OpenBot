@@ -31,7 +31,7 @@ export function needsInput(bot: BotAttention): number {
  *
  * Every number is added as it comes. The server counts what a task waits on once, as the task
  * needing input, and leaves that approval or question out of `approvals` and `questions`
- * (server/src/activity/activity.ts), so nothing here is counted twice.
+ * (the server), so nothing here is counted twice.
  */
 export function asksOf(bot: BotAttention): number {
   return needsInput(bot) + bot.tasks.needsInput;

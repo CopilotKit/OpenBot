@@ -1,10 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import type { ContainerProbe } from "./learning-key";
 import { setupLearning } from "./setup-learning";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 const directories: string[] = [];
 afterEach(async () => {

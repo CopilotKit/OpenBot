@@ -1,6 +1,6 @@
 # LlamaIndex, as a Bot. Python rather than Bun because that is what the integration is published in,
 # and the protocol is the only thing a Bot has to share with the others.
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 
@@ -11,7 +11,7 @@ COPY agent-llamaindex/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
 COPY agent-llamaindex/src ./src
-COPY shared/model_providers.py shared/model-providers.json shared/run_model_key.py shared/progress_reminder.py shared/empty_turns.py /shared/
+COPY shared/model_providers.py shared/model-providers.json shared/model_call_policy.py shared/model-call-policy.json shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/progress_reminder.py shared/empty_turns.py /shared/
 
 ENV PORT=4204
 EXPOSE 4204

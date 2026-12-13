@@ -52,10 +52,11 @@ through `@ag-ui/mastra` with the Bot's key.
 On a long job, OpenBot keeps what it sends your endpoint inside the model's context window by
 clearing old tool results to a short note your model can read back with `recall_earlier_results`.
 It doesn't know which model your endpoint runs, so it starts clearing at 100,000 input tokens. To
-have it clear later, as it does for its own Bots, declare your model's window in the same
+have it clear at the same point as for its own Bots, declare your model's window in the same
 capabilities, in tokens: `custom["openbot.contextWindow"] = { "tokens": 1000000 }`. OpenBot then
-clears close to the window: at about 167,000 tokens on a 200,000-token window, and at about
-367,000 on anything larger.
+clears at 150,000 input tokens on any window of 183,000 tokens or more, and earlier on a smaller
+one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
+long job sends the whole conversation, so this also bounds what each step costs.
 
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your

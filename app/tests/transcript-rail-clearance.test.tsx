@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The rail of turns beside a conversation never sits on the messages. Wherever it draws, the
@@ -119,7 +120,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The conversation open in a window this size, styled once it has drawn. */
 async function open(width: number, height: number): Promise<Page> {
@@ -137,7 +138,7 @@ async function open(width: number, height: number): Promise<Page> {
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/`);
-  await page.getByText(LAST_REPLY).waitFor({ timeout: 8000 });
+  await page.getByText(LAST_REPLY).waitFor();
   await style(page);
   /*
    * The rail is drawn once the turns are measured running past the window, which takes the styled

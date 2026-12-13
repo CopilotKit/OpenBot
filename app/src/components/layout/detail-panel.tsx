@@ -237,7 +237,7 @@ export function DetailPanel({
             forgetWidth(key);
           }}
           // Laid over the pane's own left edge, which draws the line as it always has, so the handle takes no room.
-          className="-mr-px bg-transparent after:w-1 after:transition-colors data-[separator=active]:after:bg-ring data-[separator=disabled]:hidden data-[separator=hover]:after:bg-ring data-[separator=hover]:after:delay-300"
+          className="-mr-(--hairline) bg-transparent after:w-1 after:transition-colors data-[separator=active]:after:bg-ring data-[separator=disabled]:hidden data-[separator=hover]:after:bg-ring data-[separator=hover]:after:delay-300"
         />
         <ResizablePanel
           // A panel of its own for each kind of pane, placed at the width kept for that kind.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * The refs a release publishes, created the moment its release PR merges, and the merge queue's
+ * The refs a release publishes, created the moment its release PR merges, and a pull request's
  * wait for them.
  *
  * A workflow's GITHUB_TOKEN cannot create a ref whose commit's `.github/workflows` differ from the
@@ -12,8 +12,8 @@
  * was tagged while its workflows still matched main's, which is the only reason they worked.
  *
  * So the refs are made first, by `release refs` in publish-release.yml, while the release commit
- * is still main's tip, and the merge queue (CI's `verify` on a merge group) holds a pull request
- * that changes a workflow until they exist.
+ * is still main's tip, and CI's `verify` on a pull request holds one that changes a workflow until
+ * they exist.
  *
  *   bun scripts/release-refs.ts create <sha> <ref>...
  *     Each ref, at <sha>, through the API. One that already names <sha> is left as it is, so a
@@ -21,19 +21,25 @@
  *     workflow trees, and how a person creates the ref instead.
  *
  *   bun scripts/release-refs.ts freeze <base-sha> <head-sha>
- *     For a merge group: when <base-sha> is a release PR's merge and <head-sha> changes
- *     `.github/workflows`, wait until that release's tag exists. Anything else passes at once.
+ *     For a pull request's run: <base-sha> is main's current tip and <head-sha> the run's merge
+ *     commit. When <base-sha> is a release PR's merge and <head-sha> changes `.github/workflows`,
+ *     wait until that release's tag exists. Anything else passes at once.
  *
- * GITHUB_REPOSITORY names the repository. Everything goes through `gh api`.
+ * GITHUB_REPOSITORY names the repository. Everything else goes through `gh api`, by way of
+ * scripts/gh.sh. With RELEASE_REFS_GIT=1 (CI's `verify`), `freeze` reads <base-sha>'s title over
+ * git, one shallow fetch from origin, so a pull request's common path spends no API request; it
+ * falls back to the API when git cannot.
  */
 import { spawnSync } from "node:child_process";
+import { GH } from "./gh";
 
 type Answer =
   | { ok: true; body: string }
   | { ok: false; status: number | null; message: string };
 
 function api(args: string[]): Answer {
-  const run = spawnSync("gh", ["api", ...args], { encoding: "utf8" });
+  const [bash, ...gh] = GH as [string, ...string[]];
+  const run = spawnSync(bash, [...gh, "api", ...args], { encoding: "utf8" });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {
@@ -124,12 +130,26 @@ function create(sha: string, refs: string[]) {
 const RELEASE_TITLE =
   /^Release (v\d+\.\d+\.\d+(?:-(?:rc|beta)\.[1-9]\d*)?) \(#(\d+)\)$/;
 
+/** A commit's title over git (a shallow fetch of that commit), or undefined. */
+function gitTitle(sha: string): string | undefined {
+  if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
+    return undefined;
+  const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
+    git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha]);
+  const log = git(["log", "-1", "--format=%s", sha]);
+  return log.status === 0 ? log.stdout.trim() : undefined;
+}
+
 async function freeze(base: string, head: string) {
-  const commit = api([`repos/${repository}/commits/${base}`]);
-  if (!commit.ok) fail(`Could not read ${base}: ${commit.message}`);
-  const title = (
-    JSON.parse(commit.body) as { commit: { message: string } }
-  ).commit.message.split("\n")[0];
+  let title = gitTitle(base);
+  if (title === undefined) {
+    const commit = api([`repos/${repository}/commits/${base}`]);
+    if (!commit.ok) fail(`Could not read ${base}: ${commit.message}`);
+    title = (
+      JSON.parse(commit.body) as { commit: { message: string } }
+    ).commit.message.split("\n")[0];
+  }
   const match = RELEASE_TITLE.exec(title ?? "");
   if (!match) {
     console.log("This merge is not behind a release.");
@@ -173,7 +193,7 @@ async function freeze(base: string, head: string) {
       fail(
         `${version} merged at ${base} and is not tagged yet. This merge changes .github/workflows, ` +
           `and once it lands GitHub refuses the release's refs to the workflow's token, so it waits ` +
-          `for Publish release's \`release refs\` job. Re-queue it once ${version} is tagged.`,
+          `for Publish release's \`release refs\` job. Re-run this check once ${version} is tagged.`,
       );
     console.log(
       `Waiting for ${version}'s tag before a workflow change merges past it.`,

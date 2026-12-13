@@ -7,6 +7,7 @@ import {
   IconBrain,
   IconBuilding,
   IconChartBar,
+  IconDevices,
   IconDownload,
   IconKey,
   IconLayoutGrid,
@@ -14,6 +15,7 @@ import {
   IconSettings,
   IconUsersGroup,
 } from "@/components/icons";
+import { CARD_BESIDE_PAGE } from "@/components/layout/section-panel";
 import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
 import {
   Sidebar,
@@ -34,7 +36,9 @@ import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import { SESSIONS_PATH, SESSIONS_TITLE } from "@/lib/sessions/paths";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
+import { cn } from "@/lib/utils";
 
 const appLinkOptions = { to: "/" } satisfies LinkOptions;
 
@@ -59,6 +63,8 @@ type SettingsSidebarItem = {
   exact?: boolean;
   /** Shown only in the personal edition. */
   personalOnly?: boolean;
+  /** Shown only where OpenBot signs people in, which is never the personal edition. */
+  signIn?: boolean;
   icon: React.ComponentType<{ className?: string }>;
   linkOptions: LinkOptions;
   title: string;
@@ -147,6 +153,18 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     linkOptions: { to: "/settings/import" },
   },
   {
+    /*
+     * Every browser and device signed in to your account, and signing the others out. Where
+     * GitHub, Linear and ChatGPT keep it: with the account's sign-in and keys, so just before API
+     * keys. Not in the personal edition, which signs nobody in.
+     */
+    group: "you",
+    title: SESSIONS_TITLE,
+    icon: IconDevices,
+    signIn: true,
+    linkOptions: { to: SESSIONS_PATH },
+  },
+  {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
     group: "you",
     title: "API keys",
@@ -208,7 +226,8 @@ export function settingsSidebarItems(
   return SETTINGS_SIDEBAR_ITEMS.filter(
     (item) =>
       (!item.personalOnly || edition === "personal") &&
-      (!item.organization || edition === "team"),
+      (!item.organization || edition === "team") &&
+      (!item.signIn || edition === "team"),
   );
 }
 
@@ -245,77 +264,83 @@ export function SettingsSidebar({
   const backToApp = useBackToApp();
   return (
     <Sidebar variant="inset" {...props}>
-      {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
-      <SidebarHeader className="h-12 p-2">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              render={(props) => (
-                <Link
-                  {...appLinkOptions}
-                  {...props}
-                  onClick={(event) => {
-                    backToApp(event);
-                    props.onClick?.(event);
-                  }}
-                >
-                  <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
-                </Link>
-              )}
-            />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent>
-        <SettingsAreaSwitch area="personal" />
-        {/*
-         * Group outside menu, as Admin has it. The other way round nests a list item inside a div
-         * inside the `ul`, which is not markup a list is allowed to be made of.
-         */}
-        {SETTINGS_GROUPS.map((group) => {
-          const entries = items.filter((option) => option.group === group.id);
-          if (entries.length === 0) return null;
-          return (
-            <SidebarGroup key={group.id}>
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              <SidebarMenu className="gap-px">
-                {entries.map((option) => (
-                  <SidebarMenuItem key={option.title}>
-                    <SidebarMenuButton
-                      size="page"
-                      render={(props) => (
-                        <Link
-                          {...option.linkOptions}
-                          activeOptions={{ exact: option.exact ?? false }}
-                          activeProps={{ className: "bg-foreground/5" }}
-                          {...props}
-                        >
-                          <option.icon className="mr-2 h-4 w-4" />
-                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
-                          <span className="min-w-0 truncate">
-                            {option.title}
-                          </span>
-                          {option.setup && toFix > 0 ? (
-                            <span className="sr-only">
-                              , {toFix} {toFix === 1 ? "needs" : "need"} setup
+      {/*
+       * The list is the left half of the page's card, as a section's panel is in the app
+       * (`CARD_BESIDE_PAGE`): only the window's edge is on the sidebar's tint.
+       */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", CARD_BESIDE_PAGE)}>
+        {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
+        <SidebarHeader className="h-12 p-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                render={(props) => (
+                  <Link
+                    {...appLinkOptions}
+                    {...props}
+                    onClick={(event) => {
+                      backToApp(event);
+                      props.onClick?.(event);
+                    }}
+                  >
+                    <IconArrowLeft className="mr-2 h-4 w-4" />
+                    Back to app
+                  </Link>
+                )}
+              />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SettingsAreaSwitch area="personal" />
+          {/*
+           * Group outside menu, as Admin has it. The other way round nests a list item inside a div
+           * inside the `ul`, which is not markup a list is allowed to be made of.
+           */}
+          {SETTINGS_GROUPS.map((group) => {
+            const entries = items.filter((option) => option.group === group.id);
+            if (entries.length === 0) return null;
+            return (
+              <SidebarGroup key={group.id}>
+                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                <SidebarMenu className="gap-px">
+                  {entries.map((option) => (
+                    <SidebarMenuItem key={option.title}>
+                      <SidebarMenuButton
+                        size="page"
+                        render={(props) => (
+                          <Link
+                            {...option.linkOptions}
+                            activeOptions={{ exact: option.exact ?? false }}
+                            activeProps={{ className: "bg-foreground/5" }}
+                            {...props}
+                          >
+                            <option.icon className="mr-2 h-4 w-4" />
+                            {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                            <span className="min-w-0 truncate">
+                              {option.title}
                             </span>
-                          ) : null}
-                        </Link>
-                      )}
-                    />
-                    {option.setup && toFix > 0 ? (
-                      <SidebarMenuBadge aria-hidden="true">
-                        {toFix}
-                      </SidebarMenuBadge>
-                    ) : null}
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroup>
-          );
-        })}
-      </SidebarContent>
+                            {option.setup && toFix > 0 ? (
+                              <span className="sr-only">
+                                , {toFix} {toFix === 1 ? "needs" : "need"} setup
+                              </span>
+                            ) : null}
+                          </Link>
+                        )}
+                      />
+                      {option.setup && toFix > 0 ? (
+                        <SidebarMenuBadge aria-hidden="true">
+                          {toFix}
+                        </SidebarMenuBadge>
+                      ) : null}
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+            );
+          })}
+        </SidebarContent>
+      </div>
       <SidebarRail />
     </Sidebar>
   );

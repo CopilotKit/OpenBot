@@ -349,17 +349,39 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     entry({ id: "approval:1", title: LONG, speed: "now", rank: 1 }),
     entry({ id: "item:2", title: "Pick a venue", rank: 2 }),
     entry({ id: "question:3", title: "Which plan for Fernhill?", rank: 3 }),
-    entry({ id: "task:4", title: "Refunds", state: "being_handled", rank: 4 }),
+    // Task 8's run asked the person a question since the brief: the list shows the question in the
+    // task's place (found in dogfooding, 11 Dec 2026: the brief called the task Done).
+    entry({
+      id: "question:9",
+      kind: "question",
+      ask: "question",
+      title: "Which quarter should the forecast cover?",
+      taskId: "8",
+      conversationId: "conv_forecast",
+      rank: 4,
+    }),
+    // A run outside any task paused at its limit, asking whether to keep going. A card's id is opaque.
+    entry({
+      id: "card:conv_scan:call_10",
+      kind: "card",
+      ask: "question",
+      speed: "now",
+      title: "Keep going with the competitor scan?",
+      conversationId: "conv_scan",
+      rank: 5,
+    }),
+    entry({ id: "task:4", title: "Refunds", state: "being_handled", rank: 6 }),
     entry({
       id: "item:5",
       title: "Read the Q4 numbers",
       state: "done",
       doneAt: "2026-12-09T09:00:00Z",
-      rank: 5,
+      rank: 7,
     }),
   ];
-  const named = (id: string) => {
-    const one = list.find((each) => each.id === id) as TaskListEntry;
+  /** An entry the brief named, read now: `standing` is what stands for it on the list now. */
+  const named = (id: string, standing = id) => {
+    const one = list.find((each) => each.id === standing) as TaskListEntry;
     return {
       entryId: id,
       title: one.title,
@@ -372,13 +394,21 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
   serving({
     list: {
       entries: list,
-      counts: { needsYou: 3, beingHandled: 1, done: 1, now: 1 },
+      counts: { needsYou: 5, beingHandled: 1, done: 1, now: 2 },
       nextCursor: null,
     },
     // The brief named the Q4 numbers under Needs you this morning; the person has read them since.
+    // It named task 8 as a task; its Bot now waits on the person's answer.
     brief: {
       ...BRIEF,
-      needsYou: ["approval:1", "item:2", "question:3", "item:5"].map(named),
+      needsYou: [
+        named("approval:1"),
+        named("item:2"),
+        named("question:3"),
+        named("task:8", "question:9"),
+        named("card:conv_scan:call_10"),
+        named("item:5"),
+      ],
       beingHandled: [named("task:4")],
     },
   });
@@ -388,8 +418,10 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     "approval:1",
     "item:2",
     "question:3",
+    "question:9",
+    "card:conv_scan:call_10",
   ]);
-  expect(tasks.now).toBe(1);
+  expect(tasks.now).toBe(2);
 
   const view = await draw(
     <>
@@ -409,7 +441,8 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     `${LONG} · and ${tasks.needsYou.length - 1} more`,
   );
 
-  // The card: Needs you counts and lists the same three; the finished one is under Done.
+  // The card: Needs you counts and lists the same work, each by what stands for it on the list now
+  // (task 8 by the question it asks); the finished one is under Done.
   const card = (await view.findByText(BRIEF.summary)).closest(
     "[data-slot=morning-brief-card]",
   ) as HTMLElement;
@@ -418,7 +451,7 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     return {
       count: Number(region.querySelector("h3 span")?.textContent),
       ids: [...region.querySelectorAll("[data-entry]")].map((one) =>
-        one.getAttribute("data-entry"),
+        one.getAttribute("data-current"),
       ),
     };
   };
@@ -434,6 +467,15 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     count: tasks.done.length,
     ids: tasks.done.map((one) => one.id),
   });
+  // The task its Bot waits on the person for says what it asks now, and opens where it is answered.
+  const forecast = card.querySelector("[data-entry='task:8']") as HTMLElement;
+  expect(forecast.getAttribute("data-state")).toBe("needs_you");
+  expect(
+    within(forecast).getByText("Which quarter should the forecast cover?"),
+  ).toBeTruthy();
+  expect(
+    within(forecast).getByRole("button", { name: "Open" }).getAttribute("href"),
+  ).toBe("/channel/conv_forecast");
 
   // The Chief of Staff's count in the main menu: the same number.
   const badge = view.container.querySelector(
@@ -469,6 +511,73 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     count: tasks.done.length,
     ids: tasks.done.map((one) => one.id),
   });
+});
+
+/** Every line of words a card shows, as a person reads them, in order. */
+function linesOf(card: HTMLElement): string[] {
+  return [...card.querySelectorAll("p, h3, li")]
+    .map((line) => (line.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/*
+ * ONE STATEMENT, NO ECHO. Found in dogfooding (11 Dec 2026, Sam's and Alex's briefs): the Chief of
+ * Staff's read said nothing needed them, and the card said "Nothing needs you this morning." again
+ * under it. A quiet brief is its read alone; the empty Needs you part is left out.
+ */
+test("a quiet brief says it once: its read, with no empty Needs you part under it", async () => {
+  serving({
+    brief: {
+      ...BRIEF,
+      id: "brief_quiet",
+      summary:
+        "Nothing new needs you this morning. Your Personal Assistant has no open items.",
+      counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+      needsYou: [],
+      beingHandled: [],
+    },
+  });
+  const view = await draw(<MorningBriefCard briefId="brief_quiet" />);
+  const card = await waitFor(() => {
+    const drawn = view.container.querySelector(
+      "[data-slot=morning-brief-card][data-state=posted]",
+    ) as HTMLElement | null;
+    if (!drawn) throw new Error("not drawn yet");
+    return drawn;
+  });
+  expect(within(card).queryByRole("region", { name: "Needs you" })).toBeNull();
+  const lines = linesOf(card);
+  // No line is said twice, and no line restates another.
+  expect(new Set(lines).size).toBe(lines.length);
+  expect(
+    lines.filter((line) => /needs you/i.test(line) && !/more need/i.test(line)),
+  ).toHaveLength(1);
+  // Open Tasks is still there to go to.
+  expect(within(card).getByRole("button", { name: /Open Tasks/ })).toBeTruthy();
+});
+
+test("a brief with no read of its own still says nothing needs you, once", async () => {
+  serving({
+    brief: {
+      ...BRIEF,
+      id: "brief_unsaid",
+      summary: "",
+      counts: { needsYou: 0, beingHandled: 0, done: 0, now: 0 },
+      needsYou: [],
+      beingHandled: [],
+    },
+  });
+  const view = await draw(<MorningBriefCard briefId="brief_unsaid" />);
+  const card = await waitFor(() => {
+    const drawn = view.container.querySelector(
+      "[data-slot=morning-brief-card][data-state=posted]",
+    ) as HTMLElement | null;
+    if (!drawn) throw new Error("not drawn yet");
+    return drawn;
+  });
+  const lines = linesOf(card);
+  expect(new Set(lines).size).toBe(lines.length);
+  expect(lines.filter((line) => /needs you/i.test(line))).toHaveLength(1);
 });
 
 test("a brief this OpenBot doesn't have draws nothing, and is asked for once", async () => {

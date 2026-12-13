@@ -5,6 +5,7 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's name on its Setup page, in a real browser, light and dark, wide and on a phone.
@@ -239,7 +240,7 @@ describe.skipIf(!asked)("a Bot's name on its Setup page", () => {
           const page = await open(browser, theme, window, "setup");
           const name = page.getByRole("textbox", { name: "Name", exact: true });
           await name.waitFor();
-          expect(await name.inputValue()).toBe("Expense Review");
+          await expectSettled(() => name.inputValue()).toBe("Expense Review");
           await name.fill("");
           await styled(page);
           await shoot(page, `setup-name-emptied-${at}.png`);

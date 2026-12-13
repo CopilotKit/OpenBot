@@ -36,6 +36,7 @@ import {
   MarkdownTableHead,
   TABLE_EXPORT_SKIP,
 } from "@/lib/markdown-table";
+import { isPlainClick } from "@/lib/link-clicks";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { looksLikeUnifiedDiff } from "@/lib/unified-diff";
 import {
@@ -160,16 +161,7 @@ function AppLink({
       className="underline underline-offset-2 hover:no-underline"
       href={path}
       onClick={(event) => {
-        if (
-          !router ||
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        )
-          return;
+        if (!router || !isPlainClick(event)) return;
         // The app's own link to an artifact (`/?artifact=<id>`) opens it where the person is.
         const artifact = artifactClickTarget(event, path);
         event.preventDefault();
@@ -847,6 +839,14 @@ export function BotMarkdown({
   children,
   plugins,
   files,
+  /*
+   * HALF-WRITTEN MARKDOWN IS CLOSED ONLY WHERE THE CALLER SAYS THE WORDS ARE STILL ARRIVING. Streamdown
+   * closes what looks unclosed (an odd `**`, `__`, a backtick) on every draw by default, finished text
+   * included. FOUND IN THE PARITY RUNS (EB PX-01, 12 Dec 2026): a finished reply linked a page whose
+   * address holds `?__blob=`; the repair took that `__` for an unclosed bold, added `__` after the
+   * last word, and the reply ended on a stray "__". Off unless asked for, on every surface.
+   */
+  parseIncompleteMarkdown = false,
   ...props
 }: Omit<StreamdownProps, "children"> & {
   children: string;
@@ -874,6 +874,7 @@ export function BotMarkdown({
     <SentFilesContext.Provider value={sent}>
       <Streamdown
         rehypePlugins={rehypePlugins}
+        parseIncompleteMarkdown={parseIncompleteMarkdown}
         {...props}
         plugins={pluginsWithMath(plugins, math)}
       >

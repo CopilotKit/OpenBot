@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +14,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { useNameStep } from "../src/components/onboarding/name-step";
 import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The name step's orb, glow and all, is drawn whole: never cut by the bar of steps above it.
@@ -86,7 +97,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Box = { top: number; right: number; bottom: number; left: number };
 

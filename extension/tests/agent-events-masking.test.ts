@@ -2,7 +2,7 @@
 // password they typed earlier into a password field (so the recording holds its digest), a person who pastes a log far
 // over Intelligence's 16 KiB event limit, and OpenBot's own chat, whose every run starts with its whole tool list.
 
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -19,6 +19,9 @@ import {
   record,
   sinkEvents,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const PASSWORD = "Tr0ub4dor-horse-77";
 const CARD = /4111[ -]?1111[ -]?1111[ -]?1111/;

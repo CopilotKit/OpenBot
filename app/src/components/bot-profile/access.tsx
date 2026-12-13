@@ -157,7 +157,7 @@ export function SkillsSections({ agent }: { agent: AgentProfile }) {
 /**
  * Your own apps, one switch each: the ones you connected that an admin lets owners give, and any you
  * already gave this Bot. Only on your own Bot, for the reason the server gives — see
- * `server/src/plugins/owner-grants.ts`.
+ * the server.
  *
  * WHAT A SWITCH GIVES is what an admin's one press gives: the app's read-only actions. Every call
  * runs on the asking person's own account, even after the Bot is published to the team, so the

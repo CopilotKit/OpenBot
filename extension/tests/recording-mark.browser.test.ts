@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "../../app/tests/browser-teardown";
 import { LOOK_MS } from "../src/content/indicator";
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -40,7 +41,7 @@ describe.skipIf(!asked)("the recording mark in a real page", () => {
 
   afterAll(async () => {
     await browser?.close();
-  });
+  }, BROWSER_TEARDOWN_MS);
 
   /** A page showing the mark, with the browser's hit tests counted from before it was drawn. */
   async function markedPage(): Promise<Page> {

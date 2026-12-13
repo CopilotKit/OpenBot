@@ -65,7 +65,7 @@ export const GetChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -118,6 +118,12 @@ export const GetChiefOfStaffResponse = zod
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -272,7 +278,7 @@ export const UpdateChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -325,6 +331,12 @@ export const UpdateChiefOfStaffResponse = zod
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -517,7 +529,7 @@ export const SetUpChiefOfStaffResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -570,6 +582,12 @@ export const SetUpChiefOfStaffResponse = zod
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -727,6 +745,12 @@ export const ListChiefOfStaffCoverageResponse = zod.object({
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
             ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
+            ),
         })
         .describe(
           "A Bot the person uses, and how the Chief of Staff covers it.",
@@ -841,6 +865,12 @@ export const UpdateChiefOfStaffCoverageResponse = zod.object({
             .describe(
               "Whether the Bot already has Proactivity on for the person.",
             ),
+          paused: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the Bot's Proactivity paused for the person because nothing it raised got an answer for 14 days: it has Proactivity on, but doesn't look until they turn it back on. Missing from a server from before it, which reads as not paused.",
+            ),
         })
         .describe(
           "A Bot the person uses, and how the Chief of Staff covers it.",
@@ -938,7 +968,7 @@ export const UpdateChiefOfStaffScheduleResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -991,6 +1021,12 @@ export const UpdateChiefOfStaffScheduleResponse = zod
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",
@@ -1622,7 +1658,7 @@ export const ChooseChiefOfStaffBotResponse = zod
                   outcome: zod
                     .enum(["running", "quiet", "raised", "failed", "skipped"])
                     .describe(
-                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`).",
+                      "quiet found nothing; raised opened at least one item; skipped never looked; failed could not finish, OpenBot stopping it included (`stopReason`). A run paused at its limit and waiting on the person reads running, with `pausedRunId` set.",
                     ),
                   trigger: zod
                     .enum(["schedule", "run_now"])
@@ -1675,6 +1711,12 @@ export const ChooseChiefOfStaffBotResponse = zod
                     .datetime({ offset: true })
                     .nullable()
                     .describe("When it ended, or null while it runs."),
+                  pausedRunId: zod
+                    .string()
+                    .nullish()
+                    .describe(
+                      "While the run is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list. Null otherwise, and absent from a server that predates it.",
+                    ),
                 })
                 .describe(
                   "A check-in's newest run: how it ended and, for one that was skipped or could not finish, why, in one sentence written for the person.",

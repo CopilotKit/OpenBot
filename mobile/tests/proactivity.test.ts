@@ -18,6 +18,7 @@ import {
   closedLine,
   coverageChanges,
   coverageDraft,
+  coveredBotLooking,
   coversLine,
   DEFAULT_SCHEDULE_MINUTES,
   feedbackLine,
@@ -34,7 +35,6 @@ import {
   SCHEDULES,
   SUGGEST_NEXT_STEP_TOOL,
   scheduleToSend,
-  showsProactivityOn,
   suggestedItemOf,
   WHAT_IT_DOES,
   WHAT_IT_IS,
@@ -535,15 +535,23 @@ describe("while proactivity is off for the person", () => {
     expect(nextLookLine(null)).toBe("None while proactivity is off.");
   });
 
-  test("no covered Bot says Proactivity on, whoever turned it off", () => {
+  test("a covered Bot's row says whether it looks by the one rule its Proactivity screen reads", () => {
     const own = { proactive: true };
-    expect(showsProactivityOn(own, null)).toBe(true);
-    expect(showsProactivityOn(own, "admin")).toBe(false);
-    expect(showsProactivityOn(own, "person")).toBe(false);
-    expect(showsProactivityOn({ proactive: false }, null)).toBe(false);
+    expect(coveredBotLooking(own, null)?.label).toBe("Proactivity on");
+    // Off for all their Bots: the notice says why, once, and no row says anything.
+    expect(coveredBotLooking(own, "admin")).toBeNull();
+    expect(coveredBotLooking(own, "person")).toBeNull();
+    // Covered with its own switch off reads off, never on (Ops Agent, test box, Dec 2026).
+    expect(coveredBotLooking({ proactive: false }, null)?.label).toBe(
+      "Proactivity off",
+    );
+    // Paused after 14 days unanswered: its switch is on, but it doesn't look.
+    expect(
+      coveredBotLooking({ proactive: true, paused: true }, null)?.label,
+    ).toBe("Proactivity paused");
     // The screen draws the badge from this rule, not from the Bot's own setting alone.
     expect(source("src", "chief-of-staff.tsx")).toContain(
-      "showsProactivityOn(bot, off)",
+      "coveredBotLooking(bot, off)",
     );
   });
 });

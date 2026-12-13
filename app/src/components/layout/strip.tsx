@@ -153,8 +153,15 @@ export function StripItem({
             >
               <ItemIcon aria-hidden="true" />
             </span>
+            {/*
+             * The whole name, always: one too long for the strip goes onto a second line, never
+             * "Chief of …". Material's navigation rail breaks a long label onto two lines rather than
+             * cut it, and Apple and Slack keep a label to a word or two, which `STRIP_NAMES` does for
+             * a long section name. Balanced, so the two lines are even; a single word too wide for
+             * the strip breaks with a hyphen rather than run past its edge.
+             */}
             <span
-              className="max-w-full truncate font-medium text-xs leading-none tracking-tight"
+              className="wrap-break-word max-w-full hyphens-auto text-balance text-center font-medium text-xs leading-tight tracking-tight"
               data-slot="strip-label"
             >
               {label}

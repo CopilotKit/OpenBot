@@ -1,5 +1,5 @@
 // ci-reads: none (the fake docker's log the test writes itself)
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -10,6 +10,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /** One setting from the file the server's container was handed, as Compose reads it. */
 function serverSetting(file: string, name: string): string | undefined {
@@ -89,6 +92,7 @@ async function runStart({
     "COMPUTER_TOKEN=computer-token",
     "WORKER_SHARED_SECRET=worker-secret",
     "MANAGED_AGENT_TOKEN=managed-token",
+    "MODEL_GATEWAY_TOKEN=gateway-token",
     "AGENT_TOOL_TOKEN=agent-tool-token",
     "OPENBOT_INSTALL_TOKEN=install-token",
     "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4201/",
@@ -251,6 +255,8 @@ if [[ "$args" == version* ]] && [ -n "\${TEST_DOCKER_VERSION:-}" ]; then printf 
 if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "$COMPUTER_LOOPBACK_RELAYS" > "$DOCKER_LOG.relays"; fi
 if [[ "$args" == *"compose up -d --build"* ]]; then printf 'supervisor=%s computer=%s' "\${SUPERVISOR_TOKEN-unset}" "\${COMPUTER_TOKEN-unset}" > "$DOCKER_LOG.tokens"; fi
 if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "\${COMPOSE_FILE-unset}" > "$DOCKER_LOG.compose-file"; fi
+# And how the engines would reach their model: the gateway's token and addresses, as Compose reads them.
+if [[ "$args" == *"compose up -d --build"* ]]; then printf 'token=%s gateway=%s openai=%s anthropic=%s' "\${MODEL_GATEWAY_TOKEN-unset}" "\${OPENBOT_MODEL_GATEWAY_URL-unset}" "\${MODEL_GATEWAY_OPENAI_URL-unset}" "\${MODEL_GATEWAY_ANTHROPIC_URL-unset}" > "$DOCKER_LOG.model-gateway"; fi
 # A server that refuses to start writes why, as the real one does through its mount.
 if [[ "$args" == *"up -d --no-deps"*"server"* ]] && [ -n "\${TEST_SERVER_REFUSES:-}" ]; then printf 'No licence.\\n' > .openbot/refusal; fi
 # Or one that cannot write that file, as on Linux where the folder is another user's: the shell it
@@ -351,7 +357,11 @@ exit 0
     const refusalLeft = await Bun.file(join(directory, ".openbot", "refusal"))
       .text()
       .catch(() => undefined);
+    const modelGateway = await Bun.file(`${dockerLogPath}.model-gateway`)
+      .text()
+      .catch(() => undefined);
     return {
+      modelGateway,
       composeTokens,
       composeFileSetting,
       refusalLeft,
@@ -380,7 +390,7 @@ describe("start.sh and a server an earlier start ran on the host", () => {
    * container can have the port, and then the container is started.
    *
    * Only this checkout's. The same command lines run from other checkouts on the same machine (a
-   * worktree's, openbot-backend's `bun run stack`), and `pkill -f` by those command lines stopped
+   * worktree's, another repository's stack), and `pkill -f` by those command lines stopped
    * every one of them: one builder's start killed another's server mid-test. Real processes here,
    * which the faked `pgrep` names for every pattern and the faked `lsof` places in this checkout or
    * in another.
@@ -1527,5 +1537,69 @@ describe("start.sh and the OpenBot images", () => {
     expect(serverSetting(result.serverEnvironment, "MANAGED_AGENT_TOKEN")).toBe(
       "managed-token",
     );
+  });
+
+  /*
+   * EVERY ENGINE THROUGH THE SERVER'S MODEL GATEWAY, as OpenBot Desktop, the image and the Helm chart
+   * run them. FOUND LIVE, 12 Dec 2026: started here, the Pydantic AI Bot called Claude with the key in
+   * .env, asked for no prompt cache, and read 0% of its history back on every step of a 15-step job;
+   * through the gateway, which marks the cache, every step read the whole step before it back. The
+   * gateway's token is generated once and kept; the engines are handed the gateway's addresses on
+   * the Compose network, which docker-compose.yml turns into their base URLs and key
+   * (tests/compose.test.ts, "points every engine at the model gateway").
+   */
+  const modelGatewayOf = (said: string | undefined) =>
+    Object.fromEntries(
+      (said ?? "").split(" ").map((pair) => {
+        const at = pair.indexOf("=");
+        return [pair.slice(0, at), pair.slice(at + 1)];
+      }),
+    );
+
+  test("generates the model gateway's token once and points every engine at the gateway", async () => {
+    const result = await runStart({ omitFromEnv: ["MODEL_GATEWAY_TOKEN"] });
+    expect(result.exitCode).toBe(0);
+    const token = /^MODEL_GATEWAY_TOKEN=(.+)$/m.exec(result.envFile)?.[1];
+    if (!token) throw new Error(".env holds no MODEL_GATEWAY_TOKEN.");
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(modelGatewayOf(result.modelGateway)).toEqual({
+      token,
+      gateway: "http://server:3001/api/model-provider",
+      openai: "http://server:3001/api/model-provider/v1",
+      anthropic: "http://server:3001/api/model-provider/anthropic",
+    });
+    // The server is given the same token, so the gateway takes it.
+    expect(serverSetting(result.serverEnvironment, "MODEL_GATEWAY_TOKEN")).toBe(
+      token,
+    );
+    // And .env keeps the addresses beside the token, so a `docker compose up` by hand later never
+    // hands an engine the token with the provider's address, which would refuse it.
+    expect(result.envFile).toContain(
+      "MODEL_GATEWAY_ANTHROPIC_URL=http://server:3001/api/model-provider/anthropic",
+    );
+    expect(result.envFile).toContain(
+      "MODEL_GATEWAY_OPENAI_URL=http://server:3001/api/model-provider/v1",
+    );
+    expect(result.envFile).toContain(
+      "OPENBOT_MODEL_GATEWAY_URL=http://server:3001/api/model-provider",
+    );
+  });
+
+  test("keeps a model gateway token and addresses that are already set", async () => {
+    const result = await runStart({
+      settings: {
+        MODEL_GATEWAY_TOKEN: "kept-gateway-token",
+        OPENBOT_MODEL_GATEWAY_URL:
+          "http://openbot.internal:3001/api/model-provider",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.envFile.match(/^MODEL_GATEWAY_TOKEN=/gm)).toHaveLength(1);
+    expect(modelGatewayOf(result.modelGateway)).toEqual({
+      token: "kept-gateway-token",
+      gateway: "http://openbot.internal:3001/api/model-provider",
+      openai: "http://openbot.internal:3001/api/model-provider/v1",
+      anthropic: "http://openbot.internal:3001/api/model-provider/anthropic",
+    });
   });
 });

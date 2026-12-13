@@ -255,7 +255,7 @@ export const ListProactivityActivityResponse = zod.object({
               state: zod
                 .string()
                 .describe(
-                  "How the look ended. running: still looking. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.",
+                  "How the look ended. running: still looking, or paused at its limit and waiting on the person, with the outcome's `pausedRunId` set. quiet: nothing needed the person. raised: it raised at least one item (raised says how many). held_back: a Chief of Staff weighed what its Bots found and raised none of it (heldBack says how many). skipped: it never looked, and skipReason says why. failed: it could not finish. not_woken: an event check that did not pass the condition.",
                 ),
               raised: zod
                 .int()
@@ -280,6 +280,12 @@ export const ListProactivityActivityResponse = zod.object({
                 .nullable()
                 .describe(
                   "One sentence on why it was skipped, could not finish, or was not woken; or null.",
+                ),
+              pausedRunId: zod
+                .string()
+                .nullish()
+                .describe(
+                  "While the look is paused at its limit and waits on the person to say whether it goes on, the id answerPausedRun takes; it is on their Tasks list, and its state reads running. Null otherwise, and absent from a server that predates it.",
                 ),
             })
             .describe("How a look ended."),

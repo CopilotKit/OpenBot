@@ -137,10 +137,10 @@ export function nextPaint(): Promise<void> {
 
 /** The faces the page draws with, loaded before anything is measured. */
 const FACES = [
-  '400 16px "Figtree Variable"',
-  '500 16px "Figtree Variable"',
-  '600 16px "Figtree Variable"',
-  'italic 400 16px "Figtree Variable"',
+  '400 16px "Inter Variable"',
+  '500 16px "Inter Variable"',
+  '600 16px "Inter Variable"',
+  'italic 400 16px "Inter Variable"',
 ];
 
 /** Every font loaded, so nothing is measured or pictured in a fallback face. */

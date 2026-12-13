@@ -15,8 +15,8 @@ import { fillScheme, resolveThemeVariables } from "./theme-colors";
  *
  * The override sets the scheme's own custom properties (`--primary`, `--chart-1`, `--radius`) on
  * the artifact's root, so every primitive and gallery component inside it follows, exactly as a
- * skin or a customer's theme does for the whole app. Nothing set means nothing changes: an
- * artifact with no theme is drawn in OpenBot's design system as it is, in light and in dark.
+ * skin or a customer's theme does for the whole app. An artifact nobody set a theme for is drawn in
+ * the default design ("Ink and blue", ./designs.ts), itself a theme made of the scheme's tokens.
  *
  * The colours are resolved by `theme-colors.ts`: the person's colours exactly, the theme's surfaces
  * in both modes, and every text colour it leaves out derived readable on them.
@@ -106,12 +106,15 @@ export function useImageSource(src: string): string | undefined {
  */
 export function ArtifactThemeScope({
   theme,
+  design,
   className,
   surfaceClassName,
   children,
   style,
 }: {
   theme: ThemeOverride | undefined;
+  /** The default design's id when the artifact is drawn in it (`data-design`), else nothing. */
+  design?: string;
   className?: string;
   /**
    * Classes for when the theme brings a page of its own (a background, or the other scheme): a
@@ -135,6 +138,7 @@ export function ArtifactThemeScope({
       )}
       data-own-surface={ownSurface ? "" : undefined}
       data-color-scheme={scheme !== mode ? scheme : undefined}
+      data-design={design}
       data-slot="artifact-theme"
       data-themed={theme ? "" : undefined}
       style={{

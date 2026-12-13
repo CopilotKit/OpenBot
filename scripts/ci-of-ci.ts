@@ -4,13 +4,16 @@
  * action, the budgets, the shared CI config under .github/, or a scripts/ci-* script. It reads one
  * itself, or through a module it imports (a helper that loads the workflows), at any depth.
  *
- * A hand-picked list missed e2e/harness/journeys-action.test.ts, which pins e2e.yml's runners, and
- * main's End to end went red on a CI-only change that had passed the list (10 December 2026).
+ * A hand-picked list missed a test that pins a workflow's runners, and main went red on a CI-only
+ * change that had passed the list (10 December 2026).
  *
- *   bun scripts/ci-of-ci.ts          lists the set, one path per line
- *   bun scripts/ci-of-ci.ts run      runs the set, each file from its own package (its bunfig), then
+ *   bun scripts/ci-of-ci.ts          lists what `run` runs, one path per line: the set, and every
+ *                                    test in tests/ or scripts/ that scans the repository
+ *   bun scripts/ci-of-ci.ts run      runs those, each file from its own package (its bunfig), then
  *                                    format, lint and types of the files changed against
- *                                    origin/main (CI_OF_CI_BASE): an admin merge skips CI's own jobs
+ *                                    origin/main (CI_OF_CI_BASE), and, where the repository checks
+ *                                    them, the pull request's title and description: an admin merge
+ *                                    skips CI's own jobs
  *
 
  * Run it before any CI-only merge (CONTRIBUTING.md). tests/ci-of-ci.test.ts holds the derivation to a
@@ -18,13 +21,18 @@
  */
 import {
   existsSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { GH } from "./gh";
+import { staleTools } from "./installed-tools";
 
 /** What makes a file read CI: a path under .github/, or a CI script. */
 const READS_CI =
@@ -117,6 +125,90 @@ export function ciOfCi(root: string): string[] {
     .sort();
 }
 
+/**
+ * What makes a test a repository-wide scanner: it walks the tree (git ls-files, a directory read, a
+ * glob). A public-text check reads every tracked file, not .github/, so the CI-of-CI set alone missed
+ * it, and a CI-only change merged text it refuses (11 December 2026).
+ */
+const WALKS_TREE =
+  /["'`]ls-files["'`]|\bls-files\b|\breaddirSync\(|\bBun\.Glob\b|\bnew Glob\(|\bglobSync\(/;
+
+/** Every test in tests/ or scripts/ that scans the repository, as paths relative to root, sorted. */
+export function scanners(root: string): string[] {
+  const files: string[] = [];
+  walk(root, root, submodules(root), files);
+  return files
+    .map((file) => relative(root, file))
+    .filter((file) => /^(tests|scripts)[/\\]/.test(file))
+    .filter((file) =>
+      WALKS_TREE.test(code(readFileSync(join(root, file), "utf8"))),
+    )
+    .sort();
+}
+
+/** What `run` runs: the CI-of-CI set and the repository-wide scanners. */
+export function runSet(root: string): string[] {
+  return [...new Set([...ciOfCi(root), ...scanners(root)])].sort();
+}
+
+/**
+ * The pull request's own title and description, which a squash merge makes the commit message on
+ * main, checked the way CI's `release note` job checks them, where the repository has that check
+ * (scripts/public-text.ts `text`): its own code, given the pull request as CI's event gives it.
+ */
+export function pullRequestTextCheck(
+  root: string,
+  pull: { number: number; repository: string } | undefined,
+): Check | undefined {
+  const script = join(root, "scripts", "public-text.ts");
+  if (!existsSync(script)) return undefined;
+  if (!pull)
+    return {
+      name: "pull request text",
+      ok: true,
+      output: "",
+      notes: ["not checked here: no pull request for this branch yet"],
+    };
+  // The event outside the tree: a check writes nothing in it.
+  const folder = mkdtempSync(join(tmpdir(), "ci-of-ci-event-"));
+  const event = join(folder, "event.json");
+  writeFileSync(
+    event,
+    JSON.stringify({ pull_request: { number: pull.number } }),
+  );
+  try {
+    const run = spawn(["bun", script, "text"], root, {
+      GITHUB_EVENT_PATH: event,
+      GITHUB_REPOSITORY: pull.repository,
+    });
+    return {
+      name: "pull request text",
+      ok: run.code === 0,
+      output: run.output.trim(),
+    };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** This branch's pull request, as `gh` finds it, or none. */
+function currentPullRequest(
+  root: string,
+): { number: number; repository: string } | undefined {
+  const view = Bun.spawnSync([...GH, "pr", "view", "--json", "number,url"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (view.exitCode !== 0) return undefined;
+  const { number, url } = JSON.parse(view.stdout.toString()) as {
+    number: number;
+    url: string;
+  };
+  const repository = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(url)?.[1];
+  return repository ? { number, repository } : undefined;
+}
+
 /** The nearest folder above a file with a package.json: where its tests run from. */
 function packageOf(root: string, file: string): string {
   let at = dirname(join(root, file));
@@ -130,11 +222,42 @@ function packageOf(root: string, file: string): string {
 // A CI-only merge at head skips CI's own format, lint and type jobs, so `run` does them too, on the
 // files changed against the base: #1577 merged a test file biome then failed on main (10 December).
 
-export type Check = { name: string; ok: boolean; output: string };
+export type Check = {
+  name: string;
+  ok: boolean;
+  output: string;
+  /** What this machine could not check (a package not installed here), and how to make it. */
+  notes?: string[];
+};
 
 const TOOLS = join(import.meta.dir, "..", "node_modules", ".bin");
+/** The packages behind TOOLS that `run` runs: they must be the versions this checkout pins. */
+const TOOL_PACKAGES = ["@biomejs/biome", "@typescript/native"];
+
+/**
+ * A path a tool reported, as the repository-relative path `changes` lists. A tool may print it
+ * relative, absolute, or resolved through symlinks: Biome's GitHub reporter prints absolute paths
+ * since 2.5.14, resolved, so on a Mac a checkout under /var/folders/... (a link to /private/var)
+ * came back as /private/var/..., matched no changed file, and its warning was dropped. Both sides
+ * are resolved first.
+ */
+function inRoot(root: string, reported: string): string {
+  const real = (path: string) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+  // A relative path is relative to the tool's working folder, which the system holds resolved: from
+  // a link, `..` is the real folder's parent, not the link's (tsc names files that way).
+  const cwd = real(root);
+  return relative(cwd, real(resolve(cwd, reported)));
+}
 const BIOME_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|css)$/;
 const TS_FILES = /\.(ts|tsx|mts|cts)$/;
+/** The config the type check writes beside a project for the run, and removes after it. */
+const TYPE_CONFIG = "tsconfig.ci-of-ci.json";
 
 function git(root: string, args: string[]): string {
   const run = Bun.spawnSync(["git", ...args], {
@@ -178,7 +301,9 @@ export function changes(root: string, base: string) {
     "--exclude-standard",
   ])
     .split("\n")
-    .filter(Boolean)) {
+    .filter(Boolean)
+    // The type check's own config, left behind by a run stopped part way, is not the change's.
+    .filter((f) => basename(f) !== TYPE_CONFIG)) {
     const count = readFileSync(join(root, untracked), "utf8").split(
       "\n",
     ).length;
@@ -206,19 +331,38 @@ function spawn(cmd: string[], cwd: string, env: Record<string, string> = {}) {
   };
 }
 
-/** Format and lint, as the repository's own `format:check` and `lint` do, on the changed files. */
-function biome(root: string, files: string[]): Check {
-  const targets = files.filter((f) => BIOME_FILES.test(f));
+/** Whether any line from `from` to `to` is one the change wrote. */
+const touches = (
+  written: Set<number> | undefined,
+  from: number,
+  to: number,
+) => {
+  for (let n = from; n <= Math.max(from, to); n++)
+    if (written?.has(n)) return true;
+  return false;
+};
+
+/**
+ * Format and lint, as the repository's own `format:check` and `lint` do, on the changed files, and
+ * judged, like the types, only on the lines the change wrote: a file's older warnings or formatting
+ * do not fail a change that touched another of its lines (a comment sweep across many files did).
+ */
+function biome(root: string, changed: ReturnType<typeof changes>): Check {
+  const targets = changed.files.filter((f) => BIOME_FILES.test(f));
   if (!targets.length)
     return {
       name: "format and lint",
       ok: true,
       output: "no file biome reads changed",
     };
-  const run = spawn(
+  const problems: string[] = [];
+  // Lint, one diagnostic per line with its range (the GitHub reporter's annotations). An info is a
+  // notice, and fails like the rest: `bun run lint` fails on it too (scripts/biome-lint.ts).
+  const lint = spawn(
     [
       join(TOOLS, "biome"),
-      "check",
+      "lint",
+      "--reporter=github",
       "--error-on-warnings",
       "--no-errors-on-unmatched",
       "--files-ignore-unknown=true",
@@ -226,7 +370,101 @@ function biome(root: string, files: string[]): Check {
     ],
     root,
   );
-  return { name: "format and lint", ok: run.code === 0, output: run.output };
+  let annotated = false;
+  for (const line of lint.output.split("\n")) {
+    const at =
+      /^::(?:error|warning|notice) title=([^,]*),file=([^,]+),line=(\d+),endLine=(\d+)[^:]*::(.*)$/.exec(
+        line,
+      );
+    if (!at) continue;
+    annotated = true;
+    const file = inRoot(root, at[2] as string);
+    if (touches(changed.lines.get(file), Number(at[3]), Number(at[4])))
+      problems.push(`${file}:${at[3]} ${at[1]}: ${at[5]}`);
+  }
+  if (lint.code !== 0 && !annotated)
+    problems.push(
+      `biome lint stopped without a diagnostic:\n${lint.output.slice(-2000)}`,
+    );
+  // Format: what the formatter would rewrite, as line ranges of the file as it is.
+  for (const file of targets) {
+    const text = readFileSync(join(root, file), "utf8");
+    const formatted = Bun.spawnSync(
+      [join(TOOLS, "biome"), "format", `--stdin-file-path=${file}`],
+      {
+        cwd: root,
+        stdin: new TextEncoder().encode(text),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const out = formatted.stdout.toString();
+    if (formatted.exitCode !== 0 || !out || out === text) continue;
+    const written = changed.lines.get(file);
+    const before = text.split("\n");
+    const after = out.split("\n");
+    // The lines the formatter keeps, matched from each end; what lies between is what it rewrites.
+    let start = 0;
+    while (
+      start < before.length &&
+      start < after.length &&
+      before[start] === after[start]
+    )
+      start++;
+    let end = 0;
+    while (
+      end < before.length - start &&
+      end < after.length - start &&
+      before[before.length - 1 - end] === after[after.length - 1 - end]
+    )
+      end++;
+    // Narrow the rewritten span to the lines that differ in it, one by one where they line up.
+    const span = before.slice(start, before.length - end);
+    const differing = span
+      .map((line, i) => ({ line, n: start + i + 1 }))
+      .filter(({ line }) => !after.includes(line))
+      .map(({ n }) => n);
+    const lines = differing.length ? differing : [start + 1];
+    const mine = lines.filter((n) => written?.has(n));
+    if (mine.length)
+      problems.push(
+        `${file}: lines ${mine.join(", ")} are not formatted (bunx biome format --write ${file})`,
+      );
+  }
+  return {
+    name: "format and lint",
+    ok: problems.length === 0,
+    output: problems.join("\n"),
+  };
+}
+
+/** A package a type error says is missing, when the change's package lists it but it is not installed here. */
+function notInstalled(
+  root: string,
+  file: string,
+  line: string,
+): string | undefined {
+  const m =
+    /error TS(?:2307|2688): Cannot find (?:module|type definition file for) '([^']+)'/.exec(
+      line,
+    );
+  const name = m ? packageName(m[1] as string) : undefined;
+  if (!name) return undefined;
+  const pkg = file ? packageOf(root, file) : root;
+  const listed = new Set([
+    ...declared(manifest(pkg)),
+    ...declared(manifest(root)),
+  ]);
+  const typesName = name.startsWith("@types/") ? name : `@types/${name}`;
+  if (!listed.has(name) && !listed.has(typesName)) return undefined;
+  const installed = [pkg, root].some(
+    (dir) =>
+      existsSync(join(dir, "node_modules", name)) ||
+      existsSync(join(dir, "node_modules", typesName)),
+  );
+  return installed
+    ? undefined
+    : `${name} (bun install${pkg === root ? "" : ` in ${relative(root, pkg)}`})`;
 }
 
 /** The nearest folder at or above a file, inside root, with a tsconfig.json; root if none. */
@@ -257,9 +495,10 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
   if (!groups.size)
     return { name: "types", ok: true, output: "no TypeScript changed" };
   const problems: string[] = [];
+  const skipped = new Set<string>();
   for (const [project, files] of groups) {
     const own = join(project, "tsconfig.json");
-    const config = join(project, "tsconfig.ci-of-ci.json");
+    const config = join(project, TYPE_CONFIG);
     const options = {
       noEmit: true,
       composite: false,
@@ -299,10 +538,18 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
       );
       for (const line of run.output.split("\n")) {
         const at = /^(\S[^(]*)\((\d+),\d+\): error TS\d+/.exec(line);
-        if (at) {
-          const file = relative(root, resolve(root, at[1] as string));
-          if (changed.lines.get(file)?.has(Number(at[2]))) problems.push(line);
-        } else if (/error TS\d+/.test(line)) problems.push(line);
+        const file = at ? inRoot(root, at[1] as string) : "";
+        if (!at && !/error TS\d+/.test(line)) continue;
+        if (at && !changed.lines.get(file)?.has(Number(at[2]))) continue;
+        // A package the change's package lists but this machine has not installed is not a defect
+        // of the change: say what to install, and do not fail on it.
+        const missing = notInstalled(
+          root,
+          file || relative(root, join(project, "x.ts")),
+          line,
+        );
+        if (missing) skipped.add(missing);
+        else problems.push(line);
       }
       if (run.code !== 0 && !/error TS\d+/.test(run.output))
         problems.push(
@@ -316,6 +563,7 @@ function types(root: string, changed: ReturnType<typeof changes>): Check {
     name: "types",
     ok: problems.length === 0,
     output: problems.join("\n"),
+    notes: [...skipped].map((what) => `not checked here: install ${what}`),
   };
 }
 
@@ -384,6 +632,14 @@ const BUILTIN = new Set(
 );
 // A static import or export starts its line: one written inside a string (a test's fixture source) is
 // not this file's.
+/**
+ * A file's text with every template literal emptied: a test's fixture source written in one, with
+ * imports at the start of its lines (app/tests/artifacts-kit.test.ts's pages), is not this file's.
+ */
+function withoutTemplates(text: string): string {
+  return text.replace(/`(?:\\[\s\S]|[^`\\])*`/g, "``");
+}
+
 const SPECIFIER =
   /^\s*(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/gm;
 
@@ -404,12 +660,11 @@ function aliases(root: string, file: string): string[] {
   const found: string[] = [];
   let config: string | undefined = join(projectOf(root, file), "tsconfig.json");
   for (let depth = 0; config && existsSync(config) && depth < 5; depth++) {
-    const json = JSON.parse(
-      readFileSync(config, "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:"])\/\/.*$/gm, "$1")
-        .replace(/,(\s*[}\]])/g, "$1"),
-    ) as { extends?: string; compilerOptions?: { paths?: object } };
+    // JSON with comments and trailing commas, as TypeScript reads it.
+    const json = Bun.JSONC.parse(readFileSync(config, "utf8")) as {
+      extends?: string;
+      compilerOptions?: { paths?: object };
+    };
     found.push(
       ...Object.keys(json.compilerOptions?.paths ?? {}).map((key) =>
         key.replace(/\*$/, ""),
@@ -443,9 +698,9 @@ function dependencies(root: string, files: string[]): Check {
     if (pkg === root || members.has(pkg))
       for (const n of together) allowed.add(n);
     const alias = aliases(root, file);
-    for (const m of code(readFileSync(join(root, file), "utf8")).matchAll(
-      SPECIFIER,
-    )) {
+    for (const m of withoutTemplates(
+      code(readFileSync(join(root, file), "utf8")),
+    ).matchAll(SPECIFIER)) {
       const spec = (m[1] ?? m[2] ?? m[3] ?? m[4]) as string;
       const name = packageName(spec);
       if (
@@ -487,10 +742,23 @@ function packageTypechecks(root: string, files: string[]): Check[] {
 }
 
 /** Format, lint, dependencies and types of what changed against `base`. */
-export function checks(root: string, base: string): Check[] {
+export function checks(given: string, base: string): Check[] {
+  // The tools name files by their real path (biome 2.6 absolute, through /var -> /private/var on a
+  // Mac), so the root must be the real path too, or no diagnostic matches a changed file.
+  const root = realpathSync(given);
+  // A checkout with older tools than it pins checks something other than what CI checks.
+  const stale = staleTools(join(import.meta.dir, ".."), TOOL_PACKAGES);
+  if (stale.length)
+    return [
+      {
+        name: "tools",
+        ok: false,
+        output: `node_modules holds other versions than package.json pins:\n${stale.join("\n")}`,
+      },
+    ];
   const changed = changes(root, base);
   return [
-    biome(root, changed.files),
+    biome(root, changed),
     dependencies(root, changed.files),
     types(root, changed),
     ...packageTypechecks(root, changed.files),
@@ -499,7 +767,7 @@ export function checks(root: string, base: string): Check[] {
 
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
-  const set = ciOfCi(root);
+  const set = runSet(root);
   if (process.argv[2] !== "run") {
     process.stdout.write(`${set.join("\n")}\n`);
   } else {
@@ -527,7 +795,8 @@ if (import.meta.main) {
       if (run.exitCode !== 0) failed = true;
     }
     const base = process.env.CI_OF_CI_BASE || "origin/main";
-    for (const check of checks(root, base)) {
+    const text = pullRequestTextCheck(root, currentPullRequest(root));
+    for (const check of [...checks(root, base), ...(text ? [text] : [])]) {
       process.stderr.write(
         `\n== ${check.name} (changed against ${base}): ${check.ok ? "passed" : "FAILED"}\n`,
       );
@@ -535,6 +804,7 @@ if (import.meta.main) {
         process.stderr.write(`${check.output}\n`);
         failed = true;
       }
+      for (const note of check.notes ?? []) process.stderr.write(`${note}\n`);
     }
     process.exit(failed ? 1 : 0);
   }

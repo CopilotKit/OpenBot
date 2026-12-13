@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -41,9 +42,13 @@ type Theme = (typeof THEMES)[number];
 
 /** Each subtask's row, by the account it was asked about, and the word it must end on. */
 const ROWS = [
-  { account: "Birch Labs", says: /2 steps$/, tone: "muted" },
-  { account: "Quill & Co", says: /Didn't finish$/, tone: "warning" },
-  { account: "Acme Robotics", says: /Stopped$/, tone: "muted" },
+  // Its model steps, counted from its whole thread: one step that made both calls the result
+  // counted (`stepsCounted`, subtask-step.tsx: never the larger of two counts of different things).
+  { account: "Birch Labs", says: /1 step$/, tone: "muted" },
+  // However it ended, its count too: a row that worked ten minutes reads apart from one that never
+  // began (subtask-step.tsx, "ITS STEPS, HOWEVER IT ENDED").
+  { account: "Quill & Co", says: /Didn't finish · 1 step$/, tone: "warning" },
+  { account: "Acme Robotics", says: /Stopped · 1 step$/, tone: "muted" },
   { account: "Northwind", says: /Not started$/, tone: "muted" },
 ] as const;
 
@@ -123,7 +128,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -138,12 +143,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/subtasks.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -159,6 +164,7 @@ async function open(
   await line.click();
   await page.getByText("Northwind", { exact: false }).first().waitFor();
   // The stopped ones' threads are read once, closed: wait for that read to settle.
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .getByText(/Not started$/)
     .first()
@@ -250,8 +256,10 @@ describe.skipIf(!asked)("a stopped turn's subtasks", () => {
                       !!statusBox &&
                       statusBox.width > 0 &&
                       statusBox.right <= columnBox.right + 0.5,
+                    // The ending's word in the warning colour, its count in the line's own.
                     warning:
-                      status?.classList.contains("text-warning") === true &&
+                      (status?.matches(".text-warning") === true ||
+                        status?.querySelector(".text-warning") != null) &&
                       warning !== "",
                   };
                 });

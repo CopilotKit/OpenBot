@@ -36,6 +36,7 @@ type IconLike = ComponentType<{ className?: string }>;
 /** An app's logo as the header's and the rows' mark, drawn as Apps draws it (`PluginLogo`). */
 export function appMark(app: OrgApp | undefined, fallback: IconLike): IconLike {
   if (!app) return fallback;
+  // biome-ignore lint/correctness/noComponentHookFactories: its callers keep it in useMemo over the app, so it changes identity only when the app does.
   return function AppMark() {
     return <PluginLogo logo={app.logo} name={app.title} />;
   };

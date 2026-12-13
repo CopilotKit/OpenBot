@@ -173,8 +173,9 @@ places, for one Bot on its page and for every Bot in the main menu or Settings. 
 **Apps** (`/connections`) is every way a Bot signs in to something, because adding an app and
 connecting your account are the same decision when one person makes both:
 
-- It has two tabs, each with its own search. **Your apps** lists the apps your Bots use and your
-  GitHub account. **Browse apps** lists every other app: **Connect** adds the app and goes straight
+- It has two tabs, each with its own search. **Your apps** lists every app you added, connected or
+  not (**Not connected** with **Connect** until you sign in), and your GitHub account. **Browse apps**
+  lists the apps you haven't added: **Connect** adds the app and goes straight
   to signing in (an app with no account is just turned on), and **Set up** opens the page of an app
   that needs a key or an OAuth client typed first. **Add custom MCP** adds a server by its address,
   and it is under **Your apps** from then on, whatever its state: **Connect** until you sign in to

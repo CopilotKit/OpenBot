@@ -1,12 +1,16 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's reply reads as the conversation stored it, however a person switches between
@@ -603,7 +607,7 @@ function reply(url: URL): Response {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -649,6 +653,7 @@ beforeAll(async () => {
         socket.data.open = false;
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name] = JSON.parse(
           String(message),
         ) as Frame;
@@ -690,7 +695,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -718,6 +723,8 @@ async function open(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
+  // Closed when the test ends, however it ends: a wait that never ends never reaches its `finally`.
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await before?.(page);
   await page.goto(`${origin()}/channel/${conversation}?theme=${theme}`);
@@ -780,16 +787,22 @@ async function drawn(page: Page) {
 }
 
 /** Wait for the full transcript. Replay can draw the answer before history adds the question. */
-async function settled(page: Page, timeoutMs = 10_000) {
-  const until = Date.now() + timeoutMs;
-  let last = await drawn(page);
-  while (Date.now() < until) {
-    if (last.question === 1 && last.paragraphs.every((count) => count === 1))
-      return last;
-    await sleep(200);
-    last = await drawn(page);
-  }
-  return last;
+async function settled(page: Page) {
+  let last: Awaited<ReturnType<typeof drawn>> | undefined;
+  return waitUntil(
+    async () => {
+      const now = await drawn(page);
+      last = now;
+      return (
+        now.question === 1 &&
+        now.paragraphs.every((count) => count === 1) &&
+        now
+      );
+    },
+    () =>
+      `the answer and its question drawn once each (drawn: ${JSON.stringify(last)})`,
+    { every: 200 },
+  );
 }
 
 /** Switch to a conversation with the sidebar, as a person does. */
@@ -840,8 +853,9 @@ async function leaveAndReopen(
     // Back while it still writes: the conversation's join, kept while they were away, carries
     // the rest in, and the answer reads as stored.
     await switchTo(page, "Three landing page directions");
-    const until = Date.now() + 15_000;
-    while (!gateway.finished && Date.now() < until) await sleep(100);
+    await waitUntil(() => gateway.finished, "the Bot to finish writing", {
+      every: 100,
+    });
     expect(gateway.finished).toBe(true);
     const back = await settled(page);
     await shoot(page, "back", name);
@@ -855,8 +869,11 @@ async function leaveAndReopen(
     await switchTo(page, "Meeting notes");
     await page.getByText("Here are the notes.").waitFor();
     await switchTo(page, "Three landing page directions");
-    const rejoined = Date.now() + 15_000;
-    while (gateway.joins < 3 && Date.now() < rejoined) await sleep(100);
+    await waitUntil(
+      () => gateway.joins >= 3,
+      () => `the third join of the thread (joins so far: ${gateway.joins})`,
+      { every: 100 },
+    );
     expect(gateway.joins).toBeGreaterThanOrEqual(3);
     const backAgain = await settled(page);
     await shoot(page, "back-again", name);
@@ -876,11 +893,13 @@ async function leaveAndReopen(
       }
     }
     await page.reload();
-    const joined = Date.now() + 15_000;
-    while (gateway.joins <= beforeReload && Date.now() < joined)
-      await sleep(100);
+    await waitUntil(
+      () => gateway.joins > beforeReload,
+      "the reloaded page's join of the thread",
+      { every: 100 },
+    );
     expect(gateway.joins).toBe(beforeReload + 1);
-    const reopened = await settled(page, 15_000);
+    const reopened = await settled(page);
     await shoot(page, "reopened", name);
     expect(reopened).toEqual(WHOLE_ONCE);
     expect(gateway.joins).toBe(beforeReload + 1);
@@ -933,17 +952,23 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
             .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
             .waitFor({ timeout: 15_000 });
           // Part way through the answer, the page is opened again.
-          const paused = Date.now() + 15_000;
-          while (gateway.written < BEFORE_LEAVING && Date.now() < paused)
-            await sleep(100);
+          await waitUntil(
+            () => gateway.written >= BEFORE_LEAVING,
+            "the Bot to write part way through the answer",
+            { every: 100 },
+          );
           await page.reload();
-          const joined = Date.now() + 15_000;
-          while (gateway.joins < 2 && Date.now() < joined) await sleep(100);
+          await waitUntil(
+            () => gateway.joins >= 2,
+            "the reloaded page's join of the thread",
+            { every: 100 },
+          );
           expect(gateway.joins).toBe(2);
           resumeWriting();
 
-          const until = Date.now() + 15_000;
-          while (!gateway.finished && Date.now() < until) await sleep(100);
+          await waitUntil(() => gateway.finished, "the Bot to finish writing", {
+            every: 100,
+          });
           expect(gateway.finished).toBe(true);
           const reopened = await settled(page);
           await shoot(page, "reopened-writing", name);
@@ -973,8 +998,8 @@ describe.skipIf(!asked)("opening a long conversation", () => {
           // Still being read: the conversation says it is loading, not that it is empty.
           await sleep(2_500);
           await shoot(page, "long-loading", name);
-          expect(
-            await page.getByText("Couldn't load earlier messages").count(),
+          await expectSettled(() =>
+            page.getByText("Couldn't load earlier messages").count(),
           ).toBe(0);
 
           await page
@@ -985,9 +1010,11 @@ describe.skipIf(!asked)("opening a long conversation", () => {
           await sleep(LONG_REPLAY_MS - LONG_READ_MS + 1_000);
           await shoot(page, "long-opened", name);
 
-          expect(await page.getByText(LONG_LAST_ANSWER).count()).toBe(1);
-          expect(
-            await page.getByText("Couldn't load earlier messages").count(),
+          await expectSettled(() =>
+            page.getByText(LONG_LAST_ANSWER).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page.getByText("Couldn't load earlier messages").count(),
           ).toBe(0);
           expect(longReads).toBe(1);
         } finally {

@@ -16,11 +16,12 @@
     "typecheck:desktop-workbench": "bun run --cwd .. generate:app-config && tsc --noEmit -p workbench"
   },
   "dependencies": {
-    "@ag-ui/core": "1.0.2",
+    "@ag-ui/client": "1.0.5",
+    "@ag-ui/core": "1.0.5",
     "@base-ui/react": "^1.9.0",
     "@better-auth/sso": "^1.7.1",
-    "@copilotkit/react-core": "1.88.0",
-    "@fontsource-variable/figtree": "^5.3.0",
+    "@copilotkit/react-core": "1.92.0",
+    "@fontsource-variable/inter": "^5.3.0",
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
     "@openbot/shared": "workspace:*",
@@ -28,9 +29,11 @@
     "@shadcn/react": "^0.3.0",
     "@streamdown/code": "2.0.0",
     "@streamdown/math": "1.0.3",
+    "@tanstack/query-async-storage-persister": "5.102.2",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-hotkeys": "^0.10.0",
     "@tanstack/react-query": "^5.101.4",
+    "@tanstack/react-query-persist-client": "5.102.2",
     "@tanstack/react-router": "^1.170.27",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "3.14.13",
@@ -74,11 +77,11 @@
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^5.0.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "acorn": "8.19.0",
     "happy-dom": "^20.11.2",
     "msw": "2.15.0",
     "tailwindcss": "^4.3.3",
-    "vite": "^7.1.12"
+    "vite": "^8.4.2"
   }
 }

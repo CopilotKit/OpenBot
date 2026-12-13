@@ -1,7 +1,12 @@
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
@@ -11,6 +16,7 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -52,7 +58,12 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useDropBrokerReturn } from "@/lib/connections/broker-return";
+import {
+  BROKER_SIGN_IN_FAILED,
+  brokerReportedFailure,
+  useBrokerCameBackFailed,
+  useDropBrokerReturn,
+} from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
@@ -104,10 +115,8 @@ export function brokeredFor(server: PluginServer | undefined): boolean {
 }
 
 // Whether the signed-in person is who added an app, as the server compares it.
-export { addedByMe };
-
 // The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
-export { disconnectedHere };
+export { addedByMe, disconnectedHere };
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
 const MAX_LANDED_ACTION = 200;
@@ -241,7 +250,7 @@ function AppConnectionPage({
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
-   * Its only sender is the per-action verifier's redirect (`server/src/plugins/routes.ts`), so it is
+   * Its only sender is the per-action verifier's redirect (the server), so it is
    * a report of a consent that has just completed — news exactly once. Left in the address bar it is
    * read again on every reload and back-navigation, and "You just authorized X" is redrawn about a
    * consent that may be hours old. That is the omission the Connections list closed for its own
@@ -277,7 +286,13 @@ function AppConnectionPage({
   const setup = useQuery(appSetupQueryOptions());
   const connections = useQuery(connectionsQueryOptions());
   // A refusal is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
-  const [notice, setNotice] = useState<Failure | null>(null);
+  // An app's broker that sent the person back saying the sign-in failed is said here too.
+  const { searchStr } = useLocation();
+  const [notice, setNotice] = useState<Failure | null>(() =>
+    brokerReportedFailure(searchStr)
+      ? { message: BROKER_SIGN_IN_FAILED }
+      : null,
+  );
 
   // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
   const consent = useConsentTab();
@@ -329,6 +344,7 @@ function AppConnectionPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
   });
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = (plugins.data ?? []).find((s) => s.id === key);
@@ -429,8 +445,10 @@ function AppConnectionPage({
     member && (noticeNamesAdmin || notSetUp || (notOn && !open)),
   );
   /* The server's refusal as it said it, and beside it who the admins are where it names one. */
-  const shownNotice: Failure | null =
-    notice !== null && noticeNamesAdmin && yourAdmins(admins)
+  const shownNotice: Failure | null = disconnecting
+    ? // A refused disconnect is said in the dialog that asked, while it is open.
+      null
+    : notice !== null && noticeNamesAdmin && yourAdmins(admins)
       ? { message: `${notice.message} ${yourAdmins(admins)}` }
       : notice;
   /*
@@ -533,6 +551,8 @@ function AppConnectionPage({
     retryNow(key);
   }, [startConnect, unreachable, retryNow, key]);
 
+  /* A broker's sign-in that came back failed: said above the row, with Connect again. */
+  const brokerFailed = useBrokerCameBackFailed();
   /* Everything the brokered row below reads and does. See `brokered-account-row.tsx`. */
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
@@ -572,6 +592,15 @@ function AppConnectionPage({
      */
     checkable: connection?.checkable ?? false,
   });
+  /*
+   * The broker's failed return said with Connect again, only while the directory says the account
+   * isn't live, so the address can never make the page claim something the directory doesn't. A
+   * key-entry app has no sign-in to start again; it keeps the plain sentence.
+   */
+  const brokerSaysAgain =
+    brokerFailed &&
+    !brokeredAccount.connected &&
+    brokeredAccount.kind !== "fields";
 
   /*
    * BOTH READS ARE WAITED FOR, BECAUSE EVERY FACT THE BROKERED ROW BELOW DRAWS COMES FROM THE SECOND
@@ -777,10 +806,23 @@ function AppConnectionPage({
         description="Bots use this as you, and see only what you can see."
         title={server.title}
       >
-        {shownNotice ? (
+        {shownNotice &&
+        !(
+          shownNotice.message === BROKER_SIGN_IN_FAILED &&
+          (brokerSaysAgain || brokeredAccount.connected)
+        ) ? (
           <p className="break-words text-destructive text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
+        ) : null}
+
+        {brokerSaysAgain ? (
+          <ConnectRefusedNotice
+            appKey={key}
+            onConnect={brokeredAccount.connect}
+            pending={brokeredAccount.connecting}
+            text={BROKER_SIGN_IN_FAILED}
+          />
         ) : null}
 
         {landedAction ? (
@@ -1014,7 +1056,8 @@ function AppConnectionPage({
                       disabled={disconnect.isPending}
                       onClick={() => {
                         setNotice(null);
-                        disconnect.mutate(key);
+                        disconnect.reset();
+                        setDisconnecting(true);
                       }}
                       className="whitespace-nowrap"
                       variant="destructive"
@@ -1057,6 +1100,23 @@ function AppConnectionPage({
           {switchRow}
         </PageRows>
       </PageSection>
+
+      <ConfirmDialog
+        action="Disconnect"
+        error={disconnect.error}
+        onConfirm={() =>
+          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+        }
+        onOpenChange={setDisconnecting}
+        open={disconnecting}
+        pending={disconnect.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${app.title} account?`}
+      >
+        <p>
+          Bots can't use {app.title} as you anymore. You can connect it again.
+        </p>
+      </ConfirmDialog>
 
       {connection && !withdrawn ? (
         <PageSection

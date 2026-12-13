@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +18,9 @@ import {
   readableBunEnv,
 } from "./flaky-tests";
 import { plan } from "./flaky-tests-watch";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (29 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * The runners with no bun under them, through scripts/flaky-tests.ts as CI runs them:

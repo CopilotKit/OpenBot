@@ -593,20 +593,35 @@ test("asked by itself, OpenBot shows the code to approve as the only step, with 
   expect(await view.findByText("Turned off")).toBeTruthy();
 });
 
-test("connecting by itself, once approved, says so, with what CopilotKit gets, and Stop asks first", async () => {
+/** The line under Connecting that says what is happening, and what it says about a code. */
+function connectingLine(view: ReturnType<typeof render>) {
+  const line = view.container.querySelector<HTMLElement>(
+    "[data-management-connecting]",
+  );
+  if (!line) throw new Error("no connecting line");
+  return line;
+}
+
+/*
+ * A server that connects by its licence alone (before every connection needed an admin's approval,
+ * as OpenBot 1.2.16's does) goes straight to connecting with no code. The line mustn't claim one.
+ */
+test("connecting by itself with no code shown says only that it is connecting, with what CopilotKit gets, and Stop asks first", async () => {
   answer = {
     status: 200,
     body: { state: "connecting", agentInstalledByChart: true },
   };
   const view = await draw(ManagementPage);
   expect(await view.findByText("Connecting")).toBeTruthy();
-  const connecting = view.getByText(
-    /CopilotKit sees this install's version/,
-  ).textContent;
-  // The consent and window sentences, then one short line on what is happening.
-  expect(connecting).toBe(
-    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC. The code is approved, and OpenBot is connecting. This page updates itself.",
+  // The consent and window sentences come first.
+  expect(
+    view.getByText(/CopilotKit sees this install's version/).textContent,
+  ).toContain(
+    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
   );
+  // No code was shown, so nothing on the page speaks of a code or an approval.
+  expect(connectingLine(view).dataset.managementConnecting).toBe("");
+  expect(view.queryByText(/code|approv/i)).toBeNull();
   // Nothing left to install.
   expect(view.queryByText(/helm install/)).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Stop" }));
@@ -623,6 +638,39 @@ test("connecting by itself, once approved, says so, with what CopilotKit gets, a
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({ method: "DELETE", path: ENROLLMENT });
   expect(await view.findByText("Turned off")).toBeTruthy();
+});
+
+test("connecting after the page showed a code to approve says the code is approved, and forgets it once turned off", async () => {
+  answer = {
+    status: 200,
+    body: { ...WAITING_FOR_APPROVAL, agentInstalledByChart: true },
+  };
+  const view = await draw(ManagementPage);
+  expect(await view.findByText("WDJB-MJHT")).toBeTruthy();
+  // The admin approves it at CopilotKit's page, and the chart's agent starts collecting its token.
+  answer = {
+    status: 200,
+    body: { state: "connecting", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Connecting")).toBeTruthy();
+  expect(connectingLine(view).dataset.managementConnecting).toBe(
+    "code-approved",
+  );
+  // Turned off, then a Connect that goes straight to connecting with no code: no claim of one.
+  answer = {
+    status: 200,
+    body: { state: "opted-out", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Turned off")).toBeTruthy();
+  answer = {
+    status: 200,
+    body: { state: "connecting", agentInstalledByChart: true },
+  };
+  await queryClient.refetchQueries({ queryKey: ["management", "status"] });
+  expect(await view.findByText("Connecting")).toBeTruthy();
+  expect(connectingLine(view).dataset.managementConnecting).toBe("");
 });
 
 test("connected with the chart's agent says whether upgrades are set up, and links to how", async () => {

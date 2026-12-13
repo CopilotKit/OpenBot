@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   PageCard,
   PageRows,
@@ -58,11 +58,10 @@ export function ChiefOfStaffInstructionsPage() {
   const [problem, setProblem] = useState<Failure | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  // The box holds what is stored until somebody types (see standing-instructions.tsx).
-  useEffect(() => {
-    if (stored.data !== undefined && draft === null) setDraft(stored.data.text);
-  }, [stored.data, draft]);
-
+  /*
+   * The box follows what is stored until somebody types (see standing-instructions.tsx): copied in
+   * once, it froze, and a save from a stale tab wrote the old text back over a newer version.
+   */
   const text = draft ?? stored.data?.text ?? "";
   const over = text.trim().length > INSTRUCTIONS_LIMIT;
   const unchanged = stored.data !== undefined && text === stored.data.text;
@@ -70,8 +69,9 @@ export function ChiefOfStaffInstructionsPage() {
 
   const settle = (word: string) => ({
     onError: (thrown: Error) => setProblem(thrown),
-    onSuccess: (now: { text: string }) => {
-      setDraft(now.text);
+    // What was stored is the read the save just set; unedited again, the box follows it.
+    onSuccess: () => {
+      setDraft(null);
       setSaved(word);
     },
   });

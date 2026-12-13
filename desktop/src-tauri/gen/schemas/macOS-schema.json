@@ -2853,6 +2853,24 @@
           "markdownDescription": "Enables the intelligence command without any pre-configured scope."
         },
         {
+          "description": "Enables the licence command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-licence",
+          "markdownDescription": "Enables the licence command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the licence_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-licence-sign-in",
+          "markdownDescription": "Enables the licence_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the licence_terms command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-licence-terms",
+          "markdownDescription": "Enables the licence_terms command without any pre-configured scope."
+        },
+        {
           "description": "Enables the move_to_cloud command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-move-to-cloud",
@@ -2905,6 +2923,12 @@
           "type": "string",
           "const": "openbot-desktop:allow-record-problem",
           "markdownDescription": "Enables the record_problem command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the renew_licence command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-renew-licence",
+          "markdownDescription": "Enables the renew_licence command without any pre-configured scope."
         },
         {
           "description": "Enables the restart command without any pre-configured scope.",
@@ -3153,6 +3177,24 @@
           "markdownDescription": "Denies the intelligence command without any pre-configured scope."
         },
         {
+          "description": "Denies the licence command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-licence",
+          "markdownDescription": "Denies the licence command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the licence_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-licence-sign-in",
+          "markdownDescription": "Denies the licence_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the licence_terms command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-licence-terms",
+          "markdownDescription": "Denies the licence_terms command without any pre-configured scope."
+        },
+        {
           "description": "Denies the move_to_cloud command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:deny-move-to-cloud",
@@ -3205,6 +3247,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-record-problem",
           "markdownDescription": "Denies the record_problem command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the renew_licence command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-renew-licence",
+          "markdownDescription": "Denies the renew_licence command without any pre-configured scope."
         },
         {
           "description": "Denies the restart command without any pre-configured scope.",

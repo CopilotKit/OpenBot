@@ -1,6 +1,7 @@
 import { createRouter } from "@tanstack/react-router";
 import { PagePending } from "./components/layout/page-pending";
 import { restoreParkedReturn } from "./lib/auth/return-address";
+import { loadNewBuildOnNextPage } from "./lib/chunk-recovery";
 import { reportRoutesOf } from "./lib/error-context";
 import { ReportedErrorComponent } from "./lib/error-reporting";
 import { followHistory } from "./lib/history-trail";
@@ -46,6 +47,9 @@ export const router = createRouter({
  * `beforeLoad`.
  */
 loadCodeEarly(router);
+
+// A part of a page whose file didn't load (a release replaced the build): the next page is the new build.
+loadNewBuildOnNextPage(router);
 
 // Each error report says the route's pattern the page was on, never its address (lib/error-context.ts).
 reportRoutesOf(router);

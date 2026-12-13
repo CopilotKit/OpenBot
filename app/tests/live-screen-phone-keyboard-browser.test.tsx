@@ -6,11 +6,16 @@ import type {
   Browser,
   BrowserContext,
   BrowserType,
+  Locator,
   Page,
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * TAKING OVER A BOT'S BROWSER ON A PHONE: the phone's keyboard comes up for the Bot's page's text fields, and what is
@@ -25,7 +30,11 @@ import { test } from "./renderer-crash";
  * `ComputerView` opened full size, as a person taking over sees it. The test is the computer at the other end of the
  * screen's socket, with a real page in a browser of its own: frames are pictures of that page, the person's input is
  * applied to it, and the computer says where its text fields are (`fields`), as the computer does. A second computer
- * speaks as one from before `fields` does, and the keyboard still comes up on a tap.
+ * speaks as one from before `fields` does: a tap there is a plain click, and the Keyboard button brings the keyboard.
+ *
+ * And the keyboard comes up for nothing else (Atai, 12 Dec 2026, on an hCaptcha in a sign-up: "any tap brings up the
+ * keyboard"). A tap on a button, or on a captcha's box in another site's frame, clicks it with no keyboard, and the
+ * keyboard's field never lies over that frame to take the taps meant for it.
  *
  * No browser emulates a phone's on-screen keyboard. What raises one is a real text field taking the focus in the tap,
  * which is what is held here; the keyboard's own keys are sent as a phone's are: characters as text with no key
@@ -55,20 +64,37 @@ const PAGE = { width: 1280, height: 800 };
 /** An iPhone 15's screen. */
 const PHONE = { width: 390, height: 844 };
 
-/** The Bot's page: a sign-in form, as LinkedIn's is, and a heading to tap that is no field. */
+/** Another site, as a captcha's is: hCaptcha's and reCAPTCHA's boxes are frames from their own sites. */
+const CAPTCHA_ORIGIN = "https://captcha.test";
+
+/** The captcha's own page: a box to tick, which is no text field, as a captcha's is. */
+const CAPTCHA = `<!doctype html><html><body style="margin:0;background:#f9f9f9;font:28px/1.4 sans-serif">
+<label style="display:flex;align-items:center;gap:16px;padding:40px 24px">
+<input id="human" type="checkbox" style="width:64px;height:64px;margin:0">I am human</label>
+</body></html>`;
+
+/**
+ * The Bot's page: a sign-in form, as LinkedIn's is, with a captcha in another site's frame after the password (where
+ * Tab from the password goes next), a heading to tap that is no field, and a button that is none either.
+ */
 const SIGN_IN = `<!doctype html><html><body style="margin:0;background:#fff;color:#111;font:28px/1.4 sans-serif">
 <h1 id="heading" style="margin:40px 40px 0;font-size:48px">Sign in</h1>
 <form id="form" style="margin:40px;display:flex;flex-direction:column;gap:32px;width:900px">
 <input id="user" name="user" autocomplete="off" style="height:96px;font-size:32px;padding:0 16px">
 <input id="pass" name="pass" type="password" style="height:96px;font-size:32px;padding:0 16px">
+<iframe id="captcha" title="Captcha" src="${CAPTCHA_ORIGIN}/box" style="position:absolute;left:980px;top:150px;width:260px;height:200px;border:0"></iframe>
 <button style="height:96px;font-size:32px">Sign in</button>
 </form>
+<button id="later" type="button" style="position:absolute;left:980px;top:420px;width:260px;height:96px;font-size:28px">Later</button>
 <p id="done" style="margin:0 40px"></p>
 <script>
 document.getElementById("form").addEventListener("submit", (event) => {
   event.preventDefault();
   document.getElementById("done").textContent = "Signed in as " + document.getElementById("user").value;
   document.activeElement.blur();
+});
+document.getElementById("later").addEventListener("click", () => {
+  document.getElementById("later").dataset.pressed = String(Number(document.getElementById("later").dataset.pressed || 0) + 1);
 });
 </script>
 </body></html>`;
@@ -170,11 +196,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Sent = { type: string; [field: string]: unknown };
 
-/** Where the Bot's page's text fields are and which has the focus, as the computer says it (`fields`). */
+/**
+ * Where the Bot's page's text fields are and which has the focus, as the computer says it (`fields`): its own text
+ * fields only, never another site's frame, which it can't see into; the focus inside one is told as that frame, of
+ * kind `frame`.
+ */
 function readPageFields(remote: Page) {
   return remote.evaluate(() => {
     const box = (element: Element) => {
@@ -188,15 +218,19 @@ function readPageFields(remote: Page) {
     };
     const editable = [...document.querySelectorAll("input, textarea")].map(box);
     const active = document.activeElement;
-    const focused = active?.matches("input, textarea")
-      ? {
-          ...box(active),
-          kind:
-            (active as HTMLInputElement).type === "password"
-              ? "password"
-              : "text",
-        }
-      : null;
+    const otherSite =
+      active instanceof HTMLIFrameElement && active.contentDocument === null;
+    const focused = otherSite
+      ? { ...box(active), kind: "frame" }
+      : active?.matches("input, textarea")
+        ? {
+            ...box(active),
+            kind:
+              (active as HTMLInputElement).type === "password"
+                ? "password"
+                : "text",
+          }
+        : null;
     return { type: "fields", focused, editable };
   });
 }
@@ -209,8 +243,16 @@ async function computer(engine: string, fields: boolean) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const context = await browser.newContext({ viewport: PAGE });
+  await context.route(`${CAPTCHA_ORIGIN}/**`, (route) =>
+    route.fulfill({ contentType: "text/html", body: CAPTCHA }),
+  );
   const remote = await context.newPage();
   await remote.setContent(SIGN_IN);
+  await waitUntil(
+    () =>
+      remote.frames().some((frame) => frame.url().startsWith(CAPTCHA_ORIGIN)),
+    "the captcha's frame loaded",
+  );
   const sent: Sent[] = [];
   let socket: WebSocketRoute | null = null;
   let wantsFields = false;
@@ -288,16 +330,20 @@ async function phone(engine: string, fields: boolean) {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const bot = await computer(engine, fields);
+  // Closed once the test ends, however it ends: a wait that never comes true never reaches the
+  // test's own `finally`. Closing again after that `finally` does nothing.
+  atTestEnd(() => bot.close());
   const context: BrowserContext = await browser.newContext({
     viewport: PHONE,
     deviceScaleFactor: 3,
     hasTouch: true,
     isMobile: engine === "chromium",
   });
+  atTestEnd(() => context.close());
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.routeWebSocket(/\/screen$/, (socket) => bot.serve(socket));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -307,7 +353,7 @@ async function phone(engine: string, fields: boolean) {
       });
     if (path === "/view.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const computerPath = `/api/v2/organizations/default/computers/${BOT}`;
@@ -345,6 +391,11 @@ async function phone(engine: string, fields: boolean) {
     .getByRole("dialog", { name: "The Bot's screen" })
     .locator("canvas");
   await canvas.waitFor({ state: "attached" });
+  await waitUntil(
+    async () => (await canvas.getAttribute("data-connected")) === "true",
+    "the screen connected",
+  );
+  // Read once the screen is connected, so what only a connected screen draws (the Keyboard button) is styled too.
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -352,16 +403,11 @@ async function phone(engine: string, fields: boolean) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  expect(
-    await settles(
-      async () => (await canvas.getAttribute("data-connected")) === "true",
-    ),
-  ).toBe(true);
-  expect(
-    await settles(async () =>
+  await waitUntil(
+    () =>
       page.evaluate(() => (document.querySelector("canvas")?.width ?? 0) > 300),
-    ),
-  ).toBe(true);
+    "the screen drawn wider than 300 pixels",
+  );
   return {
     page,
     bot,
@@ -372,26 +418,20 @@ async function phone(engine: string, fields: boolean) {
   };
 }
 
-async function settles(
-  check: () => boolean | Promise<boolean>,
-  timeout = 10_000,
-): Promise<boolean> {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    if (await check()) return true;
-    await Bun.sleep(50);
-  }
-  return check();
+/** The captcha's box, in its own site's frame on the Bot's page. */
+function captchaBox(remote: Page): Locator {
+  return remote.frameLocator("#captcha").getByRole("checkbox");
 }
 
 /** Where on the phone an element of the Bot's page is drawn, in the phone's own pixels. */
-async function onPhone(page: Page, remote: Page, selector: string) {
-  const box = await remote.locator(selector).boundingBox();
-  if (!box) throw new Error(`no ${selector}`);
-  const screen = await page
-    .getByRole("dialog", { name: "The Bot's screen" })
-    .locator("canvas")
-    .boundingBox();
+async function onPhone(page: Page, remote: Page, target: string | Locator) {
+  const box = await steadyBox(
+    typeof target === "string" ? remote.locator(target) : target,
+  );
+  if (!box) throw new Error(`no ${String(target)}`);
+  const screen = await steadyBox(
+    page.getByRole("dialog", { name: "The Bot's screen" }).locator("canvas"),
+  );
   if (!screen) throw new Error("no screen");
   const across = screen.width / PAGE.width;
   const down = screen.height / PAGE.height;
@@ -480,54 +520,55 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
         const user = await onPhone(page, bot.remote, "#user");
         await page.touchscreen.tap(user.centre.x, user.centre.y);
         expect(over(await focusedField(page), user)).toBe(true);
-        expect(
-          await settles(() =>
+        await waitUntil(
+          () =>
             bot.remote.evaluate(() => document.activeElement?.id === "user"),
-          ),
-        ).toBe(true);
+          "the username field focused on the Bot's page",
+        );
 
         // Typed as a phone's keyboard types: text, with no key.
         await page.keyboard.insertText("atai@copilotkit.aix");
         // And Backspace, which a phone's keyboard does send.
         await page.keyboard.press("Backspace");
-        expect(
-          await settles(
-            async () =>
-              (await bot.remote.inputValue("#user")) === "atai@copilotkit.ai",
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () =>
+            (await bot.remote.inputValue("#user")) === "atai@copilotkit.ai",
+          "the username typed on the Bot's page, its last character deleted",
+        );
         await shot(page, "typing", engine);
 
         // Tab moves the focus on the Bot's page, and the keyboard's field follows it, still holding the keyboard.
         await page.keyboard.press("Tab");
         const pass = await onPhone(page, bot.remote, "#pass");
-        expect(
-          await settles(async () => over(await focusedField(page), pass)),
-        ).toBe(true);
+        await waitUntil(
+          async () => over(await focusedField(page), pass),
+          "the phone's focused field over the password field",
+        );
 
         // A password pasted from the phone's clipboard.
         const copied = "correct horse battery staple";
         await paste(page, copied);
-        expect(
-          await settles(
-            async () => (await bot.remote.inputValue("#pass")) === copied,
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () => (await bot.remote.inputValue("#pass")) === copied,
+          "the pasted password on the Bot's page",
+        );
         // Once, as text: never the fill the keyboard's field holds for Backspace.
-        expect(await bot.remote.inputValue("#user")).toBe("atai@copilotkit.ai");
+        await expectSettled(() => bot.remote.inputValue("#user")).toBe(
+          "atai@copilotkit.ai",
+        );
 
         // Enter sends the form; the focus leaves the field, and the keyboard goes with it.
         await page.keyboard.press("Enter");
-        expect(
-          await settles(
-            async () =>
-              (await bot.remote.textContent("#done")) ===
-              "Signed in as atai@copilotkit.ai",
-          ),
-        ).toBe(true);
-        expect(
-          await settles(async () => (await focusedField(page)) === null),
-        ).toBe(true);
+        await waitUntil(
+          async () =>
+            (await bot.remote.textContent("#done")) ===
+            "Signed in as atai@copilotkit.ai",
+          "the Bot's page signed in",
+        );
+        await waitUntil(
+          async () => (await focusedField(page)) === null,
+          "no text field focused on the phone",
+        );
         await shot(page, "signed-in", engine);
 
         // No key ever went to this page's own shortcuts or to the browser twice: each character once.
@@ -542,22 +583,132 @@ describe.skipIf(!asked)("Taking over a Bot's browser on a phone", () => {
       }
     }, 90_000);
 
-    test(`a computer that doesn't say where its fields are still gets the keyboard on a tap, in ${engine}`, async () => {
+    test(`a tap on a button or on a captcha in another site's frame clicks it, and raises no keyboard, in ${engine}`, async () => {
+      const { page, bot, close } = await phone(engine, true);
+      try {
+        const keyboardButton = page.getByRole("button", { name: "Keyboard" });
+        await expectSettled(() =>
+          keyboardButton.getAttribute("aria-pressed"),
+        ).toBe("false");
+
+        // The page's own button: pressed on the Bot's page, and no keyboard on the phone.
+        const later = await onPhone(page, bot.remote, "#later");
+        await page.touchscreen.tap(later.centre.x, later.centre.y);
+        await waitUntil(
+          () =>
+            bot.remote.evaluate(
+              () => document.getElementById("later")?.dataset.pressed === "1",
+            ),
+          "the Bot's page's button pressed",
+        );
+        expect(await focusedField(page)).toBeNull();
+
+        // The captcha's box, in its own site's frame: ticked, and no keyboard.
+        const box = captchaBox(bot.remote);
+        const human = await onPhone(page, bot.remote, box);
+        await page.touchscreen.tap(human.centre.x, human.centre.y);
+        await waitUntil(() => box.isChecked(), "the captcha ticked");
+        await bot.settled();
+        expect(await focusedField(page)).toBeNull();
+        await shot(page, "captcha-ticked", engine);
+
+        // And every tap after reaches it too: nothing of this page's has come to lie over it.
+        await page.touchscreen.tap(human.centre.x, human.centre.y);
+        await waitUntil(
+          async () => !(await box.isChecked()),
+          "the captcha unticked by a second tap",
+        );
+        expect(await focusedField(page)).toBeNull();
+      } finally {
+        await close();
+      }
+    }, 90_000);
+
+    test(`the keyboard that follows the focus into another site's frame never covers it, in ${engine}`, async () => {
+      const { page, bot, close } = await phone(engine, true);
+      try {
+        // A tap on the password field raises the keyboard over it.
+        const pass = await onPhone(page, bot.remote, "#pass");
+        await page.touchscreen.tap(pass.centre.x, pass.centre.y);
+        expect(over(await focusedField(page), pass)).toBe(true);
+        await waitUntil(
+          () =>
+            bot.remote.evaluate(() => document.activeElement?.id === "pass"),
+          "the password field focused on the Bot's page",
+        );
+
+        // Tab, as the phone's Next sends it: the focus goes into the captcha's frame, and the keyboard stays up.
+        await page.keyboard.press("Tab");
+        await waitUntil(
+          () =>
+            bot.remote.evaluate(() => document.activeElement?.id === "captcha"),
+          "the focus in the captcha's frame on the Bot's page",
+        );
+        await bot.settled();
+        expect(await focusedField(page)).not.toBeNull();
+
+        // A tap on the captcha's box ticks it: the keyboard's field, laid where the focus went, takes no tap.
+        const box = captchaBox(bot.remote);
+        const human = await onPhone(page, bot.remote, box);
+        await page.touchscreen.tap(human.centre.x, human.centre.y);
+        await waitUntil(() => box.isChecked(), "the captcha ticked");
+      } finally {
+        await close();
+      }
+    }, 90_000);
+
+    test(`a computer that doesn't say where its fields are: a tap is a plain click, and the Keyboard button brings the keyboard, in ${engine}`, async () => {
       const { page, bot, close } = await phone(engine, false);
       try {
         expect(bot.sent.some((message) => message.type === "fields")).toBe(
           false,
         );
+        // A tap on the username field focuses it on the Bot's page, and raises nothing on the phone: this computer
+        // can't say whether that was a field or a captcha.
         const user = await onPhone(page, bot.remote, "#user");
         await page.touchscreen.tap(user.centre.x, user.centre.y);
+        await waitUntil(
+          () =>
+            bot.remote.evaluate(() => document.activeElement?.id === "user"),
+          "the username field focused on the Bot's page",
+        );
+        expect(await focusedField(page)).toBeNull();
+
+        // The Keyboard button raises it, and what is typed reaches the field.
+        const keyboardButton = page.getByRole("button", { name: "Keyboard" });
+        await keyboardButton.tap();
         expect(await focusedField(page)).not.toBeNull();
+        await waitUntil(
+          async () =>
+            (await keyboardButton.getAttribute("aria-pressed")) === "true",
+          "the Keyboard button shown pressed",
+        );
+        await shot(page, "keyboard-button", engine);
         await page.keyboard.insertText("atai");
         await page.keyboard.press("Backspace");
-        expect(
-          await settles(
-            async () => (await bot.remote.inputValue("#user")) === "ata",
-          ),
-        ).toBe(true);
+        await waitUntil(
+          async () => (await bot.remote.inputValue("#user")) === "ata",
+          "the username typed on the Bot's page, its last character deleted",
+        );
+
+        // A tap on the captcha while it is up still ticks the captcha, and leaves the keyboard up.
+        const box = captchaBox(bot.remote);
+        const human = await onPhone(page, bot.remote, box);
+        await page.touchscreen.tap(human.centre.x, human.centre.y);
+        await waitUntil(() => box.isChecked(), "the captcha ticked");
+        expect(await focusedField(page)).not.toBeNull();
+
+        // Pressed again, it puts the keyboard away.
+        await keyboardButton.tap();
+        await waitUntil(
+          async () => (await focusedField(page)) === null,
+          "the keyboard put away",
+        );
+        await waitUntil(
+          async () =>
+            (await keyboardButton.getAttribute("aria-pressed")) === "false",
+          "the Keyboard button shown not pressed",
+        );
       } finally {
         await close();
       }

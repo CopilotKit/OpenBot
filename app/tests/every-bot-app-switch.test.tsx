@@ -35,6 +35,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { settleReactWork } from "./settle-react-work";
 import { KEY, recordWrites, type SentWrite } from "./team-grants-api";
@@ -105,7 +106,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Notion's page in Admin, as an admin of this edition opens it. */
 function open(edition: "team" | "personal" = "team") {

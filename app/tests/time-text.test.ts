@@ -1,4 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import {
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { sayClock, sayMoment, sayNext } from "@openbot/shared/scheduled-time";
@@ -10,6 +16,9 @@ import {
 } from "@openbot/shared/time-text";
 import { relativeTime } from "@/lib/relative-time";
 import { dayAndTime, shortWhen, timeOfDay } from "../../mobile/src/when";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * A TIME NEVER BREAKS ACROSS LINES. On a phone the Chief of Staff's screens wrapped "10:23 AM" into
@@ -24,6 +33,11 @@ import { dayAndTime, shortWhen, timeOfDay } from "../../mobile/src/when";
 
 /** Any space a line may break at: every whitespace but the no-break ones. */
 const BREAKABLE = /[^\S   ]/u;
+
+/** A clock time, and the space before its AM or PM. */
+const TIME = /\d{1,2}:\d{2}(?:(\s)[AP]M)?/u;
+/** The one break allowed: between a day or a date and the time after it. */
+const BEFORE_TIME = new RegExp(`${BREAKABLE.source}(?=\\d{1,2}:\\d{2})`, "gu");
 
 const LOCALES = ["en-US", "en-GB", "de", "ja", "fr", "ko"] as const;
 const AT = new Date(Date.UTC(2026, 11, 10, 22, 23, 45));
@@ -111,31 +125,60 @@ describe("a time or a date is written whole", () => {
     expect(formatDateTime("not a date")).toBe("");
   });
 
-  test("a relative time, a scheduled time and the phone's times hold no breakable space inside the time", () => {
-    const now = new Date();
-    const later = new Date(now.getTime() + 3 * 3_600_000).toISOString();
-    const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
-    for (const one of [
-      relativeTime(earlier, now),
-      relativeTime(new Date(now.getTime() - 9 * 86_400_000).toISOString(), now),
-      sayClock(earlier, { now }),
-      timeOfDay(earlier),
-      shortWhen(earlier, now),
-      shortWhen(new Date(now.getTime() - 40 * 86_400_000).toISOString(), now),
-    ])
-      expect(one).not.toMatch(BREAKABLE);
-    // A sentence may break between its words, never inside the time it says.
-    const time = /\d{1,2}:\d{2}(?:(\s)[AP]M)?/u;
-    for (const sentence of [
-      sayNext(later, { now, locale: "en-US" }),
-      sayMoment(earlier, { now, locale: "en-US" }),
-      dayAndTime(earlier, now),
-    ]) {
-      const match = time.exec(sentence);
-      expect(match).not.toBeNull();
-      expect(match?.[1] ?? "").not.toMatch(BREAKABLE);
-    }
-  });
+  /*
+   * At fixed moments, in the machine's own time zone, never the real clock: at midday "two hours
+   * ago" is today, and just after midnight it is yesterday, which a status line writes with its
+   * short day in front ("Thu 10:30 PM"); late in the evening "in three hours" is tomorrow ("Fri
+   * 12:30 AM"). A short day and its time are one piece; only a longer date ("Dec 10, 2026,") may
+   * break from its time.
+   */
+  for (const [when, now] of [
+    ["at midday", new Date(2026, 11, 10, 12, 30)],
+    ["just after midnight", new Date(2026, 11, 11, 0, 30)],
+    ["late in the evening", new Date(2026, 11, 10, 21, 30)],
+  ] as const) {
+    test(`${when}, a relative time, a scheduled time and the phone's times hold no breakable space inside the time`, () => {
+      setSystemTime(now);
+      try {
+        const later = new Date(now.getTime() + 3 * 3_600_000).toISOString();
+        const earlier = new Date(now.getTime() - 2 * 3_600_000).toISOString();
+        for (const one of [
+          relativeTime(earlier, now),
+          relativeTime(
+            new Date(now.getTime() - 9 * 86_400_000).toISOString(),
+            now,
+          ),
+          sayClock(earlier, { now }),
+          timeOfDay(earlier),
+          shortWhen(earlier, now),
+          shortWhen(
+            new Date(now.getTime() - 40 * 86_400_000).toISOString(),
+            now,
+          ),
+        ])
+          expect(one.replace(BEFORE_TIME, "")).not.toMatch(BREAKABLE);
+        // A status line's time, today's or with its short day ("Fri 12:30 AM"), is one piece.
+        for (const one of [
+          sayClock(earlier, { now }),
+          sayClock(later, { now }),
+        ])
+          expect(one).not.toMatch(BREAKABLE);
+        // A sentence may break between its words, never inside the time it says.
+        for (const sentence of [
+          sayClock(earlier, { now }),
+          sayNext(later, { now, locale: "en-US" }),
+          sayMoment(earlier, { now, locale: "en-US" }),
+          dayAndTime(earlier, now),
+        ]) {
+          const match = TIME.exec(sentence);
+          expect(match).not.toBeNull();
+          expect(match?.[1] ?? "").not.toMatch(BREAKABLE);
+        }
+      } finally {
+        setSystemTime();
+      }
+    });
+  }
 });
 
 /**

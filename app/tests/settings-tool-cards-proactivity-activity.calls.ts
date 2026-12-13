@@ -110,6 +110,40 @@ export const LOOKS: ProactivityLook[] = [
   }),
 ];
 
+const RUNNING = {
+  state: "running",
+  raised: 0,
+  heldBack: 0,
+  skipReason: null,
+  why: null,
+} as const;
+
+/**
+ * Three looks that read `running`: one paused at its limit, waiting on the person (`pausedRunId`),
+ * one under way, and one from a server that predates `pausedRunId`, which reads as under way.
+ */
+export const RUNNING_LOOKS: ProactivityLook[] = [
+  look({
+    id: "look-paused",
+    bot: CHIEF,
+    chiefOfStaff: true,
+    finishedAt: null,
+    outcome: { ...RUNNING, pausedRunId: "paused-1" },
+  }),
+  look({
+    id: "look-under-way",
+    bot: INBOX,
+    finishedAt: null,
+    outcome: { ...RUNNING, pausedRunId: null },
+  }),
+  look({
+    id: "look-older-server",
+    bot: CALENDAR,
+    finishedAt: null,
+    outcome: RUNNING,
+  }),
+];
+
 export const USAGE: ProactivityUsage = {
   looksPerDay: 24,
   timeZone: "Europe/London",

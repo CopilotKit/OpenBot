@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -95,7 +96,7 @@ if (asked) {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The column at `width` in `theme`, styled, with each notice pressed into its state. */
 async function open(width: number, theme: "light" | "dark"): Promise<Page> {
@@ -105,7 +106,7 @@ async function open(width: number, theme: "light" | "dark"): Promise<Page> {
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const face = join(packageDir("@fontsource-variable/figtree"), "files");
+  const face = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")

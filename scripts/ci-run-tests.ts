@@ -13,8 +13,9 @@
  * module-graph selection, and then only the files of TESTS it did not run.
  */
 import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { BROWSER_TEST_TIMEOUT_MS } from "./browser-test-timeout";
 import { isBunTest, unusualPath } from "./ci-changes";
 import {
   judge,
@@ -25,6 +26,25 @@ import {
   report,
 } from "./flaky-tests";
 import { testsRan } from "./test-floor";
+
+/**
+ * The suite's files run side by side, a worker process per core, as the suite's shards run them
+ * (`bun test --parallel`, which gives each file a fresh global, as --isolate does). A narrowed pull
+ * request can reach a few hundred files (scripts/ci-changes.ts, NARROW_BUDGET_MS), which one after
+ * another on one runner took longer than the whole suite's shards.
+ */
+export const SUITE_PARALLEL = ["--parallel"];
+
+/**
+ * The browser files side by side as ci.yml's real-browser jobs run them: a worker for every two
+ * cores (eight on Depot's 16, two on a fork's 4), and in a file that marks its groups
+ * `describe.concurrent`, up to four of its tests at once (one on 4 cores). One file at a time, a
+ * narrowed pull request's browser files ran up to five minutes on 16 idle cores.
+ */
+export function browserParallel(cores: number): string[] {
+  const workers = Math.max(1, Math.floor(cores / 2));
+  return [`--parallel=${workers}`, `--max-concurrency=${cores >= 8 ? 4 : 1}`];
+}
 
 /** A path from the changes job, held to being a test file inside this checkout. */
 export function testPaths(json: string | undefined, name: string): string[] {
@@ -54,6 +74,47 @@ export function testPaths(json: string | undefined, name: string): string[] {
 /** The tests set aside, from the job's list (FLAKY_TESTS_QUARANTINE), read once for every group. */
 let quarantine: Quarantine | undefined;
 
+/**
+ * A browser group's command, run in Playwright's own image (PLAYWRIGHT_IMAGE) when the job names
+ * one, as every real-browser job in ci.yml runs it: the image has the browsers and every system
+ * package they need, so nothing is installed from the Ubuntu mirror, which stalled installs for
+ * minutes and failed jobs whose tests had not run (https://playwright.dev/docs/ci,
+ * https://playwright.dev/docs/docker). The checkout and the runner's Bun are handed to the image,
+ * so the tests run the same Bun, from the same directory, with the group's settings.
+ */
+export function inPlaywrightImage(
+  command: string[],
+  options: {
+    image: string;
+    workspace: string;
+    cwd?: string;
+    env?: Record<string, string>;
+    bun: string;
+  },
+): string[] {
+  const workdir = options.cwd
+    ? `${options.workspace}/${options.cwd}`
+    : options.workspace;
+  return [
+    "docker",
+    "run",
+    "--rm",
+    "--ipc=host",
+    "--volume",
+    `${options.workspace}:${options.workspace}`,
+    "--workdir",
+    workdir,
+    "--volume",
+    `${options.bun}:/usr/local/bin/bun:ro`,
+    ...Object.entries(options.env ?? {}).flatMap(([key, value]) => [
+      "--env",
+      `${key}=${value}`,
+    ]),
+    options.image,
+    ...command,
+  ];
+}
+
 async function runGroup(
   label: string,
   command: string[],
@@ -63,19 +124,34 @@ async function runGroup(
     env?: Record<string, string>;
     /** Run with no files named: a command that selects its own (`--changed`). */
     selectsItsOwn?: boolean;
+    /** A real-browser group: run in Playwright's image when the job names one. */
+    browser?: boolean;
   } = {},
 ): Promise<boolean> {
   if (files.length === 0 && !options.selectsItsOwn) return true;
   console.log(`\n${label}: ${files.join(" ") || command.slice(1).join(" ")}`);
   quarantine ??= readQuarantine();
+  const image = process.env.PLAYWRIGHT_IMAGE?.trim();
+  const full = [...command, "--retry=1", ...files];
   // A failed test runs once more; one that then passes is flaky, and named in the run's notes, and
   // a test set aside does not fail the group (scripts/flaky-tests.ts).
-  const proc = Bun.spawn([...command, "--retry=1", ...files], {
-    cwd: options.cwd,
-    env: readableBunEnv({ ...process.env, ...options.env }),
-    stdout: "inherit",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawn(
+    options.browser && image
+      ? inPlaywrightImage(full, {
+          image,
+          workspace: process.cwd(),
+          cwd: options.cwd,
+          env: options.env,
+          bun: process.execPath,
+        })
+      : full,
+    {
+      cwd: options.browser && image ? undefined : options.cwd,
+      env: readableBunEnv({ ...process.env, ...options.env }),
+      stdout: "inherit",
+      stderr: "pipe",
+    },
+  );
   const stderr = await new Response(proc.stderr).text();
   process.stderr.write(stderr);
   const setAside = quarantine;
@@ -150,6 +226,7 @@ async function runChanged(
       "bun",
       "run",
       "test",
+      ...SUITE_PARALLEL,
       `--changed=${base}`,
       "--pass-with-no-tests",
       "--reporter=junit",
@@ -178,6 +255,9 @@ if (import.meta.main) {
   // `./` so no file name can read as a flag.
   const own = (paths: string[]) => paths.map((path) => `./${path}`);
   const browserEnv = { OPENBOT_APP_BROWSER: "1" };
+  // A browser test's default time, as ci.yml's real-browser jobs give it (scripts/browser-test-timeout.ts).
+  const browserTimeout = `--timeout=${BROWSER_TEST_TIMEOUT_MS}`;
+  const sideBySide = browserParallel(availableParallelism());
   const base = process.env.CHANGED_BASE ?? "";
   const results: boolean[] = [];
   if (base) {
@@ -192,43 +272,54 @@ if (import.meta.main) {
     results.push(
       await runGroup(
         "Changed tests Bun's graph does not reach",
-        ["bun", "run", "test"],
+        ["bun", "run", "test", ...SUITE_PARALLEL],
         own(rest),
       ),
     );
   } else {
     // `bun run test`, so the pretest hook writes the generated app config the tests import.
     results.push(
-      await runGroup("Changed tests", ["bun", "run", "test"], own(tests)),
+      await runGroup(
+        "Changed tests",
+        ["bun", "run", "test", ...SUITE_PARALLEL],
+        own(tests),
+      ),
     );
   }
   results.push(
     await runGroup(
       "Changed browser tests",
-      ["bun", "run", "test"],
+      ["bun", "run", "test", browserTimeout, ...sideBySide],
       own(browser.filter((path) => !webkit.has(path))),
-      { env: browserEnv },
+      { env: browserEnv, browser: true },
     ),
     await runGroup(
       "Changed browser tests, in Chromium and WebKit",
-      ["bun", "run", "test"],
+      ["bun", "run", "test", browserTimeout, ...sideBySide],
       own(browser.filter((path) => webkit.has(path))),
-      { env: { ...browserEnv, OPENBOT_APP_ENGINES: "chromium,webkit" } },
+      {
+        env: { ...browserEnv, OPENBOT_APP_ENGINES: "chromium,webkit" },
+        browser: true,
+      },
     ),
     await runGroup(
       "Changed desktop browser tests",
-      ["bun", "test"],
+      ["bun", "test", browserTimeout, ...sideBySide],
       desktop.map((path) => `./${path.slice("desktop/".length)}`),
-      { cwd: "desktop", env: browserEnv },
+      { cwd: "desktop", env: browserEnv, browser: true },
     ),
     // Match the desktop browser job's WebKit coverage for test-only edits too.
     await runGroup(
       "Changed desktop setup-window test, in WebKit",
-      ["bun", "test", "-t", "the key field and the tab row"],
+      ["bun", "test", browserTimeout, "-t", "the key field and the tab row"],
       desktop
         .filter((path) => path === "desktop/src/setupLayout.browser.test.ts")
         .map((path) => `./${path.slice("desktop/".length)}`),
-      { cwd: "desktop", env: { ...browserEnv, OPENBOT_APP_ENGINE: "webkit" } },
+      {
+        cwd: "desktop",
+        env: { ...browserEnv, OPENBOT_APP_ENGINE: "webkit" },
+        browser: true,
+      },
     ),
   );
   if (results.some((passed) => !passed)) process.exitCode = 1;

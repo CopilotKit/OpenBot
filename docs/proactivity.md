@@ -73,7 +73,11 @@ in PagerDuty, an email to an address OpenBot gives you, or any program that can 
 
 Ask the Bot in a conversation: "wake up when a customer emails me", or "check when someone mentions
 me in Slack, but only about the launch". It lists what you can pick from, and shows you the change
-to approve before it makes it. You can stop one the same way.
+to approve before it makes it. You can stop one the same way, and change one already there: "only
+wake Scout for emails from my boss" sets its condition, and "stop the Slack one for now" switches it
+off and keeps it. The card shows the event as **Wakes when** lists it, before and after. A Bot can
+change the condition and the switch, never a signing secret. A routine, a goal or another Bot can
+make the same change, and it leaves the same card in its conversation.
 
 - **Only when.** Give a condition in your own words ("only customer complaints"). Each event is
   checked against your words first, by a small, quick model call that sees only that event and your
@@ -273,16 +277,38 @@ task carries on with it.
 
 ## Your morning brief
 
-On weekdays at 8:00 your time, your Chief of Staff takes its first look of the day. It rebuilds
-your Tasks list and posts one brief in its conversation, with a notification: its read of the
-day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
+On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes its first look of
+the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
+once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
+read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
 first step for you to review, such as a reply. Nothing is sent until you say so. Open the
 conversation later and the brief shows what has been done since.
 
+"Your time" is your time zone, which OpenBot takes from the first device you use it on (the web
+app, OpenBot Desktop or the phone app) or from your Slack or Teams profile. Until it knows your
+time zone, your brief still comes, at its best guess of your morning: the zone of your newest
+routine, else the zone your own activity over the last 2 weeks puts the start of your working day
+in, else the zone most people in your organization use, else UTC. The **Morning brief** row shows
+the zone it's using. A guess from your activity, your organization or UTC is never kept as yours:
+the moment one of your apps names your time zone, your brief moves to it, and a day you were
+already briefed isn't briefed again. A device on another time zone later never moves a zone that is
+yours; the **Morning brief** row offers the move instead.
+
+**When you're away for 2 weeks.** If you haven't done anything in OpenBot for 2 weeks, your Chief of
+Staff stops working on its own: no morning brief, no looks on its schedule, no Bots asked to look
+for you, and no notifications from it. Signing in, starting a run, sending a Bot a message and
+answering an approval count; what your Bots do for you on their own doesn't. It starts again by
+itself after the next thing you do, with nothing to switch back on, and its next look comes on its
+usual schedule.
+
 To change it, open your Chief of Staff's page. Under **Schedule**, the **Morning brief** row has a
-switch to turn it off or on, and the time it comes. Or ask any of your Bots:
+switch to turn it off or on, and the time it's set for. Or ask any of your Bots:
 
 - "Turn off my morning brief" or "brief me at 7:30 instead".
 - "What's on my Tasks list?" lists what needs you, what is being handled and what is done.
 - "Mark the venue task done" asks you on a card first, every time. "That one isn't finished"
   keeps a task open.
+- "Stop the board report", "try the venue booking again" and "reopen the invoices task" do what the
+  task's **Stop**, **Try again** and **Reopen** buttons do. Each shows you a card with where the task
+  stands now and where it will stand, as your approval settings say, and asks every time in a run
+  nobody started. Stopping keeps what the task already finished.

@@ -432,7 +432,7 @@ Offered is not always sent. One app approval can grant a Bot hundreds of tools (
 
 The model searches in a few words, and the tools a search names are sent from its next step on, under their real names, for the next few turns. Which tools those are is read back from the search answers in the conversation itself, so nothing is held between steps or on any one replica. The runtime fixes a run's tools when it starts, so this is done by wrapping the model: every step passes through it, and it decides which tool definitions go up.
 
-Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. The providers' own tool search (`tool_search`, `defer_loading`) is not used: replayed through the runtime it breaks a conversation from its second turn, and it exists only on some models and APIs.
+Like narrowing, this is not a boundary. Every granted tool stays registered with the runtime and executes through the plugin store's `callTool`, so a waiting tool is checked, evaluated and audited exactly as a shown one is, and a search ranks only what the Bot was granted. Where a route's row of the provider table (`shared/model-call-policy.json`, `tools.search_tool`) names the provider's own tool search (Anthropic's on Claude, OpenAI's `tool_search` on GPT from 5.4, on the API and a ChatGPT plan), an engine that loads deferred tools itself sends every waiting tool marked `defer_loading`, the provider's search finds and loads them inside the model's own response, and OpenBot's search is offered only for what the Bot could add. Everywhere else OpenBot's own search answers, as above.
 
 Before the model call, a run is counted, without what waits. A run that would still send more than Chat Completions accepts, or more than search allows, is refused with a sentence, and the audit trail records `agent.tool_limit_refused`.
 
@@ -467,7 +467,10 @@ it, so there memory has no screens, routes, tools or sources. Everything below i
   apps people connect most and found by a rule for the rest. An app's settings, accounts, diagnostics and build machinery, and web research
   apps, offer none. The Memory page's Add source and a Bot's own `get_my_memories` and
   `manage_memory` offer the same list, so any Bot, a connected AG-UI one included, can explain a
-  source and add one, with the channel, repository or search it needs.
+  source and add one, with the channel, repository or search it needs. A Bot pauses or resumes a
+  source with `manage_memory`'s `pause_source` and `resume_source`, the Memory page's switch: paused,
+  it reads nothing new and what it already read in stays. Each shows its card, and runs from a
+  routine too.
 - **Only the person's own memories.** Every call names the person and asks for `user` scope with no
   project access, and project-scoped results are dropped, so one person's Bot never sees another
   person's memory.

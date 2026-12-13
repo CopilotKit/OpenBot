@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/generated/people/people.msw";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -44,7 +45,7 @@ afterAll(async () => {
   await settleReactWork();
   setCurrentOrganization(undefined);
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function signedInAs(role: "owner" | "admin" | "member") {
   const answer = getGetPersonResponseMock();

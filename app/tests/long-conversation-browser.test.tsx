@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -173,7 +176,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function style(page: Page) {
   const classes = await page.evaluate(() => [
@@ -192,6 +195,14 @@ async function open(
   theme: (typeof THEMES)[number],
   width: number,
   query: string,
+  {
+    busy = false,
+    styledFromStart,
+  }: {
+    busy?: boolean;
+    /** The whole stylesheet in the page from its first frame, built for these classes. */
+    styledFromStart?: string[];
+  } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -201,28 +212,31 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  if (busy) await page.addInitScript(busyPage);
   /*
    * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
    * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
    * it read page after page. The rest is styled once drawn, as before.
    */
-  const early = query.includes("screen=group")
-    ? await stylesheet(
-        [
-          "src/components/channels/group-chat.tsx",
-          "src/components/channels/conversation-columns.tsx",
-          "tests/long-conversation-browser.fixture.tsx",
-        ].flatMap((file) =>
-          readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
-        ),
-      )
-    : "";
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const early = styledFromStart
+    ? await stylesheet(styledFromStart)
+    : query.includes("screen=group")
+      ? await stylesheet(
+          [
+            "src/components/channels/group-chat.tsx",
+            "src/components/channels/conversation-columns.tsx",
+            "tests/long-conversation-browser.fixture.tsx",
+          ].flatMap((file) =>
+            readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
+          ),
+        )
+      : "";
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const asked = new URL(route.request().url());
@@ -251,6 +265,80 @@ async function open(
     .waitFor({ timeout: 15_000 });
   await style(page);
   return page;
+}
+
+/**
+ * A busy page, as a phone's or a loaded machine's is: a zero-delay timer runs only once a frame has
+ * been drawn after it was set. On an idle page such a timer nearly always comes first; on a busy one
+ * the frame can, and code that hangs a hold on one and lets it go on the other is only right in one
+ * order. Run in the page, before its own scripts. A timer cleared before it runs still never runs.
+ */
+function busyPage() {
+  const set = window.setTimeout.bind(window);
+  const clear = window.clearTimeout.bind(window);
+  /** The zero-delay timers set and not yet run or cleared. */
+  const waiting = new Set<number>();
+  const later = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => {
+    if (ms) return set(run, ms, ...rest);
+    // Held for a moment it never reaches, only so the page has an id it can clear.
+    const id = set(() => {}, 2 ** 31 - 1);
+    waiting.add(id);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!waiting.delete(id)) return;
+        clear(id);
+        if (typeof run === "function") run(...rest);
+      }),
+    );
+    return id;
+  }) as typeof window.setTimeout;
+  window.setTimeout = later;
+  window.clearTimeout = ((id?: number) => {
+    if (id !== undefined) waiting.delete(id);
+    clear(id);
+  }) as typeof window.clearTimeout;
+}
+
+/**
+ * The first line of words in a transcript's view, and how far below the top of the view it sits:
+ * found by what it says, so it reads the same whatever draws the rows.
+ */
+function firstLineInView(page: Page) {
+  return page.evaluate(() => {
+    const column = document.querySelector("[data-transcript-column]");
+    const view = column?.parentElement;
+    if (!column || !view) throw new Error("no transcript");
+    const top = view.getBoundingClientRect().top;
+    for (const line of column.querySelectorAll("*")) {
+      const text = line.textContent?.trim() ?? "";
+      // A line of a message's words: not the line that says older ones are on their way.
+      if (
+        line.childElementCount > 0 ||
+        text.length < 12 ||
+        line.closest("[data-older-messages]")
+      )
+        continue;
+      const box = line.getBoundingClientRect();
+      if (box.bottom > top + 1) return { text, top: box.top - top };
+    }
+    throw new Error("no line in view");
+  });
+}
+
+/** Where the line that says `text` sits below the top of its transcript's view now. */
+function lineTop(page: Page, text: string) {
+  return page.evaluate((wanted) => {
+    const column = document.querySelector("[data-transcript-column]");
+    const view = column?.parentElement;
+    if (!column || !view) throw new Error("no transcript");
+    const line = [...column.querySelectorAll("*")].find(
+      (element) =>
+        element.childElementCount === 0 &&
+        element.textContent?.trim() === wanted,
+    );
+    if (!line) throw new Error(`no line ${wanted}`);
+    return line.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  }, text);
 }
 
 async function shoot(page: Page, name: string) {
@@ -324,12 +412,13 @@ function offsetOf(page: Page, id: string) {
  * own input, as it does in the app.
  */
 async function toTheTop(page: Page) {
-  const box = await page.locator(VIEWPORT).boundingBox();
+  const box = await steadyBox(page.locator(VIEWPORT));
   if (!box) throw new Error("no transcript");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
     await page.mouse.wheel(0, -2_000);
     await frames(page, 4);
+    // clock: a look for something that may not come, so it stops looking after this long.
     const state = await page
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
@@ -358,23 +447,23 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page
                 .getByText(`Answer ${total - 1}.`, { exact: false })
                 .waitFor();
-              expect(await page.getByText("Question 0:").count()).toBe(0);
+              await expectSettled(() =>
+                page.getByText("Question 0:").count(),
+              ).toBe(0);
               await shoot(page, `${name}-open`);
 
               // Scrolled to the top of what is held, the older page is asked for, and said so.
               await toTheTop(page);
               await settled(page, VIEWPORT);
               const before = await firstInView(page);
-              await page
-                .locator('[data-older-messages="reading"]')
-                .waitFor({ timeout: 5_000 });
+              await page.locator('[data-older-messages="reading"]').waitFor();
               await shoot(page, `${name}-loading`);
               expect(await page.evaluate(() => window.olderReads)).toBe(1);
 
               // It goes in above: the reader is still on the same message, where it was.
               await page
                 .locator(`[data-message-id="m${total - 101}"]`)
-                .waitFor({ state: "attached", timeout: 10_000 });
+                .waitFor({ state: "attached" });
               await still(page);
               const after = await offsetOf(page, before.id);
               expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
@@ -425,15 +514,15 @@ describe.skipIf(!asked)("a long conversation", () => {
             expect(
               groupReads.filter((read) => read.includes("cursor")),
             ).toEqual([]);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
                 .count(),
             ).toBe(0);
 
             // Back to the top with the wheel: the page before is read, and goes in above.
             const view = page.locator("[data-transcript-column]").locator("..");
-            const box = await view.boundingBox();
+            const box = await steadyBox(view);
             if (!box) throw new Error("no view");
             await page.mouse.move(
               box.x + box.width / 2,
@@ -449,16 +538,14 @@ describe.skipIf(!asked)("a long conversation", () => {
               )
                 break;
             }
-            await page
-              .locator('[data-older-messages="reading"]')
-              .waitFor({ timeout: 5_000 });
+            await page.locator('[data-older-messages="reading"]').waitFor();
             await settled(page, "div:has(> [data-transcript-column])");
             const held = `Line ${GROUP_LINES - 100}:`;
             const before = await lineTop(held);
             await shoot(page, `${name}-loading`);
             await page
               .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
-              .waitFor({ state: "attached", timeout: 10_000 });
+              .waitFor({ state: "attached" });
             await still(page);
             expect(
               Math.abs((await lineTop(held)) - before),
@@ -468,6 +555,145 @@ describe.skipIf(!asked)("a long conversation", () => {
             await page.close();
           }
         }, 60_000);
+
+  /*
+   * A group with lines a Bot said since the person last read it opens on the first of them, as Slack
+   * and Teams open on the first unread message, when landing at the newest line would put it above
+   * the top of the view (`opening-place.ts`). Opened as its route opens it, marking it read, so the
+   * place comes from what was unread before the mark. The group opened with nothing unread lands at
+   * its newest line (the test above).
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a group with unread lines opens on the first of them, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const query = "screen=group&readThrough=970";
+          /*
+           * Styled from its first frame, as the app is: where it opens is measured against the layout
+           * the person sees, not one the stylesheet changes after the landing. The classes come from a
+           * first opening.
+           */
+          const first = await open(engine, theme, width, query);
+          const classes = await first.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll("[class]")].flatMap((element) => [
+                ...element.classList,
+              ]),
+            ),
+          ]);
+          await first.close();
+          const page = await open(engine, theme, width, query, {
+            styledFromStart: classes,
+          });
+          try {
+            await page
+              .getByText(`Line ${GROUP_LINES - 1}.`, { exact: false })
+              .waitFor();
+            await still(page);
+            const view = "div:has(> [data-transcript-column])";
+            await settled(page, view);
+            await shoot(page, `group-unread-${engine}-${theme}-${width}`);
+            const place = await page.evaluate((selector) => {
+              const scroller = document.querySelector(selector) as HTMLElement;
+              const first = scroller.querySelector(
+                '[data-message-id="line-971"]',
+              );
+              if (!first) throw new Error("no first unread line");
+              return {
+                top:
+                  first.getBoundingClientRect().top -
+                  scroller.getBoundingClientRect().top,
+                fromEnd:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              };
+            }, view);
+            // The first unread line at the top of the view, the newest ones below it.
+            expect(place.top).toBeGreaterThanOrEqual(0);
+            expect(place.top).toBeLessThanOrEqual(80);
+            expect(place.fromEnd).toBeGreaterThan(0);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * A CONVERSATION WHOSE STORE IS SLOW holds the reader in place page after page too. Found in the
+   * real product on a 3,300-message conversation: the opening's read gave up at its deadline, the
+   * placeholder came down with nothing drawn, and the newest page arrived from the read after it.
+   * Every row then went in below the block the scroller counts as its first child, so an older page
+   * was never seen as rows put in above: in Safari the reader was moved to the top of each page
+   * (thrown back 45 turns at a time) and the next page was read at once with nobody scrolling, and
+   * the next, through the whole history; Chrome held only where its own scroll anchoring did.
+   * Two pages deep, each read once, the reader on the same line after each.
+   */
+  for (const engine of engines)
+    test(`a conversation whose newest page comes after its placeholder holds the reader in place page after page, and reads each page once, in ${engine}`, async () => {
+      const total = 1_000;
+      const page = await open(
+        engine,
+        "light",
+        1440,
+        `total=${total}&delay=1500&opening=late`,
+      );
+      try {
+        await page
+          .getByText(`Answer ${total - 1}.`, { exact: false })
+          .waitFor();
+        for (const read of [1, 2]) {
+          await toTheTop(page);
+          await settled(page, VIEWPORT);
+          const before = await firstInView(page);
+          await page.locator('[data-older-messages="reading"]').waitFor();
+          await page
+            .locator(`[data-message-id="m${total - 100 * read - 1}"]`)
+            .waitFor({ state: "attached" });
+          await still(page);
+          const after = await offsetOf(page, before.id);
+          expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
+          // Nobody scrolled: no other page is read.
+          await settled(page, VIEWPORT);
+          expect(await page.evaluate(() => window.olderReads)).toBe(read);
+          await shoot(page, `long-late-opening-${engine}-page-${read}`);
+        }
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+  /*
+   * A CONVERSATION AT ITS NEWEST MESSAGE STAYS AT THE VERY END WHEN THE COLUMN UNDER IT CHANGES. Found
+   * in Safari on a 3,300-message conversation: it opened 26 px short of the end, the newest line cut
+   * off under the box. A notice above the box went as the conversation opened, which gave the view
+   * its height back; the browser had already kept the end in view by moving the view up, and the
+   * view was then moved up again by the same height to keep its bottom edge (`keepTheBottomEdge`).
+   */
+  for (const engine of engines)
+    test(`a conversation at its newest message stays at the very end as a notice under it comes and goes, in ${engine}`, async () => {
+      const page = await open(engine, "light", 1440, "total=1000&notice=1");
+      /** How far the view is from the very end of the conversation. */
+      const fromEnd = () =>
+        page.evaluate((selector) => {
+          const view = document.querySelector(selector) as HTMLElement;
+          return view.scrollHeight - view.scrollTop - view.clientHeight;
+        }, VIEWPORT);
+      try {
+        await page.getByText("Answer 999.", { exact: false }).waitFor();
+        await still(page);
+        await settled(page, VIEWPORT);
+        expect(await fromEnd()).toBeLessThanOrEqual(1);
+        for (const shown of [false, true, false]) {
+          await page.evaluate((now) => window.showNotice(now), shown);
+          await still(page);
+          await settled(page, VIEWPORT);
+          expect(await fromEnd()).toBeLessThanOrEqual(1);
+        }
+        await shoot(page, `long-notice-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   for (const engine of engines)
     for (const theme of THEMES)
@@ -486,8 +712,54 @@ describe.skipIf(!asked)("a long conversation", () => {
           await page.getByRole("button", { name: "Try again" }).click();
           await page
             .locator('[data-message-id="m899"]')
-            .waitFor({ state: "attached", timeout: 10_000 });
+            .waitFor({ state: "attached" });
           expect(await page.evaluate(() => window.olderReads)).toBe(2);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  /*
+   * ON A BUSY PAGE, TOO: every list that puts older rows in above holds the reader in place whatever
+   * order the page's frames and timers come in. A group's hold was let go a frame after its read
+   * settled, and its lines were drawn on a zero-delay timer; on a busy page the frame came first and
+   * the reader was pushed down by the whole page (CI run 48646095832, WebKit at a phone's width). Here
+   * every zero-delay timer is made to wait out a frame, so that order is the only one there is.
+   */
+  const lists = [
+    { kind: "a conversation with one Bot", query: "total=1000&delay=2500" },
+    { kind: "a group", query: "screen=group" },
+  ] as const;
+  /** The view a transcript's column scrolls in, whatever draws it. */
+  const COLUMN_VIEW = "div:has(> [data-transcript-column])";
+  for (const engine of engines)
+    for (const list of lists)
+      test(`${list.kind} holds the reader in place as older rows go in above on a busy page, whose timers run after its frames, in ${engine}`, async () => {
+        const page = await open(engine, "light", 390, list.query, {
+          busy: true,
+        });
+        try {
+          // Back to the top with the wheel, as a person does, until the older page is asked for.
+          const box = await steadyBox(page.locator(COLUMN_VIEW));
+          if (!box) throw new Error("no view");
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          const reading = page.locator('[data-older-messages="reading"]');
+          for (
+            let tries = 0;
+            tries < 60 && (await reading.count()) === 0;
+            tries += 1
+          ) {
+            await page.mouse.wheel(0, -3_000);
+            await frames(page, 3);
+          }
+          await reading.waitFor();
+          await settled(page, COLUMN_VIEW);
+          const before = await firstLineInView(page);
+          // The page lands, and is drawn above.
+          await reading.waitFor({ state: "detached" });
+          await still(page);
+          const after = await lineTop(page, before.text);
+          expect(Math.abs(after - before.top)).toBeLessThanOrEqual(4);
         } finally {
           await page.close();
         }

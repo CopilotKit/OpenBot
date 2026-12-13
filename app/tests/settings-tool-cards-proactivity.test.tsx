@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -197,7 +198,7 @@ test("turning proactivity back on asks every time, is drawn as its switch, and s
   ).toBeTruthy();
   // Asked every time: only once, or no.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   await view.findByText("Proactivity is paused");

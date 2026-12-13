@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -204,7 +206,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on `path`, in a window as wide as OpenBot Desktop's by default. */
 async function open(
@@ -217,7 +219,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const at = new URL(route.request().url()).pathname;
     if (at === "/")
@@ -227,7 +229,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -334,16 +336,20 @@ const CHATS_OVER_ROUTINES: Seen = {
   panel: "Conversations",
 };
 
-/** What the page shows once the sidebar has finished moving, or what it last showed. */
+/**
+ * What the page shows once the sidebar has finished moving to `want`. The test's own limit ends a
+ * wait for a state that never comes, and the wait says what the page last showed.
+ */
 async function settled(page: Page, want: Seen): Promise<Seen> {
-  const deadline = Date.now() + 3_000;
-  let now = await seen(page);
-  while (Date.now() < deadline) {
-    if (JSON.stringify(now) === JSON.stringify(want)) return now;
-    await page.waitForTimeout(50);
-    now = await seen(page);
-  }
-  return now;
+  let now: Seen | undefined;
+  return waitUntil(
+    async () => {
+      now = await seen(page);
+      return JSON.stringify(now) === JSON.stringify(want) ? now : undefined;
+    },
+    () =>
+      `the strip and panel to show ${JSON.stringify(want)} (last showed ${JSON.stringify(now)})`,
+  );
 }
 
 describe.skipIf(!asked)("Routines on the strip", () => {

@@ -4,9 +4,12 @@
  * by a hash of the viewer's address, with the tag and the share read from a KeyValueStore. The
  * file runs here exactly as CloudFront runs it, with a pretend `cloudfront` module.
  */
-import { expect, test } from "bun:test";
+import { expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (18 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const source = readFileSync(join(root, "scripts/downloads-rollout.js"), "utf8");

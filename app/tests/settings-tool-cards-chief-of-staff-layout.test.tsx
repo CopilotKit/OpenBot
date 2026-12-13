@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
@@ -12,6 +13,7 @@ import {
   CHIEF_OF_STAFF_CALLS,
   chiefOfStaffWaitingRequests,
 } from "./settings-tool-cards-chief-of-staff.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * `manage_chief_of_staff`'s cards hold their layout in a conversation and read as the screens they
@@ -124,7 +126,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Scene = {
   name: string;
@@ -177,13 +179,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -368,14 +370,14 @@ describe.skipIf(!asked)(
                   (call) => call.scene === key,
                 );
                 // Each call that ran or was refused is its own card.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  calls.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(calls.filter((call) => call.state !== "waiting").length);
                 const waiting = page.getByRole("region", {
                   name: "Waiting for your approval",
                 });
-                expect(
-                  await waiting
+                await expectSettled(() =>
+                  waiting
                     .locator(
                       "[data-slot=decision-card] figcaption > div > p:first-child",
                     )

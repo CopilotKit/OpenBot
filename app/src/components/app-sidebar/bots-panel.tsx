@@ -49,6 +49,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { useConversationSearchWords } from "@/lib/deployment/queries";
+import { useKeptState } from "@/lib/kept-state";
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
@@ -435,7 +436,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const bots = useQuery(agentListQueryOptions());
   const roster = useInfiniteQuery(channelListQueryOptions());
   const attention = useQuery(botAttentionQueryOptions());
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useKeptState("bots.search", "");
 
   const ordered = useMemo(
     () => orderBots(bots.data ?? [], roster.data ?? []),
@@ -500,7 +501,6 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
           <IconPlus />
         </Button>
       }
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Bots"
     >

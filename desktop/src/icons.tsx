@@ -61,6 +61,7 @@ export type Icon = ForwardRefExoticComponent<
 
 /** An icon from a Hugeicons glyph, with the `icon icon-<name>` classes the web app's carry. */
 function defineIcon(name: string, glyph: IconSvgElement): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load; never during a render.
   const Component = forwardRef<SVGSVGElement, IconProps>(
     ({ className, stroke, ...props }, ref) => (
       <HugeiconsIcon

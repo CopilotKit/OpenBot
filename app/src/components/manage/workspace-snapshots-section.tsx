@@ -316,8 +316,11 @@ function SnapshotsBody({
   );
 }
 
-/** How the latest restore stands: under way, back, or why it failed. */
-function RestoreStatus({
+/**
+ * How the latest restore stands: under way, back, or why it failed. Also drawn on the card of a Bot
+ * restoring it for the person (`manage_bot`), in the same words.
+ */
+export function RestoreStatus({
   className,
   restore,
   snapshots,

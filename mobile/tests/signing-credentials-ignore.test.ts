@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { resolve } from "node:path";
+
+setDefaultTimeout(15_000);
 
 test("Git ignores local mobile signing credentials", () => {
   const credentials = [

@@ -31,11 +31,29 @@ export const SUBAGENTS_PER_ANSWER = 100;
 export const ANSWERED_DIRECTLY = "Answered directly";
 
 /**
+ * The limits a subagent works within, as its result names the one that stopped it: its model steps,
+ * its tool calls, its reading (input), its time, and failed results in a row.
+ */
+export const SUBAGENT_LIMITS = [
+  "steps",
+  "tool_calls",
+  "input",
+  "time",
+  "failures",
+] as const;
+
+export type SubagentLimit = (typeof SUBAGENT_LIMITS)[number];
+
+/**
  * What a subagent hands back to the Bot that started it, and what its card is drawn from.
  *
  * `steps` is how many tools it called. A subagent that called none hands back no count: a finished
  * one says it answered directly (`worked`), so the Bot never reports "0 steps" for work that was
  * done. A result from before that still says `steps: 0`, and is read the same way.
+ *
+ * `modelSteps` is how many of its model steps called tools, on every result however it ended: what
+ * its step limit counts, and the count its line shows. Absent in a result from before it was given
+ * on every ending, where its line counts the steps in its thread instead.
  */
 export type SubagentResult =
   /** It finished: its answer, and where its steps are. */
@@ -56,6 +74,21 @@ export type SubagentResult =
        * Bots. Absent when it was the asking Bot again.
        */
       bot?: string;
+      /**
+       * OpenBot stopped it before it finished: at its budget (steps, tool calls, reading or time),
+       * or because it kept repeating itself. Its answer is what it found and what it did not get to,
+       * as Claude Code marks a subagent that reached its `maxTurns` "partial". Absent when it
+       * finished, and in a result from before subagents had a budget.
+       */
+      partial?: true;
+      /**
+       * With a partial answer, which of its limits stopped it ({@link SUBAGENT_LIMITS}). Absent when
+       * it stopped for repeating itself, and in a result from before the limit was named.
+       */
+      limit?: SubagentLimit;
+      modelSteps?: number;
+      /** For the model, with a partial answer: what it may do with the rest. */
+      next?: string;
     }
   /**
    * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
@@ -74,6 +107,7 @@ export type SubagentResult =
       next: string;
       threadId: string;
       steps?: number;
+      modelSteps?: number;
       bot?: string;
     }
   /** It ran and did not finish. */
@@ -81,6 +115,7 @@ export type SubagentResult =
       error: string;
       threadId: string;
       steps?: number;
+      modelSteps?: number;
       model?: string;
       bot?: string;
     };
@@ -102,9 +137,19 @@ export function readSubagentResult(text: string): SubagentResult | null {
     typeof result.threadId !== "string" ||
     (result.steps !== undefined && typeof result.steps !== "number") ||
     (result.model !== undefined && typeof result.model !== "string") ||
-    (result.bot !== undefined && typeof result.bot !== "string")
+    (result.bot !== undefined && typeof result.bot !== "string") ||
+    (result.partial !== undefined && result.partial !== true) ||
+    (result.modelSteps !== undefined && typeof result.modelSteps !== "number")
   )
     return null;
+  // A limit this app does not know (a newer server's) is dropped, never the whole result.
+  if (
+    result.limit !== undefined &&
+    !SUBAGENT_LIMITS.includes(result.limit as SubagentLimit)
+  ) {
+    const { limit: _unknown, ...known } = result;
+    return readSubagentResult(JSON.stringify(known));
+  }
   if (typeof result.answer === "string") return result as SubagentResult;
   if (typeof result.error === "string") return result as SubagentResult;
   const handedBack = result.handedBack as Record<string, unknown> | undefined;

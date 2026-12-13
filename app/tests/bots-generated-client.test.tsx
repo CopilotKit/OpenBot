@@ -25,6 +25,7 @@ import {
   getCreateBotMockHandler,
   getCreateBotResponseMock,
 } from "@/lib/api/generated/bots/bots.msw";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -73,7 +74,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw(queryClient: QueryClient) {
   const rootRoute = createRootRoute();

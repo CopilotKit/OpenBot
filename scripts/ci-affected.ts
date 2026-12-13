@@ -127,6 +127,24 @@ function readJson(path: string): Record<string, unknown> | undefined {
   }
 }
 
+/**
+ * A tsconfig.json, read as TypeScript reads it: JSON with comments and trailing commas. Read as
+ * plain JSON, a comment in one made it unreadable, its `@/*` alias resolved nothing, and a change
+ * to the app narrowed to a fraction of the tests it reaches.
+ */
+export function readTsconfig(
+  path: string,
+): Record<string, unknown> | undefined {
+  try {
+    return Bun.JSONC.parse(readFileSync(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The workspaces the root package.json declares, by package name. */
 function workspaces(root: string): Workspace[] {
   const pkg = readJson(join(root, "package.json"));
@@ -148,7 +166,7 @@ function aliasesFor(root: string) {
     const hit = cache.get(dir);
     if (hit) return hit;
     let found: [string, string][] = [];
-    const config = readJson(join(root, dir, "tsconfig.json"));
+    const config = readTsconfig(join(root, dir, "tsconfig.json"));
     const options = config?.compilerOptions as
       | { paths?: Record<string, string[]>; baseUrl?: string }
       | undefined;
@@ -239,6 +257,28 @@ const transpilers = {
   jsx: new Bun.Transpiler({ loader: "jsx" }),
 };
 
+/** The transpiler a module is read with, by its extension. */
+const loaderOf = (path: string): keyof typeof transpilers =>
+  path.endsWith(".tsx")
+    ? "tsx"
+    : path.endsWith(".jsx")
+      ? "jsx"
+      : /\.[cm]?js$/.test(path)
+        ? "js"
+        : "ts";
+
+/**
+ * A module's code without its comments, as the transpiler emits it (strings, template literals and
+ * calls kept; types and comments gone). A file that does not parse as its kind is read as written.
+ */
+export function codeOf(text: string, loader: keyof typeof transpilers): string {
+  try {
+    return transpilers[loader].transformSync(text);
+  } catch {
+    return text;
+  }
+}
+
 /** What one file reaches: the modules it imports, and what it names, reads or declares. */
 export type Dependencies = {
   /** Modules imported as `bun test --changed` resolves them (relative, tsconfig paths). */
@@ -283,13 +323,7 @@ export function dependenciesOf(
   resolve: (specifier: string, from: string) => Resolved | undefined,
   root: string,
 ): Dependencies {
-  const loader = path.endsWith(".tsx")
-    ? "tsx"
-    : path.endsWith(".jsx")
-      ? "jsx"
-      : /\.[cm]?js$/.test(path)
-        ? "js"
-        : "ts";
+  const loader = loaderOf(path);
   const imports = new Set<string>();
   const added = new Set<string>();
   const directories = new Set<string>();
@@ -302,16 +336,21 @@ export function dependenciesOf(
   } catch {
     // Not parseable as its kind: its static paths below still count.
   }
+  // The static paths are read from the code alone, as the transpiler emits it: a comment that names
+  // a file (`main.tsx` imports this first; see app/tests/x.test.ts) reads nothing. Read from the
+  // raw text, one doc comment in app/src/lib/trusted-types.ts that names main.tsx made every module
+  // the app loads reach 940 of the suite's 1,685 files, and every app change ran the whole suite.
+  const code = codeOf(text, loader);
   const name = (literal: string, besideOnly = false) => {
     const found = locate(root, path, literal, besideOnly);
     if (!found) return;
     if (found.directory) directories.add(found.path);
     else added.add(found.path);
   };
-  for (const [, literal] of text.matchAll(LITERAL)) {
+  for (const [, literal] of code.matchAll(LITERAL)) {
     if (literal) name(literal);
   }
-  for (const [, args] of text.matchAll(JOIN)) {
+  for (const [, args] of code.matchAll(JOIN)) {
     const parts = [...(args ?? "").matchAll(/["'`]([^"'`$]*)["'`]/g)].map(
       (match) => match[1] ?? "",
     );
@@ -326,7 +365,7 @@ export function dependenciesOf(
       /^\s*(?:import\.meta\.dir(?:name)?|__dirname)\s*,/.test(args ?? ""),
     );
   }
-  for (const [, rest] of text.matchAll(BESIDE)) {
+  for (const [, rest] of code.matchAll(BESIDE)) {
     if (rest) name(rest, true);
   }
   for (const [, list] of text.matchAll(DECLARED)) {
@@ -340,7 +379,7 @@ export function dependenciesOf(
   added.delete(path);
   for (const file of imports) added.delete(file);
   // A directory is read whole only by a file that lists one; any other names it to build a path.
-  const lists = LISTS.test(text);
+  const lists = LISTS.test(code);
   return {
     imports: [...imports],
     added: [...added],
@@ -364,6 +403,89 @@ export function undeclaredComputedReads(text: string): string[] {
   return [...text.matchAll(COMPUTED_READ)].map((match) =>
     match[0].replace(/\s+/g, " "),
   );
+}
+
+/**
+ * The test harness: what the runner loads before any test file and what runs the tests, with every
+ * repository module each of them imports. A change to one reaches every test, however the test is
+ * imported, which neither this graph nor `bun test --changed` sees (Bun's graph starts at the test
+ * files, never at a preload). The entries are every preload a `bunfig.toml` in `bunfigs` names, the
+ * scripts the root package.json's test scripts run (`test`, `pretest`, `test:ci`, and the scripts
+ * they `bun run`), and `entries`, the scripts that select and run the tests in CI.
+ */
+export function testHarness(
+  root: string,
+  bunfigs: string[],
+  entries: string[] = [],
+  read: (path: string) => string | undefined = (path) => {
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+): Set<string> {
+  const start = new Set(entries);
+  for (const bunfig of bunfigs) {
+    const text = read(bunfig);
+    if (!text) continue;
+    let preload: unknown;
+    try {
+      preload = (Bun.TOML.parse(text) as { test?: { preload?: unknown } }).test
+        ?.preload;
+    } catch {
+      continue;
+    }
+    for (const path of Array.isArray(preload) ? preload : [preload]) {
+      if (typeof path === "string")
+        start.add(normalize(join(dirname(bunfig), path)));
+    }
+  }
+  const scripts = (readJson(join(root, "package.json"))?.scripts ??
+    {}) as Record<string, string>;
+  const fromCommand = (command: string, seen: Set<string>) => {
+    for (const [, path] of command.matchAll(
+      /(?:^|\s)((?:\.\/)?[\w@.-]+(?:\/[\w@.-]+)*\.[cm]?[jt]sx?)(?=\s|$)/g,
+    )) {
+      if (path && isFile(join(root, path))) start.add(normalize(path));
+    }
+    for (const [, name] of command.matchAll(/\bbun run ([\w:.-]+)/g)) {
+      const next = name ? scripts[name] : undefined;
+      if (name && next && !seen.has(name)) {
+        seen.add(name);
+        fromCommand(next, seen);
+      }
+    }
+  };
+  for (const [name, command] of Object.entries(scripts)) {
+    if (/^(?:pre|post)?test(?::|$)/.test(name))
+      fromCommand(command, new Set([name]));
+  }
+  const resolve = resolver(root);
+  const harness = new Set<string>();
+  const queue = [...start];
+  while (queue.length > 0) {
+    const path = queue.pop() as string;
+    if (harness.has(path)) continue;
+    harness.add(path);
+    if (!MODULE.test(path) || path.split("/").includes("node_modules"))
+      continue;
+    const text = read(path);
+    if (text === undefined) continue;
+    // What it imports, a workspace package's modules included, runs before or around every test;
+    // what it only names (a path in a string) is no module it loads.
+    try {
+      for (const { path: specifier } of transpilers[loaderOf(path)].scanImports(
+        text,
+      )) {
+        const resolved = resolve(specifier, path);
+        if (resolved) queue.push(resolved.path);
+      }
+    } catch {
+      // Not parseable as its kind: it imports nothing this can tell.
+    }
+  }
+  return harness;
 }
 
 /**
@@ -444,9 +566,17 @@ export function buildTestGraph(
       }
     }
     const stack = [...seen];
-    const edges = importsOnly ? importedBy : reachedBy;
     while (stack.length > 0) {
       const current = stack.pop() as string;
+      // A test is where a selection ends. A file that names a test's path reads that test's text
+      // (a guard over the tests, a script that runs one), so it is reached when the test itself
+      // changes, never because something the test reads did: before, a guard naming a test that
+      // reads app/src whole was selected by every change under app/src, and so was everything
+      // importing that guard. A test another file imports is still followed through the import.
+      const edges =
+        importsOnly || (current !== path && testSet.has(current))
+          ? importedBy
+          : reachedBy;
       for (const importer of edges.get(current) ?? []) {
         if (seen.has(importer)) continue;
         seen.add(importer);

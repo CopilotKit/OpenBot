@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's step lines sit in the conversation as their neighbours do, running or done.
@@ -49,8 +51,14 @@ const WINDOWS = [
 type Theme = (typeof THEMES)[number];
 type State = "running" | "done" | "tool-then-app";
 
-/** The folded line of the search and the two pages read beside it. */
-const COMPLETED = "Worked through 3 steps";
+/** The folded line of the search and the page read beside it, before the Bot's words. */
+const RESEARCHED = "Worked through 2 steps";
+/**
+ * The line of the page read on its own, after the Bot's words, once it was read. What a Bot writes
+ * is never folded away: only its steps fold, each run of them between its words a line of its own,
+ * where it ran (`foldTurnWork`, tasks/turn-work.ts).
+ */
+const COMPLETED = "Worked through 1 step";
 /** The page read on its own. */
 const SINGLE = "Read web pages";
 /**
@@ -58,14 +66,6 @@ const SINGLE = "Read web pages";
  * name, so in lower case: "Google Calendar  worked through 2 steps".
  */
 const ON_ONE_APP = "worked through 2 steps";
-
-function singleLine(page: Page) {
-  return page
-    .locator("[data-transcript-column] span:not(li span)", {
-      hasText: new RegExp(`^${SINGLE}$`),
-    })
-    .first();
-}
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -143,7 +143,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -159,12 +159,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/steps.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -175,9 +175,9 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?state=${state}`);
   if (state === "running") {
-    // The turn's one line, reading what the Bot said last.
+    // The page still being read, as the turn's newest line, running.
     await page
-      .locator('[data-slot="worked-for"] summary', { hasText: "press release" })
+      .locator('[data-slot="worked-for"] summary', { hasText: SINGLE })
       .waitFor({ timeout: 15_000 });
   } else {
     await page
@@ -281,7 +281,7 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
       for (const window of WINDOWS) {
         const where = `in ${engine}, ${theme}, ${window.width}px`;
 
-        test(`while it works, the turn is one line reading the Bot's words; done, it folds, the answer under it, ${where}`, async () => {
+        test(`while it works and once done, the Bot's words stay in view between its step lines, the newest running, ${where}`, async () => {
           const running = await open(engine, theme, window, "running");
           const done = await open(engine, theme, window, "done");
           try {
@@ -298,70 +298,67 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
                   ),
                 });
             }
-            // Running: one line, shimmering, reading what the Bot said last over two lines or three,
-            // and nothing of the turn's steps or words beside it.
+            // Running: the research done before the Bot's words is a line of its own, finished; the
+            // words stand in view under it; and the page still being read is the newest line, the one
+            // that runs, on one row with its chevron and icon.
+            const lines = (page: Page) =>
+              page.locator('[data-slot="worked-for"] summary');
+            await expectSettled(() =>
+              lines(running).filter({ hasText: RESEARCHED }).count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              running.locator('[data-message-id="on-the-way"]').isVisible(),
+            ).toBe(true);
             const placed = await running.evaluate(() => {
-              const summary = document.querySelector(
-                '[data-slot="worked-for"] summary',
+              const summaries = [
+                ...document.querySelectorAll(
+                  '[data-slot="worked-for"] summary',
+                ),
+              ];
+              const live = summaries.filter(
+                (summary) =>
+                  summary.querySelector(".tool-line-running") !== null,
               );
-              const chevron = summary?.querySelector(".tool-line-chevron");
-              const icons = summary?.querySelector(".tool-line-running > span");
-              const words = summary?.querySelector('[role="status"]');
-              if (!summary || !chevron || !icons || !words)
-                throw new Error("no line, chevron, icons or words");
+              const newest = summaries.at(-1);
+              const chevron = newest?.querySelector(".tool-line-chevron");
               const centre = (element: Element) => {
                 const box = element.getBoundingClientRect();
                 return box.top + box.height / 2;
               };
-              const lineHeight = Number.parseFloat(
-                getComputedStyle(words).lineHeight,
-              );
               return {
-                running: summary.querySelector(".tool-line-running") !== null,
-                lines: Math.round(
-                  words.getBoundingClientRect().height / lineHeight,
-                ),
-                // The chevron, the icons and the words' first line share one row.
-                chevronOffIcons: Math.abs(centre(chevron) - centre(icons)),
-                firstLineOffIcons: Math.abs(
-                  words.getBoundingClientRect().top +
-                    lineHeight / 2 -
-                    centre(icons),
-                ),
+                running: live.length,
+                newestRuns: newest !== undefined && live.includes(newest),
+                newestHeight: newest?.getBoundingClientRect().height ?? 99,
+                chevronOffLine:
+                  newest && chevron
+                    ? Math.abs(centre(chevron) - centre(newest))
+                    : 99,
               };
             });
-            expect(placed.running).toBe(true);
-            expect(placed.lines).toBeGreaterThanOrEqual(1);
-            expect(placed.lines).toBeLessThanOrEqual(3);
-            expect(placed.chevronOffIcons).toBeLessThan(1);
-            expect(placed.firstLineOffIcons).toBeLessThan(1.5);
-            expect(
-              await running
-                .locator('[data-message-id="on-the-way"]')
-                .isVisible(),
-            ).toBe(false);
-            expect(await singleLine(running).isVisible()).toBe(false);
+            expect(placed.running).toBe(1);
+            expect(placed.newestRuns).toBe(true);
+            expect(placed.newestHeight).toBeLessThanOrEqual(28);
+            expect(placed.chevronOffLine).toBeLessThan(1.5);
 
-            // Done: the line says what it did, the answer is under it, and what the Bot said on the
-            // way is inside it with its steps, in order, once it is opened.
-            const summary = done
-              .locator('[data-slot="worked-for"] summary')
-              .filter({
-                hasText: COMPLETED,
-              });
-            expect(await summary.count()).toBe(1);
-            expect(
-              await done.locator('[data-message-id="on-the-way"]').isVisible(),
-            ).toBe(false);
-            await summary.click();
-            expect(
-              await done
-                .locator('[data-slot="worked-for"]')
-                .getByText("press release", { exact: false })
-                .isVisible(),
+            // Done: the same two lines, neither running, the Bot's words between them and its
+            // answer under the last; the last opens to the page read on its own.
+            await expectSettled(() =>
+              lines(done).filter({ hasText: RESEARCHED }).count(),
+            ).toBe(1);
+            const summary = lines(done).filter({ hasText: COMPLETED });
+            await expectSettled(() => summary.count()).toBe(1);
+            await expectSettled(() =>
+              done.locator(".tool-line-running").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              done.locator('[data-message-id="on-the-way"]').isVisible(),
             ).toBe(true);
-            expect(
-              await done
+            await expectSettled(() =>
+              done.locator('[data-message-id="answer"]').isVisible(),
+            ).toBe(true);
+            await summary.click();
+            await expectSettled(() =>
+              done
                 .locator(
                   '[data-slot="worked-for"] ol[aria-label="Tool steps"] li',
                   { hasText: SINGLE },

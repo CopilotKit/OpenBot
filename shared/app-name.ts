@@ -30,7 +30,7 @@
  */
 
 /**
- * OpenBot's own apps, by key, as the catalogue titles them (`server/src/plugins/catalogue.ts` in
+ * OpenBot's own apps, by key, as the catalogue titles them (the server in
  * OpenBot's server, `BUILT_IN_CATALOGUE`). A catalogue key is OpenBot's, never somebody's name.
  */
 const OWN_APPS: Readonly<Record<string, string>> = {
@@ -46,7 +46,7 @@ const OWN_APPS: Readonly<Record<string, string>> = {
   "firecrawl-authenticated": "Firecrawl (API key)",
 };
 
-/** The brokers whose apps a deployment keys `<broker>-<app>` (`server/src/plugins/access.ts`). */
+/** The brokers whose apps a deployment keys `<broker>-<app>` (the server). */
 const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
 
 /** A broker's name at the front of a title ("Composio Gmail"), taken off. */

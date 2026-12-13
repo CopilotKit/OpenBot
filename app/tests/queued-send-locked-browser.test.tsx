@@ -1,13 +1,17 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Send now into a conversation the backend still holds, through the backend's event store, in a
@@ -410,7 +414,7 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
   server = Bun.serve<{ open: boolean }>({
     hostname: "127.0.0.1",
@@ -432,7 +436,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -447,6 +451,7 @@ beforeAll(async () => {
         socket.data.open = false;
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as Frame;
@@ -489,7 +494,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -538,6 +543,9 @@ describe.skipIf(!asked)(
             viewport: window,
             reducedMotion: "reduce",
           });
+          // Closed once the test ends, however it ends: a wait that never comes true never
+          // reaches the `finally` below. A page already closed closes again quietly.
+          atTestEnd(() => page.close());
           page.on("pageerror", (error) => console.error(error));
           const name = (step: string) =>
             `queued-locked-${step}-${engine}-${window.width}`;
@@ -558,9 +566,10 @@ describe.skipIf(!asked)(
               .click();
 
             // The Stop goes to the run on the socket.
-            const until = Date.now() + 5_000;
-            while (scene.stopRuns === 0 && Date.now() < until)
-              await page.waitForTimeout(50);
+            await waitUntil(
+              () => scene.stopRuns > 0,
+              "the Stop sent to the run on the socket",
+            );
             expect(scene.stopRuns).toBe(1);
 
             // Waiting, with nothing said about why.
@@ -570,26 +579,26 @@ describe.skipIf(!asked)(
             // does not carry the stopped turn on.
             expect(scene.stopRoutes).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
 
             // Once the thread is free, it goes by itself, once.
             await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
             await page
               .getByRole("button", { name: `Remove queued message: ${FOLLOW}` })
-              .waitFor({ state: "detached", timeout: 5_000 });
+              .waitFor({ state: "detached" });
             await page.waitForTimeout(1_000);
             await shoot(page, name("2-answered"));
             expect(scene.refused).toBeGreaterThan(0);
             expect(scene.runs.map((run) => run.last)).toEqual([ASKED, FOLLOW]);
-            expect(await page.getByText(FOLLOW, { exact: true }).count()).toBe(
-              1,
-            );
+            await expectSettled(() =>
+              page.getByText(FOLLOW, { exact: true }).count(),
+            ).toBe(1);
             expect(await rawWords(page)).toEqual({ locked: false, id: false });
-            expect(await page.getByTestId("transcript-stopped").count()).toBe(
-              0,
-            );
+            await expectSettled(() =>
+              page.getByTestId("transcript-stopped").count(),
+            ).toBe(0);
             expect(
               await page.evaluate(
                 () => document.documentElement.scrollWidth > innerWidth,

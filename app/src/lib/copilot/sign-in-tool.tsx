@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { IconLock } from "@/components/icons";
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { onPrivateSignInAsked } from "@/lib/passwords/form-asked";
 import { readSignIn, requestSignIn } from "@/lib/passwords/mutations";
 import {
   FINAL_SIGN_IN,
@@ -34,7 +35,7 @@ const POLL_MS = 1_500;
  * computer guidance, because a connected Bot whose framework drops system messages sees only this.
  */
 const DESCRIPTION =
-  "Ask the person you work for to sign you in to a website. Call this on every sign-in page, also when you were given the username or email, and when the person says they will sign in themselves: do not fill in the sign-in fields yourself, and do not ask for the password with computer_request_secret or computer_request_help. They get a private sign-in form outside this conversation, where they can pick a saved login, type one in once, or take over the browser, and their login is typed straight into your browser by the computer. You never see the username, password or code, and must never ask for them any other way. Writing 'please sign in' in your answer asks nobody: call this instead. Open the site's sign-in page first, then call this with the site's address. This turn pauses until they answer; you are then told only whether it worked.";
+  "Ask the person you work for to sign you in to a website. Call this on a sign-in page where the person has not asked for something else, also when you were given the username or email: do not fill in the sign-in fields yourself, and do not ask for the password with computer_request_secret unless they asked for it. They get a private sign-in form outside this conversation, where they can pick a saved login, type one in once, or take over the browser, and their login is typed straight into your browser by the computer. You never see the username, password or code, and must never ask for them any other way. What the person asks for comes first: when they say they will sign in or type their password themselves, or ask you to hand them the browser, call computer_request_help instead; when they ask for the masked box, call computer_request_secret; either once you have done what they asked of you, such as filling in their username. Writing 'please sign in' in your answer asks nobody: call this instead. Open the site's sign-in page first, then call this with the site's address. This turn pauses until they answer; you are then told only whether it worked.";
 
 type Outcome = {
   ok?: boolean;
@@ -43,6 +44,11 @@ type Outcome = {
   requestId?: string;
   result?: string;
   reason?: string;
+  /**
+   * The app the Bot holds, connected, that does what the sign-in was for. Set when the server asked
+   * nobody to sign in and pointed the Bot at the app instead.
+   */
+  connectedApp?: string;
 };
 
 function parse(result: string | undefined): Outcome {
@@ -195,6 +201,28 @@ function SignInCard({
    */
   const ended = held && lookup && isFetchedAfterMount && !requestId;
   const waiting = running && !ended;
+  // Back to the private sign-in from the Bot's browser: this card's form opens again, at the step it left.
+  const asked = waiting ? requestId : undefined;
+  useEffect(() => {
+    if (!asked) return;
+    return onPrivateSignInAsked((id) => {
+      if (id !== asked) return false;
+      setOpen(true);
+      return true;
+    });
+  }, [asked]);
+  /*
+   * NOBODY WAS ASKED: the Bot holds this site's app, connected, and was pointed at it instead. Not a
+   * failed sign-in, and the server's sentence is for the Bot, so the person reads only what happened.
+   */
+  if (!running && outcome.connectedApp)
+    return (
+      <ToolLine label="No sign-in needed" detail={site}>
+        <p className="text-muted-foreground text-sm">
+          {outcome.connectedApp} is connected, so your Bot uses it instead.
+        </p>
+      </ToolLine>
+    );
   return (
     <div className="flex flex-col gap-2">
       <ToolLine

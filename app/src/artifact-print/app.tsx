@@ -13,6 +13,7 @@ import {
   DirectiveView,
   themeVariables,
 } from "@/components/artifacts/kinds";
+import { artifactTheme } from "@/components/artifacts/kinds/designs";
 import { UnboxedFrames } from "@/components/gallery/frame";
 import {
   type ArtifactPrintJob,
@@ -147,8 +148,17 @@ function check(job: PrintJob | undefined): PrintJob | string {
 
 function themeOf(job: PrintJob): ThemeOverride | undefined {
   if (job.target === "html-block" || job.target === "figure") return job.theme;
-  return "theme" in job.content ? job.content.theme : undefined;
+  // A deck, dashboard or document nobody themed is printed in the default design, as it is drawn.
+  if (!DEFAULT_DESIGN_KINDS.has(job.kind)) return undefined;
+  return artifactTheme((job.content as { theme?: ThemeOverride }).theme).theme;
 }
+
+/** The kinds drawn in the default design when nobody themed them. */
+const DEFAULT_DESIGN_KINDS: ReadonlySet<string> = new Set([
+  "slides",
+  "dashboard",
+  "document",
+]);
 
 function PrintPage({
   job,

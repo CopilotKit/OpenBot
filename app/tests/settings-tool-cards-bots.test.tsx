@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -191,7 +192,9 @@ test("reset lists exactly what it deletes and delete who loses the Bot, each say
   expect(reset?.getAllByText(/You can't undo this\./).length).toBe(1);
   expect(reset?.queryAllByText(/can't be undone/).length).toBe(0);
   // Asked every time: only once, or no.
-  expect(reset?.queryByRole("radio", { name: "Always allow here" })).toBeNull();
+  expect(
+    reset?.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
+  ).toBeNull();
 
   expect(remove?.getByText("Delete Ledger")).toBeTruthy();
   expect(remove?.getByText("Who loses it")).toBeTruthy();
@@ -356,7 +359,7 @@ test("a bug report waits with exactly what it sends, then says where it went; re
   expect(waiting.getByText("OpenBot adds")).toBeTruthy();
   // Asked every time: only once, or no.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   await view.findByText("Open Report a bug");
@@ -379,6 +382,85 @@ test("a bug report waits with exactly what it sends, then says where it went; re
   ).toBeTruthy();
   expect(
     off?.getByText(/^Bug reporting is turned off for this OpenBot/),
+  ).toBeTruthy();
+});
+
+test("stopping a delegated task and restoring a computer wait with what changes, then draw as Activity and Computer do", async () => {
+  const view = draw("bot-page");
+  const regions = await view.findAllByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(regions.length).toBe(2);
+  const [stop, restore] = regions.map((region) => within(region));
+  expect(stop?.getByText("Stop Scout's delegated task")).toBeTruthy();
+  expect(stop?.getByText(/^Stop "Pull last quarter's freight/)).toBeTruthy();
+  expect(stop?.getByText("Status")).toBeTruthy();
+  expect(
+    stop?.getByText("Only yours. Tasks handed for other people keep going."),
+  ).toBeTruthy();
+  expect(
+    restore?.getByText("Restore Scout's computer from a saved copy"),
+  ).toBeTruthy();
+  expect(
+    restore?.getByText(
+      "Restoring a computer puts every file and sign-in on it back, so it asks you every time.",
+    ),
+  ).toBeTruthy();
+  expect(
+    restore?.getByText(/OpenBot saves it as it is now first/),
+  ).toBeTruthy();
+  expect(restore?.getByText("Computer")).toBeTruthy();
+  // Asked every time: only once, or no.
+  expect(
+    restore?.queryByRole("radio", {
+      name: APPROVAL_CHOICES.allow_always.label,
+    }),
+  ).toBeNull();
+
+  await view.findByText("Open Activity");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "refused",
+    "done",
+    "done",
+    "refused",
+    "refused",
+  ]);
+  const [stopped, gone, copies, restoring, unattended, notYours] = cards.map(
+    (card) => within(card),
+  );
+  expect(
+    stopped?.getByText("Research Helper stopped working on it for you."),
+  ).toBeTruthy();
+  expect(stopped?.getByText(/^Delegated task · stopped/)).toBeTruthy();
+  expect(
+    gone?.getByText("That delegated task is not running or queued."),
+  ).toBeTruthy();
+  expect(copies?.getByText("3 saved copies of its computer.")).toBeTruthy();
+  expect(copies?.getByText("Saved copies")).toBeTruthy();
+  // A read's badge counts the copies; it never says "Changed".
+  expect(cards[2]?.querySelector("figcaption")?.textContent).toContain(
+    "3 copies",
+  );
+  expect(copies?.getByText("Open Computer")).toBeTruthy();
+  // A restore runs on after the card: it says so, as the Computer page does.
+  expect(restoring?.getByRole("status").textContent).toMatch(
+    /^Restoring this computer to how it was on/,
+  );
+  expect(restoring?.getByLabelText("Restored from this copy")).toBeTruthy();
+  expect(cards[3]?.querySelector("figcaption")?.textContent).toContain(
+    "Restoring",
+  );
+  expect(
+    unattended?.getByText(
+      /^Restoring a computer puts every file and sign-in on it back, so it only happens when you ask/,
+    ),
+  ).toBeTruthy();
+  expect(
+    notYours?.getByText(
+      "Only an admin, or the person whose computer it is when they own the Bot, can do this.",
+    ),
   ).toBeTruthy();
 });
 

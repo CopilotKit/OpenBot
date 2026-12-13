@@ -761,8 +761,9 @@ function Picker({
             ? "w-44 grid-cols-1"
             : rail
               ? twoColumns
-                ? "w-[33rem] grid-cols-[3rem_minmax(0,1fr)_11rem] max-sm:grid-cols-[3rem_minmax(0,1fr)]"
-                : "w-[21rem] grid-cols-[3rem_minmax(0,1fr)]"
+                ? // The rail is a mark wide, or a provider's name where it has no mark.
+                  "w-[33rem] grid-cols-[minmax(3rem,auto)_minmax(0,1fr)_11rem] max-sm:grid-cols-[minmax(3rem,auto)_minmax(0,1fr)]"
+                : "w-[21rem] grid-cols-[minmax(3rem,auto)_minmax(0,1fr)]"
               : twoColumns
                 ? "w-[30rem] grid-cols-[minmax(0,1fr)_11rem] max-sm:grid-cols-1"
                 : "w-72 grid-cols-1",
@@ -799,7 +800,7 @@ function Picker({
           </div>
         )}
         {rail ? (
-          <fieldset className="col-start-1 row-span-2 row-start-2 m-0 flex min-h-0 min-w-0 flex-col items-center gap-1 overflow-y-auto border-y-0 border-r border-l-0 p-1.5">
+          <fieldset className="col-start-1 row-span-2 row-start-2 m-0 flex min-h-0 min-w-0 flex-col items-stretch gap-1 overflow-y-auto border-y-0 border-r border-l-0 p-1.5">
             <legend className="sr-only">AI providers</legend>
             {connections.map((connection) => {
               const shown = !searching && tab === connection.id;
@@ -814,7 +815,7 @@ function Picker({
                         }
                         aria-pressed={shown}
                         className={cn(
-                          "relative flex size-9 shrink-0 items-center justify-center rounded-lg outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+                          "relative flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg px-1 outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
                           shown && "bg-muted",
                         )}
                         onClick={() => {

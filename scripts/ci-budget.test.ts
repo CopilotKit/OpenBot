@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   cpSync,
   mkdtempSync,
@@ -11,6 +11,9 @@ import { join } from "node:path";
 import {
   budgetFor,
   check,
+  configOf,
+  coveredBy,
+  covers,
   EXPRESSION,
   evaluate,
   measure,
@@ -22,18 +25,25 @@ import {
   pullRequestJobs,
   type Recorded,
   readBudgets,
+  readTree,
   started,
+  type Tree,
   total,
   truth,
   WINDOW,
   watchedBudgets,
 } from "./ci-budget";
+import { WEBKIT_SHARDS } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (23 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 /**
  * CI's written budget (.github/ci-budgets.json) holds. On every pull request, from the workflow
  * files: the jobs a push can start and each one's time limit. On real runs (scripts/ci-watch.ts):
- * each job's median over its recent runs in the merge queue, held to its budget, so CI that creeps
+ * each job's median over its recent runs on main, held to its budget, so CI that creeps
  * fails while one slow run does not. The runs here are real: eight of the merge queue's runs of CI
+ * (held as main's: with the queue gone, main runs the same full suite)
  * on 5 December 2026, and three of pull requests' runs, as the Actions API gave them.
  */
 
@@ -42,7 +52,10 @@ const REPOSITORY = "CopilotKit/OpenBot";
 const FIXTURES = join(import.meta.dir, "ci-budget.fixtures");
 const runs = (file: string) =>
   JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as Recorded[];
-const mergeQueue = runs("merge-queue-runs.json");
+const mergeQueue = runs("merge-queue-runs.json").map(({ run, jobs }) => ({
+  run: { ...run, event: "push", head_branch: "main" },
+  jobs,
+}));
 const pullRequests = runs("pull-request-runs.json");
 
 describe("the budget, before a pull request merges", () => {
@@ -128,20 +141,21 @@ describe("what a push to a pull request costs, priced from its files", () => {
   });
 
   test("a pull request that adds a browser engine to CI's matrix fails on its cost", () => {
-    // This repository's own workflows, with a third engine in the browser shards: three more legs
-    // at the shards' 8 minutes each, past the runner-minute budget.
+    // This repository's own workflows, with a third engine in the browser shards: one more leg per
+    // shard (WEBKIT_SHARDS), each at the 4 minutes of `app (*)` since a Firefox leg has no budget of
+    // its own, past the runner-minute budget.
     const tree = mkdtempSync(join(tmpdir(), "ci-budget-leg-"));
     try {
       cpSync(join(ROOT, ".github/workflows"), tree, { recursive: true });
       const ci = join(tree, "ci.yml");
       const text = readFileSync(ci, "utf8");
-      expect(text).toContain("engine: [Chromium, WebKit]");
+      // Its engines come from `changes`, at most the two its cap allows (scripts/ci-changes.ts,
+      // browserEngines); a third written into the matrix is a leg per shard more.
+      const engines = `engine: ${EXPRESSION} fromJSON(needs.changes.outputs.browser_engines) }}`;
+      expect(text).toContain(engines);
       writeFileSync(
         ci,
-        text.replace(
-          "engine: [Chromium, WebKit]",
-          "engine: [Chromium, WebKit, Firefox]",
-        ),
+        text.replace(engines, "engine: [Chromium, WebKit, Firefox]"),
       );
       const file = readBudgets(ROOT);
       const before = project(
@@ -149,7 +163,7 @@ describe("what a push to a pull request costs, priced from its files", () => {
       );
       const after = project(pullRequestJobs(tree, REPOSITORY, file));
       expect(after["runner minutes"].most).toBe(
-        before["runner minutes"].most + 24,
+        before["runner minutes"].most + WEBKIT_SHARDS * 4,
       );
       expect(
         check(tree, REPOSITORY, file).filter((p) =>
@@ -186,6 +200,8 @@ describe("what a push to a pull request costs, priced from its files", () => {
       "app / app (macos)",
       "app / app (windows)",
       "app / app (linux)",
+      "app / tests (windows, rust)",
+      "app / tests (windows, window)",
       "live (images)",
       "app failed, stop",
     ];
@@ -294,7 +310,7 @@ describe("the budget, on real runs", () => {
     ]);
     expect(webkit?.median).toBeCloseTo(12.5, 1);
     expect(over.map((m) => m.job).sort()).toEqual([
-      "(whole run in the merge queue)",
+      "(whole run on main)",
       "app (real browser, WebKit) (shard N of N)",
       "app (real browser, desktop setup window)",
     ]);
@@ -347,5 +363,178 @@ describe("the budget, on real runs", () => {
       "CI",
       "Desktop",
     ]);
+  });
+});
+
+/**
+ * A budget judges only the runs that came after its last change. On 11 December 2026 #3545 ran each
+ * test shard's files side by side, cut the shards from five to three, and lowered their budget from
+ * 7 to 3 in the same pull request. The CI sweep then failed on the runs from before it: their
+ * shards took 6.3 to 6.9 minutes (a median of 6.3 against 3, issue #2673), and their runner minutes
+ * held main's median at 145.7 against 135 (#3557), while the first run after it (48844789141) took
+ * 2.1, 1.8 and 2.1 minutes a shard and 127.9 runner minutes. This replays it: the files as main had
+ * them just before #3545 and after it, four runs from before, then the runs after.
+ */
+describe("a budget changed with the job it holds", () => {
+  const after: Tree = {
+    file: readBudgets(ROOT),
+    workflows: {
+      "ci.yml": Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as Tree["workflows"][string],
+    },
+  };
+  // Main just before #3545: five shards, each held to 7 minutes.
+  const before: Tree = structuredClone(after);
+  (before.file?.workflows.CI?.jobs as Record<string, number>)[
+    "tests (shard N of N)"
+  ] = 7;
+  const testJob = before.workflows["ci.yml"]?.jobs?.test as {
+    strategy: { matrix: { shard: number[] } };
+  };
+  testJob.strategy.matrix.shard = [1, 2, 3, 4, 5];
+  const budgets = watchedBudgets(readBudgets(ROOT));
+
+  let id = 48_800_000_000;
+  const at = (minute: number) =>
+    new Date(Date.UTC(2026, 11, 11, 14, 0) + minute * 60_000).toISOString();
+  /** A green run on main: `shards` test shards of `shard` minutes, and the rest of CI beside them. */
+  const runOf = (
+    minute: number,
+    shards: number,
+    shard: number,
+    rest: number,
+  ) => {
+    const run: Recorded["run"] = {
+      id: id++,
+      name: "CI",
+      workflow_id: 1,
+      run_attempt: 1,
+      conclusion: "success",
+      head_sha: "0".repeat(40),
+      head_branch: "main",
+      event: "push",
+      html_url: "",
+      created_at: at(minute),
+    };
+    const job = (name: string, minutes: number) => ({
+      id: id++,
+      name,
+      run_attempt: 1,
+      conclusion: "success",
+      created_at: at(minute),
+      started_at: at(minute),
+      completed_at: at(minute + minutes),
+    });
+    const jobs = [
+      ...Array.from({ length: shards }, (_, i) =>
+        job(`tests (shard ${i + 1} of ${shards})`, shard),
+      ),
+      // The rest of CI's runner minutes, in ten jobs side by side.
+      ...Array.from({ length: 10 }, (_, i) =>
+        job(`python harness (agent-${i})`, rest / 10),
+      ),
+    ];
+    return { run, jobs } as Recorded;
+  };
+  // Before #3545: 6.3 to 6.9 minutes a shard, about 145 runner minutes a run.
+  const older = [6.9, 6.3, 6.8, 6.3].map((shard, i) =>
+    runOf(i * 20, 5, shard, 145.7 - 5 * shard),
+  );
+  // After it: about 2 minutes a shard, about 128 runner minutes.
+  const newer = [2.1, 1.8, 2.1].map((shard, i) =>
+    runOf(100 + i * 20, 3, shard, 127.9 - 3 * shard),
+  );
+  const ownOf = (run: Recorded["run"]) =>
+    run.id < (newer[0] as Recorded).run.id ? before : after;
+  const held = (recorded: Recorded[]) =>
+    measure("CI", recorded, budgets, after, ownOf).filter(
+      (m) =>
+        m.job === "tests (shard N of N)" ||
+        m.job === "(runner minutes on main)",
+    );
+
+  test("the first run after the change is not judged with the runs before it", () => {
+    // Before, the four older runs held both medians over: the shards at 6.3 against 3, the runner
+    // minutes at 145.7 against 135, and the sweep failed.
+    const measured = held([...older, newer[0] as Recorded]);
+    expect(overBudget(measured)).toEqual([]);
+    // One run since the change, fewer than three: neither budget says anything yet.
+    expect(measured).toEqual([]);
+  });
+
+  test("three runs after it are judged on their own, and are under", () => {
+    const measured = held([...older, ...newer]);
+    expect(measured.map((m) => m.job).sort()).toEqual([
+      "(runner minutes on main)",
+      "tests (shard N of N)",
+    ]);
+    for (const m of measured)
+      expect(m.samples.map((s) => s.run)).toEqual(
+        newer.map((r) => r.run.id).reverse(),
+      );
+    expect(overBudget(measured)).toEqual([]);
+    const shards = measured.find((m) => m.job === "tests (shard N of N)");
+    expect(shards?.median).toBeCloseTo(2.1, 1);
+  });
+
+  test("a job that grows after the change is still caught", () => {
+    const slower = [3.6, 3.9, 4.2].map((shard, i) =>
+      runOf(100 + i * 20, 3, shard, 127.9 - 3 * shard),
+    );
+    const over = overBudget(held([...older, ...slower]));
+    expect(over.map((m) => m.job)).toEqual(["tests (shard N of N)"]);
+  });
+
+  test("a run whose commit could not be read is never counted", () => {
+    const measured = measure(
+      "CI",
+      [...older, ...newer],
+      budgets,
+      after,
+      () => undefined,
+    );
+    expect(measured).toEqual([]);
+  });
+
+  test("an unrelated change leaves a job's runs counted", () => {
+    // A step of another job, and another job's budget: the shards' runs still count.
+    const elsewhere: Tree = structuredClone(after);
+    (elsewhere.file?.workflows.CI?.jobs as Record<string, number>).build = 9;
+    expect(configOf(elsewhere, "CI", "tests (shard N of N)")).toBe(
+      configOf(after, "CI", "tests (shard N of N)"),
+    );
+    // Its own budget, or its own definition, and they no longer do.
+    expect(configOf(before, "CI", "tests (shard N of N)")).not.toBe(
+      configOf(after, "CI", "tests (shard N of N)"),
+    );
+    // The whole run follows every job's shape, so the runs of five shards are not the runs of three.
+    expect(configOf(before, "CI", "(runner minutes on main)")).not.toBe(
+      configOf(after, "CI", "(runner minutes on main)"),
+    );
+    expect(configOf(elsewhere, "CI", "(runner minutes on main)")).toBe(
+      configOf(after, "CI", "(runner minutes on main)"),
+    );
+  });
+
+  test("every job budget covers a job its workflow defines", () => {
+    // A budget whose name matches no job would be held to its entry alone, and a change to the job
+    // would leave its old runs counted.
+    const tree = readTree(ROOT);
+    const missing: string[] = [];
+    for (const [workflow, budget] of Object.entries(
+      watchedBudgets(readBudgets(ROOT)),
+    ))
+      for (const key of Object.keys(budget.jobs))
+        if (!coveredBy(tree, workflow, key).length)
+          missing.push(`${workflow} / ${key}`);
+    expect(missing).toEqual([]);
+    const shard = `tests (shard ${EXPRESSION} matrix.shard }} of 3)`;
+    expect(covers(shard, "tests (shard N of N)")).toBe(true);
+    expect(covers(shard, "tests")).toBe(false);
+    expect(covers(shard, "tests (changed files)")).toBe(false);
+    const leg = `app (real browser, ${EXPRESSION} matrix.engine }}) (shard ${EXPRESSION} matrix.shard }} of 8)`;
+    expect(covers(leg, "app (*)")).toBe(true);
+    expect(covers(leg, "tests (*)")).toBe(false);
   });
 });

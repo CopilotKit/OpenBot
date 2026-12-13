@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -232,7 +233,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(engine: string, theme: Theme, at: Case): Promise<Page> {
   const browser = browsers.get(engine);
@@ -247,14 +248,14 @@ async function open(engine: string, theme: Theme, at: Case): Promise<Page> {
     server: at.server,
     desktop: at.desktop,
   });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (where === "/app.css")
       return route.fulfill({ contentType: "text/css", body: css });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.includes(".")) return route.fulfill({ status: 404, body: "" });
@@ -353,6 +354,7 @@ async function drawn(page: Page, at: Case) {
   await page.getByRole("button", { name: /Sofía/ }).waitFor();
   if (at.desktop?.offered)
     await page.getByRole("complementary", { name: "OpenBot update" }).waitFor();
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .locator('[data-slot="strip"] [data-slot="openbot-version"]')
     .first()

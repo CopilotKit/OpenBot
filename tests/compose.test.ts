@@ -1,4 +1,12 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -10,6 +18,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 function composeFile() {
   return readFileSync(
@@ -977,8 +988,8 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   // The server's executable and command, in a shell that waits after a refusal (see the test of
   // that shell below).
   expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
-  expect(services.server.entrypoint?.[2]).toStartWith(
-    "/app/bin/openbot server &\n",
+  expect(services.server.entrypoint?.[2]).toContain(
+    "\n/app/bin/openbot server &\n",
   );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
@@ -1200,8 +1211,8 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
  * Per-Bot egress reaches the processes that read it.
  *
  * `EGRESS_PROXY_<BOT>` and `EGRESS_PROXY_DEFAULT` are resolved from `process.env` by the computer
- * itself (`agent-computer/src/egress.ts`), and the supervisor forwards every `EGRESS_PROXY` key out
- * of its own environment into each computer it creates (`supervisor/src/index.ts`). Compose gives a
+ * itself (the computer), and the supervisor forwards every `EGRESS_PROXY` key out
+ * of its own environment into each computer it creates (the supervisor). Compose gives a
  * container only what its `environment:` and `env_file:` blocks name, and for a long time neither
  * named these, so an operator who configured a proxy per the documentation got a browser that went
  * out directly and no error saying so.
@@ -1402,6 +1413,33 @@ test("gives the server the supervisor unless the deployment empties it", () => {
     .services.server?.environment;
   expect(none?.COMPUTER_SUPERVISOR_URL ?? "").toBe("");
   expect(none?.AGENT_COMPUTER_URL).toBe("http://agent-computer:4100");
+});
+
+/**
+ * The image carries no release version: one image serves as any release of its commit, so the
+ * server is told which. By the release an update accepted when it names one, else by the tag the
+ * image was pulled by, as the Helm chart does.
+ */
+test("tells the server the release it runs as: the accepted release, else the image's tag", () => {
+  const release = (env: Record<string, string>) =>
+    runComposeConfig(env).services.server?.environment.OPENBOT_BUILD_VERSION;
+  expect(release({ OPENBOT_BACKEND_TAG: "v1.2.19" })).toBe("v1.2.19");
+  expect(
+    release({
+      OPENBOT_BACKEND_TAG: "v1.2.19",
+      OPENBOT_BUILD_VERSION: "v1.2.19-rc.1",
+    }),
+  ).toBe("v1.2.19-rc.1");
+  expect(release({}) ?? "").toBe("");
+});
+
+test("tells the server the public commit it is from, which its image does not carry", () => {
+  const commit = (env: Record<string, string>) =>
+    runComposeConfig(env).services.server?.environment.OPENBOT_BUILD_COMMIT;
+  const said = "0123456789abcdef0123456789abcdef01234567";
+  // OpenBot Desktop writes it from the release's image list; an update from the accepted release.
+  expect(commit({ OPENBOT_BUILD_COMMIT: said })).toBe(said);
+  expect(commit({}) ?? "").toBe("");
 });
 
 test("puts the server beside the database and the Bots, and nothing a Bot can reach beside the database", () => {
@@ -2096,53 +2134,139 @@ test("the once-a-minute health checks cover every service checked here, and Comp
  * container runs it, with the server stood in for and the wait shortened.
  */
 describe("the shell the server runs in", () => {
-  const directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
-  const stub = join(directory, "openbot");
+  // Each test its own directory for the stand-in server, removed after it, in whatever order they run.
+  let directory = "";
+  let stub = "";
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
+    stub = join(directory, "openbot");
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
   const script = () => {
     const entrypoint = (
       parse(composeFile()) as {
         services: { server: { entrypoint: string[] } };
       }
     ).services.server.entrypoint;
-    return asTheContainerSeesIt(entrypoint[2] ?? "")
-      .replace("/app/bin/openbot server", `${stub} server`)
-      .replace("sleep 300", "sleep 20");
+    // The five-minute wait is kept as it is: it outlasts each test here, so a shell that waited
+    // where it should not, or a stop that did not end the wait, meets the test's own timeout.
+    return asTheContainerSeesIt(entrypoint[2] ?? "").replace(
+      "/app/bin/openbot server",
+      `${stub} server`,
+    );
   };
-  const start = (server: string) => {
+  const start = (server: string, env: Record<string, string> = {}) => {
     writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
-    return Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    const shell = Bun.spawn(["sh", "-c", script()], {
+      stderr: "pipe",
+      env: { ...process.env, ...env },
+    });
+    const reader = shell.stderr.getReader();
+    const decoder = new TextDecoder();
+    let said = "";
+    return {
+      shell,
+      /** Reads what the shell writes to stderr until it has said `words`. */
+      async until(words: string) {
+        while (!said.includes(words)) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error(`stderr ended without "${words}": ${said}`);
+          said += decoder.decode(value, { stream: true });
+        }
+      },
+      /** Everything the shell wrote to stderr, once it has closed it. */
+      async all() {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return said;
+          said += decoder.decode(value, { stream: true });
+        }
+      },
+    };
+  };
+  /** Polls until `parent` has a running `sleep` of its own: the pause it starts in the background. */
+  const pausing = async (parent: number) => {
+    while (Bun.spawnSync(["pgrep", "-P", String(parent), "sleep"]).exitCode)
+      await Bun.sleep(20);
   };
 
   test("after a refusal it says so and waits, and a stop ends the wait with 78", async () => {
-    const shell = start('echo "No licence." >&2; exit 78');
-    await Bun.sleep(1_500);
-    expect(shell.exitCode).toBeNull();
-    const began = Date.now();
-    shell.kill("SIGTERM");
-    expect(await shell.exited).toBe(78);
-    expect(Date.now() - began).toBeLessThan(5_000);
-    const said = await new Response(shell.stderr).text();
-    expect(said).toContain("No licence.");
-    expect(said).toContain("The server refused to start (exit 78)");
+    const run = start('echo "No licence." >&2; exit 78');
+    // It says it waits, then starts its five-minute pause: from there it is waiting, not done.
+    await run.until("The server refused to start (exit 78)");
+    await pausing(run.shell.pid);
+    expect(run.shell.exitCode).toBeNull();
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(78);
+    expect(await run.all()).toContain("No licence.");
   }, 20_000);
 
-  test("passes any other exit straight on, at once", async () => {
-    const began = Date.now();
-    expect(await start("exit 3").exited).toBe(3);
-    expect(await start("exit 0").exited).toBe(0);
-    expect(Date.now() - began).toBeLessThan(5_000);
+  test("passes the server's own clean stop straight on, at once", async () => {
+    // At once: a wait here would be a sleep the stand-in `sleep` below never stands in for, and the
+    // crash wait it would be starts at a second; the test's own timeout catches a five-minute one.
+    const run = start("exit 0");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).not.toContain("It starts again");
+  }, 20_000);
+
+  /*
+   * A crash used to be passed straight on, and the engine started the server again at once: about
+   * 130 installs did that every few seconds for days on 7 Dec 2026, each start asking Intelligence
+   * for every operation OpenBot calls. Each container (here, its own temporary directory) keeps the
+   * wait so far, and `sleep` is stood in for so the waits are read, not waited.
+   */
+  test("after a crash it waits, longer after each crash that follows a short run, up to a minute", async () => {
+    const container = mkdtempSync(join(directory, "container-"));
+    const waits = join(container, "waits");
+    const sleep = join(container, "bin");
+    mkdirSync(sleep);
+    writeFileSync(
+      join(sleep, "sleep"),
+      `#!/bin/sh\necho "$1" >> "${waits}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const env = { TMPDIR: container, PATH: `${sleep}:${process.env.PATH}` };
+    let said = "";
+    for (let i = 0; i < 9; i++) {
+      const run = start('echo "It broke." >&2; exit 3', env);
+      said = await run.all();
+      expect(await run.shell.exited).toBe(3);
+    }
+    expect(readFileSync(waits, "utf8").trim().split("\n").map(Number)).toEqual([
+      1, 2, 4, 8, 16, 32, 60, 60, 60,
+    ]);
+    expect(said).toContain("It broke.");
+    expect(said).toContain("It starts again in 60 s.");
+
+    // A new container starts from a second again.
+    const fresh = mkdtempSync(join(directory, "container-"));
+    expect(
+      await start("exit 3", { TMPDIR: fresh, PATH: env.PATH }).shell.exited,
+    ).toBe(3);
+    expect(readFileSync(waits, "utf8").trim().split("\n").at(-1)).toBe("1");
+  }, 30_000);
+
+  test("a stop during the wait after a crash ends it at once", async () => {
+    const run = start("exit 3", {
+      TMPDIR: mkdtempSync(join(directory, "container-")),
+    });
+    // It says it waits, then starts its pause: from there it is waiting, not done.
+    await run.until("It starts again in 1 s.");
+    await pausing(run.shell.pid);
+    expect(run.shell.exitCode).toBeNull();
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(3);
   }, 20_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {
-    const shell = start(
-      'sleep 30 & pause=$!; trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; wait "$pause"',
+    const run = start(
+      'trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; sleep 30 & pause=$!; echo "server up" >&2; wait "$pause"',
     );
-    await Bun.sleep(1_000);
-    shell.kill("SIGTERM");
-    expect(await shell.exited).toBe(0);
-    expect(await new Response(shell.stderr).text()).toContain(
-      "stopping cleanly",
-    );
-    rmSync(directory, { recursive: true, force: true });
+    await run.until("server up");
+    run.shell.kill("SIGTERM");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).toContain("stopping cleanly");
   }, 20_000);
 });

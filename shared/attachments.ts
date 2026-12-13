@@ -12,7 +12,7 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 8;
 /**
  * A hard ceiling, not a downscaling threshold: nothing in this path resizes
  * or re-encodes an image, so a file under this limit is stored and sent
- * whole. `resolvePart` (`server/src/channels/attachment-parts.ts`) then
+ * whole. `resolvePart` (the server) then
  * base64-encodes those bytes into a single content part, which runs about
  * 4/3 the byte size — a file at this ceiling becomes a part of roughly
  * 10.7 MB.
@@ -166,7 +166,7 @@ export function formatAttachmentLimit(bytes: number): string {
  *
  * THE PART SAYS SO TO THE MODEL. NOBODY SAYS SO TO THE PERSON WHO ATTACHED THE FILE.
  *
- * `extractDocumentText` (`server/src/channels/attachment-parts.ts`) appends
+ * `extractDocumentText` (the server) appends
  * `[attachment truncated at 120000 characters]` to what it sends, so the model is never left
  * answering questions about a file it read only part of without knowing. That is half the promise.
  * The other half is not kept: this ceiling is 120,000 while `MAX_FILE_BYTES` above is 1,048,576, so

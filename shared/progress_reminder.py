@@ -160,6 +160,8 @@ def reminder_places(
 def litellm_reminder_form(model_id: str) -> str:
     """`system` or `turn`: how the model LiteLLM addresses as `model_id` is sent the reminder."""
     provider, _, model = model_id.strip().lower().partition("/")
+    # `openai/responses/<model>` is LiteLLM's name for the model on OpenAI's Responses API.
+    model = model.removeprefix("responses/")
     if provider == "openai" and _OPENAI_MODEL.match(model):
         return SYSTEM
     return TURN

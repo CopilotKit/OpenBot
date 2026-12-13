@@ -236,7 +236,7 @@ export function clearTeamBotConsentsMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Mirrors `TEAM_BOT_CONSENT_MARKER` in server/src/team-bots/team-bots.ts. */
+/** Mirrors `TEAM_BOT_CONSENT_MARKER` in the server. */
 export const TEAM_BOT_CONSENT_MARKER = "[team-bot-consent]";
 
 /** A consent refusal's card data, or null for any other tool result. */

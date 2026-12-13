@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -12,6 +12,9 @@ import {
   servedHeaders,
   upstreamWebSocketHeaders,
 } from "../serve";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (13,035 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(70_000);
 
 async function probeServingPorts(env: {
   APP_PORT?: string;

@@ -260,14 +260,14 @@ export function presses() {
       reducedMotion: "reduce",
     });
     page.on("pageerror", (error) => console.error(error));
-    const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+    const inter = join(packageDir("@fontsource-variable/inter"), "files");
     const unanswered: string[] = [];
     await page.route(`${ORIGIN}/**`, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.pathname === "/screens.js")
         return route.fulfill({ contentType: "text/javascript", body: script });
-      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      const font = join(inter, url.pathname.split("/").pop() ?? "");
       if (url.pathname.startsWith("/files/") && existsSync(font))
         return route.fulfill({ path: font });
       if (url.pathname.startsWith("/api/")) {
@@ -302,11 +302,14 @@ export function presses() {
     return { page, unanswered };
   }
 
-  /** Styled, fonts in, and still: ready to look at. */
-  async function ready(page: Page) {
+  /** Styled, fonts in, and still: ready to look at. `heldReads` where the test holds a read back on purpose. */
+  async function ready(
+    page: Page,
+    { heldReads = false }: { heldReads?: boolean } = {},
+  ) {
     await style(page);
     await page.evaluate(() => document.fonts.ready);
-    await still(page);
+    await still(page, { heldReads });
   }
 
   /** Saves the page as `<name>-<engine>-<theme>.png` under OPENBOT_APP_SHOTS, where asked. */
