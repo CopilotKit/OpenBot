@@ -859,6 +859,95 @@ test("a setting named for a time, given to no child", () => {
 });
 `,
   );
+  // FOUND ON CI (12 Dec 2026): a sign-in request given 40 ms to live, and a test that slept 25 ms
+  // beside it and expected it still open; on a loaded runner the request had ended. As it was, and
+  // the other shapes of the same sleep.
+  fixture(
+    "codetimer/sign-in.test.ts",
+    `import { setTimeout as pause } from "node:timers/promises";
+describe("the other answers", () => {
+  function takeOverService() {
+    return createSignInService({ store, ttlMs: 40 });
+  }
+  test("taking over starts the person's own time to sign in", async () => {
+    const service = takeOverService();
+    const request = await service.request({ site: "example.com" });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const taken = await service.takeOver(request.id);
+    expect(taken.expiresAt.getTime()).toBeGreaterThan(request.expiresAt.getTime());
+  });
+});
+const LEASE_MS = 100;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+test("a lease held on the real clock", async () => {
+  const broker = createBroker(Date.now, { options: { leaseMs: LEASE_MS } });
+  await Bun.sleep(60);
+  await sleep(50);
+  await pause(30);
+  expect(broker.held()).toBe(true);
+});
+`,
+  );
+  // The same tests, on a clock they set; and sleeps that cannot lose to a lifetime.
+  fixture(
+    "clean/code-timers.test.ts",
+    `import { afterEach, setSystemTime } from "bun:test";
+const START = Date.parse("2026-12-08T09:00:00.000Z");
+afterEach(() => setSystemTime());
+function takeOverService() {
+  return createSignInService({ store, ttlMs: 40 });
+}
+test("taking over starts the person's own time to sign in", async () => {
+  setSystemTime(START);
+  const service = takeOverService();
+  const request = await service.request({ site: "example.com" });
+  setSystemTime(START + 25);
+  const taken = await service.takeOver(request.id);
+  expect(taken.expiresAt.getTime()).toBe(START + 25 + 40);
+});
+test("a request past its time is closed", async () => {
+  const service = createSignInService({ store, ttlMs: 30 });
+  await service.request({ site: "example.com" });
+  await Bun.sleep(60);
+  expect(await service.pending()).toEqual([]);
+});
+test("a lease in another test", async () => {
+  createBroker(Date.now, { leaseMs: 100 });
+});
+test("a sleep beside no lifetime", async () => {
+  await Bun.sleep(60);
+});
+async function rows(count: number) {
+  for (let tries = 0; tries < 100; tries += 1) {
+    if ((await read()).length >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+test("a poll's own pace, a runner's limits and a yield", async () => {
+  createBroker(Date.now, { leaseMs: 10_000 });
+  await rows(2);
+  await Bun.sleep(5);
+  await waitFor(() => expect(shown()).toBe(true), { timeout: 100 });
+  await database.end({ timeout: 80 });
+  await Bun.sleep(50);
+});
+test.each([1, 2])("a handover per table row, %i", async () => {
+  build({ handoverTimeoutMs: 150 });
+});
+test("a watch that checks until stopped", async () => {
+  await Bun.sleep(60);
+});
+test("a server's idle limit, in seconds", async () => {
+  Bun.serve({ port: 0, idleTimeout: 60, fetch: () => new Response("ok") });
+  await Bun.sleep(50);
+});
+test("a stall that is the input", async () => {
+  watch({ lagWindowMs: 100 });
+  // Timed on purpose: the stall is what the metrics measure, and a longer one reads the same.
+  await Bun.sleep(50);
+});
+`,
+  );
 });
 
 afterAll(() => {
@@ -1035,6 +1124,44 @@ test("a clock in a process the test starts is seen: a time handed to the child, 
   expect(unmatched(hits, hits)).toEqual([]);
 });
 
+test("a real sleep shorter than a lifetime the same test hands to code is seen: through a helper, a sleep helper, timers/promises and a nested option", () => {
+  const hits = scanTree(FIXTURES).filter((o) =>
+    o.file.startsWith("codetimer/"),
+  );
+  expect(hits.map((o) => [o.line, o.role, o.matcher, o.expression])).toEqual([
+    [
+      9,
+      "code-timer",
+      "setTimeout against a 40 ms lifetime on line 4",
+      "setTimeout(resolve,25)",
+    ],
+    [
+      18,
+      "code-timer",
+      "Bun.sleep against a 100 ms lifetime on line 17",
+      "Bun.sleep(60)",
+    ],
+    [
+      19,
+      "code-timer",
+      "sleep against a 100 ms lifetime on line 17",
+      "sleep(50)",
+    ],
+    [
+      20,
+      "code-timer",
+      "pause against a 100 ms lifetime on line 17",
+      "pause(30)",
+    ],
+  ]);
+  expect(hits[0]?.context).toEqual([
+    '"the other answers"',
+    '"taking over starts the person\'s own time to sign in"',
+  ]);
+  // Held both ways like every other shape: listed, it passes; fixed, the listing is stale.
+  expect(unmatched(hits, hits)).toEqual([]);
+});
+
 test("a deadline wait is reported by the same check as every other shape, and its allowance is held both ways", () => {
   const source = `test("t", async () => {
   const deadline = Date.now() + 5_000;
@@ -1056,7 +1183,7 @@ test("a deadline wait is reported by the same check as every other shape, and it
   expect(unmatched(found, fixed)).toEqual(found);
 });
 
-test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files and a timer said to be on purpose are nothing", () => {
+test("a lower bound on elapsed, an exact bracket, what a helper hands back beside a time, a count of times, a time an hour back, an order of events, a string, a fake clock, a poll's sleep, a race of events, a page's script, a constant pin, a named time of day, a recording judged as of a fixed day, a wait with no clock of its own, a program the tests start, a child's stand-ins held on files, a timer said to be on purpose, a lifetime on a clock the test sets, a sleep that outlasts its lifetime or shares no test with one, a poll's own pace and a runner's limits are nothing", () => {
   expect(
     report(
       scanTree(FIXTURES).filter(
@@ -1070,7 +1197,8 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
           !o.file.startsWith("sameday/") &&
           !o.file.startsWith("expiry/") &&
           !o.file.startsWith("waiting/") &&
-          !o.file.startsWith("childclock/"),
+          !o.file.startsWith("childclock/") &&
+          !o.file.startsWith("codetimer/"),
       ),
     ),
   ).toEqual([]);
@@ -1081,6 +1209,7 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
     "clean/ca-warning-midday.test.ts",
     "clean/carried.test.ts",
     "clean/child-events.test.ts",
+    "clean/code-timers.test.ts",
     "clean/expected-alike.test.ts",
     "clean/fixed-now.test.ts",
     "clean/loops.test.ts",
@@ -1099,6 +1228,7 @@ test("a lower bound on elapsed, an exact bracket, what a helper hands back besid
     "clean/time-text-pinned.test.ts",
     "clean/ttl.test.ts",
     "clean/waits.test.ts",
+    "codetimer/sign-in.test.ts",
     "dated/tests/cards.calls.ts",
     "dated/tests/cards.test.tsx",
     "deep/flaky.test.ts",
