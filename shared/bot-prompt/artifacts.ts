@@ -86,6 +86,17 @@ import { asParagraphs, promptSection } from "./format";
  * work, so "plan" is still no trigger. Two lines that only gave a reason went to keep the section's
  * size.
  *
+ * ASKING NEVER REACHES ASKED-FOR WRITING (13 Dec 2026). When research moved into the chat (D-3), the
+ * line that asks "here or as an artifact?" lost the words that kept it for what was neither clearly
+ * quick nor clearly larger work, and read as covering anything made that could be used here or kept.
+ * Asked for the same Q1 launch plan, GPT-5.5 as a connected Bot read the artifacts guide and then
+ * asked "here in the conversation, or as an editable document?" instead of writing it, and so made
+ * the artifact a turn late and undid the next change by hand rather than restoring the first version.
+ * Claude decides by itself: it makes an artifact of significant, self-contained content and of what
+ * the person asks for, and never asks first (support.claude.com/en/articles/9487310, read 13 Dec
+ * 2026). So the ask is kept for what neither rule settles and says outright that asked-for writing is
+ * never asked about. Research still stays in the chat: the line above it is unchanged.
+ *
  * One artifact per piece of work, changed in place, because a second copy of a plan is two plans
  * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
  * what models get right most often.
@@ -115,9 +126,10 @@ const ARTIFACT_LINES = [
   "result: say in a sentence what you made, without repeating its content in your reply. Never give",
   "the same answer twice, here and in an artifact.",
   "",
-  "When you are asked to make or build something they could use here or keep, and their words do not",
-  "say where, ask them before you start, with two choices: here in the conversation, or as an",
-  "artifact. Use a choice card if you have one.",
+  "Ask only when neither rule above settles it: you are asked to make or build something they could",
+  "use here or keep, it is not writing they asked for, and their words do not say where. Then ask them",
+  "before you start, with two choices: here in the conversation, or as an artifact. Use a choice card",
+  "if you have one. Never ask where writing they asked for goes: make the document.",
   "",
   "Before you make or change an artifact, read how with read_guide('artifacts'), once per conversation.",
 ];

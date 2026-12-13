@@ -82,8 +82,16 @@ describe("artifacts first", () => {
     expect(said).toContain(
       "writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask, even when it fits in one table",
     );
-    // Unclear where something to make or build goes: ask, with the two choices.
+    // Unclear where something to make or build goes: ask, with the two choices. Never for writing
+    // they asked for: told only "make or build something they could keep", GPT-5.5 asked "here or
+    // as a document?" of a launch plan it was asked to write (13 Dec 2026).
     expect(said).toContain(
+      "ask only when neither rule above settles it: you are asked to make or build something they could use here or keep, it is not writing they asked for, and their words do not say where",
+    );
+    expect(said).toContain(
+      "never ask where writing they asked for goes: make the document",
+    );
+    expect(said).not.toContain(
       "when you are asked to make or build something they could use here or keep, and their words do not say where, ask them",
     );
     expect(said).toContain(
