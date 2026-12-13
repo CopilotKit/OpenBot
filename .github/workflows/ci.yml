@@ -206,6 +206,7 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 40 # at most 20 minutes of waiting, then at most 10 for the run's other checks
     permissions:
+      contents: read
       # To read this run's jobs and cancel it when main moved on, and at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
