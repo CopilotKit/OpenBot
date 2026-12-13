@@ -31,6 +31,7 @@ import {
   type MineCall,
   mineWaitingRequests,
   UNASKED_PERSONAL_CHANGE,
+  WINDOWS_SELF_SERVICE_OFF,
 } from "./settings-tool-cards-mine.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -523,4 +524,33 @@ test("an older server's answer, without the newer fields, still draws in the scr
       { notifications: { destinations: [] } },
     ),
   ).toBeNull();
+});
+
+test("creating your Windows computer waits on you with what it creates, then says it's being created, or why not", async () => {
+  const view = draw("windows");
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
+  expect(waiting.getByText("Create your Windows computer")).toBeTruthy();
+  expect(waiting.getByText("Your Windows computer")).toBeTruthy();
+  expect(waiting.getByText("Being created")).toBeTruthy();
+
+  const [created, refused] = cardsOf(view.container);
+  if (!created || !refused) throw new Error("missing a card");
+  expect(created.dataset.state).toBe("done");
+  const done = within(created);
+  expect(done.getByText("Create your Windows computer")).toBeTruthy();
+  // The badge: it is being created, not done, since that takes a few minutes.
+  expect(done.getAllByText("Being created").length).toBeGreaterThan(0);
+  expect(
+    done
+      .getByRole("link", { name: "Open Windows computer" })
+      .getAttribute("href"),
+  ).toBe("/windows-computer");
+
+  expect(refused.dataset.state).toBe("refused");
+  expect(within(refused).getByText("Not created")).toBeTruthy();
+  expect(within(refused).getByText(WINDOWS_SELF_SERVICE_OFF)).toBeTruthy();
+  expect(within(refused).queryByRole("link")).toBeNull();
 });

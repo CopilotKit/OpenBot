@@ -197,6 +197,13 @@ export type DeploymentCapabilities = {
    */
   managedWindowsComputers?: boolean;
   /**
+   * Whether an organization here may let people make their own Windows computer: Admin's switch for
+   * it (`getWindowsComputerSettings`) and the person's Create on their Windows computer page
+   * (`createMyWindowsComputer`, offered where `canCreate` says). False from a server that doesn't
+   * say, where those operations answer 404: no switch is drawn and nothing is asked.
+   */
+  windowsComputerSelfService?: boolean;
+  /**
    * Whether this OpenBot keeps how many tokens its model calls used: Admin's Usage and a person's
    * own in Settings are drawn only then. False from a server that doesn't say, which answers no
    * report, so a newer app never asks an older server for one.
@@ -666,6 +673,7 @@ export function deploymentCapabilitiesQueryOptions() {
           body.runPartsByReference === true &&
           body.runHistoryByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
+        windowsComputerSelfService: body.windowsComputerSelfService === true,
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
@@ -791,6 +799,12 @@ export function useOffersSignInBackToForm(enabled = true): boolean {
 export function useManagesWindowsComputers(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.managedWindowsComputers === true;
+}
+
+/** Whether an organization here may let people make their own Windows computer: false until the server says so. */
+export function useOffersWindowsSelfService(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.windowsComputerSelfService === true;
 }
 
 /**

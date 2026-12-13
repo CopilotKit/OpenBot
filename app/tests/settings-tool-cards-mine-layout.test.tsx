@@ -231,6 +231,17 @@ const SCENES: Scene[] = [
     },
   },
   {
+    name: "mine-windows",
+    script: "conversation",
+    path: "/conversation/windows",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.getByText("Open Windows computer").waitFor();
+    },
+  },
+  {
     name: "mine-beside-screens",
     script: "screens",
     path: "/",
@@ -252,6 +263,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   devices: ["Change your settings"],
   browser: ["Sign Scout out of a site"],
   key: ["Check that an app's key still works"],
+  windows: ["Create your Windows computer"],
 };
 
 async function open(

@@ -7,7 +7,12 @@ import { everyPage } from "@/lib/api/every-page";
 import type {
   WindowsComputerMachine,
   WindowsComputerMachinePage,
+  WindowsComputerSettings,
 } from "@/lib/api/generated/model";
+import {
+  getWindowsComputerSettings,
+  updateWindowsComputerSettings,
+} from "@/lib/api/generated/organization-settings/organization-settings";
 import {
   createPersonWindowsComputer,
   forgetPersonWindowsComputer,
@@ -150,5 +155,50 @@ export function forgetWindowsMachineMutationOptions(queryClient: QueryClient) {
     },
     // Refused or not, the list is read again: a refusal means the page had the settings wrong.
     onSettled: () => refreshWindowsMachines(queryClient),
+  });
+}
+
+/** Who may have OpenBot make a Windows computer: only admins, or each person their own too. */
+export type { WindowsComputerSettings };
+
+export const windowsComputerSettingsKey = [
+  "windows-computer",
+  "settings",
+] as const;
+
+/**
+ * Whether people may make their own Windows computer (`getWindowsComputerSettings`). Only an admin reads it, and only
+ * where the deployment says `windowsComputerSelfService`; elsewhere it answers 404, so it is asked only there.
+ */
+export function windowsComputerSettingsQueryOptions() {
+  return queryOptions({
+    queryKey: windowsComputerSettingsKey,
+    queryFn: ({ signal }): Promise<WindowsComputerSettings> =>
+      getWindowsComputerSettings(organizationId(), {
+        signal,
+        fallback: "Couldn't load who may create Windows computers.",
+      }),
+  });
+}
+
+/** Let people make their own Windows computer, or keep it to admins. The switch shows what the server saved. */
+export function updateWindowsComputerSettingsMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (
+      selfService: boolean,
+    ): Promise<WindowsComputerSettings> =>
+      updateWindowsComputerSettings(
+        organizationId(),
+        { selfService },
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback:
+            "Couldn't change who may create Windows computers. Try again.",
+        },
+      ),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(windowsComputerSettingsKey, saved),
   });
 }
