@@ -1,22 +1,21 @@
-"""A long turn on Claude Haiku 5.5 never sends a step past its price cliff, inside one query too.
+"""A long turn on Claude Haiku 5.5 compacts inside its query where Claude Code's rule says, past the
+price cliff, as Claude Code does.
 
 Anthropic bills every token of a Claude Haiku 5.5 request at a higher rate once its prompt passes
-100,000 tokens (`price_cliffs` in shared/model-call-policy.json). This harness keeps one Claude Code
-query running across a turn's steps: each client tool's result is handed to the query that called
-it, so the turn's results pile up inside Claude Code, past anything the replay bounds. Only Claude
-Code's own compaction bounds that, and it compacts near the window it holds the model to: 1M, or
-400K on `auto`, far past the cliff. Claude Code's guide says to set a smaller auto-compact window on
-Haiku 5.5 to compact earlier (code.claude.com/docs/en/model-config, "Haiku 5.5 context window and
-pricing", read 2026-12-12), and the harness sets it to the cliff (`AUTO_COMPACT_WINDOW`). The Claude
-Code this harness ships (2.1.259) then compacts by itself, by asking the model for a summary of the
-conversation, about 33,000 tokens short of the window, as its guide says: here every two or three
-steps, before any request passes 66,000 tokens.
+100,000 tokens (`price_cliffs` in shared/model-call-policy.json). Claude Code still compacts it near
+400K, as every current native-1M model ("Current models with a native 1M window compact near 400K
+tokens", code.claude.com/docs/en/model-config, read 12 Dec 2026), and OpenBot keeps every Claude
+route by Claude Code's rule (`room_rules.claude_code`). This harness keeps one Claude Code query
+running across a turn's steps: each client tool's result is handed to the query that called it, so
+only Claude Code's own compaction bounds the turn, and the harness holds it to the rule's window
+(`AUTO_COMPACT_WINDOW`). Claude Code then compacts by itself about 33,000 tokens short of it: at the
+rule's compaction point, 367,000, not at the cliff.
 
 This runs the real Claude Code this harness ships, through the harness's own route, against aimock,
 strict: each request that offers the Bot's fetch tool is answered with a call to it, `CALLS` times,
 then in words, each result is 20,000 tokens, and every answer reports the input tokens its request
-carries, as the API does. No request aimock receives may pass the cliff, Claude Code compacts on
-its own, and the turn still reads every page.
+carries, as the API does. Claude Code compacts only once a request reached the rule's compaction
+point, no request passes the rule's window, and the turn still reads every page.
 """
 
 import asyncio
@@ -41,8 +40,8 @@ from aimock import Aimock, cli  # noqa: E402
 from test_prompt_too_long import FETCH, TOKEN, page, tokens  # noqa: E402
 
 HAIKU = "claude-haiku-5-5"
-# Pages enough for Claude Code to compact several times over, each refilling it.
-CALLS = 12
+# Pages enough to carry the query past the rule's compaction point once, about 20,000 tokens each.
+CALLS = 22
 RESULT_CHARS = 80_000
 # The fetch tool as Claude Code offers it to the model: a tool of the harness's `ag_ui` MCP server.
 OFFERED = f"mcp__ag_ui__{FETCH['name']}"
@@ -160,15 +159,18 @@ def messages_requests(mock):
     ]
 
 
-def test_a_long_haiku_5_5_turn_sends_no_step_past_its_price_cliff(app, model):
+def test_a_long_haiku_5_5_turn_compacts_at_claude_codes_point_not_its_price_cliff(app, model):
     from model_call_policy import price_cliff, route_policy
 
+    from src.replay import claude_code_rule
+
     cliff = price_cliff(route_policy("anthropic-api"), HAIKU)["above_input_tokens"]
+    rule = claude_code_rule(HAIKU)
     question = {"id": "user-1", "role": "user", "content": "Read every page of the release notes."}
 
     def body(run, messages):
         return {
-            "threadId": "thread-cliff",
+            "threadId": "thread-compact-point",
             "runId": run,
             "state": {},
             "messages": messages,
@@ -235,8 +237,15 @@ def test_a_long_haiku_5_5_turn_sends_no_step_past_its_price_cliff(app, model):
     # The turn read every page, each run ending as a run does, and its last answered.
     assert ends == ["RUN_FINISHED"] * (CALLS + 1)
     assert len(called) == CALLS, called
-    # Claude Code compacted by itself, again and again as the turn refilled it.
-    assert len(compactions) >= 3, (compactions, sizes)
-    # It grew past where the room clears, and no request crossed the cliff.
-    assert max(sizes) > cliff // 2, sizes
-    assert max(sizes) <= cliff, sizes
+    # Claude Code's rule for Haiku 5.5: compaction at 367,000 on its 400K auto window, past the cliff.
+    assert (rule.kind, rule.compact_at, rule.window) == ("compact", 367_000, 400_000)
+    assert rule.compact_at > cliff
+    # Claude Code compacted by itself, and only once the query reached the rule's compaction point
+    # (within a page): never at the cliff.
+    assert compactions, sizes
+    assert min(compactions) >= rule.compact_at - RESULT_CHARS // 4, (compactions, sizes)
+    first = sizes.index(compactions[0])
+    assert all(size <= rule.compact_at for size in sizes[:first]), sizes
+    # It went past the cliff with nothing compacted, and no request passed the rule's window.
+    assert max(sizes[:first]) > cliff, sizes
+    assert max(sizes) <= rule.window, sizes

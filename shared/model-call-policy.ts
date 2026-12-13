@@ -197,6 +197,8 @@ export type RoutePolicy = {
   readonly reasoning: ReasoningPolicy;
   readonly tools: ToolsPolicy;
   readonly context: {
+    /** The rule in `room_rules` this route keeps a long run's history by; absent: `clear`. */
+    readonly room_rule?: string;
     readonly native_clearing: NativeClearing | null;
     readonly native_compaction: NativeCompaction | null;
   };
@@ -315,6 +317,69 @@ export type ContextRoom = {
   /** Characters per token, only where a provider reported no usage to count by. */
   readonly chars_per_token_fallback: number;
 };
+
+/** The kinds of rule a route keeps a long run's history by (`room_rules` in the file). */
+export const ROOM_RULE_KINDS = ["clear", "compact"] as const;
+export type RoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
+
+/** The rule a route names where it names none. */
+export const DEFAULT_ROOM_RULE = "clear";
+
+/** A rule a route keeps a long run's history by. */
+export type RoomRulePolicy =
+  | {
+      readonly kind: "clear";
+      readonly sources: readonly string[];
+    }
+  | CompactRulePolicy;
+
+/** How a `compact` rule's compaction is asked for: the model gateway sends it ({@link CompactRulePolicy}). */
+export const COMPACTIONS = ["same_prefix_summary", "openai_server"] as const;
+export type Compaction = (typeof COMPACTIONS)[number];
+
+/**
+ * THE ONE RULE KIND OF THE LEADERS' HARNESSES (Claude Code's, and Codex's): nothing cleared mid-run,
+ * the history only grows, and near the window's edge the model gateway compacts it. Every field is
+ * the route's own, so any route names its own numbers and its own way of compacting:
+ * - the window it counts in: the model's own (its listing's, else `fallback_window_tokens`), held to
+ *   `windows` where one names the model (Claude Code's 400,000 `auto` window on a native-1M Claude);
+ * - the compaction point: `compact_at_share` of that window, or that window less
+ *   `compact_below_tokens` (exactly one);
+ * - the hard cap, where an engine's room makes room as a last resort if nothing compacted:
+ *   `hard_cap_share` of the model's own window, or that window less `hard_cap_below_tokens` (exactly
+ *   one);
+ * - how the gateway compacts: `same_prefix_summary` (OpenBot's summary asked on the request's own
+ *   prefix, Claude Code's way, keeping the newest `keep_recent_tokens` word for word) or
+ *   `openai_server` (OpenAI's own compaction item).
+ */
+export type CompactRulePolicy = {
+  readonly kind: "compact";
+  readonly windows: PerModel<{ readonly tokens: number }>;
+  readonly fallback_window_tokens: number;
+  readonly compact_at_share?: number;
+  readonly compact_below_tokens?: number;
+  readonly hard_cap_share?: number;
+  readonly hard_cap_below_tokens?: number;
+  readonly compaction: Compaction;
+  /**
+   * For `same_prefix_summary`, and for `openai_server` where OpenAI refuses its compaction: the
+   * newest messages kept word for word, in tokens.
+   */
+  readonly keep_recent_tokens?: number;
+  /** For `openai_server`: the person's messages its compaction keeps, newest first, in tokens. */
+  readonly keep_user_tokens?: number;
+  /**
+   * Characters a token where the conversation's own rate isn't measured yet: the provider family's
+   * documented ratio. Never a floor: a measured rate counts both ways.
+   */
+  readonly chars_per_token: number;
+  /** Whether the Bot is offered tools that read a summarized or cut result back. */
+  readonly read_back: boolean;
+  readonly sources: readonly string[];
+};
+
+/** A rule with the name a route gives it. */
+export type NamedRoomRule = RoomRulePolicy & { readonly name: string };
 
 /**
  * How many input tokens one family of models takes (`windows.models` in the file), matched on the
@@ -453,6 +518,7 @@ function readPolicy(): {
   families: ReadonlyArray<readonly [string, RegExp]>;
   room: ContextRoom;
   windows: readonly ModelWindow[];
+  roomRules: Map<string, NamedRoomRule>;
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;
@@ -568,6 +634,15 @@ function readPolicy(): {
   if (typeof room.hold_boundary !== "boolean")
     fail("context_room.hold_boundary must be true or false.");
 
+  const roomRules = readRoomRules(file.room_rules);
+  for (const id of ROUTE_IDS) {
+    const name = routes[id].context.room_rule;
+    if (name !== undefined && !roomRules.has(name))
+      fail(
+        `routes.${id}.context.room_rule names no rule in room_rules: ${name}.`,
+      );
+  }
+
   const rawWindows = file.windows;
   if (!isObject(rawWindows) || !Array.isArray(rawWindows.models))
     fail("windows.models must be a list.");
@@ -598,7 +673,69 @@ function readPolicy(): {
     families,
     room: room as unknown as ContextRoom,
     windows,
+    roomRules,
   };
+}
+
+function requireShare(value: unknown, where: string): void {
+  if (typeof value !== "number" || !(value > 0 && value <= 1))
+    fail(`${where} must be a share above 0, at most 1.`);
+}
+
+function requirePositive(value: unknown, where: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || !(value > 0))
+    fail(`${where} must be a number above zero.`);
+}
+
+/** Every rule a route may name (`room_rules`), each checked; `clear` must be one. */
+function readRoomRules(raw: Json | undefined): Map<string, NamedRoomRule> {
+  if (!isObject(raw)) fail("room_rules must be an object.");
+  const rules = new Map<string, NamedRoomRule>();
+  for (const [name, rule] of Object.entries(raw)) {
+    if (name.startsWith("_")) continue;
+    const where = `room_rules.${name}`;
+    if (!isObject(rule)) fail(`${where} must be an object.`);
+    const kind = requireOneOf(rule, "kind", where, ROOM_RULE_KINDS);
+    if (!Array.isArray(rule.sources)) fail(`${where}.sources must be a list.`);
+    if (kind === "compact") {
+      requirePerModel(rule, "windows", where);
+      for (const [index, entry] of (rule.windows as Json[]).entries())
+        requirePositive(
+          (entry as JsonObject).tokens,
+          `${where}.windows[${index}].tokens`,
+        );
+      requirePositive(
+        rule.fallback_window_tokens,
+        `${where}.fallback_window_tokens`,
+      );
+      // Each point exactly one way: a share of the window, or the window less some tokens.
+      for (const [share, below] of [
+        ["compact_at_share", "compact_below_tokens"],
+        ["hard_cap_share", "hard_cap_below_tokens"],
+      ] as const) {
+        if ((rule[share] === undefined) === (rule[below] === undefined))
+          fail(`${where} must set exactly one of ${share} and ${below}.`);
+        if (rule[share] !== undefined)
+          requireShare(rule[share], `${where}.${share}`);
+        else requirePositive(rule[below], `${where}.${below}`);
+      }
+      const compaction = requireOneOf(rule, "compaction", where, COMPACTIONS);
+      if (
+        compaction === "same_prefix_summary" ||
+        rule.keep_recent_tokens !== undefined
+      )
+        requirePositive(rule.keep_recent_tokens, `${where}.keep_recent_tokens`);
+      if (compaction === "openai_server" || rule.keep_user_tokens !== undefined)
+        requirePositive(rule.keep_user_tokens, `${where}.keep_user_tokens`);
+      requirePositive(rule.chars_per_token, `${where}.chars_per_token`);
+      if (typeof rule.read_back !== "boolean")
+        fail(`${where}.read_back must be true or false.`);
+    }
+    rules.set(name, { ...(rule as unknown as RoomRulePolicy), name });
+  }
+  if (rules.get(DEFAULT_ROOM_RULE)?.kind !== "clear")
+    fail(`room_rules.${DEFAULT_ROOM_RULE} must be a rule of kind clear.`);
+  return rules;
 }
 
 const {
@@ -606,7 +743,63 @@ const {
   families: FAMILIES,
   room: ROOM,
   windows: WINDOWS,
+  roomRules: ROOM_RULES,
 } = readPolicy();
+
+/** Every rule a route may keep a long run's history by, by name. */
+export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
+
+/**
+ * The rule a route keeps a long run's history by (its `context.room_rule`), or `clear` where the
+ * route names none or there is no route. The one place a route's rule is picked: every engine asks
+ * here, through `roomRuleFor` in shared/context-room.ts.
+ */
+export function roomRuleOf(
+  route: Pick<RoutePolicy, "context"> | undefined,
+): NamedRoomRule {
+  const name = route?.context.room_rule ?? DEFAULT_ROOM_RULE;
+  const rule = ROOM_RULES.get(name) ?? ROOM_RULES.get(DEFAULT_ROOM_RULE);
+  if (!rule) fail(`room_rules.${DEFAULT_ROOM_RULE} is missing.`);
+  return rule;
+}
+
+/**
+ * The window a `compact` rule counts in for this model: the model's own window (its listing's, else
+ * the rule's fallback), held to the rule's `windows` where one names the model (Claude Code's
+ * 400,000 `auto` window on the native-1M Claudes).
+ */
+export function compactWindow(
+  rule: CompactRulePolicy,
+  model: string | undefined,
+  window: number | undefined,
+): number {
+  const own = window ?? rule.fallback_window_tokens;
+  const held = firstFor(rule.windows, model)?.tokens;
+  return held === undefined ? own : Math.min(own, held);
+}
+
+/**
+ * A `compact` rule's points for this model: the window it counts in ({@link compactWindow}), the
+ * compaction point in it, and the hard cap on the model's own window (its listing's, else the rule's
+ * fallback), each a share or the window less some tokens, as the rule says.
+ */
+export function compactPoints(
+  rule: CompactRulePolicy,
+  model: string | undefined,
+  window: number | undefined,
+): { window: number; compactAt: number; hardCap: number } {
+  const held = compactWindow(rule, model, window);
+  const own = window ?? rule.fallback_window_tokens;
+  const compactAt =
+    rule.compact_at_share !== undefined
+      ? Math.floor(held * rule.compact_at_share)
+      : held - (rule.compact_below_tokens ?? 0);
+  const hardCap =
+    rule.hard_cap_share !== undefined
+      ? Math.floor(own * rule.hard_cap_share)
+      : own - (rule.hard_cap_below_tokens ?? 0);
+  return { window: held, compactAt, hardCap: Math.max(hardCap, compactAt) };
+}
 
 /** Every model window in the table, in the order it is matched. */
 export const MODEL_WINDOWS: readonly ModelWindow[] = WINDOWS;

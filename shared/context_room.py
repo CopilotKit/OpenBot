@@ -28,8 +28,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
-from context_window import WINDOW_RESERVE_TOKENS
-from model_call_policy import CONTEXT_ROOM
+from context_window import WINDOW_RESERVE_TOKENS, clear_trigger_for, context_window_of
+from model_call_policy import CONTEXT_ROOM, compact_points, room_rule_of
 
 # shared/recall-earlier-results.ts and shared/tool-search.ts.
 RECALL_EARLIER_RESULTS = "recall_earlier_results"
@@ -167,6 +167,53 @@ class RoomRule:
     # Whether a helper's, another Bot's or the person's answer given in the turn under way is kept
     # whole whatever the count. False only on a harder try after a refusal (see the TypeScript).
     keeps_turn_answers: bool = True
+    # The kind of rule the route keeps its history by: "clear" or "compact" (`roomRuleFor`).
+    kind: str = "clear"
+    # Where the rule is "compact": where the gateway compacts, and the window it counts in.
+    compact_at: float | None = None
+    window: float | None = None
+    # Where the rule is "compact" (Claude Code's): the newest tokens a compaction keeps word for word.
+    keep_recent: int | None = None
+    # Where the rule is "compact": the count no request may pass, near the model's own window.
+    hard_cap: float | None = None
+    # The rule's name in `room_rules` and the route it was picked for, where picked by route.
+    name: str | None = None
+    route: str | None = None
+
+
+def room_rule_for(
+    route: dict[str, Any] | None = None,
+    model: str | None = None,
+    window: Any = None,
+    price_cliff_tokens: Any = None,
+    native: Literal["clearing", "compaction"] | None = None,
+    table: dict[str, Any] | None = None,
+) -> RoomRule:
+    """The one place a route's rule is picked, for every engine (`roomRuleFor` in the TypeScript,
+    which says why): "clear" past the trigger of `context_window.py`, as before; "compact" on the
+    Claude and the OpenAI routes: nothing cleared below the hard cap, the gateway compacting at
+    `compact_at` the route's way."""
+    policy = room_rule_of(route)
+    if policy["kind"] == "compact":
+        tokens, compact_at, hard_cap = compact_points(policy, model, context_window_of(window))
+        return replace(
+            room_rule(compact_at, table),
+            recall=policy["read_back"],
+            kind="compact",
+            chars_per_token=policy["chars_per_token"],
+            compact_at=compact_at,
+            window=tokens,
+            keep_recent=policy.get("keep_recent_tokens"),
+            hard_cap=hard_cap,
+            name=policy["name"],
+            route=(route or {}).get("id"),
+        )
+    cleared = room_rule(clear_trigger_for(window, price_cliff_tokens), table, native)
+    return (
+        replace(cleared, name=policy["name"], route=(route or {}).get("id"))
+        if route
+        else cleared
+    )
 
 
 # How much of a request old steps may take as their calls and notes, in tokens, before the oldest
@@ -643,11 +690,16 @@ def plan_room(
     # Characters a token for what changed since the provider's last count: the table's, or fewer
     # where the provider's counts, step to step, say the text packs denser (see the TypeScript).
     rate = (last or {}).get("rate")
-    cpt = (
-        max(1.0, min(rule.chars_per_token, rate))
-        if rate is not None
-        else rule.chars_per_token
-    )
+    # On a rule that compacts, the conversation's own measured rate both ways, else the provider's
+    # documented ratio: no floor that overcounts (see the TypeScript, the live check of 12 Dec 2026).
+    if rule.kind == "compact":
+        cpt = max(1.0, rate) if rate is not None else rule.chars_per_token
+    else:
+        cpt = (
+            max(1.0, min(rule.chars_per_token, rate))
+            if rate is not None
+            else rule.chars_per_token
+        )
     counted: Literal["usage", "estimate"] = "usage" if usage else "estimate"
     tokens = last["tokens"] + (chars - last["chars"]) / cpt if usage else chars / cpt
     unchanged = RoomPlan(
@@ -660,7 +712,13 @@ def plan_room(
         counted=counted,
         chars=chars,
     )
-    if tokens <= rule.trigger:
+    # On a Claude Code route ("compact") the gateway compacts past the trigger, so the room makes
+    # room only where the provider still counted a request past it, or past the hard cap (see the
+    # TypeScript, EA56).
+    if rule.kind == "compact" and rule.hard_cap is not None:
+        if not ((last["tokens"] if usage else 0) >= rule.trigger or tokens > rule.hard_cap):
+            return unchanged
+    elif tokens <= rule.trigger:
         return unchanged
     latest_calls = set(latest.calls if latest else [])
     # The latest two steps' results stay whole, by count (PX-57, candidate 3), the step before the
@@ -1151,7 +1209,11 @@ def steps_aside(
         return None
     if route["context"].get("native_compaction") and compaction_on:
         return "compaction"
-    if route["context"].get("native_clearing") and clearing_sent:
+    if (
+        route["context"].get("native_clearing")
+        and clearing_sent
+        and room_rule_of(route)["kind"] != "compact"
+    ):
         return "clearing"
     return None
 
@@ -1179,6 +1241,9 @@ def anthropic_clearing(
     table = CONTEXT_ROOM if table is None else table
     native = ((route or {}).get("context") or {}).get("native_clearing")
     if not native or native.get("kind") != "anthropic_context_editing":
+        return None
+    # Never on a Claude Code ("compact") route: it sends no clearing (see the TypeScript).
+    if room_rule_of(route)["kind"] == "compact":
         return None
     edit: dict[str, Any] = {
         "type": native["edit"],

@@ -17,7 +17,12 @@ import {
   MOST_TRIGGER_TOKENS,
   UNKNOWN_WINDOW_TRIGGER_TOKENS,
 } from "../../shared/context-window.ts";
-import { type Env, type RunModel, runClearTrigger } from "../src/models.ts";
+import {
+  type Env,
+  type RunModel,
+  runClearTrigger,
+  runRoomRule,
+} from "../src/models.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, withEngine } from "./helpers.ts";
 
@@ -71,21 +76,46 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
       },
     },
   ];
-  for (const each of runs)
+  /*
+   * On the OpenAI routes (a ChatGPT plan, an OpenAI key) GPT keeps the compact rule at Codex's
+   * point: nothing cleared below OpenAI's own compaction, at 90% of Codex's 500,000 window for
+   * gpt-6.1-sol (shared/model-call-policy.json `room_rules.codex`). Every other route as before.
+   */
+  const openai = new Set([
+    "gpt-6.1-sol on a ChatGPT plan, routed by the server",
+    "gpt-6.1-sol on the ChatGPT plan's engine",
+    "gpt-6.1-sol on an OpenAI key",
+  ]);
+  /*
+   * On a Claude route Claude keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared
+   * below its compaction point, 400,000 less 33,000 on a native-1M Claude.
+   */
+  const claude = new Set([
+    "Claude Sonnet 5.5 routed through OpenBot's gateway",
+    "Claude Opus 5.5 through a Bedrock profile",
+  ]);
+  const compactAt = (name: string) =>
+    openai.has(name) ? 450_000 : claude.has(name) ? 367_000 : undefined;
+  for (const each of runs) {
+    const point = compactAt(each.name);
     assert.equal(
       runClearTrigger(each.run, each.env, undefined),
-      MOST_TRIGGER_TOKENS,
+      point ?? MOST_TRIGGER_TOKENS,
       each.name,
     );
+    const rule = runRoomRule(each.run, each.env, undefined);
+    assert.equal(rule.kind ?? "clear", point ? "compact" : "clear", each.name);
+    if (point) assert.equal(rule.compactAt, point, each.name);
+  }
 
-  // The window the listing gave still wins: a 128K model clears near its limit.
+  // The window the listing gave still wins: a 128K model compacts at 90% of it.
   assert.equal(
     runClearTrigger(
       runOf("gpt-6.1-sol"),
       { BOT_PROVIDER: "openai", OPENAI_API_KEY: "sk-test" },
       128_000,
     ),
-    95_000,
+    115_200,
   );
   // And a model nobody names stays where it was.
   assert.equal(
@@ -101,7 +131,7 @@ test("a model the listing gives no window for clears at 150,000, by the shared t
   );
 });
 
-test("Anthropic is told to clear a Claude Sonnet 5.5 run from 150,000 when the server names no window", async () => {
+test("Anthropic is never told to clear a Claude Sonnet 5.5 run, which compacts at Claude Code's point, when the server names no window", async () => {
   const provider = await fakeProvider(always({ text: "Done." }));
   try {
     await withEngine(
@@ -122,11 +152,21 @@ test("Anthropic is told to clear a Claude Sonnet 5.5 run from 150,000 when the s
         ),
     );
     assert.equal(provider.requests.length, 1);
-    const sent = provider.requests[0]!.body.context_management as {
-      edits: { trigger: { value: number } }[];
-    };
-    assert.ok(sent, "the request asks Anthropic to clear");
-    assert.equal(sent.edits[0]!.trigger.value, MOST_TRIGGER_TOKENS);
+    // Claude Code's rule: nothing cleared mid-run, so no context editing and no beta for it.
+    const { body, headers } = provider.requests[0]!;
+    assert.equal(body.context_management, undefined);
+    assert.ok(
+      !String(headers["anthropic-beta"] ?? "").includes("context-management"),
+    );
+    // Compacted at Claude Code's point for the model instead.
+    assert.equal(
+      runRoomRule(
+        runOf("claude-sonnet-5-5", { via: "anthropic", token: "run-token" }),
+        { OPENBOT_MODEL_GATEWAY_URL: GATEWAY },
+        undefined,
+      ).compactAt,
+      367_000,
+    );
   } finally {
     await provider.close();
   }

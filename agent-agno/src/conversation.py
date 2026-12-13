@@ -34,11 +34,13 @@ from agno.run.base import RunStatus
 
 # When every OpenBot engine makes room: beside this Bot in the repository, at /shared in the image.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from context_room import room_rule_for  # noqa: E402
 from context_window import (  # noqa: E402
     UNKNOWN_WINDOW_TRIGGER_TOKENS,
     clear_trigger_for,
     context_window_for,
     litellm_price_cliff,
+    litellm_route,
 )
 
 # AG-UI roles that are not conversation: a reasoning trace or an activity card the browser drew.
@@ -104,6 +106,14 @@ def replay_budget(model_id: str) -> int:
     # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
     # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
     window = context_window_for(model_id, listed)
+    # On a Claude route, Claude Code's rule (`room_rules.claude_code`): nothing cut mid-run, the
+    # gateway compacting near the auto-compact window, 367,000 on a native-1M model
+    # (code.claude.com/docs/en/model-config, read 12 Dec 2026). The thread replays up to half of
+    # that, the other half left for the run's own steps until the gateway compacts; no price cliff
+    # holds it lower, as Claude Code compacts Claude Haiku 5.5 near 400K too.
+    rule = room_rule_for(litellm_route(model_id), model_id.split("/")[-1], window)
+    if rule.kind == "compact" and rule.compact_at:
+        return max(REPLAY_BUDGET_TOKENS, int(rule.compact_at // 2))
     budget = min(REPLAY_BUDGET_TOKENS, window // 2) if window else REPLAY_BUDGET_TOKENS
     cliff = litellm_price_cliff(model_id)
     return min(budget, clear_trigger_for(window, cliff)) if cliff else budget

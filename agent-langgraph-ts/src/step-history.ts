@@ -147,6 +147,7 @@ export function fitKnownWindow(
         serverMadeRoom: run.serverMadeRoom,
         extraChars: toolChars,
         trigger: run.room.trigger,
+        ...(run.roomRule ? { base: run.roomRule } : {}),
       }),
       toolChars,
     ) > knownWindow
@@ -192,6 +193,7 @@ export async function stepMessages(
     extraChars: toolChars,
     trigger: run.room.trigger,
     ...(summary ? { summary } : {}),
+    ...(run.roomRule ? { base: run.roomRule } : {}),
   });
   const sent = run.reminder ? withReminders(room, places, run.reminder) : room;
   // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
@@ -225,10 +227,16 @@ export async function stepMessages(
       value: { reason: "server_tool_pair" },
     } as BaseEvent);
   }
-  // Claude's thinking binding control only where this engine edits what it sends: a harder stage
-  // cut or summarized earlier messages, or old results are cleared here where Anthropic's own
-  // clearing isn't taken. Otherwise the request is append-only and goes with none (thinking-binding.ts).
-  const edited = run.room.stage > 0 || !clearsOnServer(run.model);
+  // Claude's thinking binding control only where what is sent was edited: a harder stage cut or
+  // summarized earlier messages, the room cleared a result or left a step out here, or the server's
+  // room did before it reached here. Otherwise the request is append-only and goes with none
+  // (thinking-binding.ts). FOUND WITH CLAUDE CODE'S RULE ON EVERY CLAUDE ROUTE: with no Anthropic
+  // clearing taken, "cleared here" was read as every request, and each went with the control.
+  const edited =
+    run.room.stage > 0 ||
+    run.serverEdited === true ||
+    room.length !== messages.length ||
+    room.some((message, at) => message !== messages[at]);
   bindThinking(
     run.model,
     needsThinkingBinding(run.model, edited, run.threadId),

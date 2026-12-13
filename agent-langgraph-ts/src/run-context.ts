@@ -11,6 +11,7 @@ import {
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { AIMessageChunk } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RoomRule } from "../../shared/context-room.ts";
 import type { ModelAt } from "../../shared/learned-window.ts";
 import { inputTokensOf } from "./context-room.ts";
 import type { ReminderForm } from "./progress-reminder.ts";
@@ -72,6 +73,17 @@ export type RunContext = {
    * step's first try goes as it came (context-room.ts).
    */
   serverMadeRoom: boolean;
+  /**
+   * The room the server made cleared a result or left a step out: what it sent is not what an earlier
+   * request was sent, so Claude's thinking is sent with its binding control (thinking-binding.ts).
+   */
+  serverEdited?: boolean;
+  /**
+   * The rule the run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
+   * OpenAI routes Codex's (every result cut once, nothing cleared below the hard cap). Absent: the
+   * table's rule past `room.trigger`.
+   */
+  roomRule?: RoomRule;
   /** What the run's first model call came to, as the provider counted it, for the run's report. */
   firstCallTokens?: number;
   /**

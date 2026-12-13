@@ -70,6 +70,7 @@ import {
   type RoomRule,
   readForwardedRoom,
   roomRule,
+  ruleAtLevel,
   withLevel,
 } from "../../shared/context-room.ts";
 import { type Said, summaryNote } from "../../shared/context-summary.ts";
@@ -424,7 +425,14 @@ function ruleAt(
   trigger: number,
   recall: boolean,
   native?: NativeRoom,
+  base?: RoomRule,
 ): RoomRule {
+  // The route's own rule (`roomRuleFor`), where the run named its route: Codex's on the OpenAI ones.
+  if (base && native !== "clearing")
+    return {
+      ...ruleAtLevel(base, { stage: Math.min(stage, LAST_STAGE), trigger }),
+      recall: recall && base.recall,
+    };
   const rule =
     stage > 0
       ? harderRule(trigger, Math.min(stage, LAST_STAGE))
@@ -443,11 +451,19 @@ export function clearOldResults(
     trigger: number;
     recall?: boolean;
     native?: NativeRoom;
+    /** The run's route's rule (`roomRuleFor`). Absent: the table's rule past `trigger`. */
+    base?: RoomRule;
   },
   extraChars = 0,
 ): readonly BaseMessage[] {
-  const recall = options.recall ?? true;
-  const rule = ruleAt(options.stage, options.trigger, recall, options.native);
+  const recall = (options.recall ?? true) && (options.base?.recall ?? true);
+  const rule = ruleAt(
+    options.stage,
+    options.trigger,
+    recall,
+    options.native,
+    options.base,
+  );
   const conversation = conversationOf(messages);
   const entries = entriesOf(conversation);
   const held = replayedRoom(conversation, entries, rule, extraChars);
@@ -544,9 +560,16 @@ export function roomFor(
      * each earlier message is cut to its start instead.
      */
     summary?: string;
+    /**
+     * The run's route's rule (`roomRuleFor`, shared/context-room.ts): on the OpenAI routes Codex's,
+     * every result cut once and nothing cleared below the hard cap. Absent: the table's rule.
+     */
+    base?: RoomRule;
   },
 ): BaseMessage[] {
-  const trigger = options.trigger || CLEAR_TRIGGER_TOKENS;
+  const trigger =
+    options.trigger || options.base?.trigger || CLEAR_TRIGGER_TOKENS;
+  const base = options.base ? { base: options.base } : {};
   /*
    * Anthropic clears old results on its side, and the room steps aside, but only up to the shared
    * ceiling (`nativeCeiling`): where Anthropic has less than its clear_at_least to clear (helpers'
@@ -573,6 +596,7 @@ export function roomFor(
       stage: options.stage,
       trigger,
       ...(options.recall === undefined ? {} : { recall: options.recall }),
+      ...base,
     },
     options.extraChars ?? 0,
   );

@@ -48,6 +48,7 @@ describe("the cross-language context room cases", () => {
       "native clearing",
       "harder try",
       "no recall",
+      "OpenAI rule",
     ])
       expect(names.some((name) => name.includes(word))).toBe(true);
     const plans = fixture.cases.map(

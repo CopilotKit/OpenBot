@@ -10,7 +10,13 @@
  * names no provider, and a Claude plan. Before, the trigger followed the window alone: 150,000 on a
  * Haiku 5.5 run, half as much again past its cliff.
  *
- * The cliffs are read from the table, so a cliff that moves moves what this expects.
+ * Claude Haiku 5.5 is the exception, by the lead's decision of 12 Dec 2026: every Claude route keeps
+ * Claude Code's rule (`room_rules.claude_code`), and Claude Code compacts Haiku 5.5 near 400K like
+ * every current native-1M model ("Current models with a native 1M window compact near 400K tokens",
+ * code.claude.com/docs/en/model-config, read 12 Dec 2026), past its cliff. Nothing is cleared below
+ * that point, and Anthropic is never asked to clear.
+ *
+ * The cliffs and the rule are read from the table, so one that moves moves what this expects.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +26,12 @@ import {
   type RouteId,
   routePolicy,
 } from "../../shared/model-call-policy.ts";
-import { type Env, type RunModel, runClearTrigger } from "../src/models.ts";
+import {
+  type Env,
+  type RunModel,
+  runClearTrigger,
+  runRoomRule,
+} from "../src/models.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, withEngine } from "./helpers.ts";
 
@@ -42,7 +53,7 @@ const runOf = (model: string, route?: RunModel["route"]): RunModel => ({
   ...(route ? { route } : {}),
 });
 
-test("a Grok or Claude Haiku 5.5 run clears a step below its price cliff, on every route the engine's calls take", async () => {
+test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run compacts at Claude Code's point, on every route the engine's calls take", async () => {
   const grokCliff = cliffOf("xai-api", GROK);
   const haikuCliff = cliffOf("anthropic-api", HAIKU);
   const routed = { OPENBOT_MODEL_GATEWAY_URL: GATEWAY };
@@ -95,15 +106,30 @@ test("a Grok or Claude Haiku 5.5 run clears a step below its price cliff, on eve
     },
   ];
   for (const each of runs)
-    for (const window of WINDOWS)
+    for (const window of WINDOWS) {
+      if (each.cliff === haikuCliff) {
+        // Claude Code's rule: compaction at the auto-compact window (400,000, or the model's own
+        // where smaller) less 33,000, past the cliff on a window that large.
+        const rule = runRoomRule(each.run, each.env, window);
+        const point = Math.min(window ?? 1_000_000, 400_000) - 33_000;
+        assert.equal(rule.kind, "compact", `${each.name}, window ${window}`);
+        assert.equal(rule.compactAt, point, `${each.name}, window ${window}`);
+        assert.equal(
+          runClearTrigger(each.run, each.env, window),
+          point,
+          `${each.name}, window ${window}`,
+        );
+        continue;
+      }
       assert.ok(
         runClearTrigger(each.run, each.env, window) + WINDOW_RESERVE_TOKENS <=
           each.cliff,
         `${each.name}, window ${window}: a step from the trigger stays under ${each.cliff}`,
       );
+    }
 
-  // And what Anthropic is asked to clear by, on the wire, for a Haiku 5.5 run routed through the
-  // gateway: a step below the cliff, where it was 150,000.
+  // And on the wire, for a Haiku 5.5 run routed through the gateway: Anthropic is never asked to
+  // clear, by Claude Code's rule.
   const provider = await fakeProvider(always({ text: "Done." }));
   try {
     await withEngine(
@@ -125,14 +151,10 @@ test("a Grok or Claude Haiku 5.5 run clears a step below its price cliff, on eve
         ),
     );
     assert.equal(provider.requests.length, 1);
-    const sent = provider.requests[0]!.body.context_management as {
-      edits: { trigger: { value: number } }[];
-    };
-    assert.ok(sent, "the request asks Anthropic to clear");
-    const trigger = sent.edits[0]!.trigger.value;
+    const { body, headers } = provider.requests[0]!;
+    assert.equal(body.context_management, undefined);
     assert.ok(
-      trigger + WINDOW_RESERVE_TOKENS <= haikuCliff,
-      `Anthropic clears from ${trigger}, a step below ${haikuCliff}`,
+      !String(headers["anthropic-beta"] ?? "").includes("context-management"),
     );
   } finally {
     await provider.close();

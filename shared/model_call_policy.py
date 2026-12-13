@@ -15,6 +15,7 @@ offending key, as `model_providers.py` does, rather than at the first model call
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -292,6 +293,106 @@ def _load() -> tuple[
 _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
 MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
+
+# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
+# that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
+ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "compact")
+# How a `compact` rule's compaction is asked for (`COMPACTIONS`).
+COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
+DEFAULT_ROOM_RULE = "clear"
+
+
+def _require_positive(value: Any, where: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+        raise _fail(f"{where} must be a number above zero.")
+
+
+def _require_share(value: Any, where: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise _fail(f"{where} must be a share above 0, at most 1.")
+
+
+def _load_room_rules() -> dict[str, dict[str, Any]]:
+    """Every rule a route may name (`room_rules`), each checked, as `readRoomRules` checks them."""
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    raw = json.loads(path.read_text(encoding="utf-8")).get("room_rules")
+    if not isinstance(raw, dict):
+        raise _fail("room_rules must be an object.")
+    rules: dict[str, dict[str, Any]] = {}
+    for name, rule in raw.items():
+        if name.startswith("_"):
+            continue
+        where = f"room_rules.{name}"
+        if not isinstance(rule, dict):
+            raise _fail(f"{where} must be an object.")
+        _require_one_of(rule, "kind", where, ROOM_RULE_KINDS)
+        if not isinstance(rule.get("sources"), list):
+            raise _fail(f"{where}.sources must be a list.")
+        if rule["kind"] == "compact":
+            _require_per_model(rule, "windows", where)
+            for index, entry in enumerate(rule["windows"]):
+                _require_positive(entry.get("tokens"), f"{where}.windows[{index}].tokens")
+            _require_positive(rule.get("fallback_window_tokens"), f"{where}.fallback_window_tokens")
+            # Each point exactly one way: a share of the window, or the window less some tokens.
+            for share, below in (
+                ("compact_at_share", "compact_below_tokens"),
+                ("hard_cap_share", "hard_cap_below_tokens"),
+            ):
+                if (rule.get(share) is None) == (rule.get(below) is None):
+                    raise _fail(f"{where} must set exactly one of {share} and {below}.")
+                if rule.get(share) is not None:
+                    _require_share(rule[share], f"{where}.{share}")
+                else:
+                    _require_positive(rule[below], f"{where}.{below}")
+            _require_one_of(rule, "compaction", where, COMPACTIONS)
+            if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
+                _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
+            if rule["compaction"] == "openai_server" or rule.get("keep_user_tokens") is not None:
+                _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
+            _require_positive(rule.get("chars_per_token"), f"{where}.chars_per_token")
+            if not isinstance(rule.get("read_back"), bool):
+                raise _fail(f"{where}.read_back must be true or false.")
+        rules[name] = {**rule, "name": name}
+    if rules.get(DEFAULT_ROOM_RULE, {}).get("kind") != "clear":
+        raise _fail(f"room_rules.{DEFAULT_ROOM_RULE} must be a rule of kind clear.")
+    for route_id, row in MODEL_CALL_ROUTES.items():
+        name = (row.get("context") or {}).get("room_rule")
+        if name is not None and name not in rules:
+            raise _fail(f"routes.{route_id}.context.room_rule names no rule in room_rules: {name}.")
+    return rules
+
+
+MODEL_ROOM_RULES = _load_room_rules()
+
+
+def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
+    """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
+    name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
+    return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
+
+
+def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:
+    """The window a `compact` rule counts in for this model (`compactWindow`)."""
+    own = window if window is not None else int(rule["fallback_window_tokens"])
+    entry = _first_for(rule["windows"], model)
+    return own if entry is None else min(own, int(entry["tokens"]))
+
+
+def compact_points(
+    rule: dict[str, Any], model: str | None, window: int | None
+) -> tuple[int, int, int]:
+    """A `compact` rule's window, compaction point and hard cap for this model (`compactPoints`)."""
+    held = compact_window(rule, model, window)
+    own = window if window is not None else int(rule["fallback_window_tokens"])
+    if rule.get("compact_at_share") is not None:
+        compact_at = math.floor(held * rule["compact_at_share"])
+    else:
+        compact_at = held - int(rule["compact_below_tokens"])
+    if rule.get("hard_cap_share") is not None:
+        hard_cap = math.floor(own * rule["hard_cap_share"])
+    else:
+        hard_cap = own - int(rule["hard_cap_below_tokens"])
+    return held, compact_at, max(hard_cap, compact_at)
 
 
 def route_policy(route_id: str) -> dict[str, Any]:

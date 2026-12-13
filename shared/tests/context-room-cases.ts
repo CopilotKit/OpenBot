@@ -11,6 +11,7 @@
  * A long text is written as `{"parts": [[words, times], ...]}`, the words repeated and joined, so a
  * case the size of a real run stays small on disk.
  */
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -27,11 +28,13 @@ import {
   type RoomPlan,
   type RoomRule,
   roomRule,
+  roomRuleFor,
   withCount,
 } from "../context-room";
 import { clearTriggerFor, priceCliffTokens } from "../context-window";
 import {
   providerBehind,
+  type RouteId,
   type RouteQuestion,
   routePolicy,
 } from "../model-call-policy";
@@ -71,6 +74,10 @@ export type RuleSpec = {
   stage?: number;
   recall?: boolean;
   clearAtLeast?: number;
+  /** A route's own rule (`roomRuleFor`), for its model and window; `trigger` is then not read. */
+  route?: RouteId;
+  model?: string;
+  window?: number;
 };
 
 export function expand(text: Text): string {
@@ -86,9 +93,15 @@ export function entriesOf(entries: readonly CaseEntry[]): RoomEntry[] {
 }
 
 export function ruleOf(spec: RuleSpec): RoomRule {
-  const rule = spec.stage
-    ? harderRule(spec.trigger, spec.stage)
-    : roomRule(spec.trigger, undefined, spec.native);
+  const rule = spec.route
+    ? roomRuleFor({
+        route: routePolicy(spec.route),
+        ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.window ? { window: spec.window } : {}),
+      })
+    : spec.stage
+      ? harderRule(spec.trigger, spec.stage)
+      : roomRule(spec.trigger, undefined, spec.native);
   return {
     ...rule,
     ...(spec.recall === false ? { recall: false } : {}),
@@ -98,10 +111,27 @@ export function ruleOf(spec: RuleSpec): RoomRule {
   };
 }
 
+/** Notes longer than this are written as their length and hash, so a cut result stays small on disk. */
+export const LONG_NOTE_UNITS = 8_000;
+
+/** A note as the file writes it: whole, or past {@link LONG_NOTE_UNITS} its length and SHA-256. */
+export function noteView(
+  note: string,
+): string | { units: number; sha256: string } {
+  return note.length > LONG_NOTE_UNITS
+    ? {
+        units: note.length,
+        sha256: createHash("sha256").update(note, "utf8").digest("hex"),
+      }
+    : note;
+}
+
 /** A plan as plain JSON: notes as an object, what is left out sorted, tokens to 3 decimals. */
 export function planView(plan: RoomPlan) {
   return {
-    notes: Object.fromEntries(plan.notes),
+    notes: Object.fromEntries(
+      [...plan.notes].map(([callId, note]) => [callId, noteView(note)]),
+    ),
     added: plan.added,
     leftOut: [...plan.leftOut].sort(),
     leftOutAdded: plan.leftOutAdded,
@@ -623,6 +653,90 @@ export function buildCases() {
     rule: { trigger: 50_000 },
   });
 
+  /*
+   * THE OPENAI ROUTES (`compact`, compacting with OpenAI's own item at 90% of Codex's window):
+   * nothing cleared below the compaction point (450,000 on gpt-6.1-sol), every result sent as it
+   * came, and only past the hard cap (95% of the model's own window) the room makes room as a last
+   * resort, where nothing compacted.
+   */
+  const openai = {
+    trigger: 0,
+    route: "chatgpt-plan" as const,
+    model: "gpt-6.1-sol",
+    window: 922_000,
+  };
+  cases.push({
+    name: "OpenAI rule: every result sent whole, nothing cleared below the compaction point",
+    entries: [
+      ASK,
+      ...steps(4, 80_000, { tool: () => "gmail__GMAIL_FETCH_EMAILS" }),
+      ...steps(30, 3_000, { from: 4 }),
+    ],
+    rule: openai,
+    extraChars: 1_000_000,
+  });
+  cases.push({
+    name: "OpenAI rule: past the hard cap the room makes room as a last resort",
+    entries: [ASK, ...steps(6, 60_000), ...steps(4, 3_000, { from: 6 })],
+    rule: openai,
+    extraChars: 3_300_000,
+  });
+  cases.push({
+    name: "OpenAI rule: a 272K model compacts at 244,800, and nothing is cleared under it",
+    entries: [ASK, ...steps(3, 60_000), ...steps(4, 3_000, { from: 3 })],
+    rule: { ...openai, model: "gpt-6.3-astra" },
+    extraChars: 700_000,
+  });
+
+  /*
+   * THE CLAUDE ROUTES (`compact`, Claude Code's rule): the history only grows, and past the
+   * compaction point (367,000 on a native-1M model, whose auto window is 400,000) the gateway
+   * compacts. The room makes room only as a last resort: where the provider still counted the last
+   * request past that point (nothing compacted it), or past the hard cap near the model's own
+   * window; then with read-back offered.
+   */
+  const claudeCode = {
+    trigger: 0,
+    route: "anthropic-api" as const,
+    model: "claude-opus-5-5",
+    window: 1_000_000,
+  };
+  cases.push({
+    name: "compact: nothing cleared below the compaction point, however long",
+    entries: [ASK, ...steps(60, 12_000)],
+    rule: claudeCode,
+    extraChars: 330_000,
+  });
+  cases.push({
+    name: "compact: past the compaction point nothing cleared while the gateway compacts",
+    entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
+    rule: claudeCode,
+    extraChars: 520_000,
+  });
+  cases.push({
+    name: "compact: the provider counted the last request past the compaction point, so the room makes room, with read-back",
+    entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
+    held: { v: 1, cleared: [], last: { chars: 1_240_000, tokens: 380_000 } },
+    rule: claudeCode,
+    extraChars: 520_000,
+  });
+  cases.push({
+    name: "compact: a big step counted at the conversation's own rate, never a floor: nothing cleared",
+    entries: [ASK, ...steps(41, 29_000)],
+    held: {
+      v: 1,
+      cleared: [],
+      last: { chars: 600_000, tokens: 294_000, rate: 4.2 },
+    },
+    rule: claudeCode,
+  });
+  cases.push({
+    name: "compact: a 200K Claude makes room past its own hard cap, whatever was counted",
+    entries: [ASK, ...steps(30, 12_000)],
+    rule: { ...claudeCode, model: "claude-sonnet-4-5", window: 200_000 },
+    extraChars: 200_000,
+  });
+
   const previews = [
     {
       callId: "p1",
@@ -886,6 +1000,40 @@ export function buildCases() {
     { trigger: 100_000, stage: 3 },
     { trigger: 100_000, stage: 9 },
     { trigger: 14_000, clearAtLeast: 2_000, recall: false },
+    { trigger: 0, route: "openai-api" as const, model: "gpt-6.1-sol" },
+    {
+      trigger: 0,
+      route: "chatgpt-plan" as const,
+      model: "gpt-6.2-astra",
+      window: 922_000,
+    },
+    { trigger: 0, route: "openai-api" as const, model: "unknown-model" },
+    {
+      trigger: 0,
+      route: "anthropic-api" as const,
+      model: "claude-opus-5-5",
+      window: 1_000_000,
+    },
+    // Claude Code's rule on every Claude route: auto 400K on native-1M, the window else.
+    {
+      trigger: 0,
+      route: "claude-plan" as const,
+      model: "claude-haiku-5-5",
+      window: 1_000_000,
+    },
+    {
+      trigger: 0,
+      route: "bedrock-claude" as const,
+      model: "us.anthropic.claude-opus-4-6-v1",
+      window: 1_000_000,
+    },
+    {
+      trigger: 0,
+      route: "compat-claude" as const,
+      model: "anthropic/claude-sonnet-4-5",
+      window: 200_000,
+    },
+    { trigger: 0, route: "anthropic-api" as const, model: "claude-unknown-9" },
   ].map((spec) => ({ spec, rule: ruleOf(spec) }));
   // Anthropic's own clearing, as every engine sends it: one clearing down to the low mark.
   const nativeClearings = (

@@ -683,10 +683,10 @@ describe("the one context room, on a long run shaped like the parity runs", () =
       { ...roomRule(20_000, CONTEXT_ROOM), clearAtLeast: 0 },
     );
     expect(thisTurn.added).toEqual([]);
-    // Anthropic's own clearing is told the same list.
+    // Anthropic's own clearing is told the same list, where a route sends it.
     expect(
-      anthropicClearing(routePolicy("anthropic-api"), 150_000, 4)
-        ?.contextManagement.edits[0]?.exclude_tools,
+      anthropicClearing(clearingAnthropic, 150_000, 4)?.contextManagement
+        .edits[0]?.exclude_tools,
     ).toEqual([...NEVER_CLEARED]);
     expect(NEVER_CLEARED).toEqual(
       expect.arrayContaining(["search_tools", "run_subagent"]),
@@ -921,9 +921,34 @@ describe("the turn's level after a refusal", () => {
   });
 });
 
+/**
+ * Anthropic's row as it was before its rule became Claude Code's: the provider's clearing it offers,
+ * on the `clear` rule. No live route sends that clearing now; the edit it builds is kept exact, for a
+ * route that names `clear` and offers it.
+ */
+const clearingAnthropic = {
+  context: { ...routePolicy("anthropic-api").context, room_rule: "clear" },
+};
+
 describe("the provider's own room", () => {
-  test("Anthropic routes carry clear_tool_uses with the room's numbers, and the room steps aside", () => {
-    const route = routePolicy("anthropic-api");
+  test("no Claude route sends Anthropic's clearing: Claude Code's rule sends none", () => {
+    for (const id of [
+      "anthropic-api",
+      "claude-plan",
+      "bedrock-claude",
+      "compat-claude",
+    ] as const) {
+      const route = routePolicy(id);
+      for (const trigger of [37_000, 100_000, 367_000])
+        expect(anthropicClearing(route, trigger, 3)).toBeUndefined();
+      expect(
+        stepsAside(route, { clearingSent: true, compactionOn: false }),
+      ).toBeUndefined();
+    }
+  });
+
+  test("a route on the clear rule that offers Anthropic's clearing carries clear_tool_uses with the room's numbers, and the room steps aside", () => {
+    const route = clearingAnthropic;
     const edit = anthropicClearing(route, 150_000, 6);
     expect(edit?.beta).toBe("context-management-2025-06-27");
     expect(edit?.contextManagement.edits[0]).toEqual({

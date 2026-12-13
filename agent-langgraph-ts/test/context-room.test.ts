@@ -23,7 +23,6 @@ import {
   SUMMARY_INSTRUCTIONS,
   SUMMARY_NOTE_START,
 } from "../../shared/context-summary.ts";
-import { MOST_TRIGGER_TOKENS } from "../../shared/context-window.ts";
 import { CONTEXT_ROOM, routePolicy } from "../../shared/model-call-policy.ts";
 import { roomFor } from "../src/context-room.ts";
 import { modelMessages } from "../src/history.ts";
@@ -40,9 +39,18 @@ import {
 const RESULTS = 60;
 const RESULT_CHARS = 8_000;
 const KEEP = CONTEXT_ROOM.keep_recent_results;
-/** Anthropic's clearing as the table gives it on Anthropic's own route, past `trigger`. */
+/**
+ * Anthropic's clearing as the table's numbers give it on a Claude row that clears (`room_rule:
+ * "clear"`): what a proxy is checked for and the fake provider applies. Every Claude route in the
+ * table keeps Claude Code's rule instead, and is sent none.
+ */
+const anthropic = routePolicy("anthropic-api");
 const clearingFor = (trigger: number, latestStepResults = 1) =>
-  anthropicClearing(routePolicy("anthropic-api"), trigger, latestStepResults)!;
+  anthropicClearing(
+    { ...anthropic, context: { ...anthropic.context, room_rule: "clear" } },
+    trigger,
+    latestStepResults,
+  )!;
 const CONTEXT_EDITING_BETA = clearingFor(100_000).beta;
 const CONTEXT_EDITING = clearingFor(100_000).contextManagement;
 /** The shared note result `i` is sent as once cleared, word for word. */
@@ -422,26 +430,33 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
   }
 });
 
-test("Claude: every request carries context editing and its beta, with the whole history, and Anthropic clears it", async () => {
+/*
+ * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run
+ * below its compaction point (here the 133,000 window less 33,000), and Anthropic is never asked to
+ * clear, so no request carries context editing or its beta.
+ */
+test("Claude: no request carries context editing, and below Claude Code's compaction point the whole history goes, uncleared", async () => {
   const provider = await fakeProvider(
     behindWindow(128_000, ANTHROPIC_TOO_LONG, lookupOnce),
   );
   try {
     const env = anthropicEnv(provider.base);
-    const input = longThread();
+    // 25 results: about 80,000 tokens at Anthropic's ratio, under the compaction point.
+    const below = 25;
+    const input = longThread(undefined, undefined, below);
     input.forwardedProps = { openbotModel: CLAUDE_MODEL, ...WINDOW };
     await stepAndContinue(env, input, "a short result");
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
       assert.equal(request.path, "/v1/messages");
-      assert.deepEqual(request.body.context_management, CONTEXT_EDITING);
+      assert.equal(request.body.context_management, undefined);
       assert.ok(
-        String(request.headers["anthropic-beta"]).includes(
+        !String(request.headers["anthropic-beta"] ?? "").includes(
           CONTEXT_EDITING_BETA,
         ),
       );
       const { whole, notes } = shape(request.body);
-      assert.equal(whole.length, RESULTS, "the whole history, uncleared");
+      assert.equal(whole.length, below, "the whole history, uncleared");
       assert.equal(notes.length, 0);
     }
   } finally {
@@ -450,14 +465,17 @@ test("Claude: every request carries context editing and its beta, with the whole
 });
 
 /*
- * WHERE ANTHROPIC'S CLEARING CAN'T KEEP UP, THE ROOM TAKES OVER BEFORE THE WINDOW. A thread whose old
+ * PAST THE HARD CAP WITH NOTHING COMPACTING, THE ROOM TAKES OVER BEFORE THE WINDOW. On a Claude route
+ * Anthropic is never asked to clear (Claude Code's rule), and on a key of its own nothing compacts in
+ * front of the engine, so past the rule's hard cap the room clears here, as its last resort, and no
+ * request is refused. Before the rule, the same held where Anthropic's clearing couldn't keep up: A thread whose old
  * room is helpers' answers (`run_subagent`, which Anthropic is told never to clear) and a few reads it
  * keeps as the newest: Anthropic has less than its clear_at_least to clear, so it clears nothing, and
  * the request went to the window whole, was refused, and was only then cleared harder. FOUND AFTER
  * THE CLEAR_AT_LEAST CHANGE (s7-room-quality). Past the shared ceiling (`nativeCeiling`) the room
  * clears here, the helpers' answers oldest first, and no request is refused.
  */
-test("Claude: where Anthropic has too little to clear, the room clears before the window and nothing is refused", async () => {
+test("Claude: past the hard cap with nothing compacting, the room clears before the window and nothing is refused", async () => {
   const provider = await fakeProvider(
     behindWindow(128_000, ANTHROPIC_TOO_LONG, lookupOnce),
   );
@@ -516,8 +534,8 @@ test("Claude: where Anthropic has too little to clear, the room clears before th
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
       assert.ok(fakeTokens(afterAnthropicEditing(request)) <= 128_000);
-      // Anthropic's own clearing still goes with every request.
-      assert.ok(request.body.context_management);
+      // Anthropic is never asked to clear: the room alone made the room.
+      assert.equal(request.body.context_management, undefined);
       const sent = sentResults(request.body);
       // The oldest helpers' answers made the room, as notes that say how to read them back.
       assert.match(
@@ -539,7 +557,7 @@ test("Claude: where Anthropic has too little to clear, the room clears before th
  * (shared/context-window.ts, held at 100,000 for now): this thread is cleared, and Anthropic is
  * told the same trigger. With no window said, 100,000 as before (the tests above).
  */
-test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_TOKENS), not later, on any provider", async () => {
+test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_TOKENS) where the route clears; Claude keeps its whole history below Claude Code's point", async () => {
   const provider = await fakeProvider(
     behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
   );
@@ -570,17 +588,25 @@ test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_
       openbotContextWindow: 1_000_000,
     };
     await stepAndContinue(anthropicEnv(claude.base), input, "a short result");
-    for (const request of claude.requests)
-      assert.deepEqual(
-        request.body.context_management,
-        clearingFor(MOST_TRIGGER_TOKENS).contextManagement,
-      );
+    assert.ok(claude.requests.length > 0);
+    // Claude Code's rule: compaction at 367,000 on a 1M window, so about 190,000 goes whole, and
+    // Anthropic is never asked to clear.
+    for (const request of claude.requests) {
+      assert.equal(request.body.context_management, undefined);
+      const { whole, notes } = shape(request.body);
+      assert.equal(whole.length, RESULTS, "the whole history, uncleared");
+      assert.equal(notes.length, 0);
+    }
   } finally {
     await claude.close();
   }
 });
 
-test("Claude behind a proxy that refuses context editing: cleared here instead, and remembered for the process", async () => {
+/*
+ * Claude Code's rule sends no context editing on a Claude route, so a proxy that refuses it never
+ * refuses a request; past the hard cap the room clears here, by the same rule as on any provider.
+ */
+test("Claude behind a proxy that refuses context editing: never sent it, never refused, and past the hard cap cleared here", async () => {
   const provider = await fakeProvider(
     behindWindow(
       128_000,
@@ -600,9 +626,8 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
       const second = await run(base, { ...input, runId: "run-2" });
       assert.equal(runEnd(second.events).type, "RUN_FINISHED");
     });
-    assert.equal(provider.requests.length, 3);
-    assert.ok(provider.requests[0]!.body.context_management);
-    for (const request of provider.requests.slice(1)) {
+    assert.equal(provider.requests.length, 2, "never refused");
+    for (const request of provider.requests) {
       assert.equal(request.body.context_management, undefined);
       assert.ok(
         !String(request.headers["anthropic-beta"] ?? "").includes(

@@ -74,37 +74,6 @@
         "type": "adaptive",
         "display": "updates"
       },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
-      },
       "output_config": {
         "effort": "high"
       },
@@ -210,37 +179,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -375,37 +313,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -582,37 +489,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -817,37 +693,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -1080,37 +925,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -1371,37 +1185,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -1690,37 +1473,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"
@@ -2027,37 +1779,6 @@
       "thinking": {
         "type": "adaptive",
         "display": "updates"
-      },
-      "context_management": {
-        "edits": [
-          {
-            "type": "clear_tool_uses_20250919",
-            "trigger": {
-              "type": "input_tokens",
-              "value": 100000
-            },
-            "keep": {
-              "type": "tool_uses",
-              "value": 4
-            },
-            "clear_at_least": {
-              "type": "input_tokens",
-              "value": 40000
-            },
-            "exclude_tools": [
-              "search_tools",
-              "run_subagent",
-              "message_bot",
-              "ask_person",
-              "read_ui_guide",
-              "read_guide",
-              "read_skill",
-              "copilotkit_load_skill",
-              "copilotkit_read_skill_file",
-              "mcp__openbot-settings__how_do_i"
-            ]
-          }
-        ]
       },
       "output_config": {
         "effort": "high"

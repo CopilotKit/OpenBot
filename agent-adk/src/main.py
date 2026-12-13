@@ -20,7 +20,8 @@ from empty_turns import without_empty_turns
 from progress_reminder import with_litellm_reminders
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
-from context_window import clear_trigger_for, context_window_for, litellm_price_cliff
+from context_room import room_rule_for
+from context_window import context_window_for, litellm_price_cliff, litellm_route
 import gemini_signatures
 import reasoning_wire
 
@@ -441,7 +442,16 @@ def compaction_threshold(model_id: str) -> int:
         listed = None
     # litellm's, else the shared table's: Claude, Gemini or Grok on the OpenAI wire through OpenBot's
     # gateway or a router ('openai/claude-sonnet-5-5') is a model litellm has no entry for.
-    return clear_trigger_for(context_window_for(model_id, listed), litellm_price_cliff(model_id))
+    # By the route's own rule (`room_rule_for`): on the OpenAI routes Codex's, where the provider's
+    # own compaction runs at 90% of the window (the gateway sends it) and ADK's only past the hard
+    # cap; on every other route the shared trigger, as before.
+    rule = room_rule_for(
+        litellm_route(model_id),
+        model_id.rsplit("/", 1)[-1],
+        context_window_for(model_id, listed),
+        litellm_price_cliff(model_id),
+    )
+    return int(rule.trigger)
 
 
 def _app() -> App:
