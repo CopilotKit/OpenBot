@@ -59,6 +59,8 @@ const DEVICE_ICON: Record<DeviceKind, typeof IconDevices> = {
  * A session's second line: when it was last used, when it signed in, and the address it signed in
  * from where the API knows it. Only what the API answers (`Session`): no place is guessed from the
  * address. The current one is in use by this very page, so it is "Active now".
+ *
+ * The space before each dot doesn't break, so at phone width a wrapped line never starts with one.
  */
 export function sessionDescription(session: SignInSession): string {
   return [
@@ -67,7 +69,7 @@ export function sessionDescription(session: SignInSession): string {
       : `Last active ${relativeTime(session.lastActiveAt)}`,
     `Signed in ${day.format(new Date(session.createdAt))}`,
     ...(session.ipAddress ? [session.ipAddress] : []),
-  ].join(" · ");
+  ].join(" · ");
 }
 
 /**
