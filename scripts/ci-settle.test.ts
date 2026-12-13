@@ -120,7 +120,16 @@ describe("the pull request's runs are read in one request, and an unreadable lis
       },
     );
     expect(runs).toEqual(BURST);
-    expect(calls).toHaveLength(1);
+    const budgets = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "..", ".github/api-budgets.json"),
+        "utf8",
+      ),
+    ) as Record<string, { rest: number }>;
+    expect(calls).toHaveLength(
+      budgets["ci-settle listing per pull request push that runs browser tests"]
+        ?.rest ?? 0,
+    );
     expect(calls[0]?.at(-1)).toBe(
       "repos/CopilotKit/OpenBot/actions/workflows/ci.yml/runs?branch=fix%2Fa%20thing&event=pull_request&per_page=20",
     );

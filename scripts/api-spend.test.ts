@@ -184,10 +184,14 @@ describe("every caller declares its cost", () => {
         why: "cancels the older heads' runs (stop-on-failure-runs.test.ts)",
       },
       "changes: Decide what runs": {
-        rest: rest(
-          "ci-changes per pull request run, a new head on an earlier head and a base that passed",
-        ),
-        why: "the history of earlier runs (ci-changes.test.ts)",
+        rest:
+          rest(
+            "ci-changes per pull request run, a new head on an earlier head and a base that passed",
+          ) +
+          rest(
+            "ci-settle listing per pull request push that runs browser tests",
+          ),
+        why: "the history of earlier runs (ci-changes.test.ts), and the pull request's runs, to wait out a burst of pushes (ci-settle.test.ts)",
       },
       "changes: $/.github/actions/flaky-tests-list": {
         rest: rest("flaky-tests list per run"),
