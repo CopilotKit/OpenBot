@@ -23,7 +23,10 @@ const ROOT = join(import.meta.dir, "..");
 const SHARED = join(ROOT, "shared");
 
 /** The shared/ files a Dockerfile copies (an entry ending in "/" copies the whole folder). */
-function copiedShared(dockerfile: string): { all: boolean; files: Set<string> } {
+function copiedShared(dockerfile: string): {
+  all: boolean;
+  files: Set<string>;
+} {
   const files = new Set<string>();
   let all = false;
   const text = readFileSync(dockerfile, "utf8").replace(/\\\n/g, " ");
@@ -72,7 +75,9 @@ function pythonLoads(path: string): string[] {
     }
   }
   if (path.startsWith(SHARED)) {
-    for (const match of text.matchAll(/with_name\(\s*["']([\w.-]+\.json)["']\s*\)/g))
+    for (const match of text.matchAll(
+      /with_name\(\s*["']([\w.-]+\.json)["']\s*\)/g,
+    ))
       loads.push(`shared/${match[1]}`);
   }
   return loads;
@@ -90,7 +95,13 @@ function typescriptLoads(path: string): string[] {
     if (!specifier?.startsWith(".")) continue;
     const target = resolve(dirname(path), specifier);
     if (!target.startsWith(`${SHARED}/`)) continue;
-    const file = [target, `${target}.ts`, `${target}.tsx`, `${target}.json`, join(target, "index.ts")].find(
+    const file = [
+      target,
+      `${target}.ts`,
+      `${target}.tsx`,
+      `${target}.json`,
+      join(target, "index.ts"),
+    ].find(
       (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
     );
     if (file) loads.push(relative(ROOT, file));
@@ -107,8 +118,10 @@ function sharedClosure(engine: string): Set<string> {
         ? typescriptLoads(path)
         : [];
   const needed = new Set<string>();
-  const queue = walk(join(ROOT, engine, "src"), (path) =>
-    /\.(py|ts|tsx|mts)$/.test(path) && !/\.test\.|\/tests?\//.test(path),
+  const queue = walk(
+    join(ROOT, engine, "src"),
+    (path) =>
+      /\.(py|ts|tsx|mts)$/.test(path) && !/\.test\.|\/tests?\//.test(path),
   ).flatMap(loadsOf);
   while (queue.length) {
     const next = queue.pop() as string;
@@ -135,13 +148,18 @@ test("the check finds the engines whose images copy shared files", () => {
   expect(engines).toContain("agent-langgraph-ts");
 });
 
-test.each(engines)("%s's image copies every shared file its source loads", (engine) => {
-  const copied = copiedShared(join(ROOT, engine, "Dockerfile"));
-  const missing = copied.all
-    ? []
-    : [...sharedClosure(engine)].filter((file) => !copied.files.has(file)).sort();
-  expect(missing).toEqual([]);
-});
+test.each(engines)(
+  "%s's image copies every shared file its source loads",
+  (engine) => {
+    const copied = copiedShared(join(ROOT, engine, "Dockerfile"));
+    const missing = copied.all
+      ? []
+      : [...sharedClosure(engine)]
+          .filter((file) => !copied.files.has(file))
+          .sort();
+    expect(missing).toEqual([]);
+  },
+);
 
 test("a shared import the image leaves out is found", () => {
   // The rule on the real ADK engine: its source imports shared/context_room.py, which imports
