@@ -14,8 +14,9 @@
  *
  * WHERE: only on a route whose row offers Anthropic's context editing (`native_clearing` of kind
  * `anthropic_context_editing`: Anthropic's API, a Claude plan, Claude on Bedrock), under that row's
- * beta; and only on a request that thinks (`thinking` adaptive or enabled), as every Claude Code
- * request does. A Claude behind another wire (an OpenAI-compatible address) is sent none.
+ * beta; and only on a request that thinks (`thinking` adaptive or enabled, or left out on a Claude
+ * that thinks by default), as every Claude Code request does. A Claude behind another wire (an
+ * OpenAI-compatible address) is sent none.
  */
 import {
   type ContextEdit,
@@ -26,10 +27,25 @@ import {
 /** The edit's type, which the API asks to be first among the edits. */
 export const CLEAR_THINKING = "clear_thinking_20251015";
 
-/** Whether a request's `thinking` asks the model to think. */
-export function thinks(thinking: unknown): boolean {
-  if (!thinking || typeof thinking !== "object" || Array.isArray(thinking))
-    return false;
+/**
+ * Whether a Claude model thinks adaptively when a request leaves `thinking` out: every Claude of the
+ * fifth generation on (Opus, Sonnet, Haiku, Fable, Mythos), whatever a gateway or cloud puts ahead of
+ * the id (`anthropic/`, `us.anthropic.`). Earlier ones run without thinking when it is left out.
+ */
+export function thinksByDefault(model: string | undefined): boolean {
+  const id = (model ?? "").trim().toLowerCase().split(/[/:]/).at(-1) ?? "";
+  const generation = /(?:^|\.)claude-[a-z]+-(\d+)/.exec(id);
+  return !!generation && Number(generation[1]) >= 5;
+}
+
+/**
+ * Whether a request thinks: its `thinking` adaptive or enabled, or left out on a model that thinks
+ * by default ({@link thinksByDefault}).
+ */
+export function thinks(thinking: unknown, model?: string): boolean {
+  if (thinking === undefined || thinking === null)
+    return thinksByDefault(model);
+  if (typeof thinking !== "object" || Array.isArray(thinking)) return false;
   const type = (thinking as { type?: unknown }).type;
   return type === "adaptive" || type === "enabled";
 }
@@ -42,8 +58,9 @@ export function thinks(thinking: unknown): boolean {
 export function keptThinking(
   route: Pick<RoutePolicy, "context"> | undefined,
   thinking: unknown,
+  model?: string,
 ): { beta: string; edits: readonly ContextEdit[] } | undefined {
-  if (!route || !thinks(thinking)) return undefined;
+  if (!route || !thinks(thinking, model)) return undefined;
   const native = route.context.native_clearing;
   if (native?.kind !== "anthropic_context_editing") return undefined;
   const rule = roomRuleOf(route);

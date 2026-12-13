@@ -851,7 +851,7 @@ export function withKeptThinking(
   route: RoutePolicy = anthropicRoute(model),
 ): ChatAnthropic {
   if (editingRefused.has(addressOf(model))) return model;
-  const kept = keptThinking(route, model.thinking);
+  const kept = keptThinking(route, model.thinking, model.model);
   if (!kept) return model;
   model.contextManagement = withKeptThinkingEdits(
     model.contextManagement,
