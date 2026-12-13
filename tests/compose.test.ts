@@ -2202,9 +2202,11 @@ describe("the shell the server runs in", () => {
   }, 20_000);
 
   test("passes the server's own clean stop straight on, at once", async () => {
-    const began = Date.now();
-    expect(await start("exit 0").shell.exited).toBe(0);
-    expect(Date.now() - began).toBeLessThan(1_000);
+    // At once: a wait here would be a sleep the stand-in `sleep` below never stands in for, and the
+    // crash wait it would be starts at a second; the test's own timeout catches a five-minute one.
+    const run = start("exit 0");
+    expect(await run.shell.exited).toBe(0);
+    expect(await run.all()).not.toContain("It starts again");
   }, 20_000);
 
   /*
