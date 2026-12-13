@@ -8,6 +8,7 @@ import {
   IconDeviceMobileMessage,
   IconSend,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -84,6 +85,15 @@ function writePending(id: string) {
 type Transport = Destination["transport"];
 type ChatPlatform = ChatLink["platform"];
 
+/** Where a connected destination is, as its row and the Disconnect that asks first name it. */
+function placeOf(binding: Destination): string {
+  return binding.transport === "slack"
+    ? "Slack"
+    : binding.transport === "teams"
+      ? "Microsoft Teams"
+      : binding.address;
+}
+
 /** A one-time link message, the conversation and Bot it links, and when it stops working. */
 type HeldLink = ChatLink & {
   channelId: string;
@@ -141,10 +151,18 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     return held && held.expiresAt > Date.now() ? held : undefined;
   };
   const remove = useMutation(removeDeliveryBindingMutationOptions(queryClient));
+  /** The destination asked about before it is disconnected, kept while the dialog closes. */
+  const [leaving, setLeaving] = useState<{
+    id: string;
+    where: string;
+    bot: string;
+  } | null>(null);
+  const [askingLeave, setAskingLeave] = useState(false);
   const destinations = connected.data?.filter(
     (destination) => fixedBot === undefined || destination.botId === fixedBot,
   );
-  const listError = connected.error ?? remove.error;
+  // A refused disconnect is said in the dialog that asked, while it is open.
+  const listError = connected.error ?? (askingLeave ? null : remove.error);
   /*
    * A transport the deployment cannot reach is a row that says why rather than one that opens a
    * dialog whose every button is disabled. A phone with a code already on its way stays reachable,
@@ -201,13 +219,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
                     <ItemContent>
-                      <ItemTitle>
-                        {binding.transport === "slack"
-                          ? "Slack"
-                          : binding.transport === "teams"
-                            ? "Microsoft Teams"
-                            : binding.address}
-                      </ItemTitle>
+                      <ItemTitle>{placeOf(binding)}</ItemTitle>
                       <ItemDescription>
                         {botName(binding.botId)}
                         {binding.optedOutAt
@@ -218,7 +230,15 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     <ItemActions>
                       <Button
                         disabled={remove.isPending}
-                        onClick={() => remove.mutate(binding.id)}
+                        onClick={() => {
+                          remove.reset();
+                          setLeaving({
+                            id: binding.id,
+                            where: placeOf(binding),
+                            bot: botName(binding.botId),
+                          });
+                          setAskingLeave(true);
+                        }}
                         size="sm"
                         variant="outline"
                       >
@@ -231,6 +251,26 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
             })}
           </PageRows>
         )}
+        <ConfirmDialog
+          action="Disconnect"
+          error={remove.error}
+          onConfirm={() => {
+            if (!leaving) return;
+            remove.mutate(leaving.id, {
+              onSuccess: () => setAskingLeave(false),
+            });
+          }}
+          onOpenChange={setAskingLeave}
+          open={askingLeave}
+          pending={remove.isPending}
+          pendingAction="Disconnecting…"
+          title={`Disconnect ${leaving?.where ?? "this destination"}?`}
+        >
+          <p>
+            {leaving?.bot ?? "This Bot"} stops replying to you there. You can
+            connect it again.
+          </p>
+        </ConfirmDialog>
       </PageSection>
       <PageSection
         description="In a Slack or Teams channel that others can read, the Bot replies to you in a direct message."
