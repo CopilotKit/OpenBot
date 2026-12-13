@@ -243,6 +243,12 @@ export type HeldRoom = {
      * text's own density, whatever the instructions and tools around it weigh.
      */
     readonly rate?: number;
+    /**
+     * The input tokens the provider counted on the request before this one, where it counted one:
+     * so the room knows whether the request in front of a compaction was already past the point
+     * when the one before it was ({@link planRoom}).
+     */
+    readonly previous?: number;
   };
   /**
    * How hard the turn had to be cleared after a provider refused it as too long: kept so every later
@@ -1072,10 +1078,23 @@ export function planRoom(
    * near the model's own window. FOUND REPLAYING EA56 ON THE CLAUDE ROUTE: clearing on its own
    * estimate, the room cleared a step of 20,000 tokens from 363,000 before the gateway could
    * compact it at 367,000, a rewrite and a re-read Claude Code never makes.
+   *
+   * PAST THE POINT ON TWO COUNTS IN A ROW, NOT ONE. A compaction in front of the Bot decides on its
+   * own estimate before it sends, so one request can land just past the point; the compaction then
+   * acts on the next, as Codex compacts after the response that crossed its limit and never clears
+   * (openai/codex codex-rs/core/src/session/turn.rs:850-873, `should_roll_over` then
+   * `run_auto_compact(.., CompactionPhase::MidTurn ..)`, at dbc9facb, read 13 Dec 2026). FOUND ON
+   * STAGING (candidate-20261213-125, run GF52, ChatGPT plan): the provider counted 450,988 tokens
+   * where the one before was 432,278, and the room cleared 40 results on the next step (459,255 to
+   * 269,774) before the gateway could compact it: a full cache miss and no OpenAI compaction. Only
+   * where the count before was past the point too did nothing compact it.
    */
+  const countedPast =
+    (last?.tokens ?? 0) >= rule.trigger &&
+    (last?.previous ?? 0) >= rule.trigger;
   if (
     rule.kind === "compact" && rule.hardCap !== undefined
-      ? !((last?.tokens ?? 0) >= rule.trigger || tokens > rule.hardCap)
+      ? !(countedPast || tokens > rule.hardCap)
       : tokens <= rule.trigger
   )
     return unchanged;
@@ -1550,6 +1569,7 @@ export function withCount(
       ...(rate !== undefined && Number.isFinite(rate) && rate > 0
         ? { rate: Math.round(rate * 1000) / 1000 }
         : {}),
+      ...(before ? { previous: before.tokens } : {}),
     },
   };
 }
@@ -1644,6 +1664,7 @@ export function readHeldRoom(value: unknown): HeldRoom | undefined {
       last.rate > 0
         ? { rate: last.rate }
         : {}),
+      ...(isCount(last.previous) ? { previous: last.previous } : {}),
     };
   const level = raw.level as Record<string, unknown> | undefined;
   if (

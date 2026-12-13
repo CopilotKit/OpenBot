@@ -14,7 +14,7 @@ LENGTHS ARE JAVASCRIPT'S. Wherever the TypeScript counts `.length`, this counts 
 same preview in both; a preview is cut on a UTF-16 boundary and never inside a surrogate pair.
 
 A held room is the same plain JSON as the TypeScript's `HeldRoom`:
-`{"v": 1, "cleared": [{"callId", "note"}], "leftOut": [...], "last": {"chars", "tokens"},
+`{"v": 1, "cleared": [{"callId", "note"}], "leftOut": [...], "last": {"chars", "tokens", "rate"?, "previous"?},
 "level": {"turn", "stage", "trigger", "accepted"}}`. A room entry is a dict:
 `{"kind": "result", "callId", "tool", "text", "images"?, "failed"?, "args"?}` or
 `{"kind": "other", "chars", "images"?, "callIds"?, "fromPerson"?, "id"?}`.
@@ -726,9 +726,15 @@ def plan_room(
     )
     # On a Claude Code route ("compact") the gateway compacts past the trigger, so the room makes
     # room only where the provider still counted a request past it, or past the hard cap (see the
-    # TypeScript, EA56).
+    # TypeScript, EA56). Past it on two counts in a row, not one: the compaction in front acts on the
+    # request after the one that crossed, as Codex does (see the TypeScript, GF52).
+    counted_past = (
+        usage
+        and last["tokens"] >= rule.trigger
+        and (last.get("previous") or 0) >= rule.trigger
+    )
     if rule.kind == "compact" and rule.hard_cap is not None:
-        if not ((last["tokens"] if usage else 0) >= rule.trigger or tokens > rule.hard_cap):
+        if not (counted_past or tokens > rule.hard_cap):
             return unchanged
     elif tokens <= rule.trigger:
         return unchanged
@@ -1043,6 +1049,8 @@ def with_count(
     last: dict[str, Any] = {"chars": _js_round(chars), "tokens": _js_round(tokens)}
     if rate is not None and math.isfinite(rate) and rate > 0:
         last["rate"] = _js_round(rate * 1000) / 1000
+    if before:
+        last["previous"] = before["tokens"]
     return {**base, "last": last}
 
 
@@ -1141,6 +1149,8 @@ def read_held_room(value: Any) -> dict[str, Any] | None:
             and rate > 0
         ):
             room["last"]["rate"] = rate
+        if _is_count(last.get("previous")):
+            room["last"]["previous"] = last["previous"]
     level = value.get("level")
     if (
         isinstance(level, dict)

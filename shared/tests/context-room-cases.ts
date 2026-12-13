@@ -714,9 +714,26 @@ export function buildCases() {
     extraChars: 520_000,
   });
   cases.push({
-    name: "compact: the provider counted the last request past the compaction point, so the room makes room, with read-back",
+    name: "compact: the provider counted the last two requests past the compaction point, so the room makes room, with read-back",
     entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
-    held: { v: 1, cleared: [], last: { chars: 1_240_000, tokens: 380_000 } },
+    held: {
+      v: 1,
+      cleared: [],
+      last: { chars: 1_240_000, tokens: 380_000, previous: 370_000 },
+    },
+    rule: claudeCode,
+    extraChars: 520_000,
+  });
+  // GF52 (staging, ChatGPT plan): the first request counted past the point, the one before under
+  // it. The compaction in front acts on the next request, as Codex does; the room waits.
+  cases.push({
+    name: "compact: the first request counted past the compaction point, so the room waits a step for the compaction in front",
+    entries: [ASK, ...steps(60, 12_000), ...steps(4, 3_000, { from: 60 })],
+    held: {
+      v: 1,
+      cleared: [],
+      last: { chars: 1_240_000, tokens: 380_000, previous: 350_000 },
+    },
     rule: claudeCode,
     extraChars: 520_000,
   });

@@ -211,11 +211,18 @@ describe("Claude Code's rule on every Claude route", () => {
     const sent = planRoom(entries, undefined, rule, 0);
     expect(sent.tokens).toBeGreaterThan(400_000);
     expect(sent.added).toEqual([]);
-    // The provider counted the request before at 380,000: nothing compacted it, so the room does.
-    const held = {
+    // The provider counted the request before at 380,000, the first past the point: the compaction
+    // in front acts on this one, as Codex compacts after the response that crossed, so the room waits.
+    const crossed = {
       v: 1 as const,
       cleared: [],
-      last: { chars: sent.chars - 27_000, tokens: 380_000 },
+      last: { chars: sent.chars - 27_000, tokens: 380_000, previous: 360_000 },
+    };
+    expect(planRoom(entries, crossed, rule, 0).added).toEqual([]);
+    // Counted past the point on two requests in a row: nothing compacted it, so the room does.
+    const held = {
+      ...crossed,
+      last: { ...crossed.last, previous: 372_000 },
     };
     const fallback = planRoom(entries, held, rule, 0);
     expect(
