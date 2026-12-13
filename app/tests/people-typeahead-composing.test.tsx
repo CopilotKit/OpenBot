@@ -119,6 +119,14 @@ test("the box that picks a person leaves the keys of a composing character to th
   expect(chosen).toEqual([]);
   expect(highlighted()).toBe(first);
 
+  // Escape cancels the composition, so the list stays open.
+  await act(async () => {
+    expect(fireEvent.keyDown(box, { key: "Escape", isComposing: true })).toBe(
+      true,
+    );
+  });
+  expect(box.getAttribute("aria-expanded")).toBe("true");
+
   // An ordinary Enter still chooses the highlighted person.
   await act(async () => {
     fireEvent.keyDown(box, { key: "Enter", keyCode: 13 });

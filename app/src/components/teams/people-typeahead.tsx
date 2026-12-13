@@ -228,6 +228,8 @@ export function PeopleTypeahead({
   // is one layer of its own, as the WAI-ARIA combobox pattern has it.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Escape" || !open) return;
+    // While a character is being built, Escape cancels that and the list stays.
+    if (event.nativeEvent.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     setDismissed(true);
