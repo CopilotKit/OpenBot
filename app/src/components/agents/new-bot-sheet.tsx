@@ -502,7 +502,7 @@ function NewBotFlow({
           app: app.key,
           key: idempotencyKey(),
         };
-        return sendRetrying(
+        return sendRetrying<unknown>(
           () =>
             leftOut.has(app.key)
               ? takeBackBotAppFor(variables)
