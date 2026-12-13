@@ -276,21 +276,37 @@ describe("a sign-in goes to the private form", () => {
     (_, guidance) => {
       const text = flat(guidance);
       const signIn = text.indexOf(
-        "on a sign-in page, call computer_request_sign_in with the site's address",
+        "on a sign-in page where the person has asked for neither, call computer_request_sign_in with the site's address",
       );
       expect(signIn).toBeGreaterThan(-1);
       expect(text).toContain(
         "they can pick a login they saved, type one in once, or take over your browser",
       );
-      // A person who says they will sign in themselves still gets the form, which lets them.
+      // Given the username, the form still takes the rest.
       expect(text).toContain(
-        "call it for every sign-in, also when the person says they will sign in or type their password themselves",
+        "call it also when you were given the username or email",
       );
-      // A take-over is what is left, after the sign-in: never the way to sign in.
+      // Unasked, a take-over is what is left after the sign-in: never the way to sign in.
       const takeOver = text.indexOf(
         "for anything else only a person can do on a page, such as a captcha, a one-time code or a passkey, call computer_request_help",
       );
       expect(takeOver).toBeGreaterThan(signIn);
+      /*
+       * But what the person asks for comes first, a sign-in page included (the merge run, 13 Dec
+       * 2026: told "I type my password myself ... ask me to take over", a task called the form; asked
+       * for "the masked box" for a password, a Bot called the form too).
+       */
+      const theirChoice = text.indexOf(
+        "what the person asks for comes first. when they ask you to hand them the browser or let them take over, or say they will sign in or type something into the page themselves, call computer_request_help, on any page, a sign-in page included",
+      );
+      expect(theirChoice).toBeGreaterThan(-1);
+      expect(theirChoice).toBeLessThan(signIn);
+      const maskedAsked = text.indexOf(
+        "when they ask for the masked box, call computer_request_secret, a sign-in's password included",
+      );
+      expect(maskedAsked).toBeGreaterThan(theirChoice);
+      expect(maskedAsked).toBeLessThan(signIn);
+      expect(text).not.toContain("call it for every sign-in");
       expect(text).not.toContain(
         "a sign-in, a password, a code sent to their phone, a captcha. when you hit one, call computer_request_help",
       );
@@ -312,7 +328,7 @@ describe("a sign-in goes to the private form", () => {
     (_, guidance) => {
       const text = flat(guidance);
       const handOver = text.indexOf(
-        "when the person asks you to hand them the browser or let them take over a page that is not a sign-in, or says they will type something into it themselves, call computer_request_help",
+        "when they ask you to hand them the browser or let them take over, or say they will sign in or type something into the page themselves, call computer_request_help",
       );
       const maskedBox = text.indexOf(
         "otherwise, when you need a single value that is not part of a sign-in, such as a card number, do not hand over the whole browser. call computer_request_secret",
