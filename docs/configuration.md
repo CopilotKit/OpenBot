@@ -1271,17 +1271,17 @@ provider sends back with each answer (OpenAI's and Anthropic's rate-limit header
 the limit is small, and after the provider answers that the account is at its limit, half as many
 run for a minute. A connection that says nothing about its limit runs up to `BOT_SUBAGENTS_AT_ONCE`.
 
-Each subagent works within a budget: about 15 model steps, 400,000 input tokens or
-4 minutes, whichever comes first, or 3 failed tool results in a row; 100 tool calls is only a guard
-against a runaway. Its answer is at most 4,000 characters: past that it is cut at a line, with a note
-saying how much was cut. A part the Bot marks large, saying why, gets twice the steps, calls, input,
-time and answer length. Once half of the subagents a step started have answered, each one still
-working finishes by twice the time the middle one took. A subagent that reaches a limit writes one
-last answer with no tools, with what it found and what it didn't get to, and that answer is marked
-partial: its line in the conversation says which limit it reached and how many steps it took
-("Stopped at its limit: steps · 15 steps"). The Bot reads what was left itself where the request
-needs it, and its reply names anything it still didn't read. The budget holds for every Bot, built-in or connected over AG-UI,
-because the server that runs subagents enforces it. Nothing here needs setting.
+A subagent runs until it answers, as a Claude Code subagent does: there is no limit on its steps,
+its time or how much it reads. Its answer is its final message, whole: up to 50,000 characters it
+comes back as it is, and past that the Bot gets its first 2,000 characters and a handle to read the
+rest with, as with any long tool result. What stops a subagent is a runaway: 100 tool calls, 3 failed
+tool results in a row, or repeating the same steps without getting further. A part the Bot marks
+large, saying why, gets twice the tool calls. A subagent that is stopped writes one last answer with
+no tools, with what it found and what it didn't get to, and that answer is marked partial: its line
+in the conversation says which limit it reached and how many steps it took. The Bot reads what was
+left itself where the request needs it, and its reply names anything it still didn't read. This holds
+for every Bot, built-in or connected over AG-UI, because the server that runs subagents enforces it.
+Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them
