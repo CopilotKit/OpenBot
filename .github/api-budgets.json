@@ -76,6 +76,8 @@
     "guards.yml": { "rest": 1, "graphql": 0 },
     "images.yml": { "rest": 1, "graphql": 0 },
     "internal-build.yml": { "rest": 1, "graphql": 0 },
+    "main-is-green-sweep.yml": { "rest": 4, "graphql": 0 },
+    "main-is-green.yml": { "rest": 2, "graphql": 0 },
     "main-red-revert.yml": { "rest": 2, "graphql": 1 },
     "mobile-build.yml": { "rest": 2, "graphql": 0 },
     "mobile-update.yml": { "rest": 2, "graphql": 0 },
