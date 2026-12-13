@@ -30,8 +30,6 @@ export interface Deployment {
   conversationBotChange?: boolean;
   /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */
   listEntryChanges?: boolean;
-  /** Whether people can connect AWS AgentCore Runtimes with their own sign-in. Offer the choice and call the AgentCore operations only when true. Absent from older servers. */
-  agentCoreBots?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
   /** Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before. */

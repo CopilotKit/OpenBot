@@ -5,11 +5,7 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
-  AgentCoreRedirect,
-  AgentCoreSignIn,
-  AgentCoreSignInResult,
   BotActivity,
-  BotAgentCoreConnection,
   BotAttentionPage,
   BotCallbackToken,
   BotCompletedActivityPage,
@@ -26,7 +22,6 @@ import type {
   BotsRead,
   BotsReadResult,
   CreateBotRequest,
-  StartAgentCoreSignInRequest,
   StopBotHandoffRequest,
   UpdateBotRequest,
   UpdateBotResponse,
@@ -158,42 +153,6 @@ export const getTestBotConnectionResponseMock = (): BotConnectionTest => ({
   ],
   reason: null,
 });
-
-export const getGetAgentCoreRedirectUriResponseMock =
-  (): AgentCoreRedirect => ({
-    redirectUri:
-      "https://openbot.example.org/api/v2/agentcore/callback/e6bc8213a14f482b44475408d50923523204317e995932b7f11b7df6bd391503",
-  });
-
-export const getStartAgentCoreSignInResponseMock = (): AgentCoreSignIn => ({
-  signInId: "547a6bb9-967d-4a38-81ec-4500d231b04f",
-  authorizationUrl:
-    "https://openbot.example.org/api/v2/agentcore/authorize/example",
-  expiresAt: "2026-12-12T18:05:00Z",
-});
-
-export const getFinishAgentCoreSignInResponseMock =
-  (): AgentCoreSignInResult => ({
-    status: "connected",
-    botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
-  });
-
-export const getGetBotAgentCoreConnectionResponseMock =
-  (): BotAgentCoreConnection => ({
-    configuration: {
-      runtime: {
-        arn: "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/ExpenseReview-0123456789",
-        region: "us-east-1",
-        qualifier: "Preview",
-      },
-      issuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Example",
-      clientId: "exampleclient",
-      scopes: ["openid", "expenses/invoke"],
-    },
-    redirectUri:
-      "https://openbot.example.org/api/v2/agentcore/callback/e6bc8213a14f482b44475408d50923523204317e995932b7f11b7df6bd391503",
-    status: "reconnect",
-  });
 
 export const getReadBotsResponseMock = (): BotsReadResult => ({
   bots: [
@@ -728,155 +687,6 @@ export const getTestBotConnectionMockHandler = (
           : getTestBotConnectionResponseMock(),
         { status: 200 },
       );
-    },
-    options,
-  );
-};
-
-export const getGetAgentCoreRedirectUriMockHandler = (
-  overrideResponse?:
-    | AgentCoreRedirect
-    | ((
-        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-      ) => Promise<AgentCoreRedirect> | AgentCoreRedirect),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ organizationId: string }>(
-    "*/api/v2/organizations/:organizationId/agentcore/redirect-uri",
-    async (
-      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getGetAgentCoreRedirectUriResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getStartAgentCoreSignInMockHandler = (
-  overrideResponse?:
-    | AgentCoreSignIn
-    | ((
-        info: Parameters<
-          HttpResponseResolver<
-            { organizationId: string },
-            StartAgentCoreSignInRequest
-          >
-        >[0],
-      ) => Promise<AgentCoreSignIn> | AgentCoreSignIn),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ organizationId: string }, StartAgentCoreSignInRequest>(
-    "*/api/v2/organizations/:organizationId/agentcore/sign-ins",
-    async (
-      info: Parameters<
-        HttpResponseResolver<
-          { organizationId: string },
-          StartAgentCoreSignInRequest
-        >
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getStartAgentCoreSignInResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getFinishAgentCoreSignInMockHandler = (
-  overrideResponse?:
-    | AgentCoreSignInResult
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ organizationId: string; signInId: string }>
-        >[0],
-      ) => Promise<AgentCoreSignInResult> | AgentCoreSignInResult),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ organizationId: string; signInId: string }>(
-    "*/api/v2/organizations/:organizationId/agentcore/sign-ins/:signInId/finish",
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ organizationId: string; signInId: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getFinishAgentCoreSignInResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getGetBotAgentCoreConnectionMockHandler = (
-  overrideResponse?:
-    | BotAgentCoreConnection
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ organizationId: string; botId: string }>
-        >[0],
-      ) => Promise<BotAgentCoreConnection> | BotAgentCoreConnection),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ organizationId: string; botId: string }>(
-    "*/api/v2/organizations/:organizationId/bots/:botId/agentcore-connection",
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ organizationId: string; botId: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getGetBotAgentCoreConnectionResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getDisconnectBotAgentCoreMockHandler = (
-  overrideResponse?:
-    | void
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ organizationId: string; botId: string }>
-        >[0],
-      ) => Promise<void> | void),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ organizationId: string; botId: string }>(
-    "*/api/v2/organizations/:organizationId/bots/:botId/agentcore-connection",
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ organizationId: string; botId: string }>
-      >[0],
-    ) => {
-      if (typeof overrideResponse === "function") {
-        await overrideResponse(info);
-      }
-
-      return new HttpResponse(null, { status: 204 });
     },
     options,
   );
@@ -1473,11 +1283,6 @@ export const getBotsMock = () => [
   getUpdateBotMockHandler(),
   getDeleteBotMockHandler(),
   getTestBotConnectionMockHandler(),
-  getGetAgentCoreRedirectUriMockHandler(),
-  getStartAgentCoreSignInMockHandler(),
-  getFinishAgentCoreSignInMockHandler(),
-  getGetBotAgentCoreConnectionMockHandler(),
-  getDisconnectBotAgentCoreMockHandler(),
   getReadBotsMockHandler(),
   getDuplicateBotMockHandler(),
   getHideBotMockHandler(),
