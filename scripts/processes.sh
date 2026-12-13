@@ -139,6 +139,94 @@ running_here() {
   [ "$found" = true ]
 }
 
+# ONLY THIS CHECKOUT'S. Many checkouts of OpenBot run on one machine at once (a main checkout and a
+# worktree for every builder), each with the same command lines and, before slots
+# (scripts/stack-own.sh), the same ports. A process is this checkout's when it runs from inside it:
+# its working directory is the checkout or a folder in it, as the app's (`app/`) and a host
+# server's (`server/`) are. `root` is the checkout as `pwd -P` gives it, as lsof reports a directory.
+#
+# Git Bash on Windows cannot see another process's working directory, so there every process counts
+# as this checkout's, as it did before.
+pid_here() {
+  local pid="$1" root="$2" cwd
+  if openbot_windows_without lsof; then
+    return 0
+  fi
+  if type -P lsof >/dev/null 2>&1; then
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+  else
+    # A Linux without lsof: the kernel says it.
+    cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+  fi
+  [ -n "$cwd" ] || return 1
+  case "$cwd/" in
+    "$root"/*) return 0 ;;
+  esac
+  return 1
+}
+
+# The ids of whatever listens on a TCP port that are this checkout's, one per line.
+port_pids_here() {
+  local pid
+  for pid in $(port_pids "$1"); do
+    if pid_here "$pid" "$2"; then printf '%s\n' "$pid"; fi
+  done
+}
+
+# The working directory of whatever listens on a TCP port, for saying whose it is.
+port_holder_directory() {
+  local pid
+  openbot_windows_without lsof && return 0
+  pid="$(port_pids "$1" | head -1)"
+  [ -n "$pid" ] || return 0
+  lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1
+}
+
+# `stop_matching`, for this checkout's processes alone: a server or worker another checkout runs
+# from the same command line is left running.
+stop_matching_here() {
+  local pattern="$1" root="$2" pid pids="" waited=0
+  if openbot_windows_without pgrep || openbot_windows_without lsof; then
+    stop_matching "$pattern"
+    return 0
+  fi
+  for pid in $(pgrep -f "$pattern" 2>/dev/null || true); do
+    if pid_here "$pid" "$root"; then pids="$pids $pid"; fi
+  done
+  [ -n "$pids" ] || return 0
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  while [ "$waited" -lt 20 ] && any_alive $pids; do
+    sleep 0.25
+    waited=$((waited + 1))
+  done
+  any_alive $pids || return 0
+  # shellcheck disable=SC2086
+  kill -9 $pids 2>/dev/null || true
+}
+
+# Whether any of these processes is still running.
+any_alive() {
+  local pid
+  for pid in "$@"; do
+    kill -0 "$pid" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# `running`, for this checkout's processes alone.
+running_matching_here() {
+  local pattern="$1" root="$2" pid
+  if openbot_windows_without pgrep || openbot_windows_without lsof; then
+    running "$pattern"
+    return
+  fi
+  for pid in $(pgrep -f "$pattern" 2>/dev/null || true); do
+    pid_here "$pid" "$root" && return 0
+  done
+  return 1
+}
+
 # Remove the containers an earlier start made for `migrate` and `worker`, and print each name
 # removed.
 #

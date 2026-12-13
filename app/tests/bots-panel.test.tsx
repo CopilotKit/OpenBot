@@ -76,6 +76,9 @@ let writes: Record<string, () => Response>;
 /** What the server lists as the Bots when the app reads them again (listBots). */
 let listed: AgentProfile[] | null;
 const asked: string[] = [];
+/** Every conversation search the panel sent (`q`), and how the server answers one. */
+const searches: URLSearchParams[] = [];
+let searched: (query: URLSearchParams) => Response;
 const BOTS_PATH = `${ORGANIZATION_PATH}/bots`;
 
 beforeAll(() => {
@@ -91,6 +94,8 @@ beforeAll(() => {
 beforeEach(() => {
   window.localStorage.clear();
   asked.length = 0;
+  searches.length = 0;
+  searched = () => Response.json(conversationPage([]));
   served = {};
   writes = {};
   listed = null;
@@ -102,6 +107,10 @@ beforeEach(() => {
       if (write) return write();
       if (url.pathname === BOTS_PATH && listed)
         return Response.json({ bots: listed, nextCursor: null });
+      if (url.pathname === CONVERSATIONS_PATH && url.searchParams.has("q")) {
+        searches.push(url.searchParams);
+        return searched(url.searchParams);
+      }
       if (url.pathname === CONVERSATIONS_PATH) {
         const botId = url.searchParams.get("botId");
         asked.push(botId ?? "(all)");
@@ -181,7 +190,11 @@ function Frame() {
   );
 }
 
-function renderPanel(attention: unknown[] = []) {
+function renderPanel(
+  attention: unknown[] = [],
+  at = "/bots",
+  { conversationSearchWords = false } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -191,6 +204,7 @@ function renderPanel(attention: unknown[] = []) {
     selfHostBanner: false,
     localEvaluation: false,
     edition: "team",
+    ...(conversationSearchWords ? { conversationSearchWords } : {}),
   });
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "maya",
@@ -229,7 +243,7 @@ function renderPanel(attention: unknown[] = []) {
       ),
       notFoundComponent: () => null,
     }),
-    history: createMemoryHistory({ initialEntries: ["/bots"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -437,6 +451,37 @@ test("deleting a Bot's last conversation moves the Bot down the panel", async ()
   expect(botRows(view).indexOf("Invoice Review")).toBe(3);
 });
 
+/*
+ * The template library is the Bots page's Templates tab, and the panel is not that page: pressing
+ * Bots opens the panel. Without a way in from the panel, the library was New Bot and then Browse
+ * templates. From the sidebar it is two presses: Bots, then Browse templates.
+ */
+test("from the sidebar, Bots and then Browse templates reach the Templates tab", async () => {
+  const { view, user, router } = renderPanel([], "/");
+  await user.click(await view.findByRole("link", { name: "Bots" }));
+  await view.findByRole("heading", { level: 2, name: "Bots" });
+  const browse = view.getByRole("link", { name: "Browse templates" });
+  expect(browse.getAttribute("href")).toBe("/bots/templates");
+  // Above the Bots, so a long list never pushes it out of sight.
+  const firstBot = view.container.querySelector("[data-slot=bot-row]");
+  expect(
+    firstBot &&
+      browse.compareDocumentPosition(firstBot) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(browse);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bots/templates"),
+  );
+  // Selected while the library is the page.
+  expect(
+    view
+      .getByRole("link", { name: "Browse templates" })
+      .getAttribute("data-status"),
+  ).toBe("active");
+});
+
 test("pressing a Bot opens it and leaves the page where it is, closing the Bot that was open", async () => {
   served.old = () =>
     Response.json(conversationPage([conversation("o1", ["old"], "Last year")]));
@@ -517,11 +562,153 @@ test("a Bot's conversations that fail to load say so, with Retry, never as none"
 
 test("the search narrows Bots by name, and says when none match", async () => {
   const { view, user } = renderPanel();
-  const search = await view.findByRole("textbox", { name: "Search Bots" });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
   await user.type(search, "fin");
   await waitFor(() => expect(botRows(view)).toEqual(["Finance Ops"]));
   await user.type(search, "zzz");
   expect(await view.findByText(/No Bots match/)).toBeTruthy();
+  // Bots alone where the server doesn't offer more: no conversation is searched or listed.
+  expect(search.getAttribute("placeholder")).toBe("Search Bots…");
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+  expect(searches).toEqual([]);
+});
+
+/*
+ * THE BOTS SEARCH FINDS CONVERSATIONS TOO (Atai, in dogfooding): where the server offers it, under
+ * the Bots that match, a Conversations group lists the conversations found by their own words, each
+ * naming its Bot and opening the conversation.
+ */
+const QUOTE =
+  "Northwind is cheapest on paper, but once freight is added the Acme invoice for the Q3 refresh comes in lower overall.";
+
+function foundConversation(
+  id: string,
+  agentIds: string[],
+  summary: string,
+): ChannelSummary {
+  return {
+    ...conversation(id, agentIds, summary),
+    opening: "Compare the supplier quotes",
+    lastMessage: QUOTE,
+  };
+}
+
+test("the search lists the conversations that match under the Bots, naming their Bot, and opens one", async () => {
+  searched = (query) =>
+    Response.json(
+      conversationPage(
+        query.get("q") === "invoice"
+          ? [
+              foundConversation("f1", ["finance"], "Hardware budget"),
+              foundConversation("g1", ["finance", "research"], "Vendor list"),
+            ]
+          : [],
+        query.get("q") === "invoice" && !query.get("cursor") ? "page/2" : null,
+      ),
+    );
+  const { view, router, user } = renderPanel([], "/bots", {
+    conversationSearchWords: true,
+  });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
+  expect(search.getAttribute("placeholder")).toBe(
+    "Search Bots and conversations…",
+  );
+  await user.type(search, "invoice");
+
+  // The Bot that matches first, then the conversations under their own heading.
+  await waitFor(() => expect(botRows(view)).toEqual(["Invoice Review"]));
+  const heading = await view.findByRole("heading", { name: "Conversations" });
+  const one = await view.findByRole("link", { name: /Hardware budget/ });
+  expect(one.textContent).toContain("Finance Ops · ");
+  expect(one.textContent).toContain("Acme invoice");
+  expect(one.getAttribute("href")).toBe("/channel/f1");
+  const group = view.getByRole("link", { name: /Vendor list/ });
+  expect(group.textContent).toContain("Finance Ops, Research · ");
+  expect(group.getAttribute("href")).toBe("/group/g1");
+  const invoiceBot = view.getByRole("button", {
+    name: botLink("Invoice Review"),
+  });
+  expect(
+    invoiceBot.compareDocumentPosition(heading) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // By the conversations' own words: a Bot's name never brings its conversations along.
+  expect(searches.at(-1)?.get("match")).toBe("words");
+
+  // The next page when asked, in the panel's Show more.
+  searched = () =>
+    Response.json(
+      conversationPage([foundConversation("f2", ["finance"], "Freight costs")]),
+    );
+  await user.click(
+    view.getByRole("button", { name: "Show more conversations that match" }),
+  );
+  expect(await view.findByRole("link", { name: /Freight costs/ })).toBeTruthy();
+  expect(searches.at(-1)?.get("cursor")).toBe("page/2");
+
+  await user.click(one);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/f1"),
+  );
+});
+
+test("a search no Bot matches still lists the conversations that do, and says once when neither does", async () => {
+  searched = (query) =>
+    Response.json(
+      conversationPage(
+        query.get("q") === "acme"
+          ? [foundConversation("f1", ["finance"], "Hardware budget")]
+          : [],
+      ),
+    );
+  const { view, user } = renderPanel([], "/bots", {
+    conversationSearchWords: true,
+  });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
+  await user.type(search, "acme");
+  expect(
+    await view.findByRole("link", { name: /Hardware budget/ }),
+  ).toBeTruthy();
+  expect(botRows(view)).toEqual([]);
+  expect(view.queryByText(/No Bots match/)).toBeNull();
+
+  await user.clear(search);
+  await user.type(search, "zzzz");
+  expect(
+    await view.findByText("No Bots or conversations match “zzzz”."),
+  ).toBeTruthy();
+  expect(view.queryByText(/No Bots match/)).toBeNull();
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+});
+
+test("a conversation search that failed says so with Retry, never as no conversations", async () => {
+  let fail = true;
+  searched = () =>
+    fail
+      ? Response.json({ error: "down" }, { status: 503 })
+      : Response.json(
+          conversationPage([
+            foundConversation("f1", ["finance"], "Hardware budget"),
+          ]),
+        );
+  const { view, user } = renderPanel([], "/bots", {
+    conversationSearchWords: true,
+  });
+  const search = await view.findByRole("searchbox", { name: "Search Bots" });
+  await user.type(search, "acme");
+  const group = (
+    await view.findByRole("heading", { name: "Conversations" })
+  ).closest("section");
+  await waitFor(() =>
+    expect(group?.querySelector("[role=alert]")).toBeTruthy(),
+  );
+  expect(view.getByText(/No Bots match/)).toBeTruthy();
+  expect(view.queryByText(/No Bots or conversations match/)).toBeNull();
+  fail = false;
+  await user.click(view.getByRole("button", { name: "Retry" }));
+  expect(
+    await view.findByRole("link", { name: /Hardware budget/ }),
+  ).toBeTruthy();
 });
 
 test("a Bot with something waiting on you wears the waiting arcs, and says what to a screen reader", async () => {

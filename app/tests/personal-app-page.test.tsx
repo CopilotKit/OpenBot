@@ -17,7 +17,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
@@ -357,9 +357,11 @@ describe("Gmail's page in the personal edition", () => {
     expect(text).not.toContain("Composio");
   });
 
-  test("team Admin keeps the stored names, and names Gmail's account", async () => {
+  test("team Admin names the tools in words too, and names Gmail's account", async () => {
     const view = draw("team", [gmailServer], "composio-gmail");
-    expect(await view.findByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeTruthy();
+    // Every list of tools reads in words (dogfooding, 9 Dec 2026); the stored name is on the tool's page.
+    expect(await view.findByText("Add label to email")).toBeTruthy();
+    expect(view.queryByText("GMAIL_ADD_LABEL_TO_EMAIL")).toBeNull();
     expect(
       view.getByText(
         /Setup is complete without it, and it reaches only your own Gmail account\./,
@@ -439,13 +441,18 @@ test("Gmail's page says what each tool does as a person would, not as its descri
   expect(view.getAllByText("changes things")).toHaveLength(6);
 });
 
-test("team Admin keeps the descriptions as the app wrote them", async () => {
+test("team Admin says what each tool does in the same plain sentence, not the text written for a model", async () => {
   const view = draw("team", [gmailToolsForModels], "composio-gmail");
-  expect(
-    await view.findByText(
-      /^Tool to permanently delete a Gmail filter by its ID\./,
-    ),
-  ).toBeTruthy();
+  const said = (name: string) =>
+    (view.getByText(name).closest("[data-slot=item]") as HTMLElement)
+      .textContent;
+  await view.findByText("Delete filter");
+  expect(said("Delete filter")).toContain(
+    "Permanently deletes a Gmail filter.",
+  );
+  expect(view.container.textContent ?? "").not.toMatch(
+    /Tool to|DELETES|by (its )?ID/,
+  );
 });
 
 /**
@@ -503,6 +510,13 @@ describe("turning an app off from its own page", () => {
     await user.click(
       await view.findByRole("switch", { name: "Exa on for your Bots" }),
     );
+    // Off asks first, and nothing is removed until it's confirmed.
+    expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([]);
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
+    );
     expect(await view.findByText("The Connections list")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections");
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
@@ -516,6 +530,11 @@ describe("turning an app off from its own page", () => {
     const user = userEvent.setup({ document });
     await user.click(
       await view.findByRole("switch", { name: "Notion on for your Bots" }),
+    );
+    await user.click(
+      within(await view.findByRole("dialog")).getByRole("button", {
+        name: "Turn it off",
+      }),
     );
     expect(
       await view.findByRole("button", { name: "Connect Notion" }),

@@ -98,7 +98,7 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
     <ToastPrimitive.Root
       data-slot="toast"
       className={cn(
-        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-xl border border-border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring",
+        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-xl border border-border border-t-border-lit bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_400ms_cubic-bezier(0.22,1,0.36,1),opacity_400ms_cubic-bezier(0.22,1,0.36,1),height_150ms]",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
@@ -206,12 +206,13 @@ const TOAST_ICONS: Record<string, React.ReactNode> = {
  * A toast is the design's notification: the card it always was, its status on the icon's 32px tile,
  * as an alert carries it, and its words in `foreground`. A status tile is its color at 10% with the
  * glyph in the color; information and loading sit on `muted`. tokens/tests/contrast.test.ts holds
- * each glyph at 3:1 on its tile over a popover (the badge's pairs).
+ * each glyph at 3:1 on its tile over a popover (the badge's pairs). In dark, an error's and a
+ * warning's tile is 20%, as an alert's tint is (docs/design-system.md, "Status fills").
  */
 const TOAST_TONES: Record<string, string> = {
   success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  error: "bg-destructive/10 text-destructive",
+  warning: "bg-warning/10 text-warning dark:bg-warning/20",
+  error: "bg-destructive/10 text-destructive dark:bg-destructive/20",
 };
 
 function ToastIcon({ type }: { type: string | undefined }) {

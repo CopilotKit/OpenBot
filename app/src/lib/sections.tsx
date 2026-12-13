@@ -120,6 +120,12 @@ export function SectionProvider({ children }: { children: ReactNode }) {
     id: SectionId;
     pathname: string;
   } | null>(null);
+  /*
+   * Gone once the page changes, not only out of sight: otherwise coming back to the page it was
+   * picked on brought it back. Conversations opened on Routines, then Bots' page, then Routines
+   * again, showed Conversations' panel over Routines with Routines' icon dark.
+   */
+  if (shown && shown.pathname !== pathname) setShown(null);
   // The section open on the last page, for pages that belong to none: the page's own, or the one
   // `show` opened on it.
   const [last, setLast] = useState<SectionId>(routed ?? CONVERSATIONS);

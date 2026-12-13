@@ -1,3 +1,5 @@
+import { formatDate, formatTime, sayMoment } from "./shared-copy/tool-name";
+
 /**
  * Times as a list shows them: a time today, "Yesterday", a weekday this week, else a date. Read
  * in the phone's own locale. It imports nothing that needs a phone, so it can be tested.
@@ -8,14 +10,13 @@ export function shortWhen(iso: string | null | undefined, now = new Date()) {
   if (Number.isNaN(date.getTime())) return "";
   const days = dayDifference(date, now);
   if (days === 0)
-    return date.toLocaleTimeString(undefined, {
+    return formatTime(date, {
       hour: "numeric",
       minute: "2-digit",
     });
   if (days === 1) return "Yesterday";
-  if (days > 1 && days < 7)
-    return date.toLocaleDateString(undefined, { weekday: "long" });
-  return date.toLocaleDateString(undefined, {
+  if (days > 1 && days < 7) return formatDate(date, { weekday: "long" });
+  return formatDate(date, {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -30,7 +31,7 @@ export function dayHeading(iso: string | null | undefined, now = new Date()) {
   const days = dayDifference(date, now);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
+  return formatDate(date, {
     month: "long",
     day: "numeric",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -42,7 +43,7 @@ export function timeOfDay(iso: string | null | undefined) {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(undefined, {
+  return formatTime(date, {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -52,7 +53,7 @@ export function timeOfDay(iso: string | null | undefined) {
 export function dayAndTime(iso: string | null | undefined, now = new Date()) {
   const day = dayHeading(iso, now);
   if (!day || !iso) return day;
-  const time = new Date(iso).toLocaleTimeString(undefined, {
+  const time = formatTime(iso, {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -61,35 +62,17 @@ export function dayAndTime(iso: string | null | undefined, now = new Date()) {
 
 /**
  * A moment as a sentence reads it, past or to come: "Today, 8:42 AM", "Tomorrow, 9:00 AM",
- * "Yesterday, 5:42 PM", "Monday, 5:42 PM" within the week, else "Dec 1, 5:42 PM". A routine's next
- * run, and when a run started.
+ * "Yesterday, 5:42 PM", "Monday, 5:42 PM" within the week, else "Dec 1, 5:42 PM". A look, a routine's
+ * next run, and when a run started. Said on the clock its schedule is kept on (`zone`: the person's
+ * kept zone, or a routine's own), with the zone named when the phone keeps another, the one rule
+ * the web app says it by (shared/scheduled-time.ts). No zone: the phone's own clock.
  */
-export function momentWhen(iso: string | null | undefined, now = new Date()) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const time = date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const days = dayDifference(date, now);
-  const day =
-    days === 0
-      ? "Today"
-      : days === 1
-        ? "Yesterday"
-        : days === -1
-          ? "Tomorrow"
-          : Math.abs(days) < 7
-            ? date.toLocaleDateString(undefined, { weekday: "long" })
-            : date.toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                ...(date.getFullYear() === now.getFullYear()
-                  ? {}
-                  : { year: "numeric" }),
-              });
-  return `${day}, ${time}`;
+export function momentWhen(
+  iso: string | null | undefined,
+  now = new Date(),
+  zone?: string | null,
+) {
+  return sayMoment(iso, { now, zone });
 }
 
 /** Whole calendar days from `date` to `now`, in the phone's time zone. */

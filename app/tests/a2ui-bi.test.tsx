@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The business-intelligence answer a Bot draws with OpenBot's catalog reads right: the headline
@@ -127,7 +130,7 @@ if (asked) files = await bundle();
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** What the page sent the runtime: a filter picked is an event the Bot is sent. */
 type Sent = { body: string }[];
@@ -148,7 +151,7 @@ async function open(
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   const sent: Sent = [];
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves the machine.
   await context.route(
     (url) => !url.href.startsWith(ORIGIN),
@@ -185,8 +188,8 @@ async function open(
         .then((body) =>
           route.fulfill({ contentType: file.type, body: Buffer.from(body) }),
         );
-    // Figtree, which the app's stylesheet asks for at ./files/.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    // Inter, which the app's stylesheet asks for at ./files/.
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404, body: "" });
@@ -216,15 +219,6 @@ async function open(
   await page.addStyleTag({ content: await stylesheet(classes) });
   await page.evaluate(() => document.fonts.ready);
   return { page, sent };
-}
-
-/** Waits for `done` to hold, checking every 50ms, and fails after `timeout`. */
-async function until(done: () => boolean, timeout = 5_000): Promise<void> {
-  const end = Date.now() + timeout;
-  while (!done()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
 }
 
 /** The answer a Bot drew under this surface id. */
@@ -324,10 +318,11 @@ for (const engine of engines) {
         for (const height of heights) expect(height).toBeLessThanOrEqual(20.5);
 
         // "North America" whole, on one line, beside its bars, once the app's type has loaded: the
-        // column is measured in Figtree, not in the face drawn before it loaded (cut to "North
+        // column is measured in Inter, not in the face drawn before it loaded (cut to "North
         // Ameri…" in WebKit on Linux when the column kept the fallback's width).
         const ticks =
           '[data-generative-ui-chat-surface="quarters"] .recharts-yAxis-tick-labels text';
+        // clock: a look for something that may not come, so it stops looking after this long.
         await page
           .waitForFunction(
             (selector) =>
@@ -363,69 +358,212 @@ for (const engine of engines) {
 
     test("the KPI, the filters and the source read as the answer says", async () => {
       const { page, sent } = await open(engine);
-      try {
-        const bookings = answer(page, "bookings");
-        const kpis = await bookings
-          .locator("[data-slot='kpi-card']")
-          .evaluateAll((cards) =>
-            cards.map((card) => ({
-              label: card.querySelector("[data-slot='kpi-label']")?.textContent,
-              period: card.querySelector("[data-slot='kpi-period']")
-                ?.textContent,
-              value: card.querySelector(
-                "[data-slot='kpi-value'] > span:first-child",
-              )?.textContent,
-              exact: card.querySelector("[data-slot='kpi-value'] .sr-only")
-                ?.textContent,
-              change: card
-                .querySelector("[data-slot='kpi-change']")
-                ?.textContent?.replace(/\s+/g, " ")
-                .trim(),
-            })),
-          );
-        // The change and the rate are worked out by the card from raw numbers.
-        expect(kpis).toEqual([
-          {
-            label: "Bookings",
-            period: "Q3 2026",
-            value: "$10.2M",
-            exact: "$10,200,000",
-            change: "+9.8% (good)vs Q2 2026 · +$910.4K",
-          },
-          {
-            label: "Win rate",
-            period: "Q3 2026",
-            value: "27%",
-            exact: undefined,
-            change: "+2.6 pts (good)vs Q2 2026",
-          },
-        ]);
+      // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+      atTestEnd(() => page.context().close());
+      const bookings = answer(page, "bookings");
+      const kpis = await bookings
+        .locator("[data-slot='kpi-card']")
+        .evaluateAll((cards) =>
+          cards.map((card) => ({
+            label: card.querySelector("[data-slot='kpi-label']")?.textContent,
+            period: card.querySelector("[data-slot='kpi-period']")?.textContent,
+            value: card.querySelector(
+              "[data-slot='kpi-value'] > span:first-child",
+            )?.textContent,
+            exact: card.querySelector("[data-slot='kpi-value'] .sr-only")
+              ?.textContent,
+            change: card
+              .querySelector("[data-slot='kpi-change']")
+              ?.textContent?.replace(/\s+/g, " ")
+              .trim(),
+          })),
+        );
+      // The change and the rate are worked out by the card from raw numbers.
+      expect(kpis).toEqual([
+        {
+          label: "Bookings",
+          period: "Q3 2026",
+          value: "$10.2M",
+          exact: "$10,200,000",
+          change: "+9.8% (good)vs Q2 2026 · +$910.4K",
+        },
+        {
+          label: "Win rate",
+          period: "Q3 2026",
+          // 312 / 1,150 is 27.13%: one decimal, so it agrees with "+2.6 pts" from 24.5%.
+          value: "27.1%",
+          exact: undefined,
+          change: "+2.6 pts (good)vs Q2 2026",
+        },
+      ]);
 
-        expect(
-          (await bookings.locator("[data-slot='source-note']").textContent())
+      await expectSettled(async () =>
+        (await bookings.locator("[data-slot='source-note']").textContent())
+          ?.replace(/\s+/g, " ")
+          .trim(),
+      ).toBe(
+        "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
+      );
+
+      // Each filter says what it is set to, and picking another sends the Bot the new filters.
+      const segment = bookings.getByRole("combobox", { name: "Segment" });
+      await expectSettled(async () =>
+        (await segment.textContent())?.trim(),
+      ).toBe("SegmentAll");
+      await segment.click();
+      await page.getByRole("option", { name: "Enterprise" }).click();
+      await expectSettled(async () =>
+        (await segment.textContent())?.trim(),
+      ).toBe("SegmentEnterprise");
+      const event = await waitUntil(
+        () =>
+          sent
+            .map((request) => request.body)
+            .find((body) => body.includes("Apply the new filters")),
+        "the Bot to be sent the new filters",
+      );
+      expect(event).toContain('"filter":"segment"');
+      expect(event).toContain('"value":"enterprise"');
+      expect(event).toContain('"period":"2026-q3"');
+    }, 60_000);
+
+    /*
+     * Found in the end-to-end run on staging, 2026-12-07, on the answer to "which pipeline sources
+     * are growing and which are shrinking?" (the `pipeline` surface holds its figures).
+     */
+
+    test("a change and a percent keep one decimal, as the table beside them does", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const pipeline = answer(page, "pipeline");
+        // −34.59% read "−35%" on the card while the table under it read "−34.6%".
+        await expectSettled(async () =>
+          (await pipeline.locator("[data-slot='kpi-change']").textContent())
             ?.replace(/\s+/g, " ")
             .trim(),
-        ).toBe(
-          "Source: revops.bookings· 1 Jul – 30 Sep 2026· USD· Segment: AllSample data",
-        );
+        ).toBe("−34.6% (bad)vs Jul–Nov 2025 · −$12.3M");
+        // And a chart of percents read 34% and −35% for the same figures.
+        const shares = await pipeline
+          .locator("[data-slot='a2ui-chart']")
+          .nth(1)
+          .locator("[data-a2ui-chart] ~ table td")
+          .allTextContents();
+        expect(shares).toEqual(["34.2%", "6.5%", "-34.6%"]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
 
-        // Each filter says what it is set to, and picking another sends the Bot the new filters.
-        const segment = bookings.getByRole("combobox", { name: "Segment" });
-        expect((await segment.textContent())?.trim()).toBe("SegmentAll");
-        await segment.click();
-        await page.getByRole("option", { name: "Enterprise" }).click();
-        expect((await segment.textContent())?.trim()).toBe("SegmentEnterprise");
-        await until(() =>
-          sent.some((request) =>
-            request.body.includes("Apply the new filters"),
-          ),
+    test("a bar below zero keeps its figure clear of the category labels", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const chart = answer(page, "pipeline")
+          .locator("[data-slot='a2ui-chart']")
+          .first();
+        await chart.locator(".recharts-label-list text").first().waitFor();
+        const boxes = await chart.evaluate((figure) => {
+          const box = (element: Element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              text: element.textContent ?? "",
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+            };
+          };
+          return {
+            figures: [
+              ...figure.querySelectorAll(".recharts-label-list text"),
+            ].map(box),
+            categories: [
+              ...figure.querySelectorAll("[data-category-tick]"),
+            ].map(box),
+          };
+        });
+        // "-$12.3M" was drawn over "Outbound SDR": the bar ran to the plot's edge and its figure
+        // was drawn past it, into the column of names.
+        expect(boxes.figures.map((figure) => figure.text)).toContain("-$12.3M");
+        const overlaps = boxes.figures.flatMap((figure) =>
+          boxes.categories
+            .filter(
+              (name) =>
+                figure.left < name.right &&
+                name.left < figure.right &&
+                figure.top < name.bottom &&
+                name.top < figure.bottom,
+            )
+            .map((name) => `${figure.text} over ${name.text}`),
         );
-        const event = sent
-          .map((request) => request.body)
-          .find((body) => body.includes("Apply the new filters"));
-        expect(event).toContain('"filter":"segment"');
-        expect(event).toContain('"value":"enterprise"');
-        expect(event).toContain('"period":"2026-q3"');
+        expect(overlaps).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test("a table's raw numbers are written with their thousands grouped", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const cells = await answer(page, "pipeline")
+          .locator(".a2ui-std-table tbody td")
+          .allTextContents();
+        // 29625000 read as eight digits in a row; a year stays a year.
+        expect(cells).toEqual([
+          "Partner",
+          "29,625,000",
+          "39,769,000",
+          "10,144,000",
+          "2026",
+          "Outbound SDR",
+          "35,701,500",
+          "23,353,500",
+          "-12,348,000",
+          "2026",
+        ]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test("the source line never starts a line with a separator", async () => {
+      const { page } = await open(engine, { query: "?only=pipeline" });
+      try {
+        const starts = await answer(page, "pipeline")
+          .locator("[data-slot='source-note']")
+          .evaluate((note) => {
+            const shown = note.getBoundingClientRect();
+            const separators = [
+              ...note.querySelectorAll("span[aria-hidden='true']"),
+            ].filter((separator) => separator.textContent?.trim() === "·");
+            const lines = new Set<number>();
+            const leading: string[] = [];
+            for (const separator of separators) {
+              const rect = separator.getBoundingClientRect();
+              lines.add(Math.round(rect.top));
+              // Out of sight, left of the line: not drawn.
+              if (rect.right <= shown.left + 0.5) continue;
+              const before = [...note.querySelectorAll("*")].some((other) => {
+                if (other === separator || other.contains(separator))
+                  return false;
+                const box = other.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  box.right > shown.left + 0.5 &&
+                  box.right <= rect.left + 1 &&
+                  box.top < rect.bottom &&
+                  rect.top < box.bottom
+                );
+              });
+              if (!before)
+                leading.push(
+                  (separator.parentElement?.textContent ?? "").trim(),
+                );
+            }
+            return { leading, lines: lines.size };
+          });
+        // The line wraps: its later lines began "· USD …", "· Opportunity status …".
+        expect(starts.lines).toBeGreaterThan(1);
+        expect(starts.leading).toEqual([]);
       } finally {
         await page.context().close();
       }
@@ -437,7 +575,13 @@ for (const engine of engines) {
         if (!shots) return;
         mkdirSync(shots, { recursive: true });
         for (const theme of ["light", "dark"] as const) {
-          for (const only of ["bookings", "money", "quarters", "card"]) {
+          for (const only of [
+            "bookings",
+            "money",
+            "quarters",
+            "card",
+            "pipeline",
+          ]) {
             const { page } = await open(engine, {
               query: `?only=${only}${only === "bookings" ? "&gallery=1" : ""}`,
               theme,

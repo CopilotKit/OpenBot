@@ -556,7 +556,7 @@ fn inspect_local_volume(
 }
 
 /// A Bot's profile or workspace volume, created by the supervisor in this namespace.
-/// Matches `supervisor/src/names.ts` names and `labelsFor` in `supervisor/src/docker.ts`;
+/// Matches the supervisor names and `labelsFor` in the supervisor;
 /// all three labels are required, so an older or foreign volume is never claimed.
 fn owned_supervisor_volume(
     engine: &Address,
@@ -580,7 +580,7 @@ fn owned_supervisor_volume(
     .then(|| name.to_owned()))
 }
 
-/// The namespace the selected supervisor will run with, as `supervisor/src/names.ts` reads it.
+/// The namespace the selected supervisor will run with, as the supervisor reads it.
 /// No supervisor, or a namespace it would refuse, owns no volumes.
 fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     let supervisor = config["services"]["supervisor"].as_object()?;
@@ -594,7 +594,7 @@ fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     resolve_namespace(configured).map(str::to_owned)
 }
 
-/// Match supervisor/src/names.ts: trim, default only an empty value, then the same 64-character
+/// Match the supervisor: trim, default only an empty value, then the same 64-character
 /// ASCII identifier grammar.
 fn resolve_namespace(configured: &str) -> Option<&str> {
     let namespace = match configured.trim() {
@@ -753,7 +753,7 @@ fn owned_container(
     let labels = &container["Config"]["Labels"];
     let compose_owned = project
         .is_some_and(|project| labels["com.docker.compose.project"].as_str() == Some(project));
-    // Matches `namesFor` in supervisor/src/names.ts and `labelsFor` in supervisor/src/docker.ts.
+    // Matches `namesFor` in the supervisor and `labelsFor` in the supervisor.
     let supervisor_owned = namespace.is_some_and(|namespace| {
         labels["openbot.supervisor"].as_str() == Some("true")
             && labels["openbot.namespace"].as_str() == Some(namespace)
@@ -1715,6 +1715,7 @@ pub fn start_alone(
     alone: Alone,
     secrets: &Secrets,
 ) -> Result<(), Problem> {
+    download_missing_for(engine, root, secrets, alone)?;
     crate::logging::timed("compose up one service", || {
         // The start command, with the overlays Start's own `up` uses, so the service is made with the
         // configuration the next full Start compares it to and is not made again then.
@@ -1742,12 +1743,84 @@ pub fn start_alone(
 /// seconds. A plan's engine answers in seconds once its image is on the computer.
 const ALONE_PATIENCE: &str = "180";
 
+/// The picked Bot's own service, which [`recreate_harness`] starts alone.
+pub const PICKED_HARNESS: Alone = Alone {
+    profile: "harness",
+    service: "agent-harness",
+};
+
+/**
+The image `alone` runs, as the start command resolves it with the settings in `.env` now: what
+[`start_alone`] and [`recreate_harness`] are about to run with `--pull never`.
+*/
+pub fn image_of(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    alone: Alone,
+) -> Result<Vec<String>, Problem> {
+    let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
+    let output = command
+        .args(["--profile", alone.profile])
+        .args(["config", "--images", alone.service])
+        .output()
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot could not check which software to download.",
+                format!("could not run {} compose: {error}", engine.engine.binary()),
+            )
+        })?;
+    if !output.status.success() {
+        return Err(Problem::with(
+            "OpenBot could not check which software to download.",
+            command_said(&output.stderr),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/**
+Download the image `alone` runs when the engine does not have it, before an `up` that never pulls.
+
+What a service OpenBot starts on demand runs is not always on the computer: Install and an update
+pull a plan's engine only for an installation already on that plan, and a Bot the app switches to
+may be one Install never pulled. `up --pull never` then fails with "No such image" (1.2.20: an
+update, then a sign-in to a ChatGPT plan). So every on-demand start fetches what is missing first,
+the way Compose's own `missing` pull policy and Kubernetes' `IfNotPresent` do, through the same
+pull Install uses (`pull_metrics::pull_image`: OpenBot's mirror first, every engine). An image
+already here costs one `image inspect`.
+*/
+fn download_missing_for(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    alone: Alone,
+) -> Result<(), Problem> {
+    for image in image_of(engine, root, secrets, alone)? {
+        if crate::preparation::image_present(engine, &image)? {
+            continue;
+        }
+        log::info!(
+            "[images] downloading {image} for {}, which the engine does not have",
+            alone.service
+        );
+        crate::pull_metrics::pull_image(engine, &image, |_| {}, |_| {})?;
+    }
+    Ok(())
+}
+
 /**
 Recreate the picked harness alone, with the settings now in `.env`, and nothing else: a harness that
 fixes its provider when it starts has to start again to speak the new connection's wire. With the
 harness port overlay `up` uses, so it keeps its port.
 */
 pub fn recreate_harness(engine: &Address, root: &Path, secrets: &Secrets) -> Result<(), Problem> {
+    download_missing_for(engine, root, secrets, PICKED_HARNESS)?;
     crate::logging::timed("compose recreate the picked Bot", || {
         let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
         let output = command
@@ -5596,7 +5669,7 @@ logins, is `<bot>`. The personal edition runs no supervisor: every Bot is on the
 profile in `<person>~<bot>` (agent-computer's `seatIdFor`). An installation that moved to it found
 its Bots with no files and signed out of everything. Nothing was lost; it was in the old volumes.
 
-WHAT. The supervisor's own carry-over (`supervisor/src/docker.ts`, `carryOverProfile`) is the rule:
+WHAT. The supervisor's own carry-over (the supervisor, `carryOverProfile`) is the rule:
 copied, never moved, and the old volumes are left exactly as they are; a profile the shared computer
 already has for that Bot wins, whole, because two Chromium profiles cannot be merged; and the copy is
 done by a short-lived container that mounts the volumes, Docker's own way to copy between volumes,
@@ -8306,6 +8379,15 @@ fn main() {
         if actual == ["compose", "config", "--environment"] {
             return;
         }
+        // The image a service started alone runs, and the engine has it: nothing to download.
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "--images") {
+            println!("fixture/plan-engine:1");
+            return;
+        }
+        if actual == ["image", "inspect", "fixture/plan-engine:1"] {
+            println!("[{{}}]");
+            return;
+        }
         if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
             for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
                 if !std::path::Path::new(&pair[1]).is_file() {
@@ -10382,6 +10464,62 @@ fn main() {
             vec![("object-storage".to_string(), "last reason".to_string())]
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    Every service the published Compose file puts behind a profile has a way onto the computer
+    before an `up --pull never` starts it: OpenBot's own (`openbot`), in Install's pull set; one kept
+    for older apps, never started; or one Desktop starts alone (a plan's engine, the picked Bot),
+    which `start_alone` and `recreate_harness` download first when it is missing. A new profiled
+    service that is none of these fails here, before it can fail with "No such image" on a computer.
+    */
+    #[test]
+    fn every_profiled_service_desktop_starts_has_its_image_downloaded_first() {
+        let file = include_str!("../../../docker-compose.yml");
+        let profiles: std::collections::BTreeSet<String> = file
+            .lines()
+            .filter_map(|line| line.strip_prefix("    profiles:"))
+            .flat_map(|value| {
+                value
+                    .split(['[', ']', ',', '"', '\'', ' '])
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut alone: Vec<Alone> = crate::ai_connection::Plan::ALL
+            .into_iter()
+            .map(|plan| plan.alone())
+            .collect();
+        alone.push(PICKED_HARNESS);
+        let mut profiled = std::collections::BTreeSet::new();
+        for profile in &profiles {
+            for service in compose_services_behind(file, profile) {
+                profiled.insert(service.clone());
+                // OpenBot's own services are in every Install's and update's pull set
+                // (`services_with_images`).
+                let covered = profile == OLDER_APPS_PROFILE
+                    || (profile == OPENBOT_PROFILE
+                        && (SERVICES.contains(&service.as_str())
+                            || [WORKER, MIGRATE].contains(&service.as_str())))
+                    || alone.iter().any(|a| a.service == service);
+                assert!(
+                    covered,
+                    "{service} (profile {profile}) is started by nothing that downloads its image first"
+                );
+            }
+        }
+        // And each service Desktop starts alone is behind the profile it is started with, so
+        // `config --images` and `up` both find it.
+        for a in &alone {
+            assert!(
+                compose_services_behind(file, a.profile).contains(&a.service.to_owned()),
+                "{} is not behind profile {}",
+                a.service,
+                a.profile
+            );
+            assert!(profiled.contains(a.service));
+        }
     }
 
     /// Stop has to name both profiles, or what sits behind them keeps running: the one Bot the
@@ -12478,7 +12616,24 @@ fn main() {
 
     /// The database image an earlier release's Compose file named, which this release's does not.
     const EARLIER_DATABASE: &str = "pgvector/pgvector:pg16";
-    const THIS_DATABASE: &str = "pgvector/pgvector:pg17";
+    /// The database 1.0.3's Compose file named, as it was published: by a tag.
+    const DATABASE_1_0_3: &str = "pgvector/pgvector:pg17";
+
+    /// The database this tree's Compose file runs, as that file names it (by digest since OpenBot
+    /// #3622), read from the file rather than kept here a second time.
+    fn this_database() -> String {
+        let mut in_postgres = false;
+        for line in THIS_RELEASES_COMPOSE.lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") {
+                in_postgres = line.trim_end() == "  postgres:";
+            } else if in_postgres {
+                if let Some(image) = line.trim().strip_prefix("image: ") {
+                    return image.trim().to_string();
+                }
+            }
+        }
+        panic!("this tree's docker-compose.yml names no postgres image");
+    }
 
     /// 1.0.3 as it was published: a server image and a computer image of their own. Its database
     /// is named here by a tag this release's file has moved on from, so an image an earlier
@@ -12486,7 +12641,7 @@ fn main() {
     fn earlier_release() -> Release {
         Release {
             version: "v1.0.3",
-            compose: RELEASED_COMPOSE_1_0_3.replace(THIS_DATABASE, EARLIER_DATABASE),
+            compose: RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, EARLIER_DATABASE),
             images: image_list(
                 "v1.0.3",
                 &[
@@ -12624,7 +12779,16 @@ fn main() {
         engine: &Address,
         label: &str,
     ) -> (PathBuf, PathBuf) {
-        let earlier = earlier_release();
+        running_release_with_images(path, engine, label, &earlier_release())
+    }
+
+    /// `earlier` installed and running on an engine that also holds images that are not OpenBot's.
+    fn running_release_with_images(
+        path: &PathFixture,
+        engine: &Address,
+        label: &str,
+        earlier: &Release,
+    ) -> (PathBuf, PathBuf) {
         let (root, record) = installed_services_root(path, label, &earlier.compose, "");
         std::fs::write(root.join(".fixture-compose-containers"), "").unwrap();
         let others: String = NOT_OPENBOTS
@@ -12643,7 +12807,7 @@ fn main() {
             ),
         )
         .unwrap();
-        lay_out_release(&root, &earlier);
+        lay_out_release(&root, earlier);
         install_release(engine, &root).unwrap();
         up(engine, &root, false, &Secrets::new()).unwrap();
         std::fs::remove_file(&record).unwrap();
@@ -12757,7 +12921,7 @@ fn main() {
                 NOT_OPENBOTS.iter().map(|image| image.to_string()).collect();
             expected.extend([
                 EARLIER_DATABASE.to_string(),
-                THIS_DATABASE.to_string(),
+                this_database(),
                 published("openbot", 'b'),
                 published("openbot-agent-openai-agents", 'b'),
                 shared,
@@ -12773,6 +12937,72 @@ fn main() {
             up(&engine, &root, false, &Secrets::new()).unwrap();
             assert_eq!(crate::superseded_images::remove(&engine, &root), [""; 0]);
             assert_eq!(image_commands(&record), [""; 0], "{name}");
+        }
+    }
+
+    /// FOUND 11 December 2026: the database is pinned by digest now (OpenBot #3622), so a release
+    /// that moves it pulls a new database image, and the earlier one (400 MB and more) stayed on the
+    /// engine for good, because only OpenBot's published images were ever removed. A database the
+    /// earlier release pinned by digest is its own: once the new release has started it is removed
+    /// with the earlier server and computer. One both releases pin stays, and one an earlier release
+    /// named only by a tag (`an_update_removes_the_previous_releases_images…`) stays too. On Docker
+    /// and on Podman.
+    #[test]
+    fn an_update_removes_the_database_image_the_previous_release_pinned_by_digest() {
+        if crate::test_support::isolated_process(
+            "stack::tests::an_update_removes_the_database_image_the_previous_release_pinned_by_digest",
+        ) {
+            return;
+        }
+        let pinned_before = format!(
+            "pgvector/pgvector:0.8.7-pg17-trixie@sha256:{}",
+            "d".repeat(64)
+        );
+        assert_ne!(pinned_before, this_database());
+        let path = PathFixture::with_fake_engine("installed-services");
+        for (name, engine) in ["docker", "podman"]
+            .into_iter()
+            .zip(computer_stop_addresses(&path))
+        {
+            let mut earlier = earlier_release();
+            earlier.compose = RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, &pinned_before);
+            let (root, record) = running_release_with_images(
+                &path,
+                &engine,
+                &format!("pinned-database-{name}"),
+                &earlier,
+            );
+            assert!(engine_images(&root).contains(&pinned_before), "{name}");
+
+            let this = release_with_this_file("v1.0.4", 'b');
+            let mut steps = UpdateToRelease {
+                engine: &engine,
+                root: &root,
+                to: &this,
+            };
+            let ran = crate::upgrade::run(&root, &mut steps);
+            assert!(matches!(ran, crate::upgrade::Ran::Moved), "{name}: {ran:?}");
+            assert_eq!(asked_to_remove(&record), [""; 0], "{name}");
+
+            let removed = crate::superseded_images::remove(&engine, &root);
+            let mut expected_removed = vec![
+                published("openbot-agent-computer", 'a'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-server", 'a'),
+                pinned_before.clone(),
+            ];
+            expected_removed.sort();
+            assert_eq!(removed, expected_removed, "{name}");
+            let left = engine_images(&root);
+            assert!(!left.contains(&pinned_before), "{name}");
+            assert!(left.contains(&this_database()), "{name}");
+            for other in NOT_OPENBOTS {
+                assert!(left.iter().any(|image| image == other), "{name}: {other}");
+            }
+            assert!(
+                !root.join(crate::superseded_images::FILE).exists(),
+                "{name}"
+            );
         }
     }
 
@@ -13095,18 +13325,20 @@ fn main() {
                 assert_eq!(listed_for_removal(&root).len(), 4);
             }
         }
-        // What 1.0.3 and 1.0.4 pulled, without what 1.0.5 runs.
-        assert_eq!(
-            listed_for_removal(&root),
-            [
-                published("openbot-agent-claude-sdk", 'c'),
-                published("openbot-agent-computer", 'a'),
-                published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
-                published("openbot-server", 'a'),
-                published("openbot", 'b'),
-            ]
-        );
+        // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
+        // pinned by digest. What 1.0.5 runs too (the sign-in image, that database) comes off the
+        // list when the removal finds it needed, below, and stays on the engine.
+        let mut expected = vec![
+            published("openbot-agent-claude-sdk", 'c'),
+            published("openbot-agent-computer", 'a'),
+            published("openbot-agent-openai-agents", 'a'),
+            published("openbot-agent-openai-agents", 'b'),
+            published("openbot-server", 'a'),
+            published("openbot", 'b'),
+            this_database(),
+        ];
+        expected.sort();
+        assert_eq!(listed_for_removal(&root), expected);
         assert_eq!(
             crate::superseded_images::remove(&docker, &root),
             [
@@ -13123,6 +13355,7 @@ fn main() {
             published("openbot", 'd'),
             published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
+            this_database(),
         ] {
             assert!(left.contains(&image), "{image} is gone");
         }

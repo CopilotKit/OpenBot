@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { BOT_TEMPLATES, botTemplate } from "./bot-templates";
+import {
+  BOT_TEMPLATE_CATEGORIES,
+  BOT_TEMPLATES,
+  botTemplate,
+} from "./bot-templates";
 
 /**
  * Every template makes a Bot the API accepts as it is: a name and instructions within the limits
@@ -14,8 +18,17 @@ test.each(BOT_TEMPLATES.map((template) => [template.id, template] as const))(
     expect(template.name.trim().length).toBeLessThanOrEqual(80);
     expect(template.instructions.trim().length).toBeGreaterThan(0);
     expect(template.instructions.trim().length).toBeLessThanOrEqual(5000);
+    expect(template.id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     expect(template.summary.trim()).not.toBe("");
+    expect(template.description.trim()).not.toBe("");
     expect(template.needs.trim()).not.toBe("");
+    expect(BOT_TEMPLATE_CATEGORIES).toContain(template.category);
+    expect(template.icon).toMatch(/^Icon[A-Z]\w+$/);
+    expect(template.examples.length).toBeGreaterThanOrEqual(3);
+    expect(template.examples.length).toBeLessThanOrEqual(4);
+    for (const example of template.examples)
+      expect(example.trim()).not.toBe("");
+    expect(template.skills.length).toBeGreaterThan(0);
     for (const skill of template.skills) {
       expect(skill.slug).toMatch(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$/);
       expect(skill.title.trim()).not.toBe("");

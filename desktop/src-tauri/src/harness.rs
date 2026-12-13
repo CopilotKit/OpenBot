@@ -195,7 +195,7 @@ pub const DEFAULT_HARNESS: &str = "langgraph-ts";
 /// Mastra is here on different terms from the rest, and the difference is in the server rather than
 /// in this list. Every other row is an image serving an AG-UI route; Mastra's image is a plain
 /// Mastra server, and OpenBot dials it through `getRemoteAgents` from `@ag-ui/mastra`, the bridge
-/// Mastra and AG-UI maintain between them. See `remoteTransport` in server/src/copilot.ts.
+/// Mastra and AG-UI maintain between them. See `remoteTransport` in the server.
 ///
 /// It reads as a harness like any other because the difference ends at the transport: a Mastra Bot
 /// arrives as the same `AbstractAgent` and is governed by the same wrapper as an AG-UI one. What
@@ -529,7 +529,7 @@ mod tests {
                     provider: "google".into(),
                     path: "/openbot/model-oauth.json".into(),
                     proxy_token: "proxy".into(),
-                    model: "gemini-3-pro".into(),
+                    model: "gemini-3.1-pro-preview".into(),
                 },
                 ts,
             ),

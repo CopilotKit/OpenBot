@@ -4,13 +4,18 @@ import {
   IconArrowsExchange,
   IconCopy,
   IconEyeOff,
+  IconHistory,
+  IconLayoutGrid,
   IconPin,
   IconPlayerPause,
   IconPlayerPlay,
+  IconPlayerStop,
   IconRefresh,
   IconRobot,
+  IconSparkles,
   IconTrash,
 } from "@/components/icons";
+import { RestoreStatus } from "@/components/manage/workspace-snapshots-section";
 import {
   Item,
   ItemActions,
@@ -28,13 +33,29 @@ import {
   ChangeRows,
 } from "./admin-card-parts";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
+import { FromTemplateBody, TemplateList } from "./bot-template-parts";
 import {
   affectedOf,
   changeLinesOf,
   type ManageBotAction,
   type ManageBotResult,
   manageBotResultOf,
+  placedSkillsOf,
+  templateOf,
 } from "./bot-tool-results";
+import {
+  HandedWorkRow,
+  restoredCaption,
+  SavedCopiesBody,
+  SavedCopyRows,
+} from "./manage-bot-page-parts";
+import {
+  isProactivityAction,
+  PROACTIVITY_LOOK,
+  ProactivityApproval,
+  ProactivityDone,
+  proactivityCaption,
+} from "./manage-bot-proactivity";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen } from "./screen-link";
 import type { SettingsChange } from "./settings-change-card";
@@ -88,7 +109,30 @@ const ACTIONS: Record<
     done: "Stopped",
     takes: true,
   },
+  ...PROACTIVITY_LOOK,
+  templates: { icon: IconLayoutGrid, running: "Reading", done: "Templates" },
+  from_template: { icon: IconSparkles, running: "Making", done: "Made" },
+  stop_handed_work: {
+    icon: IconPlayerStop,
+    running: "Stopping",
+    done: "Stopped",
+    takes: true,
+  },
+  saved_copies: { icon: IconHistory, running: "Reading", done: "Saved copies" },
+  restore_computer: {
+    icon: IconHistory,
+    running: "Restoring",
+    done: "Restoring",
+    takes: true,
+  },
 };
+
+/** The card's title before its Bot is known, by action: what the Templates tab is about. */
+function fallbackTitleOf(action: ManageBotAction | undefined): string {
+  if (action === "templates") return "Templates";
+  if (action === "from_template") return "New Bot";
+  return "Your Bot";
+}
 
 const actionOf = (value: unknown): ManageBotAction | undefined =>
   typeof value === "string" && Object.hasOwn(ACTIONS, value)
@@ -307,6 +351,51 @@ function Done({ result }: { result: ManageBotResult }) {
     case "allow_handoff":
     case "stop_handoff":
       return result.handoff ? <HandoffRow {...result.handoff} /> : null;
+    case "read_proactivity":
+    case "teach_proactivity":
+    case "rate_raised":
+    case "turn_proactivity_back_on":
+      return result.proactivity ? (
+        <ProactivityDone action={action} shown={result.proactivity} />
+      ) : null;
+    case "templates":
+      return result.templates && result.templates.length > 0 ? (
+        <TemplateList templates={result.templates} />
+      ) : null;
+    case "from_template":
+      return result.template && result.bot ? (
+        <FromTemplateBody
+          bot={result.bot}
+          name={result.bot.name}
+          // Only where somebody else has a list is the server's "who it reaches" said.
+          personal={!result.affected}
+          skills={result.skills ?? []}
+          template={result.template}
+        />
+      ) : null;
+    case "stop_handed_work":
+      return result.handedWork ? (
+        <HandedWorkRow work={result.handedWork} />
+      ) : null;
+    case "saved_copies":
+      return result.savedCopies ? (
+        <SavedCopiesBody copies={result.savedCopies} />
+      ) : null;
+    case "restore_computer": {
+      const copies = result.savedCopies;
+      const restore = copies?.restore;
+      return copies && restore ? (
+        <div className="flex flex-col gap-3">
+          <RestoreStatus restore={restore} snapshots={copies.copies} />
+          {copies.copies.length > 0 ? (
+            <SavedCopyRows
+              copies={copies.copies}
+              restoredFrom={restore.snapshotId}
+            />
+          ) : null}
+        </div>
+      ) : null;
+    }
   }
 }
 
@@ -340,6 +429,29 @@ function doneCaption(result: ManageBotResult): string {
       return `It can hand work to ${to} now.`;
     case "stop_handoff":
       return `It no longer hands work to ${to}.`;
+    case "read_proactivity":
+    case "teach_proactivity":
+    case "rate_raised":
+    case "turn_proactivity_back_on":
+      return proactivityCaption(result.action, result.proactivity);
+    case "templates": {
+      const count = result.templates?.length ?? 0;
+      return `${count} ${count === 1 ? "template" : "templates"} a new Bot can start from.`;
+    }
+    case "from_template":
+      return result.template
+        ? `Made from the ${result.template.name} template.`
+        : "Made from a template.";
+    case "stop_handed_work":
+      return result.handedWork
+        ? `${result.handedWork.to} stopped working on it for you.`
+        : "Stopped for you.";
+    case "saved_copies": {
+      const count = result.savedCopies?.copies.length ?? 0;
+      return `${count} saved ${count === 1 ? "copy" : "copies"} of its computer.`;
+    }
+    case "restore_computer":
+      return restoredCaption(result.savedCopies?.restore ?? null);
   }
 }
 
@@ -356,6 +468,34 @@ export function ManageBotCard({
   const words: StateWords = look
     ? { running: look.running, done: look.done }
     : {};
+  // A read changes nothing: its badge is the Bot's proactivity as it stands, never "Not changed".
+  const paused = result?.proactivity?.paused === true;
+  if (action === "read_proactivity")
+    Object.assign(words, {
+      done: paused ? "Paused" : "On",
+      refused: "Not read",
+      failed: "Couldn't be read",
+    });
+  // A read changes nothing: its badge is how many copies there are, as the section under it lists them.
+  const copyCount = result?.savedCopies?.copies.length ?? 0;
+  if (action === "saved_copies")
+    Object.assign(words, {
+      done:
+        result?.savedCopies?.available === false
+          ? "None kept"
+          : `${copyCount} ${copyCount === 1 ? "copy" : "copies"}`,
+      refused: "Not read",
+      failed: "Couldn't be read",
+    });
+  // A restore runs on after the card: its badge is how it stands, as the Computer page says it.
+  const restoreState = result?.savedCopies?.restore?.state;
+  if (action === "restore_computer" && restoreState)
+    words.done =
+      restoreState === "done"
+        ? "Restored"
+        : restoreState === "failed"
+          ? "Didn't finish"
+          : "Restoring";
   const link =
     result && state === "done"
       ? result.action === "duplicate" && result.copy
@@ -369,8 +509,18 @@ export function ManageBotCard({
     <BotCardFrame
       bot={result?.bot ?? asked}
       caption={result && state === "done" ? doneCaption(result) : undefined}
-      doneTone={look?.takes ? "caution" : "positive"}
-      fallbackTitle="Your Bot"
+      doneTone={
+        action === "read_proactivity" && paused
+          ? "caution"
+          : action === "restore_computer"
+            ? restoreState === "done"
+              ? "positive"
+              : "caution"
+            : look?.takes
+              ? "caution"
+              : "positive"
+      }
+      fallbackTitle={fallbackTitleOf(action)}
       icon={look?.icon ?? IconRobot}
       {...(link ? { link } : {})}
       {...(reason ? { reason } : {})}
@@ -401,6 +551,50 @@ export function ManageBotApproval({
   const lines = changeLinesOf(change.changes);
   const affected = affectedOf(change.affected);
   const icon = action ? ACTIONS[action].icon : IconRobot;
+  if (isProactivityAction(action))
+    return (
+      <ProactivityApproval
+        action={action}
+        changes={lines}
+        summary={change.summary}
+      />
+    );
+  // A new Bot from a template: the template, and the Bot it makes, as New Bot shows it filled in.
+  const after =
+    change.after && typeof change.after === "object"
+      ? (change.after as Record<string, unknown>)
+      : {};
+  const template = templateOf(after.template);
+  const newBot =
+    after.bot && typeof after.bot === "object"
+      ? (after.bot as { name?: unknown })
+      : undefined;
+  if (action === "from_template" && template)
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">{change.summary}</p>
+        <FromTemplateBody
+          name={typeof newBot?.name === "string" ? newBot.name : template.name}
+          personal={!affected}
+          skills={placedSkillsOf(after.skills)}
+          template={template}
+        />
+      </div>
+    );
+  /*
+   * Stopping a handed task and restoring a computer reach only the person's own: the sentence, the
+   * row as it changes, and what else waits on it, said once under them.
+   */
+  if (action === "stop_handed_work" || action === "restore_computer")
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">{change.summary}</p>
+        {lines.length > 0 ? <ChangeRows changes={lines} icon={icon} /> : null}
+        {affected ? (
+          <p className="text-muted-foreground text-xs">{affected.summary}</p>
+        ) : null}
+      </div>
+    );
   if (action === "reset")
     return (
       <div className="flex flex-col gap-3">

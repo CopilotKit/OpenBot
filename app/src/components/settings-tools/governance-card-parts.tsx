@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { type ComponentType, Fragment, type ReactNode } from "react";
 import { type Icon, IconAlertTriangle } from "@/components/icons";
 import { Separator } from "@/components/ui/separator";
@@ -242,7 +243,7 @@ export function FromWords({ words }: { words: string }) {
 export const counted = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
-const WHEN = new Intl.DateTimeFormat(undefined, {
+const WHEN = dateTimeFormat({
   month: "short",
   day: "numeric",
   hour: "2-digit",

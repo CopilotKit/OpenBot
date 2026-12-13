@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 /*
  * A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts). Found in CI on
@@ -12,6 +13,7 @@ import { still } from "./page-still";
  * for nothing it checks, and passed alone and on that shard at two workers.
  */
 import { test } from "./renderer-crash";
+import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
@@ -21,10 +23,11 @@ import { test } from "./renderer-crash";
  * were the open page. The menu had opened over the rows, the pointer was left resting on Bots when
  * it went, and a hover fill is the open page's fill.
  *
- * The sidebar is a strip of sections now (section-strip.tsx). The section that is open is pressed
- * (a panel's, `aria-pressed`) and its square is filled (`data-active`); the section whose page is
- * open says so (`aria-current="page"`); and a section kept open on a page none of them owns is
- * "shown open, not said current". So: on Bots, Bots is the open section and no page is said current.
+ * The sidebar is a strip of sections now (section-strip.tsx). The section that is open has its
+ * square filled (`data-active`), and Conversations, a panel only, is pressed (`aria-pressed`); the
+ * section whose page is open says so (`aria-current="page"`); and a section kept open on a page none
+ * of them owns is "shown open, not said current". So: on Bots, Bots is the open section and its page
+ * is the one said current.
  * Chosen from the account menu, /invitations is no section's page: no section says it is, and no
  * square is filled but the open one's, whatever the pointer was left resting on. With the pointer
  * moved onto a section afterwards, its square fills as hover always did.
@@ -133,7 +136,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Style the page for every class it has drawn so far, menus and dialogs included. */
 async function style(page: Page) {
@@ -243,11 +246,11 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
           const page = await open(engine, "/bots", theme, width);
           try {
             const account = await showStrip(page, width);
-            // On Bots: Bots is the open section, and no page is said current (Bots is a panel's).
+            // On Bots: Bots is the open section, and its page is the one said current.
             const onBots = await strip(page);
-            expect(named(onBots, "pressed")).toEqual(["Bots"]);
             expect(named(onBots, "open")).toEqual(["Bots"]);
-            expect(named(onBots, "current")).toEqual([]);
+            expect(named(onBots, "current")).toEqual(["Bots"]);
+            expect(named(onBots, "pressed")).toEqual([]);
 
             // Invitations is in the organization's switcher, the account menu's organization row
             // (#2644): it lists the invitations waiting, and this person has one.
@@ -263,7 +266,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
             await switcher.click();
             const entry = page.getByRole("menuitem", { name: /Invitations/ });
             await entry.waitFor();
-            const box = await entry.boundingBox();
+            const box = await steadyBox(entry);
             await entry.click();
             await page.waitForURL(`${ORIGIN}/invitations`);
             // The account menu and its switcher both gone.
@@ -310,7 +313,7 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               const routines = page.locator("[data-slot=strip-item]", {
                 hasText: "Routines",
               });
-              const at = await routines.boundingBox();
+              const at = await steadyBox(routines);
               await page.mouse.move(
                 (at?.x ?? 0) + (at?.width ?? 0) / 2,
                 (at?.y ?? 0) + (at?.height ?? 0) / 2,

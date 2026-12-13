@@ -65,6 +65,6 @@ test("the search row keeps it only when asked to, as a page with no tabs asks", 
   const without = renderAt(
     <AppsToolbar mayAdd={false} onSearch={() => {}} search="" />,
   );
-  await without.findByRole("textbox", { name: "Search apps" });
+  await without.findByRole("searchbox", { name: "Search apps" });
   expect(without.queryByRole("button", { name: "Add custom MCP" })).toBeNull();
 });

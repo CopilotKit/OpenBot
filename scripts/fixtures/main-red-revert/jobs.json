@@ -1,0 +1,394 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149747872425",
+      "id": 149747872425,
+      "name": "changes"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149747872911",
+      "id": 149747872911,
+      "name": "budget (cost of a push)"
+    },
+    {
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149747874223",
+      "id": 149747874223,
+      "name": "server serves this commit"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041720",
+      "id": 149748041720,
+      "name": "native types"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041784",
+      "id": 149748041784,
+      "name": "app (real browser, desktop setup window)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041791",
+      "id": 149748041791,
+      "name": "app (real browser)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041828",
+      "id": 149748041828,
+      "name": "component list"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041841",
+      "id": 149748041841,
+      "name": "API spec"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041849",
+      "id": 149748041849,
+      "name": "build"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041882",
+      "id": 149748041882,
+      "name": "startup (windows-latest)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041911",
+      "id": 149748041911,
+      "name": "format, lint, types"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041921",
+      "id": 149748041921,
+      "name": "compose config"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748041962",
+      "id": 149748041962,
+      "name": "tests (shard 2 of 5)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042008",
+      "id": 149748042008,
+      "name": "tests (shard 1 of 5)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042027",
+      "id": 149748042027,
+      "name": "tests (shard 3 of 5)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042043",
+      "id": 149748042043,
+      "name": "startup (macos-latest)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042046",
+      "id": 149748042046,
+      "name": "tests (shard 5 of 5)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042056",
+      "id": 149748042056,
+      "name": "tests (shard 4 of 5)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042065",
+      "id": 149748042065,
+      "name": "typescript langgraph engine"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042180",
+      "id": 149748042180,
+      "name": "app (real browser, Chromium) (shard 6 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042182",
+      "id": 149748042182,
+      "name": "app (real browser, WebKit) (shard 4 of 6)"
+    },
+    {
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042217",
+      "id": 149748042217,
+      "name": "app (real browser, Chromium) (shard 5 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042230",
+      "id": 149748042230,
+      "name": "app (real browser, Chromium) (shard 2 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042232",
+      "id": 149748042232,
+      "name": "app (real browser, WebKit) (shard 2 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042244",
+      "id": 149748042244,
+      "name": "app (real browser, WebKit) (shard 3 of 6)"
+    },
+    {
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042267",
+      "id": 149748042267,
+      "name": "app (real browser, WebKit) (shard 5 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042288",
+      "id": 149748042288,
+      "name": "app (real browser, Chromium) (shard 1 of 6)"
+    },
+    {
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042300",
+      "id": 149748042300,
+      "name": "app (real browser, WebKit) (shard 1 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042316",
+      "id": 149748042316,
+      "name": "app (real browser, Chromium) (shard 3 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042325",
+      "id": 149748042325,
+      "name": "app (real browser, Chromium) (shard 4 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042352",
+      "id": 149748042352,
+      "name": "app (real browser, WebKit) (shard 6 of 6)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042474",
+      "id": 149748042474,
+      "name": "python harness (agent-openai-agents)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042478",
+      "id": 149748042478,
+      "name": "python harness (agent-crewai)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042483",
+      "id": 149748042483,
+      "name": "python harness (agent-langroid)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042501",
+      "id": 149748042501,
+      "name": "python harness (agent-antigravity)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042502",
+      "id": 149748042502,
+      "name": "python harness (agent-adk)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042506",
+      "id": 149748042506,
+      "name": "python harness (agent-langgraph-agui)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042509",
+      "id": 149748042509,
+      "name": "python harness (agent-strands)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042516",
+      "id": 149748042516,
+      "name": "python harness (agent-agno)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042521",
+      "id": 149748042521,
+      "name": "python harness (agent-claude-sdk)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042557",
+      "id": 149748042557,
+      "name": "python harness (agent-microsoft)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042563",
+      "id": 149748042563,
+      "name": "python harness (agent-pydantic-ai)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042574",
+      "id": 149748042574,
+      "name": "python harness (agent-strands-harness)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042598",
+      "id": 149748042598,
+      "name": "python harness (agent-ag2)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748042707",
+      "id": 149748042707,
+      "name": "python harness (agent-llamaindex)"
+    },
+    {
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748044037",
+      "id": 149748044037,
+      "name": "tests (changed files)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128102",
+      "id": 149748128102,
+      "name": "component dockerfile (agent-microsoft)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128111",
+      "id": 149748128111,
+      "name": "component dockerfile (agent-agno)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128121",
+      "id": 149748128121,
+      "name": "component dockerfile (agent-crewai)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128123",
+      "id": 149748128123,
+      "name": "component dockerfile (agent-langgraph-ts)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128143",
+      "id": 149748128143,
+      "name": "component dockerfile (agent-adk)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128151",
+      "id": 149748128151,
+      "name": "component dockerfile (agent-langgraph-agui)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128152",
+      "id": 149748128152,
+      "name": "component dockerfile (agent-claude-sdk)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128155",
+      "id": 149748128155,
+      "name": "component dockerfile (agent-langroid)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128171",
+      "id": 149748128171,
+      "name": "component dockerfile (agent-openai-agents)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128177",
+      "id": 149748128177,
+      "name": "component dockerfile (agent-llamaindex)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128180",
+      "id": 149748128180,
+      "name": "component dockerfile (agent-strands-harness)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128185",
+      "id": 149748128185,
+      "name": "component dockerfile (agent-ag2)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128192",
+      "id": 149748128192,
+      "name": "component dockerfile (agent-strands)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128204",
+      "id": 149748128204,
+      "name": "component dockerfile (agent-pydantic-ai)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128247",
+      "id": 149748128247,
+      "name": "component dockerfile (agent-antigravity)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149748128360",
+      "id": 149748128360,
+      "name": "component dockerfile (agent-mastra)"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149750698175",
+      "id": 149750698175,
+      "name": "tests"
+    },
+    {
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149750857479",
+      "id": 149750857479,
+      "name": "verify"
+    },
+    {
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/48715192171/job/149750859364",
+      "id": 149750859364,
+      "name": "release note"
+    }
+  ]
+}

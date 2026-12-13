@@ -57,6 +57,8 @@ function deployment(options: { authorizesPerAction?: boolean } = {}) {
     confirms: [] as string[],
     refused: [] as string[],
     recorded: [] as string[],
+    /** Whether the person has finished the sign-in in their browser: until then the vendor says no. */
+    finished: true,
   };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const call = connectionsCall(input, init);
@@ -85,6 +87,7 @@ function deployment(options: { authorizesPerAction?: boolean } = {}) {
         );
       }
       server.confirms.push(call.appId ?? "");
+      if (!server.finished) return confirmationResponse(false);
       server.recorded.push(call.appId ?? "");
       return confirmationResponse(true);
     }
@@ -159,6 +162,39 @@ test("in the Desktop window, a connect started from a list is confirmed once the
     await settle();
     expect(server.confirms).toEqual(["gmail"]);
     expect(server.refused).toEqual([]);
+  } finally {
+    stop();
+  }
+});
+
+/*
+ * Found in dogfooding, 8 Dec: Jerel connected Slack from a Bot's card in OpenBot Desktop, looked
+ * back at the window while he was still signing in, then finished in the browser and was sent back.
+ * The window had asked once, on that first look, been told not yet, and asked nothing when he really
+ * came back: Slack's account sat unrecorded and the card asked him to connect it again.
+ */
+test("in the Desktop window, a return before the sign-in is finished does not end it: the next return confirms it", async () => {
+  inDesktopWindow();
+  const server = deployment();
+  server.finished = false;
+  const { listed, stop } = await connectFromAList();
+  try {
+    // Back in the window mid-sign-in: the vendor has nothing yet.
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(server.confirms).toEqual(["gmail"]));
+    await settle();
+    expect(listed()).toEqual([]);
+
+    // Finished in the browser, and sent back to the window.
+    server.finished = true;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(server.confirms).toEqual(["gmail", "gmail"]));
+    await waitFor(() => expect(listed()).toEqual(["gmail"]));
+
+    // Connected now: a later return asks nothing more.
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(server.confirms).toEqual(["gmail", "gmail"]);
   } finally {
     stop();
   }

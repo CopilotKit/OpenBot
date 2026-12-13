@@ -6,7 +6,6 @@ import { RoutineRow } from "@/components/routines/routine-row";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { loadFailure } from "@/lib/load-failure";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { sortedRows } from "@/lib/routines/by-bot";
 import { type MergedRoutine, mergeRoutines } from "@/lib/routines/merged";
@@ -25,21 +24,21 @@ function completed(row: MergedRoutine): boolean {
  * (`RoutineRow`): each says where it stands and has its on/off switch, changed right here. Running
  * and lined-up ones first, then the paused ones, as the Routines page orders them. At most five,
  * then All routines with the total, to the Bot's Routines. Before, paused routines were left out and
- * nothing could be switched here. Not drawn for a Bot with no routines, which its Routines row under
- * Settings already says.
+ * nothing could be switched here. Not drawn for a Bot with no routines, which its Routines row on its
+ * Settings tab already says. Its proactive checks are on its Proactivity tab.
  */
 export function BotRoutinesSummary({ agentId }: { agentId: string }) {
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  const checkIns = useQuery(proactiveSettingsQueryOptions());
-  if (routines.isPending || goals.isPending || checkIns.isPending) return null;
+  if (routines.isPending || goals.isPending) return null;
 
   const all = mergeRoutines({
     routines: routines.data?.routines ?? [],
     goals: goals.data ?? [],
-    checkIns: checkIns.data ?? [],
+    // Its proactive checks are on its Proactivity tab, not among its routines.
+    checkIns: [],
   }).filter((row) => row.agentId === agentId);
-  const failed = [routines.error, goals.error, checkIns.error].find(Boolean);
+  const failed = [routines.error, goals.error].find(Boolean);
   if (all.length === 0 && !failed) return null;
   const listed = sortedRows(all.filter((row) => !completed(row)));
   const shown = listed.slice(0, SHOWN);

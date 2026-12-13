@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   LEARNING,
   learningConfigurationBody,
@@ -27,6 +28,7 @@ import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-skills.calls";
 import { SKILLS_PATH, skillBody } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The skills, learning and memory settings tools' cards hold their layout in a conversation, and
@@ -345,7 +347,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -378,6 +380,13 @@ const SCREENS: Screen[] = [
   conversation("learning", "Turn on automatic approval"),
   conversation("organization", "Didn't work"),
   conversation("memory", "Memory source added"),
+  conversation("memory-source", "Memory source paused"),
+  conversation("bring-over", "Memory brought over"),
+  {
+    name: "screen-memory-import",
+    path: "/memory/import",
+    ready: (page) => page.getByText("Copy this prompt").first().waitFor(),
+  },
   {
     name: "screen-skills",
     path: "/skills",
@@ -417,13 +426,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -593,8 +602,8 @@ describe.skipIf(!asked)(
                   const scene = screen.path.split("/").pop();
                   const calls = CALLS.filter((call) => call.scene === scene);
                   // Each call that ran, was refused or broke is drawn as its own card.
-                  expect(
-                    await page.locator("[data-settings-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-settings-card]").count(),
                   ).toBe(
                     calls.filter((call) => call.state !== "waiting").length,
                   );
@@ -602,15 +611,15 @@ describe.skipIf(!asked)(
                   const waiting = calls.filter(
                     (call) => call.state === "waiting",
                   ).length;
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .getByRole("region", {
                         name: "Waiting for your approval",
                       })
                       .count(),
                   ).toBe(waiting);
-                  expect(
-                    await page.locator("[data-skills-approval]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-skills-approval]").count(),
                   ).toBe(waiting);
                   // Each card that ran opens its screen with the link every settings card uses.
                   const links = await screenLinkLooks(page);

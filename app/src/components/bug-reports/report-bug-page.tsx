@@ -1,19 +1,20 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
 import {
-  IconChevronRight,
+  Link,
+  type LinkOptions,
+  type LinkProps,
+  useLocation,
+  useRouter,
+} from "@tanstack/react-router";
+import { useId, useRef, useState } from "react";
+import { messageHash } from "@/components/channels/landing-message";
+import {
   IconCircleCheck,
   IconFileText,
   IconPhoto,
   IconX,
 } from "@/components/icons";
-import {
-  PageCard,
-  PageRows,
-  PageSection,
-  PageShell,
-} from "@/components/layout/page-shell";
+import { PageCard, PageRows, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -32,6 +33,9 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
+import type { BugReport } from "@/lib/api/generated/model";
+import { idempotencyKey } from "@/lib/api/request";
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_HINT,
@@ -39,14 +43,22 @@ import {
   fileSize,
   MAX_ATTACHMENTS,
 } from "@/lib/bug-reports/attachments";
-import { idempotencyKey } from "@/lib/api/request";
 import {
   type BugReportInput,
   createBugReportMutationOptions,
 } from "@/lib/bug-reports/mutations";
 import { reportName } from "@/lib/bug-reports/words";
+import { useConversationBackLabel } from "@/lib/channels/conversation-name";
+import { useOffersBugReports } from "@/lib/deployment/queries";
+import { leaveFor, useBackTo } from "@/lib/history-trail";
 import { failureSaid } from "@/lib/load-failure";
-import { queryClient } from "@/query-client";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** Kept on this navigation entry so the stack never goes in the URL. */
+    reportError?: { summary: string; details: string };
+  }
+}
 
 /** The most either text field takes, as the server does. */
 export const MAX_TEXT = 4000;
@@ -54,96 +66,191 @@ export const MAX_TEXT = 4000;
 /**
  * Report a bug: what went wrong, what the person expected, and a screenshot or a file if they have
  * one. Nothing else to fill in. OpenBot adds its version and the app's recent failed requests itself
- * (lib/bug-reports/mutations.ts), and the server adds the rest; the person never sees a log.
+ * (lib/bug-reports/mutations.ts), and the server adds the rest. The report goes to CopilotKit and
+ * nowhere else, and OpenBot keeps no copy to list, so once sent the screen says where it went and
+ * CopilotKit's issue for it. Where bug reporting is switched off, the screen says so in place of
+ * the form, under the title alone.
  *
- * Its own screen, reached from Help in the account menu with the page the person was on (`from`), so
- * the report can say where it happened.
+ * Help carries the source page. The error screen also supplies a summary and a text attachment
+ * that the person can inspect or remove before sending. A reply's report also carries the reply
+ * (`at`). With a source page, Back and Cancel go back to it, to the reply where there is one, and so
+ * does a sent report, with a toast saying it went.
  */
-export function ReportBugPage({ from }: { from?: string }) {
-  const create = useMutation(createBugReportMutationOptions(queryClient));
-  const sent = create.data;
+export function ReportBugPage({ at, from }: { at?: string; from?: string }) {
+  const router = useRouter();
+  /*
+   * The way back to where Report a bug was chosen: the Back bar, Cancel, and Send once it is sent.
+   * FOUND ON A DOGFOOD OF 1.2.14: opened from a reply, the screen had only Send report, and the
+   * person had to pick something in the sidebar to leave it. Each assistant has a report open over
+   * the conversation, closed by its X or Cancel, and the person is still at the reply after
+   * sending; a screen here (the layout skill, "Screens, Not Dialogs"), so it goes back to the reply.
+   */
+  // Only a page of this app: the address is the person's to edit, and Back must never leave it.
+  const back = isAppPath(from)
+    ? ({
+        to: from,
+        hash: at ? messageHash(at) : undefined,
+      } as unknown as LinkProps)
+    : undefined;
+  const backLabel = useBackLabel(from);
+  const create = useMutation({
+    ...createBugReportMutationOptions(),
+    onSuccess: (report) => {
+      if (!back) return;
+      // Said where the person is going back to, as the assistants say it: a toast, not a page.
+      toast.add({
+        type: "success",
+        title: sentHeading(report),
+        description: sentWords(report),
+      });
+      leaveFor(router, back as LinkOptions);
+    },
+  });
+  const sourceError = useLocation({
+    select: (location) => location.state.reportError,
+  });
+  const [anotherReport, setAnotherReport] = useState(false);
+  const offered = useOffersBugReports();
+  /* With somewhere to go back to, a sent report goes back there; the card is for a report opened on its own. */
+  const sent = back ? undefined : create.data;
+  // Where reporting is off, the page doesn't invite a report the next line says can't be sent.
+  const off = !offered && !sent;
   return (
     <PageShell
-      description="Tell the OpenBot team what went wrong, and they'll look into it."
+      backButton={back ? { label: backLabel, linkProps: back } : undefined}
+      description={
+        off
+          ? undefined
+          : "Tell OpenBot by CopilotKit what went wrong, and they'll look into it."
+      }
       title="Report a bug"
     >
-      {sent ? (
+      {off ? (
+        <PageCard>
+          <p className="text-muted-foreground text-sm">
+            Bug reporting is turned off for this OpenBot.
+          </p>
+        </PageCard>
+      ) : sent ? (
         /* In the card the form was in, so the answer reads as the form's own. */
         <PageCard
           footer={
-            <>
-              <Button onClick={() => create.reset()} variant="outline">
-                Report another bug
-              </Button>
-              <Button
-                render={(props) => (
-                  <Link
-                    {...props}
-                    params={{ reportId: sent.id }}
-                    to="/bug-reports/$reportId"
-                  />
-                )}
-              >
-                See the report
-              </Button>
-            </>
+            <Button
+              onClick={() => {
+                setAnotherReport(true);
+                create.reset();
+              }}
+              variant="outline"
+            >
+              Report another bug
+            </Button>
           }
         >
           <div className="flex items-start gap-3" role="status">
             <IconCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
             <div className="flex flex-col gap-1">
-              <h2 className="font-medium text-sm">
-                {`${reportName(sent.number)} is saved`}
-              </h2>
-              <p className="text-muted-foreground text-sm">
-                The OpenBot team will look at it. You can see where it stands in
-                Your bug reports.
-              </p>
+              <h2 className="font-medium text-sm">{sentHeading(sent)}</h2>
+              <p className="text-muted-foreground text-sm">{sentWords(sent)}</p>
             </div>
           </div>
         </PageCard>
       ) : (
         <ReportForm
-          from={from}
+          back={back}
+          from={anotherReport && sourceError ? undefined : from}
+          sourceError={anotherReport ? undefined : sourceError}
           onSend={(input) => create.mutate(input)}
           error={create.error}
           sending={create.isPending}
         />
       )}
-      <PageSection>
-        <PageRows>
-          <Item render={<Link to="/bug-reports" />} size="sm">
-            <ItemContent>
-              <ItemTitle>Your bug reports</ItemTitle>
-              <ItemDescription>
-                See the bugs you've reported and where each one stands.
-              </ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <IconChevronRight className="size-4 text-muted-foreground" />
-            </ItemActions>
-          </Item>
-        </PageRows>
-      </PageSection>
     </PageShell>
   );
 }
 
+/**
+ * Where the report went, as the server says. An OpenBot from before reports went to CopilotKit
+ * answers no `sentTo`: it kept the report itself, under its number.
+ */
+function sentHeading(sent: BugReport): string {
+  return sent.sentTo === "copilotkit"
+    ? "Sent to OpenBot by CopilotKit"
+    : `${reportName(sent.number)} is sent`;
+}
+
+function isAppPath(path: string | undefined): path is string {
+  return (
+    path?.startsWith("/") === true &&
+    !path.startsWith("//") &&
+    !path.includes("\\") &&
+    path !== "/report-a-bug"
+  );
+}
+
+function sentWords(sent: BugReport): string {
+  return sent.issue
+    ? `The OpenBot team will look into it. Its reference is ${sent.issue}.`
+    : "The OpenBot team will look into it.";
+}
+
+/**
+ * What the Back bar calls the page it goes back to: a conversation by its name, as the sidebar
+ * lists it; any other page, Back.
+ */
+function useBackLabel(from: string | undefined): string {
+  return useConversationBackLabel(from) ?? "Back";
+}
+
+/** Cancel: back where Report a bug was chosen, as the Back bar goes. */
+function CancelButton({ back }: { back: LinkProps }) {
+  const backTo = useBackTo(back as LinkOptions);
+  return (
+    <Button
+      render={(props) => (
+        <Link
+          {...back}
+          {...props}
+          onClick={(event) => {
+            backTo?.(event);
+            props.onClick?.(event);
+          }}
+        />
+      )}
+      variant="outline"
+    >
+      Cancel
+    </Button>
+  );
+}
+
 function ReportForm({
+  back,
   error,
   from,
   onSend,
   sending,
+  sourceError,
 }: {
+  back: LinkProps | undefined;
   error: Error | null;
   from: string | undefined;
   onSend: (input: BugReportInput) => void;
   sending: boolean;
+  sourceError?: { summary: string; details: string };
 }) {
   const ids = useId();
-  const [whatHappened, setWhatHappened] = useState("");
+  const [whatHappened, setWhatHappened] = useState(sourceError?.summary ?? "");
   const [expected, setExpected] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [diagnosticFile] = useState(() =>
+    sourceError
+      ? new File([sourceError.details], "error-details.txt", {
+          type: "text/plain",
+        })
+      : undefined,
+  );
+  const [files, setFiles] = useState<File[]>(
+    diagnosticFile ? [diagnosticFile] : [],
+  );
   const [refused, setRefused] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   /*
@@ -174,9 +281,12 @@ function ReportForm({
     >
       <PageCard
         footer={
-          <Button disabled={sending} type="submit">
-            {sending ? "Sending…" : "Send report"}
-          </Button>
+          <>
+            {back ? <CancelButton back={back} /> : null}
+            <Button disabled={sending} type="submit">
+              {sending ? "Sending…" : "Send report"}
+            </Button>
+          </>
         }
       >
         <FieldGroup>
@@ -259,6 +369,16 @@ function ReportForm({
                       <ItemContent>
                         <ItemTitle className="break-all">{file.name}</ItemTitle>
                         <ItemDescription>{fileSize(file.size)}</ItemDescription>
+                        {file === diagnosticFile && sourceError && (
+                          <details className="text-sm">
+                            <summary className="cursor-pointer">
+                              View error details
+                            </summary>
+                            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">
+                              {sourceError.details}
+                            </pre>
+                          </details>
+                        )}
                       </ItemContent>
                       <ItemActions>
                         <Button

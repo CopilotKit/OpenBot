@@ -272,7 +272,12 @@ const KINDS: readonly {
   { kind: "memories", one: "memory", many: "memories", icon: IconBrain },
   { kind: "routines", one: "routine", many: "routines", icon: IconClock },
   { kind: "goals", one: "goal", many: "goals", icon: IconTarget },
-  { kind: "check-ins", one: "check-in", many: "check-ins", icon: IconBell },
+  {
+    kind: "check-ins",
+    one: "proactive check",
+    many: "proactive checks",
+    icon: IconBell,
+  },
   { kind: "files", one: "file", many: "files", icon: IconFiles },
 ];
 

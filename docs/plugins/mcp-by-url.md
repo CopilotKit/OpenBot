@@ -2,22 +2,88 @@
 
 Any remote MCP server OpenBot doesn't list (Figma's, Fireflies', your own) can be added by its
 address from **Connections → Add custom MCP**, or by an admin from **Admin → Apps → Add custom
-MCP**, and given to Bots like any other app.
+MCP**, and given to Bots like any other app. A Bot can do the same when asked ("add a custom MCP
+server at https://example.com/mcp"): its `add_custom_mcp` tool runs the same checks, and the person
+approves it on a card first.
+
+In the team edition anybody may add one while the organization's apps are open, and only an admin
+once an admin has locked them down.
+
+## Who it's for
+
+In the team edition, **Add custom MCP** asks who the server is for:
+
+- **Just me** (the default): only you and your Bots can use it. Nobody else sees it under Apps,
+  admins included.
+- **Everyone in** your organization: everyone can connect it, and Bots can be given its tools.
+
+Only an admin is offered **Everyone**. A member isn't offered the choice: the form says the server is
+added just for them. This is how Claude, ChatGPT, Cursor and Gemini Enterprise work too: anybody can
+add a custom connector for themselves, and only an admin publishes one to the whole organization. The
+personal edition has one person, so it asks nothing.
+
+The server's page has a **Who it's for** row, and the right people can change it there:
+
+- **Everyone → Just me**: the person who added it can, and so can any admin. While the organization's
+  apps are locked down, only an admin can. It asks first, because everyone else loses it: their
+  connections to it end, and it's taken from every Bot you don't own. You and your Bots keep it.
+- **Just me → Everyone**: only an admin.
+
+Changing who it's for never deletes the server.
+
+## Deleting it
+
+A server added by its address has a **Delete** button on its page, in both editions. It asks first,
+and the question says who loses it: just you and your Bots for a server that is just yours, or
+everyone in the organization for one that is everyone's. A server that is just yours is yours to
+delete, whether apps are open or locked down. One that is everyone's can be deleted by an admin, or,
+while apps are open, by the member who added it. A deleted server isn't kept anywhere, so to use it
+again, add it again with **Add custom MCP**. Apps from the catalogue and the directory keep their
+on and off switch, because turning one back on brings it back.
 
 OpenBot asks the server, with no credential, how it is reached:
 
 | The server answers | OpenBot does |
 | --- | --- |
 | A normal MCP reply | Adds it and lists its tools at once. Bots use it as it is. |
-| `401` with an OAuth challenge (the [MCP authorization spec](https://modelcontextprotocol.io/specification/latest/basic/authorization)) | Discovers its authorization server (RFC 9728 protected resource metadata, then RFC 8414 or OpenID discovery), registers itself there (RFC 7591), and sends the person to its sign-in page. Each person signs in with their own account; every call runs on their token. |
-| `401` with no sign-in to follow | Asks for a key. The key is the server's own, used by every Bot that uses it, so in the team edition only an admin may give one. |
+| `401` or `403` with an OAuth challenge (the [MCP authorization spec](https://modelcontextprotocol.io/specification/latest/basic/authorization)) | Discovers its authorization server (RFC 9728 protected resource metadata, then RFC 8414 or OpenID discovery), introduces itself there (below), and sends the person to its sign-in page. Each person signs in with their own account; every call runs on their token. |
+| `401` or `403` with no sign-in to follow | Asks for a key. The key is the server's own, used by every Bot that uses it, so in the team edition only an admin may give one. It is sent as `Authorization: Bearer` unless **Key header** names the server's own header, such as `x-api-key`. |
+
+| An error in place of its tools (a tunnel whose server isn't running yet, a server that's down) | Adds it anyway, with the reason. It reads **Needs attention** until it lists its tools; **Try again** asks it again. A server that can't be reached at all is refused on the form: check the address. |
+
+Where only the server's host is given (`https://mcp.example.com`) and the server's metadata names
+its MCP address on that host (`https://mcp.example.com/mcp`), that address is added instead.
+
+## Where it shows up
+
+Every server added by its address is under **Apps → Your apps** for everyone it is for (just you, or
+everyone in the organization), whatever state it is in, and never under **Browse apps** (which is the
+directory, where there is one). Its line is its host. One that signs each person in reads **Not
+connected** with **Connect** until you sign in, then **Connected**; one press of its tile opens its
+page with the sign-in started. One with no account reads **On**. One that couldn't be reached reads
+**Needs attention** with **Try again**. Its page has no on and off switch: it has **Who it's for**
+and **Delete** (above). This is how Claude lists a custom connector: in your own list straight away,
+with Connect until you sign in
+([Claude: getting started with connectors](https://claude.com/docs/connectors/getting-started)).
+
+In the team edition, where the deployment is embedded with host tokens turned on, an admin can also
+fill in **Token endpoint** on the form so the server is reached as the person asking with a token
+the host app issues. See [Embedded sign-in](../configuration.md#embedded-sign-in).
 
 ## Signing in
 
 The consent request uses PKCE (S256) and the `resource` parameter (RFC 8707). The callback checks the
 `iss` the server sends back against the issuer it discovered (RFC 9207) before redeeming the code.
 Discovery, registration, the authorization URL, the code exchange and refresh are the MCP TypeScript
-SDK's own (`@modelcontextprotocol/sdk/client/auth`).
+SDK's own (`@modelcontextprotocol/client`, v2).
+
+OpenBot introduces itself in one of two ways. Where the authorization server accepts client ID
+metadata documents (`client_id_metadata_document_supported`), OpenBot's client id can be the
+address of a document it publishes at `/api/plugins/oauth/client-metadata.json`, and nothing is
+registered. Otherwise it registers (RFC 7591). Where a server offers both, OpenBot Cloud uses the
+document and every other deployment registers. A deployment with no public https address (OpenBot
+Desktop, a server on a private network) can't publish a document, so a server that takes only
+documents can't be signed in to from there.
 
 Each person's token set (access token, refresh token, expiry) is encrypted in the vault as an
 `mcp_user_token`, like the catalogue's OAuth apps. The access token is used until it is about to

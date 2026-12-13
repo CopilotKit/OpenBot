@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BotRoster } from "@/components/bots/bot-roster";
+import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
@@ -29,7 +29,12 @@ import {
   attentionOf,
   BOT_ATTENTION_PATH,
 } from "./bots-api";
-import { CONVERSATIONS_PATH, TASKS_PATH, taskOf } from "./conversations-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationPage,
+  TASKS_PATH,
+  taskOf,
+} from "./conversations-api";
 import { CHECK_IN_ITEMS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -82,8 +87,11 @@ const requests: string[] = [];
 
 /** The person's tasks, as the task list answers them. None unless a test sets some. */
 let tasks: unknown[] = [];
+/** How the server answers a conversation search (`q`), or none: an empty page. */
+let conversationSearch: ((url: URL) => Response) | null = null;
 afterEach(() => {
   tasks = [];
+  conversationSearch = null;
 });
 
 /**
@@ -111,8 +119,12 @@ function serving(
       return Response.json({ checkInItems: [], nextCursor: null });
     if (url.split("?")[0] === TASKS_PATH)
       return Response.json({ tasks, nextCursor: null });
-    if (url.split("?")[0] === CONVERSATIONS_PATH)
+    if (url.split("?")[0] === CONVERSATIONS_PATH) {
+      const asked = new URL(url, "http://x");
+      if (asked.searchParams.has("q") && conversationSearch)
+        return conversationSearch(asked);
       return Response.json({ conversations: [], nextCursor: null });
+    }
     return (
       answerBotsList(input, init, {
         visible,
@@ -146,17 +158,30 @@ function draw() {
       path: "/bots/$agentId",
       component: () => null,
     }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/channel/$channelId",
+      component: () => null,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/group/$channelId",
+      component: () => null,
+    }),
   ]);
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
+  lastRouter = router;
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
 }
+
+let lastRouter: { state: { location: { pathname: string } } } | undefined;
 
 test("sections read Pinned, Yours, Shared with you, and each Bot appears once", async () => {
   serving(
@@ -281,9 +306,12 @@ test("a roster that never loaded says so, not that you have no Bots", async () =
 
 test("a failed refetch keeps the roster it already had, not the error", async () => {
   // A roster read long enough ago that the page reads each section again as it opens.
-  const sections = (["pinned", "mine", "shared", "included"] as const).map(
-    (group) => botPagesQueryOptions({ group }).queryKey,
-  );
+  const sections = [
+    ROSTER_SECTIONS.pinned,
+    ROSTER_SECTIONS.yours,
+    ROSTER_SECTIONS.shared,
+    ROSTER_SECTIONS.included,
+  ].map((section) => botPagesQueryOptions(section).queryKey);
   for (const key of sections)
     queryClient.setQueryData(
       key,
@@ -519,8 +547,10 @@ test("a long section draws its first page and reads the next only when asked", a
     10,
   );
   const view = draw();
-  expect(await view.findByText("Shared 009")).toBeTruthy();
-  expect(view.queryByText("Shared 010")).toBeNull();
+  // Newest first: the Bot shared last heads the section.
+  expect(await view.findByText("Shared 029")).toBeTruthy();
+  expect(view.getByText("Shared 020")).toBeTruthy();
+  expect(view.queryByText("Shared 019")).toBeNull();
   // Each section on its own, and never the whole list.
   expect(
     listQueries().every(
@@ -533,11 +563,12 @@ test("a long section draws its first page and reads the next only when asked", a
     view.getByRole("button", { name: "Show more Bots shared with you" }),
   );
   expect(await view.findByText("Shared 019")).toBeTruthy();
-  expect(view.queryByText("Shared 020")).toBeNull();
+  expect(view.getByText("Shared 010")).toBeTruthy();
+  expect(view.queryByText("Shared 009")).toBeNull();
   fireEvent.click(
     view.getByRole("button", { name: "Show more Bots shared with you" }),
   );
-  expect(await view.findByText("Shared 029")).toBeTruthy();
+  expect(await view.findByText("Shared 000")).toBeTruthy();
   // The last page is in: nothing more to offer.
   await waitFor(() =>
     expect(
@@ -551,8 +582,9 @@ test("a long section draws its first page and reads the next only when asked", a
 });
 
 test("a search asks the server and finds a Bot past the first page", async () => {
+  // The needle shared first, so read newest first it is past the section's first page.
   serving(
-    [...sharedBots(30), bot({ id: "needle", name: "Needle", mine: false })],
+    [bot({ id: "needle", name: "Needle", mine: false }), ...sharedBots(30)],
     [bot({ id: "tucked", name: "Needle tucked away", hidden: true })],
     [],
     undefined,
@@ -560,15 +592,15 @@ test("a search asks the server and finds a Bot past the first page", async () =>
   );
   const view = draw();
   const person = userEvent.setup({ document });
-  await view.findByText("Shared 000");
+  await view.findByText("Shared 029");
   expect(view.queryByText("Needle")).toBeNull();
-  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
   await person.type(box(), "needle");
   expect(await view.findByText("Needle")).toBeTruthy();
   // The hidden Bot it found, under Hidden, where a person who hid it looks.
   expect(view.getByText("Needle tucked away")).toBeTruthy();
   expect(headings(view)).toEqual(["Hidden"]);
-  expect(view.queryByText("Shared 000")).toBeNull();
+  expect(view.queryByText("Shared 029")).toBeNull();
   expect(listQueries().some((query) => query.get("search") === "needle")).toBe(
     true,
   );
@@ -579,7 +611,7 @@ test("a search asks the server and finds a Bot past the first page", async () =>
 
   await person.tripleClick(box());
   await person.keyboard("{Backspace}");
-  expect(await view.findByText("Shared 000")).toBeTruthy();
+  expect(await view.findByText("Shared 029")).toBeTruthy();
 });
 
 test("hidden Bots past a page say there are more, and show more when asked", async () => {
@@ -628,4 +660,271 @@ test("creating a Bot with the roster open puts it in the section's pages, and no
     .execute({ name: "Made just now" } as never);
   expect(created.id).toBe("made");
   expect(view.getByText("Mine")).toBeTruthy();
+});
+
+/** The Bots' names under one section's heading, top to bottom. */
+function namesIn(view: ReturnType<typeof draw>, title: string): string[] {
+  const heading = [...view.container.querySelectorAll("h2")].find(
+    (each) => each.textContent === title,
+  );
+  const section = heading?.closest("section");
+  return [...(section?.querySelectorAll('[data-slot="item-title"]') ?? [])].map(
+    (each) => each.textContent ?? "",
+  );
+}
+
+/*
+ * NEWEST FIRST. Reported in dogfooding: a Bot somebody just made landed at the foot of Yours, read
+ * oldest first, and past the first page once Yours was long. Yours and Shared with you are read
+ * newest first; Pinned and Included keep their order.
+ */
+test("Yours and Shared with you list the Bot made last first; Pinned and Included keep their order", async () => {
+  // In the server's own order, oldest first.
+  serving(
+    [
+      bot({ id: "pin-a", name: "Pinned A", pinned: true }),
+      bot({ id: "pin-b", name: "Pinned B", pinned: true }),
+      bot({ id: "old", name: "Old one" }),
+      bot({ id: "shared-old", name: "Shared old", mine: false }),
+      bot({ id: "new", name: "New one" }),
+      bot({ id: "shared-new", name: "Shared new", mine: false }),
+    ],
+    [],
+  );
+  const view = draw();
+  expect(await view.findByText("New one")).toBeTruthy();
+  expect(namesIn(view, "Yours")).toEqual(["New one", "Old one"]);
+  expect(namesIn(view, "Shared with you")).toEqual([
+    "Shared new",
+    "Shared old",
+  ]);
+  expect(namesIn(view, "Pinned")).toEqual(["Pinned A", "Pinned B"]);
+  const asked = listQueries();
+  const orderOf = (group: string) =>
+    asked.find((query) => query.get("group") === group)?.get("orderBy");
+  expect(orderOf("mine")).toBe("newest");
+  expect(orderOf("shared")).toBe("newest");
+  // Asked for, in the server's own order.
+  expect(orderOf("pinned")).toBeNull();
+  expect(orderOf("included")).toBeNull();
+});
+
+test("a Bot just made is at the top of Yours at once, past a long first page, and stays there", async () => {
+  // Yours longer than a page: oldest first, a new Bot would be on no page drawn.
+  const older = Array.from({ length: 12 }, (_, index) =>
+    bot({
+      id: `older-${index}`,
+      name: `Older ${String(index).padStart(2, "0")}`,
+    }),
+  );
+  const visible = [...older];
+  serving(visible, [], [], undefined, 10);
+  const made = bot({ id: "made", name: "Made just now" });
+  const reads = global.fetch;
+  // The list read again after the write is held until released, so "at once" means before it.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let createdYet = false;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://x").pathname;
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (path === "/api/v2/organizations/default/bots" && method === "POST") {
+      // The server has it from now on, made last.
+      visible.push(made);
+      createdYet = true;
+      return Response.json({ bot: made }, { status: 201 });
+    }
+    if (path === "/api/v2/organizations/default/bots" && createdYet) await held;
+    return reads(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw();
+  expect(await view.findByText("Older 11")).toBeTruthy();
+  expect(namesIn(view, "Yours")[0]).toBe("Older 11");
+
+  await queryClient
+    .getMutationCache()
+    .build(queryClient, createAgentMutationOptions(queryClient))
+    .execute({ name: "Made just now" } as never);
+  // At once, while the list read again is still held.
+  await waitFor(() => expect(namesIn(view, "Yours")[0]).toBe("Made just now"));
+  expect(queryClient.isFetching()).toBeGreaterThan(0);
+  // And still there once it has been read again, once only.
+  release();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  const yours = namesIn(view, "Yours");
+  expect(yours[0]).toBe("Made just now");
+  expect(yours.filter((name) => name === "Made just now")).toHaveLength(1);
+  expect(yours).toHaveLength(10);
+});
+
+/*
+ * THE BOTS SEARCH FINDS CONVERSATIONS TOO (Atai, in dogfooding): where the server offers it
+ * (`conversationSearchWords`), the Bots that match come first and then a Conversations section,
+ * each conversation found by its own words and named with its Bot, opening it. Bots alone where the
+ * server doesn't offer it.
+ */
+const QUOTE =
+  "Northwind is cheapest on paper, but once freight is added the Acme invoice for the Q3 hardware refresh comes in lower overall.";
+
+/** A conversation as the search answers it, in the app's names. */
+function found(
+  id: string,
+  agentIds: string[],
+  summary: string | null,
+  lastMessage: string | null,
+) {
+  return {
+    id,
+    name: "",
+    agentIds,
+    threadId: id,
+    active: true,
+    summary,
+    opening: "Compare the supplier quotes",
+    lastMessage,
+    lastMessageAt: "2026-12-01T10:00:00.000Z",
+    lastMessageAgentId: agentIds[0] ?? null,
+    createdAt: "2026-12-01T09:00:00.000Z",
+    pinned: false,
+    lastReadAt: "2026-12-01T10:00:00.000Z",
+  };
+}
+
+/** Every conversation search the page sent, by its query. */
+const conversationSearches = () =>
+  requests
+    .map((request) => new URL(request.split(" ")[1] ?? "", "http://x"))
+    .filter(
+      (url) => url.pathname === CONVERSATIONS_PATH && url.searchParams.has("q"),
+    )
+    .map((url) => url.searchParams);
+
+function offerConversationSearch() {
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    edition: "team",
+    conversationSearchWords: true,
+  });
+}
+
+test("the search lists the Bots that match, then the conversations that match with their Bot, each opening the conversation", async () => {
+  offerConversationSearch();
+  serving(
+    [
+      bot({ id: "finance", name: "Finance Ops" }),
+      bot({ id: "research", name: "Research" }),
+    ],
+    [],
+  );
+  conversationSearch = (url) =>
+    Response.json(
+      conversationPage(
+        url.searchParams.get("q") === "finance"
+          ? [
+              found("f1", ["finance"], "Hardware budget", QUOTE),
+              found("g1", ["finance", "research"], "Vendor shortlist", QUOTE),
+            ]
+          : [],
+        "page/2",
+      ),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Research");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  expect(box().getAttribute("placeholder")).toBe(
+    "Search Bots and conversations",
+  );
+  await person.type(box(), "finance");
+
+  // The Bot first, then the conversations under their own heading.
+  expect(
+    await view.findByRole("heading", { name: "Conversations" }),
+  ).toBeTruthy();
+  expect(namesIn(view, "Conversations")).toEqual([
+    "Hardware budget",
+    "Vendor shortlist",
+  ]);
+  const one = view.getByRole("link", { name: /Hardware budget/ });
+  expect(one.textContent).toContain("Finance Ops");
+  expect(one.getAttribute("href")).toBe("/channel/f1");
+  const group = view.getByRole("link", { name: /Vendor shortlist/ });
+  expect(group.textContent).toContain("Finance Ops, Research");
+  expect(group.getAttribute("href")).toBe("/group/g1");
+  const theBot = view.container.querySelector('a[href="/bots/finance"]');
+  expect(
+    (theBot?.compareDocumentPosition(one) ?? 0) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // By their own words, so a Bot's name never brings every conversation with it.
+  expect(conversationSearches().at(-1)?.get("match")).toBe("words");
+
+  // The next page when asked.
+  conversationSearch = () =>
+    Response.json(
+      conversationPage([found("f2", ["finance"], "Freight costs", null)]),
+    );
+  await person.click(
+    view.getByRole("button", { name: "Show more conversations that match" }),
+  );
+  expect(await view.findByText("Freight costs")).toBeTruthy();
+  expect(conversationSearches().at(-1)?.get("cursor")).toBe("page/2");
+
+  await person.click(one);
+  await waitFor(() =>
+    expect(lastRouter?.state.location.pathname).toBe("/channel/f1"),
+  );
+});
+
+test("a conversation that matches when no Bot does is listed, and No matches is said only when neither does", async () => {
+  offerConversationSearch();
+  serving([bot({ id: "finance", name: "Finance Ops" })], []);
+  conversationSearch = (url) =>
+    Response.json(
+      conversationPage(
+        url.searchParams.get("q") === "acme"
+          ? [found("f1", ["finance"], "Hardware budget", QUOTE)]
+          : [],
+      ),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Finance Ops");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  await person.type(box(), "acme");
+  const row = await view.findByRole("link", { name: /Hardware budget/ });
+  // Its Bot, and where the search was found in it.
+  expect(row.textContent).toContain("Finance Ops · ");
+  expect(row.textContent).toContain("Acme invoice");
+  expect(view.queryByText("No matches")).toBeNull();
+
+  await person.clear(box());
+  await person.type(box(), "nothing like it");
+  expect(await view.findByText("No matches")).toBeTruthy();
+  expect(view.getAllByText("No matches")).toHaveLength(1);
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+});
+
+test("where the server doesn't offer it, the search finds Bots alone and asks for no conversations", async () => {
+  serving([bot({ id: "finance", name: "Finance Ops" })], []);
+  conversationSearch = () =>
+    Response.json(
+      conversationPage([found("f1", ["finance"], "Hardware budget", QUOTE)]),
+    );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Finance Ops");
+  const box = () => view.getByRole("searchbox", { name: "Search Bots" });
+  expect(box().getAttribute("placeholder")).toBe("Search by name");
+  await person.type(box(), "finance");
+  await waitFor(() =>
+    expect(
+      listQueries().some((query) => query.get("search") === "finance"),
+    ).toBe(true),
+  );
+  expect(await view.findByText("Finance Ops")).toBeTruthy();
+  expect(view.queryByRole("heading", { name: "Conversations" })).toBeNull();
+  expect(view.queryByText("Hardware budget")).toBeNull();
+  expect(conversationSearches()).toEqual([]);
 });

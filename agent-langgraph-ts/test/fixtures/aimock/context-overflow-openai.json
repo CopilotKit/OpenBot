@@ -1,0 +1,117 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "What is the project codename? Reply with the codename alone, in capitals.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 18,
+        "hasToolResult": false
+      },
+      "response": {
+        "raw": {
+          "wire": "openai-chat",
+          "status": 400,
+          "json": {
+            "error": {
+              "message": "This model's maximum context length is 128000 tokens. However, your messages resulted in 144440 tokens. Please reduce the length of the messages.",
+              "type": "invalid_request_error",
+              "param": "messages",
+              "code": "context_length_exceeded"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "systemHash": "09f20a57",
+        "requestHash": "52efae186940480e"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Person: Remember this: the project codename is ORCHID. Meeting notes, part 0: note0 note13 note26 note39 note52 note65 note78 note91 note104 note117 note130 note143 note156 note169 note182 note195 note208 note221 note234 note247 note260 note273 note286 note299 note312 note325 note338 note351 note364",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "The project codename is ORCHID. The meeting notes have been documented as follows:\n\n- Part 0: Notes include note0 to note990 (total of 996 notes).\n- Part 1: Notes include note1 to note999 alongside previously noted notes.\n- Part 2: Notes include note2 to note999 alongside previously noted notes.\n- Part 3: Notes include note3 to note999 alongside previously noted notes.\n- Part 4: Notes include note4 to note999 alongside previously noted notes.\n- Part 5: Notes include note5 to note999 alongside previously noted notes.\n- Part 6: Notes include note6 to note993 alongside previously noted notes.\n- Part 7: Notes include note7 to note995 alongside previously noted notes.\n- Part 8: Notes include note8 to note993 alongside previously noted notes.\n- Part 9: Notes include note9 to note993 alongside previously noted notes.\n- Part 10: Notes include note10 to note993 alongside previously noted notes.\n- Part 11: Notes include note11 to note993 alongside previously noted notes.\n- Part 12: Notes include note12 to note993 alongside previously noted notes.\n- Part 13: Notes include note13 to note993 alongside previously noted notes.\n- Part 14: Notes include note14 to note993 alongside previously noted notes.\n- Part 15: Notes include note15 to note993 alongside previously noted notes.\n- Part 16: Notes include note16 to note993 alongside previously noted notes.\n- Part 17: Notes include note17 to note993 alongside previously noted notes.\n\nAll notes from parts 0 to 17 have been incorporated into the meeting notes repository.",
+        "usage": {
+          "prompt_tokens": 27750,
+          "completion_tokens": 344,
+          "total_tokens": 28094,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 3570,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0
+        ],
+        "totalDurationMs": 3571
+      },
+      "metadata": {
+        "systemHash": "45182a6f",
+        "requestHash": "005c876c90719de3"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "What is the project codename? Reply with the codename alone, in capitals.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "ORCHID",
+        "usage": {
+          "prompt_tokens": 432,
+          "completion_tokens": 3,
+          "total_tokens": 435,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "audio_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0
+          }
+        }
+      },
+      "recordedTimings": {
+        "ttftMs": 557,
+        "interChunkDelaysMs": [0, 0, 0, 0, 0, 0],
+        "totalDurationMs": 557
+      },
+      "metadata": {
+        "systemHash": "09f20a57",
+        "requestHash": "2d625b7c38e343fc"
+      }
+    }
+  ]
+}

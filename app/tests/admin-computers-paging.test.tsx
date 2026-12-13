@@ -196,7 +196,9 @@ describe("Admin's Computers, a page at a time", () => {
     const server = serve();
     const { view, user } = draw(<AdminComputers />);
 
-    const box = await view.findByRole("textbox", { name: "Search computers" });
+    const box = await view.findByRole("searchbox", {
+      name: "Search computers",
+    });
     await user.type(box, "zelda");
     expect(await view.findByText("Zelda Quartermain's computer")).toBeTruthy();
     await waitFor(() => expect(rows(view)).toBe(1));
@@ -212,7 +214,9 @@ describe("Admin's Computers, a page at a time", () => {
     serve();
     const { view, user } = draw(<AdminComputers />);
 
-    const box = await view.findByRole("textbox", { name: "Search computers" });
+    const box = await view.findByRole("searchbox", {
+      name: "Search computers",
+    });
     await user.type(box, "nobody");
     expect(await view.findByText("No matches")).toBeTruthy();
     expect(
@@ -244,7 +248,7 @@ describe("Admin's Computers, a page at a time", () => {
 
     expect(await view.findByText("No computers yet")).toBeTruthy();
     expect(
-      view.queryByRole("textbox", { name: "Search computers" }),
+      view.queryByRole("searchbox", { name: "Search computers" }),
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Show more" })).toBeNull();
   });

@@ -1,8 +1,9 @@
-import { describe, expect } from "bun:test";
+import { describe, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ARTIFACTS_HOST,
+  CONTENT_TICKET_MS,
   DASHBOARD_ID,
   DECK_ID,
   PAGE_ID,
@@ -12,6 +13,7 @@ import {
   SHEET_ID,
   THUMBNAIL_DARK_SHA,
   THUMBNAIL_LIGHT_SHA,
+  ticketMadeAt,
 } from "./artifacts-api";
 import {
   asks,
@@ -42,6 +44,11 @@ import {
 import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,
@@ -96,7 +103,8 @@ test("every layout case is in one of the layout files, once", () => {
 
 /* ------------------------------------------------------------------------------------- The flows */
 
-describe.skipIf(!asked)("artifacts in a conversation", () => {
+describe.concurrent.skipIf(!asked)("artifacts in a conversation", () => {
+  endWaitsAfterAll();
   test("a card opens its version in the panel; step, compare and restore", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -108,10 +116,10 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
     try {
       // Each card is pinned to the version its turn made, and says when the artifact moved on.
       const cards = page.locator("[data-slot=artifact-card]");
-      await expect(cards.nth(0).textContent()).resolves.toContain(
+      await expectSettled(() => cards.nth(0).textContent()).toContain(
         "Document · v1",
       );
-      await expect(cards.nth(1).textContent()).resolves.toContain(
+      await expectSettled(() => cards.nth(1).textContent()).toContain(
         "Document · v2",
       );
       // What changed, in full, on its own line.
@@ -157,7 +165,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByRole("button", { name: "Restore v2" }).click();
       await page.getByText("Restored v2 as v4").waitFor();
       await page.getByRole("button", { name: /Version 4 of 4/ }).waitFor();
-      expect(await page.getByText("You're looking at").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByText("You're looking at").count(),
+      ).toBe(0);
       // FOUND IN THE END-TO-END RUN: the line under the stepper said "Restored v2 · Restored version
       // 2". The restore is said once.
       const line = await inViewer(page)
@@ -181,6 +191,57 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await cards
         .nth(1)
         .getByText("Updated since. v4 is the newest.")
+        .waitFor();
+      expect(await unanswered(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+  /*
+   * FOUND ON OPENBOT CLOUD (1.2.14): a Bot made a private page for its person; its card read the
+   * version, and when the person opened it in the panel minutes later the Preview said "Not found".
+   * The frame took its address from that cached read, whose content ticket had run out, so the
+   * artifacts host knew nobody and refused a private page. Making it open to the organization only
+   * seemed to fix it because the change read the version again, with a new ticket.
+   */
+  test("a page opened minutes after its card read it runs in the panel, at an address with a good ticket", async () => {
+    const { page } = await open({
+      entry: "conversation",
+      path: conversation(),
+      theme: "light",
+      window: WIDE,
+      clock: true,
+      ready: cardsReady,
+    });
+    try {
+      const card = cardOf(page, "Pricing calculator").first();
+      await card.scrollIntoViewIfNeeded();
+      // The card has read the version, and with it the page's address.
+      await card
+        .locator("[data-slot=artifact-page-thumbnail]")
+        .waitFor({ state: "attached" });
+      // Longer than a content ticket lasts.
+      await page.clock.fastForward(CONTENT_TICKET_MS + 60_000);
+      await card
+        .getByRole("button", { name: "Open Pricing calculator" })
+        .click();
+      const frame = inViewer(page).locator(
+        "iframe[data-slot=artifact-page-frame]",
+      );
+      await frame.waitFor();
+      const ticket = ticketMadeAt(
+        new URL((await frame.getAttribute("src")) as string).searchParams.get(
+          "ticket",
+        ),
+      );
+      const now = await page.evaluate(() => Date.now());
+      expect(ticket).not.toBeNull();
+      expect(now - (ticket as number)).toBeLessThan(CONTENT_TICKET_MS);
+      // The page itself ran in the frame: its own heading, not the host's refusal.
+      await page
+        .frameLocator("iframe[data-slot=artifact-page-frame]")
+        .getByRole("heading", { name: "Pricing" })
         .waitFor();
       expect(await unanswered(page)).toEqual([]);
     } finally {
@@ -293,8 +354,8 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
           "An admin turned off invitations to people outside the organization.",
         )
         .waitFor();
-      expect(
-        await dialog
+      await expectSettled(() =>
+        dialog
           .getByRole("textbox", { name: "Email address to invite" })
           .count(),
       ).toBe(0);
@@ -302,7 +363,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await dialog.getByText("alex@partner.example").waitFor();
       await dialog.getByRole("combobox", { name: "Who can open it" }).click();
       const anyone = page.getByRole("option", { name: "Anyone with the link" });
-      expect(await anyone.getAttribute("aria-disabled")).toBe("true");
+      await expectSettled(() => anyone.getAttribute("aria-disabled")).toBe(
+        "true",
+      );
       await page.keyboard.press("Escape");
       await restyle(page);
       await shoot(page, "flow-share-policy-off");
@@ -348,8 +411,8 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByRole("button", { name: "Download", exact: true })
         .waitFor();
-      expect(
-        await page.getByRole("button", { name: "Making the file" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -393,8 +456,8 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByRole("button", { name: "Download", exact: true })
         .waitFor();
-      expect(
-        await page.getByRole("button", { name: "Making the file" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Making the file" }).count(),
       ).toBe(0);
       await restyle(page);
       await shoot(page, "flow-download-desktop-saved");
@@ -445,14 +508,17 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page
         .getByText("This artifact isn't shared with you any more.")
         .waitFor();
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
     } finally {
       await page.close();
     }
   }, 60_000);
 });
 
-describe.skipIf(!asked)("the Artifacts page and full screen", () => {
+describe.concurrent.skipIf(!asked)("the Artifacts page and full screen", () => {
+  endWaitsAfterAll();
   test("lists, narrows, opens full page, pins", async () => {
     const { page } = await open({
       entry: "app",
@@ -464,7 +530,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
     });
     try {
       const tiles = page.locator("[data-slot=artifact-tile]");
-      expect(await tiles.count()).toBe(9);
+      await expectSettled(() => tiles.count()).toBe(9);
       // The sidebar's Artifacts row is the current page, under Conversations.
       await page.getByRole("link", { name: "Artifacts" }).first().waitFor();
 
@@ -479,7 +545,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await page
-        .getByRole("textbox", { name: "Search artifacts" })
+        .getByRole("searchbox", { name: "Search artifacts" })
         .fill("plan");
       // The search reaches the address after its pause, then narrows the list. Waited for in that
       // order: "Shared with me" left one tile on screen a moment ago, which isn't the search's.
@@ -491,9 +557,11 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
           document.querySelectorAll("[data-slot=artifact-tile]").length === 1,
       );
       expect(new URL(page.url()).searchParams.get("q")).toBe("plan");
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("zzz");
+      await page
+        .getByRole("searchbox", { name: "Search artifacts" })
+        .fill("zzz");
       await page.getByText("No matches").waitFor();
-      await page.getByRole("textbox", { name: "Search artifacts" }).fill("");
+      await page.getByRole("searchbox", { name: "Search artifacts" }).fill("");
 
       await page.getByRole("combobox", { name: "Kind" }).click();
       await page.getByRole("option", { name: "Dashboard" }).click();
@@ -660,7 +728,7 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
           left,
         before - 1,
       );
-      expect(await tiles.count()).toBe(before - 1);
+      await expectSettled(() => tiles.count()).toBe(before - 1);
       const deletes = (await asks(page)).filter(
         (one) => one.method === "DELETE",
       );
@@ -672,9 +740,9 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.goto(`${ORIGIN}/artifacts?artifact=${SHARED_ID}`);
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Pin" }).waitFor();
-      expect(await page.getByRole("menuitem", { name: "Delete" }).count()).toBe(
-        0,
-      );
+      await expectSettled(() =>
+        page.getByRole("menuitem", { name: "Delete" }).count(),
+      ).toBe(0);
       expect(await unanswered(page)).toEqual([]);
     } finally {
       await page.close();
@@ -802,7 +870,6 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
             ?.closest("[data-slot=artifact-tile]")
             ?.textContent?.includes("Launch countdown") ?? false,
         undefined,
-        { timeout: 5_000 },
       );
       expect(await unanswered(page)).toEqual([]);
     } finally {
@@ -900,8 +967,8 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
         PLAN_ID,
       );
       await page.getByRole("button", { name: "Back", exact: true }).waitFor();
-      expect(
-        await page.getByRole("button", { name: "Back to Artifacts" }).count(),
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Back to Artifacts" }).count(),
       ).toBe(0);
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.waitForFunction(() => location.pathname === "/artifacts");
@@ -912,9 +979,99 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.close();
     }
   }, 60_000);
+
+  /*
+   * REGRESSION (Alex Clarke, #openbot-dogfooding, 2026-12-08, OpenBot Desktop 1.2.12). Full screen
+   * in a narrow window, he typed a review note in the Comments tab, looked at Preview, and came back
+   * to an empty box with Comment greyed out. The tabs draw only the open one, so the box was drawn
+   * anew, and it had held the words itself. Wide, the same comments are a second box, in the column
+   * beside the artifact, which never had them either.
+   */
+  test("an unsent comment stays through Preview and back, across the wide column, and a reload", async () => {
+    const note =
+      "Can we confirm the baseline before we use this figure in the rollout notes?";
+    // Alex's window: full screen, narrower than the comments column beside the artifact needs.
+    const narrow = { width: 900, height: 900 };
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts/${PLAN_ID}`,
+      theme: "light",
+      window: narrow,
+      ready: (one) => one.getByRole("tab", { name: "Comments" }).waitFor(),
+    });
+    const box = () =>
+      page.getByRole("tabpanel").getByRole("textbox", { name: "New comment" });
+    const commentButton = () =>
+      page
+        .getByRole("tabpanel")
+        .getByRole("button", { name: "Comment", exact: true });
+    try {
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().fill(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-typed-light-900");
+
+      // Preview, and back.
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await inViewer(page).getByText("Q3 launch plan").first().waitFor();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await expectSettled(() => box().inputValue()).toBe(note);
+      await expectSettled(() => commentButton().isEnabled()).toBe(true);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-900");
+      expect(await measured(page)).toEqual(HOLDS);
+
+      // Wide enough for the column beside the artifact: the same words are in its box.
+      await page.setViewportSize(WIDE);
+      const beside = page
+        .getByRole("complementary", { name: "Comments beside the artifact" })
+        .getByRole("textbox", { name: "New comment" });
+      await beside.waitFor();
+      await expectSettled(() => beside.inputValue()).toBe(note);
+      await restyle(page);
+      await shoot(page, "artifact-comment-kept-light-1440");
+
+      // A reload keeps it too.
+      await page.setViewportSize(narrow);
+      await page.reload();
+      await page.getByRole("tab", { name: "Comments" }).waitFor();
+      await restyle(page);
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await box().waitFor();
+      await expectSettled(() => box().inputValue()).toBe(note);
+
+      // Sent, it is gone: the box is empty, and still empty after Preview and back.
+      await commentButton().click();
+      await page.waitForFunction(
+        (sent) =>
+          window.artifactsServer.asked.some(
+            (one) =>
+              one.method === "POST" &&
+              one.path.endsWith("/comment-threads") &&
+              (one.body as { body?: string } | undefined)?.body === sent,
+          ),
+        note,
+      );
+      await page.waitForFunction(
+        () =>
+          (
+            document.querySelector(
+              "[role=tabpanel] textarea",
+            ) as HTMLTextAreaElement | null
+          )?.value === "",
+      );
+      await page.getByRole("tab", { name: "Preview" }).click();
+      await page.getByRole("tab", { name: "Comments" }).click();
+      await expectSettled(() => box().inputValue()).toBe("");
+      await expectSettled(() => commentButton().isEnabled()).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
 });
 
-describe.skipIf(!asked)("the artifacts host", () => {
+describe.concurrent.skipIf(!asked)("the artifacts host", () => {
+  endWaitsAfterAll();
   test("a public link shows the artifact, labelled as made by a Bot, and nothing else", async () => {
     const { page } = await open({
       entry: "app",
@@ -927,10 +1084,12 @@ describe.skipIf(!asked)("the artifacts host", () => {
     });
     try {
       await page.getByText("Made by a Bot").waitFor();
-      expect(await page.getByRole("tab").count()).toBe(0);
-      expect(await page.getByRole("button", { name: "Share" }).count()).toBe(0);
-      expect(
-        await page.getByRole("button", { name: "Previous version" }).count(),
+      await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Share" }).count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("button", { name: "Previous version" }).count(),
       ).toBe(0);
       // Only what the real server answers somebody outside: the record and the current version.
       expect(await unanswered(page)).toEqual([]);
@@ -1017,9 +1176,11 @@ describe.skipIf(!asked)("the artifacts host", () => {
           "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
-      expect(await page.getByText("Couldn't load").count()).toBe(0);
-      expect(
-        await page.getByText("Nine renewals are due this quarter.").count(),
+      await expectSettled(() => page.getByText("Couldn't load").count()).toBe(
+        0,
+      );
+      await expectSettled(() =>
+        page.getByText("Nine renewals are due this quarter.").count(),
       ).toBe(0);
     } finally {
       await page.close();
@@ -1068,7 +1229,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
     try {
       // An address the browser follows (Base UI's Button drawn as an <a>), named Sign in.
       const signIn = page.locator("a", { hasText: /^Sign in$/ });
-      expect(await signIn.count()).toBeGreaterThan(0);
+      await expectSettled(() => signIn.count()).toBeGreaterThan(0);
       const expected = `/api/auth/artifacts-host/start?to=${encodeURIComponent(`/${PLAN_ID}`)}`;
       for (const href of await signIn.evaluateAll((links) =>
         links.map((link) => link.getAttribute("href")),
@@ -1108,7 +1269,8 @@ describe.skipIf(!asked)("the artifacts host", () => {
   }, 60_000);
 });
 
-describe.skipIf(!asked)("glimpses show every kind as itself", () => {
+describe.concurrent.skipIf(!asked)("glimpses show every kind as itself", () => {
+  endWaitsAfterAll();
   test("a page's card shows its picture; one still being made runs the page in its sandbox until the picture comes; no card is a placeholder", async () => {
     const { page } = await open({
       entry: "conversation",
@@ -1143,7 +1305,7 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
       const priced = cardOf(page, "Pricing calculator");
       const picture = priced.locator("[data-slot=artifact-page-thumbnail]");
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(
+      await expectSettled(() => picture.getAttribute("src")).toContain(
         `/artifacts/${PAGE_ID}/assets/${THUMBNAIL_LIGHT_SHA}`,
       );
       await page.waitForFunction(
@@ -1156,19 +1318,21 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
           ),
         THUMBNAIL_LIGHT_SHA,
       );
-      expect(
-        await priced.locator("[data-slot=artifact-page-live]").count(),
+      await expectSettled(() =>
+        priced.locator("[data-slot=artifact-page-live]").count(),
       ).toBe(0);
 
       // A page whose picture is still being made: the page itself, sandboxed, out of reach.
       const making = cardOf(page, "Mortgage calculator");
       const frame = making.locator("[data-slot=artifact-page-live]");
       await frame.waitFor();
-      expect(await frame.getAttribute("sandbox")).toBe("allow-scripts");
-      expect(await frame.getAttribute("src")).toStartWith(
+      await expectSettled(() => frame.getAttribute("sandbox")).toBe(
+        "allow-scripts",
+      );
+      await expectSettled(() => frame.getAttribute("src")).toStartWith(
         `${ARTIFACTS_HOST}/${PAGE_MAKING_ID}/v/1/content`,
       );
-      expect(await frame.getAttribute("tabindex")).toBe("-1");
+      await expectSettled(() => frame.getAttribute("tabindex")).toBe("-1");
       expect(
         await frame.evaluate((element) => {
           const box = element.parentElement as HTMLElement;
@@ -1185,8 +1349,8 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
         )
         .getByRole("heading", { name: "Pricing" })
         .waitFor();
-      expect(
-        await making.locator("[data-slot=artifact-page-thumbnail]").count(),
+      await expectSettled(() =>
+        making.locator("[data-slot=artifact-page-thumbnail]").count(),
       ).toBe(0);
 
       // A picture that arrives while the card is on screen takes the frame's place.
@@ -1219,7 +1383,9 @@ describe.skipIf(!asked)("glimpses show every kind as itself", () => {
       await picture.waitFor({ state: "attached" });
       await restyle(page);
       await picture.waitFor();
-      expect(await picture.getAttribute("src")).toContain(THUMBNAIL_DARK_SHA);
+      await expectSettled(() => picture.getAttribute("src")).toContain(
+        THUMBNAIL_DARK_SHA,
+      );
     } finally {
       await page.close();
     }

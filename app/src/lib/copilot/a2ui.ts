@@ -163,7 +163,7 @@ const radius = (scale: number) => `calc(var(--radius) * ${scale})`;
  */
 export const OPENBOT_UI_THEME: GenerativeUITheme = {
   "--a2ui-font-family":
-    '"Figtree Variable", ui-sans-serif, system-ui, sans-serif',
+    '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
   "--a2ui-color-text-default": "var(--foreground)",
   "--a2ui-color-text-prose": "var(--foreground)",
   "--a2ui-color-text-primary": "var(--foreground)",
@@ -216,7 +216,7 @@ const GENERATIVE_UI = {
 
 /**
  * Prop presence is what makes the browser send the catalog, so an unresolved or disabled capability
- * must omit it. The server refuses the tool on its own as well; see server/src/copilot.ts.
+ * must omit it. The server refuses the tool on its own as well; see the server.
  */
 export function generativeUiProviderOptions(enabled: boolean | undefined) {
   return enabled ? { generativeUI: GENERATIVE_UI } : {};

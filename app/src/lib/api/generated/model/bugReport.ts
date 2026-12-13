@@ -27,4 +27,12 @@ export interface BugReport {
   createdAt: string;
   /** When its status last changed, or when it was made. */
   updatedAt: string;
+  /** Where the report went, in the answer to createBugReport: copilotkit, the people who make OpenBot. Absent from an OpenBot older than it, which kept the report for the organization's admins. Read a value you don't know as sent. */
+  sentTo?: string;
+  /**
+   * The report's issue at OpenBot by CopilotKit, such as FOR-123, in the answer to createBugReport: the one to quote about it. Absent from an OpenBot older than it.
+   * @minLength 1
+   * @maxLength 64
+   */
+  issue?: string;
 }

@@ -277,13 +277,13 @@ const CALLS: {
           every: "Every 4 hours",
           lastRun: {
             outcome: "failed",
-            why: "Couldn't reach Gmail. The next check-in will try again.",
+            why: "Couldn't reach Gmail. The next check will try again.",
             itemsRaised: null,
             at: "2026-12-06T08:00:00.000Z",
           },
         }),
       ],
-      summary: "2 check-ins.",
+      summary: "2 proactive checks.",
     }),
   },
   {
@@ -294,7 +294,7 @@ const CALLS: {
       allowed: false,
       checkIns: [checkIn("check-in-vendor")],
       summary:
-        "1 check-in. Your admin turned off check-ins for you, so none of them runs.",
+        "1 proactive check. Your admin turned off proactivity for you, so none of these runs.",
     }),
   },
   {

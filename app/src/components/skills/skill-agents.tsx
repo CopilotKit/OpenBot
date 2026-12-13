@@ -8,11 +8,8 @@ import {
 import { useEffect, useState } from "react";
 import { IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   type AgentProfile,
   botPagesQueryOptions,
@@ -149,20 +146,20 @@ export function SkillAgents({
   return (
     <div className="mt-2 flex flex-col gap-2">
       {many ? (
-        <InputGroup className="max-w-xs">
+        <SearchInput
+          aria-label="Search your Bots"
+          autoComplete="off"
+          className="max-w-xs"
+          maxLength={BOT_SEARCH_MAX}
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder="Search your Bots"
+          spellCheck={false}
+          value={search.typed}
+        >
           <InputGroupAddon>
             <IconSearch />
           </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search your Bots"
-            autoComplete="off"
-            maxLength={BOT_SEARCH_MAX}
-            onChange={(event) => search.setTyped(event.target.value)}
-            placeholder="Search your Bots"
-            spellCheck={false}
-            value={search.typed}
-          />
-        </InputGroup>
+        </SearchInput>
       ) : null}
       {shown.length === 0 && !searching ? (
         <p className="text-muted-foreground text-xs">

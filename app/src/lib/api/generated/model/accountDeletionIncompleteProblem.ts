@@ -7,6 +7,9 @@ import type { Problem } from "./problem";
  * A deletion that stopped partway: the shared problem details, with its receipt.
  */
 export type AccountDeletionIncompleteProblem = Problem & {
-  /** The deletion's receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works. */
+  /**
+   * Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The deletion's receipt, read with getAccountDeletionReceipt, which needs no sign-in: the server may finish the deletion on its own, after which this session no longer works.
+   * @deprecated
+   */
   receiptId?: string;
 };

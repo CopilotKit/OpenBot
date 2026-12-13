@@ -8,11 +8,13 @@ import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { teamBotOf } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The Bots settings tools' cards (`manage_bot`, `share_bot`) hold their layout in a conversation, and
@@ -22,9 +24,14 @@ import { CALLS, waitingRequests } from "./settings-tool-cards-bots.calls";
  * Drawn in a real browser in the app's real frame (settings-tool-cards-bots.fixture.tsx): a Bot
  * pinned, paused, copied and refused a hide; a reset and a deletion waiting with exactly what goes
  * and who loses it, then done; a hand-off allowed; a Bot's sharing read, published, assigned and
- * unpublished. Beside them, the screens those changes show on: a Bot page's Manage section and its
- * Sharing page. Each approval is titled with what it does, by the Bot's name, and each card opens
- * its screen with the link every settings card uses.
+ * unpublished; the templates listed and a new Bot made from one, waiting with the template and what
+ * it makes, then done; a bug report waiting with exactly what it sends, then sent, and refused from a
+ * routine and where reporting is off; a delegated task stopped and a computer restored from a saved
+ * copy, each waiting, done and refused. Beside them, the screens those changes show on: a Bot page's
+ * Manage section, its Sharing page, its Activity and Computer pages, the Bots page's Templates tab and
+ * Report a bug. Each approval is
+ * titled with what it does, by the Bot's name, and each card opens its screen with the link every
+ * settings card uses.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/settings-tool-cards-bots-layout.test.tsx
  *
@@ -127,6 +134,40 @@ function answer(path: string): unknown {
     return { teams: TEAMS, canCreate: true, nextCursor: null };
   if (path === `${ORGANIZATION}/team-bots`)
     return { teamBots: [PUBLISHED], nextCursor: null };
+  // Scout's computer's saved copies, with the restore the card started, as its Computer page reads them.
+  if (path === `${ORGANIZATION}/computers/bot_scout/workspace-snapshots`)
+    return {
+      computer: "person:dana",
+      available: true,
+      canRestore: true,
+      snapshots: [
+        {
+          id: "copy-dec-10",
+          takenAt: "2026-12-10T03:00:00.000Z",
+          kind: "daily",
+        },
+        {
+          id: "copy-dec-09",
+          takenAt: "2026-12-09T03:00:00.000Z",
+          kind: "daily",
+        },
+        {
+          id: "copy-dec-08",
+          takenAt: "2026-12-08T03:00:00.000Z",
+          kind: "daily",
+        },
+      ],
+      restore: {
+        id: "restore-1",
+        snapshotId: "copy-dec-09",
+        snapshotTakenAt: "2026-12-09T03:00:00.000Z",
+        beforeSnapshotId: null,
+        state: "running",
+        startedAt: "2026-12-11T10:02:00.000Z",
+        finishedAt: null,
+        error: null,
+      },
+    };
   return undefined;
 }
 
@@ -205,7 +246,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -225,6 +266,12 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   reset: ["Reset Scout", "Delete Ledger"],
   handoff: ["Let Scout hand work to another Bot"],
   sharing: ["Publish Scout"],
+  templates: ["Make a new Bot from the Plan My Day template"],
+  bugs: ["Send a bug report to OpenBot by CopilotKit"],
+  "bot-page": [
+    "Stop Scout's delegated task",
+    "Restore Scout's computer from a saved copy",
+  ],
 };
 
 const waitingFor = (page: Page) =>
@@ -271,6 +318,56 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    name: "cards-templates",
+    path: "/conversation/templates",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Morning plan").waitFor();
+      await page.getByText("Open Templates").waitFor();
+    },
+  },
+  {
+    name: "cards-bugs",
+    path: "/conversation/bugs",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Report a bug").waitFor();
+    },
+  },
+  {
+    name: "cards-bot-page",
+    path: "/conversation/bot-page",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Activity").waitFor();
+      await page.getByText("Open Computer").first().waitFor();
+    },
+  },
+  {
+    name: "screen-activity",
+    path: "/screens/activity",
+    ready: (page) => page.getByText("Stopped").first().waitFor(),
+  },
+  {
+    name: "screen-computer",
+    path: "/screens/computer",
+    ready: (page) => page.getByText("Saved copies").first().waitFor(),
+  },
+  {
+    name: "screen-templates",
+    path: "/screens/templates",
+    ready: (page) => page.getByText("Plan My Day").first().waitFor(),
+  },
+  {
+    name: "screen-report-a-bug",
+    path: "/screens/report-a-bug",
+    ready: (page) =>
+      page.getByRole("button", { name: "Send report" }).waitFor(),
+  },
+  {
     name: "screen-bot-manage",
     path: "/screens/manage",
     ready: (page) =>
@@ -303,13 +400,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -453,8 +550,8 @@ describe.skipIf(!asked)(
                   const scene = screen.path.split("/").pop() ?? "";
                   const calls = CALLS.filter((call) => call.scene === scene);
                   // Each call that ran or was refused is drawn as its own card, in the transcript.
-                  expect(
-                    await page.locator("[data-slot=bot-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-slot=bot-card]").count(),
                   ).toBe(
                     calls.filter((call) => call.state !== "waiting").length,
                   );
@@ -462,8 +559,8 @@ describe.skipIf(!asked)(
                   const waiting = page.getByRole("region", {
                     name: "Waiting for your approval",
                   });
-                  expect(
-                    await waiting
+                  await expectSettled(() =>
+                    waiting
                       .locator(
                         "[data-slot=decision-card] figcaption > div > p:first-child",
                       )

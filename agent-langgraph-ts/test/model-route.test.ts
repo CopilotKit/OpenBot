@@ -6,15 +6,15 @@
  * `chatgpt-plan` / `claude-plan` to that plan's engine. The engine holds no provider key: its
  * environment names only the gateway and the plan engines.
  *
- * The gateway here is the contract's (test/model-gateway.ts). By default the fake provider stands
- * behind it; with `OPENBOT_LIVE_PROVIDERS=1` and the keys in this process's environment, the real
- * OpenAI and Anthropic APIs do, and the same tests must pass.
+ * The gateway here is the contract's (test/model-gateway.ts), with the fake provider behind it. No
+ * test calls a real model provider: a provider's own behaviour is held by answers recorded from it
+ * once and replayed through aimock (test/fixtures/aimock/).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import { chatModel } from "../src/models.ts";
-import { RECONNECTING, RETRIES, useRetryTiming } from "../src/retry.ts";
+import { RECONNECTING, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   type FakeProvider,
@@ -31,23 +31,15 @@ import {
 import {
   ENGINE_TOKEN,
   type Gateway,
-  liveUpstreams,
   MISMATCH,
   modelGateway,
   type Provider,
   type Upstream,
 } from "./model-gateway.ts";
 
-const live = liveUpstreams();
-const OPENAI_MODEL = live
-  ? (process.env.OPENBOT_LIVE_OPENAI_MODEL ?? "gpt-4.1-mini")
-  : "gpt-4.1-mini";
-const RESPONSES_MODEL = live
-  ? (process.env.OPENBOT_LIVE_RESPONSES_MODEL ?? "gpt-5.6")
-  : "gpt-5.6-terra";
-const ANTHROPIC_MODEL = live
-  ? (process.env.OPENBOT_LIVE_ANTHROPIC_MODEL ?? "claude-haiku-4-5")
-  : "claude-haiku-4-5";
+const OPENAI_MODEL = "gpt-4.1-mini";
+const RESPONSES_MODEL = "gpt-5.6-terra";
+const ANTHROPIC_MODEL = "claude-haiku-4-5";
 
 /** What the engine's environment holds under the live connection: no provider key at all. */
 const engineEnv = (gateway: string) => ({
@@ -69,17 +61,17 @@ async function withGateway<T>(
   body: (gateway: Gateway, upstream?: FakeProvider) => Promise<T>,
   answer: Responder = pineapple,
 ): Promise<T> {
-  const fake = live ? undefined : await fakeProvider(answer);
-  const upstreams: Record<Provider, Upstream> = live ?? {
-    openai: { base: fake!.base, key: "sk-upstream-openai" },
-    anthropic: { base: fake!.base, key: "sk-ant-upstream" },
+  const fake = await fakeProvider(answer);
+  const upstreams: Record<Provider, Upstream> = {
+    openai: { base: fake.base, key: "sk-upstream-openai" },
+    anthropic: { base: fake.base, key: "sk-ant-upstream" },
   };
   const gateway = await modelGateway(upstreams, first);
   try {
     return await body(gateway, fake);
   } finally {
     await gateway.close();
-    await fake?.close();
+    await fake.close();
   }
 }
 
@@ -206,7 +198,7 @@ type Side = {
 
 const ASTRA: Side = {
   via: "openai",
-  model: live ? RESPONSES_MODEL : "gpt-6.2-astra",
+  model: "gpt-6.2-astra",
   effort: "high",
   callId: "call_Wq3nX8pL2vR7",
   sealed: "gAAAAB-openai-encrypted-reasoning",
@@ -332,7 +324,7 @@ async function conversationAcross(legs: Leg[]) {
             `leg ${index} on ${leg.side.model} called the tool`,
           );
           const callId = called.toolCalls[0]!.id;
-          if (!live) assert.equal(callId, leg.side.callId);
+          assert.equal(callId, leg.side.callId);
           callIds.push(callId);
           // What the provider sealed travels on the thread, as AG-UI carries it.
           called.toolCalls[0]!.encryptedValue = leg.side.sealed;
@@ -375,7 +367,6 @@ async function conversationAcross(legs: Leg[]) {
             text.includes(earlier.ask),
             `${label}: "${earlier.ask}" missing`,
           );
-        if (live) continue;
         if (leg.side.via === "anthropic") {
           if (leg.side.effort)
             assert.deepEqual(sent.body.output_config, {
@@ -668,11 +659,10 @@ const DECK = Array.from(
  * A stream that breaks once is asked again by the engine itself (reconnect.test.ts). One that keeps
  * breaking through every try ends the run saying the connection dropped, as before.
  */
-test("A model's stream that keeps breaking part way through a call on the gateway's /v1/responses ends the run, after every try, saying the connection dropped, and carrying on answers", async (t) => {
-  if (live) return; // A broken stream is the fake provider's to script.
+test("A model's stream that breaks part way through a call on the gateway's /v1/responses ends the run at once, saying the connection dropped, and carrying on answers", async (t) => {
   t.after(useRetryTiming({ firstWaitMs: 1, longestWaitMs: 2 }));
   const cut: Responder = (request, index) =>
-    index <= RETRIES
+    index === 0
       ? {
           text: "I'll make a short call deck around Spotify's use case and the Java/ADK POC.",
           calls: [
@@ -700,7 +690,8 @@ test("A model's stream that keeps breaking part way through a call on the gatewa
         gateway.requests[0]!.path,
         "/api/model-provider/v1/responses",
       );
-      assert.equal(gateway.requests.length, RETRIES + 1, "every try was made");
+      // A try that broke while writing a call isn't asked again here (Claude Code's rule): once.
+      assert.equal(gateway.requests.length, 1, "asked once");
       // What the person saw before it broke stays: the line and the call it was making.
       assert.match(words(first.events), /short call deck/);
       assert.ok(

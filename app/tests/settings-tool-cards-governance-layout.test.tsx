@@ -7,6 +7,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { deploymentBody, overviewResponse } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -16,6 +17,7 @@ import {
   PAYROLL_REPLAY,
   waitingRequests,
 } from "./settings-tool-cards-governance.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * The governance tools' cards hold their layout in a conversation, and read as the screens they come
@@ -239,30 +241,6 @@ const NETWORK = [
   },
 ];
 
-const report = (
-  id: string,
-  number: number,
-  status: string,
-  whatHappened: string,
-  name: string,
-  createdAt: string,
-) => ({
-  id,
-  number,
-  status,
-  whatHappened,
-  expected: null,
-  pageUrl: "/",
-  reporter: {
-    id: name,
-    name,
-    email: `${name.split(" ")[0]?.toLowerCase()}@northwind.example`,
-  },
-  attachments: [],
-  createdAt,
-  updatedAt: createdAt,
-});
-
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
   if (path === `${ORGANIZATION}/deployment`)
@@ -327,28 +305,6 @@ function answer(path: string): unknown {
         },
       ],
       canCreate: true,
-      nextCursor: null,
-    };
-  if (path === `${ORGANIZATION}/bug-reports`)
-    return {
-      bugReports: [
-        report(
-          "0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f",
-          42,
-          "looked-at",
-          "The Bot stopped answering halfway through and the page showed a red error.",
-          "Travis Example",
-          "2026-12-02T18:04:11.000Z",
-        ),
-        report(
-          "1c7a4d2f-8e3b-4a6c-9d0f-2b3c4d5e6f70",
-          41,
-          "fixed",
-          "Gmail asked me to reconnect every morning.",
-          "Sam Ortiz",
-          "2026-11-30T10:00:00.000Z",
-        ),
-      ],
       nextCursor: null,
     };
   return undefined;
@@ -434,7 +390,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -447,6 +403,12 @@ type Screen = {
 /** Each scene's waiting approvals, by title, and the protection each leads with. */
 const WAITING: Record<string, { title: string; protection: string }[]> = {
   approvals: [{ title: "Add an approval rule", protection: "loosens" }],
+  allows: [
+    {
+      title: "Turn off something you allowed in a conversation",
+      protection: "tightens",
+    },
+  ],
   boundaries: [
     { title: "Add a boundary", protection: "tightens" },
     { title: "Turn on trial mode for boundaries", protection: "loosens" },
@@ -469,6 +431,7 @@ const scene = (name: string, ready: string): Screen => ({
 
 const SCREENS: Screen[] = [
   scene("approvals", "Make shared Bots ask again before they use your apps."),
+  scene("allows", "Allowed in your conversations"),
   scene(
     "boundaries",
     "It would have stopped 3 of the last 240 recorded actions.",
@@ -506,11 +469,6 @@ const SCREENS: Screen[] = [
     ready: (page) => page.getByText(/Organization allowlist only/).waitFor(),
   },
   {
-    name: "admin-bug-reports",
-    path: "/admin/bug-reports",
-    ready: (page) => page.getByText("Report #42", { exact: false }).waitFor(),
-  },
-  {
     name: "bot-activity",
     path: "/bots/scout/activity",
     ready: (page) => page.getByText("Draft the Q4 board update").waitFor(),
@@ -535,13 +493,13 @@ async function open(
     locale: "en-US",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -676,8 +634,8 @@ describe.skipIf(!asked)(
                   const name = screen.path.split("/").pop() ?? "";
                   const calls = CALLS.filter((call) => call.scene === name);
                   // Each call that answered, was refused or broke is drawn as its own card.
-                  expect(
-                    await page
+                  await expectSettled(() =>
+                    page
                       .locator(
                         "[data-slot=admin-change-card], [data-settings-card]",
                       )
@@ -690,12 +648,14 @@ describe.skipIf(!asked)(
                     name: "Waiting for your approval",
                   });
                   const expected = WAITING[name] ?? [];
-                  expect(await waiting.count()).toBe(expected.length);
+                  await expectSettled(() => waiting.count()).toBe(
+                    expected.length,
+                  );
                   for (const [index, one] of expected.entries()) {
                     const region = waiting.nth(index);
                     await region.getByText(one.title).first().waitFor();
-                    expect(
-                      await region
+                    await expectSettled(() =>
+                      region
                         .locator("[data-governance-change] > :first-child")
                         .getAttribute("data-protection"),
                     ).toBe(one.protection);

@@ -6,8 +6,14 @@ import type { MemorySourceToolInputSchema } from "./memorySourceToolInputSchema"
 export interface MemorySourceTool {
   /** The action, as appId/toolName. */
   ref: string;
+  /** The app's name and the source's, as "App: Source". A new source is called this unless the person names it. */
   title: string;
+  /** The name of the app the source reads, such as GitHub, for grouping sources by app. An older server leaves it out: read the app from title, before its first ": ". */
+  app?: string;
+  /** The source's name without the app's, such as Issues assigned to you. An older server leaves it out: read it from title, after its first ": ". */
+  label?: string;
+  /** One plain sentence for a person saying what the source brings into memory, such as Open issues assigned to you, across your repositories. An older server sent the app's own description of the action. */
   description: string;
-  /** The JSON Schema of what the action is called with. */
+  /** The JSON Schema of the settings a person fills in for this source, which the action is called with. Settings the person has no reason to set (paging, output detail) are left out, and the app's own default applies. */
   inputSchema: MemorySourceToolInputSchema;
 }

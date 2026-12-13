@@ -1,7 +1,8 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { COMPUTER_START_WAIT_MS } from "@openbot/shared/computer-start";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   type CSSProperties,
   type ReactNode,
@@ -24,6 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { statusFill } from "@/components/ui/status-tint";
 import {
   botBrowserKeys,
   botBrowserStateQueryOptions,
@@ -39,6 +41,7 @@ import {
   supplySecret,
   waitingReason,
 } from "@/lib/computers/control";
+import { onDriveRequest, takeDriveRequest } from "@/lib/computers/panel-view";
 import {
   type ComputerFailure,
   type ComputerState,
@@ -51,7 +54,12 @@ import {
   startComputer,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { useOffersSignInBackToForm } from "@/lib/deployment/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
+import { askForPrivateSignIn } from "@/lib/passwords/form-asked";
+import { backToSignInFormMutationOptions } from "@/lib/passwords/mutations";
+import { passwordKeys } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
 import { BotBrowserBar } from "./bot-browser";
@@ -324,6 +332,7 @@ function BrowserWindow({
   botId,
   bar,
   aspectRatio,
+  minWidth,
   onNavigated,
   start,
   end,
@@ -336,8 +345,13 @@ function BrowserWindow({
   botId: string;
   /** The Bot's browser as this person sees it; undefined until it first answers, when the page is drawn barless. */
   bar: BotBrowserApiState | undefined;
-  /** The page's shape, width over height: the browser behind it has a fixed one. */
+  /**
+   * The page's shape, width over height, as the page drawn in the window has it: the one the live screen's frames say,
+   * which is not always the browser's usual 1280 by 800 (a sign-in window a page opens is taller than it is wide).
+   */
   aspectRatio: number;
+  /** The narrowest the window is drawn, whatever its page's shape, so it is never a sliver (`fittedWidth`). */
+  minWidth: number;
   /** An address typed in the bar went: the keyboard goes back to the page. */
   onNavigated: () => void;
   /**
@@ -356,8 +370,15 @@ function BrowserWindow({
   const space = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   // Never wider than its page draws the Bot's screen 1:1, so the browser stretches no frame (`SHARPEST_FRAME_WIDTH`).
+  /*
+   * Sized for the page actually drawn in it. It was sized for 1280 by 800 whatever the page, and a page taller than
+   * that (Google's sign-in window, reported from OpenBot Desktop 8 Dec 2026) read as bars taller than the room, so the
+   * window came out no width at all: a white line over the dimmed app. The floor is what stops a shape it is not told
+   * of ever doing that again.
+   */
   const width = useFittedWidth(space, frame, aspectRatio, {
     shown: live,
+    minWidth,
     sharpest: SHARPEST_FRAME_WIDTH,
   });
   const tallest = useFullWidthHeight(space, frame, aspectRatio, {
@@ -466,6 +487,11 @@ type Props = {
   toolCallId?: string;
   /** How long to wait for a first frame before calling it a problem. Shortened by tests. */
   startupGraceMs?: number;
+  /**
+   * This is the Computer panel's live screen, which opens full size when the person asks to drive this computer
+   * (`driveComputer`: a sign-in they took over). Only one view of a computer answers that, so only the panel's.
+   */
+  opensToDrive?: boolean;
 };
 
 export function ComputerView({
@@ -480,6 +506,7 @@ export function ComputerView({
   finished,
   toolCallId,
   startupGraceMs = STARTUP_GRACE_MS,
+  opensToDrive = false,
 }: Props) {
   const [shot, setShot] = useState<Screenshot | null>(null);
   /**
@@ -502,6 +529,8 @@ export function ComputerView({
   /** The full-size view's live screen, which the bar hands the keyboard back to once an address goes. */
   const screen = useRef<LiveScreenHandle>(null);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
+  /** The live page's shape, width over height, as its frames say (`LiveScreen`'s `onPageRatio`). */
+  const [livePageRatio, setLivePageRatio] = useState<number | null>(null);
   /** A dropped live stream being retried on its own. A badge, never the overlay. */
   const [reconnecting, setReconnecting] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -898,6 +927,21 @@ export function ComputerView({
         : null;
     setExpanded(true);
   };
+  /*
+   * ASKED TO DRIVE, IT OPENS FULL SIZE. A sign-in the person took over puts them at the wheel and sends them here: the
+   * live browser, large, with the keyboard on it, as ChatGPT, Gemini and Chrome open their agent's browser on "Take
+   * over". Asked before this panel mounted (it opens for the ask), the ask waits for it.
+   */
+  const openToDrive = useRef(openExpanded);
+  openToDrive.current = openExpanded;
+  useEffect(() => {
+    if (!opensToDrive) return;
+    if (takeDriveRequest(computerId)) openToDrive.current();
+    return onDriveRequest((asked) => {
+      if (asked === computerId && takeDriveRequest(computerId))
+        openToDrive.current();
+    });
+  }, [opensToDrive, computerId]);
   /** Back to what opened it, or to the picture that opens it when that has gone. */
   const focusAfterClose = () =>
     opener.current?.isConnected
@@ -1006,6 +1050,10 @@ export function ComputerView({
    * about the page and a placeholder over it would be the view arguing with them.
    */
   const showLiveScreen = !settled && (showScreen || driving);
+  /** The shape the full-size view draws its page at: the live page's own while it is live, the browser's usual else. */
+  const pageRatio = showLiveScreen
+    ? (livePageRatio ?? aspectRatio)
+    : aspectRatio;
   /** A computer that can't be reached, or has gone past the wait, said over the tile in place of its screen. */
   const troubleShown =
     !showScreen && !settled && !startBlocked && shownProblem !== null;
@@ -1029,6 +1077,45 @@ export function ComputerView({
    * believed somebody was driving it.
    */
   const wheelHere = driving && !settled;
+  /** The sign-in the person holds the wheel for, whose hand-back is "I've signed in" (`useSignInAtWheel`). */
+  const signInAtWheel = useSignInAtWheel(control, wheelHere);
+  /*
+   * THE WAY BACK, WHERE THE PERSON IS. A take-over is one press into this screen, so the private sign-in it came from
+   * is a dialog they have left. Going back is said here, beside why they hold the wheel: the sign-in returns to the
+   * step it was taken from, the server takes the browser back for the Bot, this screen closes, and the private
+   * sign-in opens again (the conversation's card, or the sign-in's own page). Only where the server offers it.
+   */
+  // Asked only while the wheel is held for a sign-in: every view of a computer reading it besides restarted a failed
+  // read of the deployment each time one mounted, under the panel that waits on that same read.
+  const offersBackToForm = useOffersSignInBackToForm(Boolean(signInAtWheel));
+  const goingBack = useMutation(backToSignInFormMutationOptions(queryClient));
+  // Absent where the view is drawn without the app's router (its tests).
+  const router = useRouter({ warn: false });
+  const backToForm =
+    signInAtWheel && offersBackToForm ? (
+      <Button
+        className="h-auto px-0 align-baseline"
+        size="sm"
+        variant="link"
+        disabled={goingBack.isPending}
+        onClick={() => {
+          const id = signInAtWheel.id;
+          goingBack.mutate(id, {
+            onSuccess: () => {
+              setExpanded(false);
+              // No card here to open it (a sign-in opened from a link): its own page.
+              if (!askForPrivateSignIn(id))
+                void router?.navigate({
+                  to: "/sign-in/$requestId",
+                  params: { requestId: id },
+                });
+            },
+          });
+        }}
+      >
+        {goingBack.isPending ? "Going back…" : "Back to private sign-in"}
+      </Button>
+    ) : null;
   /** What the Bot asked for the wheel for, when it asked, and that the page wants a passkey once it does. */
   const reason = waitingReason(control);
   /** The page in front of the person holding the wheel asked for a passkey: the way through, said where they are. */
@@ -1086,11 +1173,15 @@ export function ComputerView({
               if (await changeControl?.("release")) {
                 setLeaving(false);
                 setExpanded(false);
+                if (signInAtWheel)
+                  void queryClient.invalidateQueries({
+                    queryKey: passwordKeys.all,
+                  });
               }
             }}
             size="sm"
           >
-            Hand back
+            {signInAtWheel ? "I've signed in" : "Hand back"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1185,8 +1276,16 @@ export function ComputerView({
    * after "Click and type on t…".
    */
   const wheelNotice = control?.transitioning ? null : driving ? (
-    drivingReason ? (
-      <span className="text-muted-foreground">{drivingReason}</span>
+    drivingReason || backToForm ? (
+      <span className="text-muted-foreground">
+        {drivingReason}
+        {backToForm ? (
+          <>
+            {drivingReason ? " " : null}
+            {backToForm}
+          </>
+        ) : null}
+      </span>
     ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
@@ -1418,7 +1517,9 @@ export function ComputerView({
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (
-          <div className="flex items-start justify-between gap-3 border-t bg-warning/10 px-3 py-2 text-sm">
+          <div
+            className={`flex items-start justify-between gap-3 border-t px-3 py-2 text-sm ${statusFill.warning}`}
+          >
             <span>
               <strong className="font-medium">The Bot needs you.</strong>{" "}
               {reason}
@@ -1535,7 +1636,9 @@ export function ComputerView({
           quietly waiting on them.
         */}
         {!settled && driving && !control?.transitioning ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-warning/10 px-3 py-2">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${statusFill.warning}`}
+          >
             <span className="text-sm">
               <strong className="font-medium">You have control.</strong>{" "}
               {passkey
@@ -1615,7 +1718,8 @@ export function ComputerView({
                 live={!settled}
                 botId={computerId}
                 bar={barState}
-                aspectRatio={aspectRatio}
+                aspectRatio={pageRatio}
+                minWidth={minWidth}
                 onNavigated={() => screen.current?.focus()}
                 start={
                   name ? (
@@ -1635,7 +1739,11 @@ export function ComputerView({
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
-                    <ComputerControlButton computerId={computerId} />
+                    <ComputerControlButton
+                      computerId={computerId}
+                      // Signed in: back to the conversation, where the Bot carries on (ChatGPT, Gemini, Chrome).
+                      onSignedIn={() => setExpanded(false)}
+                    />
                   )
                 }
                 notice={wheelNotice}
@@ -1666,13 +1774,17 @@ export function ComputerView({
                       />
                     </div>
                   ) : showLiveScreen ? (
-                    <div className="relative w-full" style={{ aspectRatio }}>
+                    <div
+                      className="relative w-full"
+                      style={{ aspectRatio: pageRatio }}
+                    >
                       <LiveScreen
                         // The person opened this view to drive: taking control puts the keyboard on the screen.
                         autoFocus
                         ref={screen}
                         computerId={computerId}
                         driving={driving}
+                        onPageRatio={setLivePageRatio}
                         onProblem={setStreamProblem}
                         onReconnecting={setReconnecting}
                         retryKey={retryKey}

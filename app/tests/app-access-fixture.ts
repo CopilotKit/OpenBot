@@ -14,6 +14,7 @@ export function appAccess(overrides: Partial<AppAccess> = {}): AppAccess {
     connect: "consent",
     state: "ready",
     unavailable: null,
+    cannotConnect: null,
     accountHolder: "you",
     asksFirst: false,
     granted: true,

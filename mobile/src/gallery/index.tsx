@@ -25,7 +25,13 @@ import {
   ProgressChartCard,
 } from "./charts";
 import { DrawnContext } from "./context";
-import { ApprovalCard, type Asked, ChoiceCard, FormCard } from "./decisions";
+import {
+  ApprovalCard,
+  type Asked,
+  ChoiceCard,
+  FormCard,
+  RunPausedCard,
+} from "./decisions";
 import { drawable } from "./drawn";
 import { DataTable } from "./table";
 
@@ -95,13 +101,16 @@ export const DrawnCard = memo(function DrawnCard({
       );
     case "askApproval":
     case "askChoice":
-    case "askForm": {
+    case "askForm":
+    case "openbot_run_paused": {
       const Card =
         component.name === "askApproval"
           ? ApprovalCard
           : component.name === "askChoice"
             ? ChoiceCard
-            : FormCard;
+            : component.name === "askForm"
+              ? FormCard
+              : RunPausedCard;
       return (
         <Card
           {...props}

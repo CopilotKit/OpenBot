@@ -238,6 +238,21 @@ function FormEntry({
           {finished ? "Submitted" : "Waiting on you"}
         </Badge>
       }
+      // Under the fields, outside the fold: a long form still shows the button that sends it.
+      footer={
+        finished ? undefined : (
+          <div className="flex justify-end border-t border-border pt-3">
+            <Button
+              disabled={sending || !respond}
+              form={`${prefix}-form`}
+              size="sm"
+              type="submit"
+            >
+              {sending ? "Sending…" : (args.submitLabel ?? "Submit answers")}
+            </Button>
+          </div>
+        )
+      }
     >
       {finished ? (
         <div role="status">
@@ -266,6 +281,7 @@ function FormEntry({
       ) : (
         <form
           noValidate
+          id={`${prefix}-form`}
           aria-label={args.title}
           onSubmit={(event) => {
             event.preventDefault();
@@ -369,11 +385,6 @@ function FormEntry({
               Couldn't send your answers. Try again.
             </p>
           )}
-          <div className="flex justify-end border-t border-border pt-3">
-            <Button type="submit" size="sm" disabled={sending || !respond}>
-              {sending ? "Sending…" : (args.submitLabel ?? "Submit answers")}
-            </Button>
-          </div>
         </form>
       )}
     </GalleryFrame>

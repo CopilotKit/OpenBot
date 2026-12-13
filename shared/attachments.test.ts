@@ -39,7 +39,7 @@ const PPTX =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 describe("the one list of files OpenBot takes", () => {
-  test("is images, PDF, Word, Excel and PowerPoint, and five kinds of text, and nothing else", () => {
+  test("is images, PDF, Word, Excel and PowerPoint, and text: prose, data, diffs and source code, and nothing else", () => {
     expect(
       ACCEPTED_FILE_TYPES.map(({ mimeType, kind, extensions }) => [
         mimeType,
@@ -55,12 +55,102 @@ describe("the one list of files OpenBot takes", () => {
       [DOCX, "document", ["docx"]],
       [XLSX, "document", ["xlsx"]],
       [PPTX, "document", ["pptx"]],
-      ["text/plain", "text", ["txt", "text", "log"]],
+      ["text/plain", "text", ["txt", "text", "log", "ini", "cfg", "conf"]],
       ["text/markdown", "text", ["md", "markdown"]],
       ["text/csv", "text", ["csv"]],
       ["application/json", "text", ["json"]],
       ["text/html", "text", ["html", "htm"]],
+      ["text/x-diff", "text", ["diff", "patch"]],
+      ["text/tab-separated-values", "text", ["tsv"]],
+      ["text/yaml", "text", ["yaml", "yml"]],
+      ["application/toml", "text", ["toml"]],
+      ["text/plain", "text", ["xml"]],
+      ["application/x-sql", "text", ["sql"]],
+      ["text/x-python", "text", ["py", "pyi"]],
+      ["text/plain", "text", ["js", "jsx", "mjs", "cjs"]],
+      ["application/typescript", "text", ["ts", "tsx", "mts", "cts"]],
+      ["text/x-golang", "text", ["go"]],
+      ["text/x-rust", "text", ["rs"]],
+      ["text/x-java-source", "text", ["java"]],
+      ["text/x-ruby", "text", ["rb"]],
+      ["text/x-c", "text", ["c", "h"]],
+      ["text/x-c++", "text", ["cpp", "cc", "cxx", "hpp", "hh"]],
+      ["text/x-csharp", "text", ["cs"]],
+      ["text/x-php", "text", ["php"]],
+      ["application/x-sh", "text", ["sh", "bash", "zsh"]],
+      ["text/plain", "text", ["css"]],
     ]);
+  });
+
+  /*
+   * Sam's run (2026-12-09): a Bot showing a person its change to a pull request read that a .diff was
+   * not a file it could send, renamed it .diff.txt and sent a download. A diff and a patch are text a
+   * person attaches and a Bot sends, claimed by their name, and named in what both are told.
+   */
+  test("a diff and a patch are accepted: by their type, by their name, and in the words", () => {
+    for (const name of ["pr22-codex-website.diff", "fix.PATCH"]) {
+      expect(claimedTypeOfName(name)).toBe("text/x-diff");
+      expect(classifyAttachment(claimedTypeOfName(name))).toBe("text");
+    }
+    expect(classifyAttachment("text/x-diff")).toBe("text");
+    expect(classifyAttachment("text/x-diff; charset=utf-8")).toBe("text");
+    expect(acceptedFilesInWords()).toContain("diff");
+    expect(SEND_FILE_TOOL_DESCRIPTION).toContain("HTML, diff,");
+  });
+
+  test("source code, data and config files are text, claimed by their name", () => {
+    for (const [name, type] of [
+      ["app.py", "text/x-python"],
+      ["main.go", "text/x-golang"],
+      ["lib.rs", "text/x-rust"],
+      ["Page.tsx", "application/typescript"],
+      ["App.java", "text/x-java-source"],
+      ["deploy.sh", "application/x-sh"],
+      ["config.yml", "text/yaml"],
+      ["Cargo.toml", "application/toml"],
+      ["query.sql", "application/x-sql"],
+      ["rows.tsv", "text/tab-separated-values"],
+      ["setup.ini", "text/plain"],
+    ] as const) {
+      expect(claimedTypeOfName(name)).toBe(type);
+      expect(classifyAttachment(type)).toBe("text");
+    }
+  });
+
+  /*
+   * A row's type is what the server serves the file as, and a download disposition does not stop a
+   * page loading it as a script or a stylesheet. With nosniff a browser runs only a JavaScript type as
+   * script and applies only text/css as a stylesheet, so neither is ever a type on this list, and XML,
+   * which a browser renders as a page, is served as plain text too. SVG stays refused.
+   */
+  test("nothing a browser would run or render is served as its own type", () => {
+    const served = new Set<string>(
+      ACCEPTED_FILE_TYPES.map((type) => type.mimeType),
+    );
+    for (const runnable of [
+      "text/javascript",
+      "application/javascript",
+      "application/ecmascript",
+      "application/x-javascript",
+      "text/ecmascript",
+      "text/x-javascript",
+      "text/css",
+      "application/xml",
+      "text/xml",
+      "application/xhtml+xml",
+      "image/svg+xml",
+    ])
+      expect(served.has(runnable)).toBe(false);
+    for (const name of [
+      "app.js",
+      "view.jsx",
+      "mod.mjs",
+      "site.css",
+      "feed.xml",
+    ])
+      expect(claimedTypeOfName(name)).toBe("text/plain");
+    expect(claimedTypeOfName("logo.svg")).toBe("");
+    expect(classifyAttachment("image/svg+xml")).toBe("unsupported-image");
   });
 
   test("Office files are the OOXML formats, each known by the main part its package names", () => {
@@ -139,6 +229,22 @@ describe("the one list of files OpenBot takes", () => {
       "text/csv",
       "application/json",
       "text/html",
+      "text/x-diff",
+      "text/tab-separated-values",
+      "text/yaml",
+      "application/toml",
+      "application/x-sql",
+      "text/x-python",
+      "application/typescript",
+      "text/x-golang",
+      "text/x-rust",
+      "text/x-java-source",
+      "text/x-ruby",
+      "text/x-c",
+      "text/x-c++",
+      "text/x-csharp",
+      "text/x-php",
+      "application/x-sh",
     ]);
     for (const { mimeType, kind } of ACCEPTED_FILE_TYPES)
       expect(classifyAttachment(mimeType)).toBe(kind);
@@ -169,7 +275,7 @@ describe("the one list of files OpenBot takes", () => {
 
   test("is said the same way to the Bot and to the person", () => {
     const words =
-      "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML files";
+      "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell script or CSS files";
     expect(acceptedFilesInWords()).toBe(words);
     expect(attachableFilesSentence()).toBe(`You can attach ${words}.`);
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(`You can send ${words};`);
@@ -309,6 +415,86 @@ describe("shouldClaimPaste", () => {
 
   test("an empty clipboard is not claimed", () => {
     expect(shouldClaimPaste({ kinds: [], plainText: "" })).toBe(false);
+  });
+
+  /*
+   * The clipboards a browser really hands over when somebody copies files, and the text that comes
+   * with them. Text that only describes the files is not words somebody copied, and typing it in
+   * place of attaching the files was the bug.
+   */
+  test("files copied in Finder arrive with their names as text, and the files are claimed", () => {
+    // One name per line, as Firefox, Electron and some Chromium builds pass Finder's names through.
+    expect(
+      shouldClaimPaste({
+        kinds: ["document", "image", "text"],
+        names: ["q3-report.pdf", "chart.png", "notes.csv"],
+        plainText: "q3-report.pdf\nchart.png\nnotes.csv",
+      }),
+    ).toBe(true);
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "q3-report.pdf\r",
+      }),
+    ).toBe(true);
+  });
+
+  test("files copied in Explorer arrive with their paths or file URLs as text, and are claimed", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document", "image"],
+        names: ["Q3 report.docx", "chart.png"],
+        plainText:
+          "C:\\Users\\sam\\Documents\\Q3 report.docx\r\nC:\\Users\\sam\\Pictures\\chart.png",
+      }),
+    ).toBe(true);
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["Q3 report.pdf"],
+        plainText: "file:///Users/sam/Desktop/Q3%20report.pdf",
+      }),
+    ).toBe(true);
+  });
+
+  test("an image copied from a web page arrives with its address as text, and is claimed", () => {
+    // Safari's Copy Image: the picture, and its URL in text/plain.
+    expect(
+      shouldClaimPaste({
+        kinds: ["image"],
+        names: ["image.png"],
+        plainText: "https://example.com/charts/q3.png",
+      }),
+    ).toBe(true);
+  });
+
+  test("words that are not only the files' names still win", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "Here is q3-report.pdf",
+      }),
+    ).toBe(false);
+    // A spreadsheet cell's text, with a picture of the cell named like any image.
+    expect(
+      shouldClaimPaste({
+        kinds: ["image"],
+        names: ["image.png"],
+        plainText: "north\t1.2",
+      }),
+    ).toBe(false);
+  });
+
+  test("an address alongside a file that is not an image is a link somebody copied, and wins", () => {
+    expect(
+      shouldClaimPaste({
+        kinds: ["document"],
+        names: ["q3-report.pdf"],
+        plainText: "https://example.com/q3",
+      }),
+    ).toBe(false);
   });
 });
 

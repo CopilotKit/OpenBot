@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * FOUND IN DOGFOODING. OpenBot Desktop on a Mac set to English (United Kingdom), with Dictation on for
@@ -115,7 +117,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([...browsers.values()].map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Every class the page uses now, so the stylesheet covers what has just shown. */
 async function style(page: Page) {
@@ -153,9 +155,7 @@ async function open(
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?case=${which}&theme=${theme}`);
-  await page
-    .getByRole("button", { name: "Dictate a message" })
-    .waitFor({ timeout: 8000 });
+  await page.getByRole("button", { name: "Dictate a message" }).waitFor();
   await style(page);
   return page;
 }
@@ -187,13 +187,9 @@ describe.skipIf(!asked)(
         try {
           expect(await page.evaluate(() => navigator.language)).toBe("en-GB");
           await page.getByRole("button", { name: "Dictate a message" }).click();
-          await page
-            .getByRole("button", { name: "Stop dictation" })
-            .waitFor({ timeout: 8000 });
-          await page
-            .getByText("book a table for two")
-            .waitFor({ timeout: 8000 });
-          expect(await page.getByRole("alert").count()).toBe(0);
+          await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+          await page.getByText("book a table for two").waitFor();
+          await expectSettled(() => page.getByRole("alert").count()).toBe(0);
           expect(await asks(page)).toEqual({
             available: ["en-GB", "en-US"],
             start: "en-US",
@@ -221,8 +217,8 @@ describe.skipIf(!asked)(
               .getByRole("button", { name: "Dictate a message" })
               .click();
             const alert = page.getByRole("alert");
-            await alert.waitFor({ timeout: 8000 });
-            expect(await alert.textContent()).toBe(NONE);
+            await alert.waitFor();
+            await expectSettled(() => alert.textContent()).toBe(NONE);
             expect((await asks(page)).start).toBeUndefined();
             await style(page);
             // The notice reads whole: on screen, inside the page's width.

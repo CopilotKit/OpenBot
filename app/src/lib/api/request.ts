@@ -6,7 +6,7 @@
  * carries the session the way every other request in the app does, and a refusal reaches a screen as
  * the same `ClientError` with the server's own sentence, or the `fallback` the caller named.
  */
-import { clientRequest, type UploadProgress } from "@/lib/client";
+import { ClientError, clientRequest, type UploadProgress } from "@/lib/client";
 
 /** What a caller of a generated function may add to the request it makes. */
 export type ApiRequestOptions = RequestInit & {
@@ -77,6 +77,90 @@ export function idempotencyKey(): string {
   );
 }
 
+/**
+ * The key for one intended write, the same every time it is asked for with the same parts: the same
+ * file imported, the same Bot picked for the same conversation, Sync now pressed on the sync as it
+ * was shown. Every press of it, from any tab, then carries one key, and the server makes the write
+ * once and answers every press with the first answer (Stripe's and the IETF Idempotency-Key draft's
+ * rule: one key per intended operation, kept across its retries).
+ *
+ * The server keys a write by who sent it, the organization and the operation as well, so parts only
+ * need to tell one write of a person's from another of theirs. Never a secret among them: the key is
+ * kept as it is sent.
+ *
+ * A 128-bit FNV-1a of the parts, not SHA-256: `crypto.subtle` exists only in a secure context, as
+ * `idempotencyKey` says, and this needs no more than to keep a person's writes apart.
+ */
+export function idempotencyKeyFor(...parts: (string | number)[]): string {
+  const text = parts.map(String).join("\u001f");
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  let low = 0xcbf29ce484222325n;
+  let high = 0x84222325cbf29ce4n;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = BigInt(text.charCodeAt(index));
+    low = ((low ^ code) * prime) & mask;
+    high = ((high ^ (code + 0x9en)) * prime) & mask;
+  }
+  return `${high.toString(16).padStart(16, "0")}${low.toString(16).padStart(16, "0")}`;
+}
+
+/** How long to go on asking while the first press of a write is still being made. */
+const IN_PROGRESS_FOR_MS = 60_000;
+
+/** Waits, unless the request is given up first. */
+function waitFor(ms: number, signal: AbortSignal | null | undefined) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
+/**
+ * Sends a request, and while the server says the same write (its Idempotency-Key) is still being
+ * made by an earlier press (409 `IDEMPOTENCY_IN_PROGRESS`), asks again with the same key after the
+ * `Retry-After` it gave, so this press gets the first press's answer, as the IETF draft has a client
+ * do. Any other answer is the answer.
+ */
+async function sendOnce(
+  url: string,
+  init: RequestInit,
+  fallback: string | undefined,
+  renew: false | undefined,
+  onUploadProgress: UploadProgress | undefined,
+): Promise<Response> {
+  const keyed = new Headers(init.headers).has("Idempotency-Key");
+  const until = Date.now() + IN_PROGRESS_FOR_MS;
+  for (;;) {
+    try {
+      return await clientRequest(url, init, fallback, renew, onUploadProgress);
+    } catch (error) {
+      if (
+        !keyed ||
+        !(error instanceof ClientError) ||
+        error.code !== "IDEMPOTENCY_IN_PROGRESS" ||
+        Date.now() >= until
+      )
+        throw error;
+      await waitFor(
+        Math.min(Math.max(error.retryAfterMs ?? 1000, 250), 5000),
+        init.signal,
+      );
+    }
+  }
+}
+
 export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
@@ -88,13 +172,7 @@ export async function apiRequest<T>(
     headers.set("If-None-Match", kept.etag);
     init.headers = headers;
   }
-  const response = await clientRequest(
-    url,
-    init,
-    fallback,
-    renew,
-    onUploadProgress,
-  );
+  const response = await sendOnce(url, init, fallback, renew, onUploadProgress);
   onResponse?.(response);
   if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;

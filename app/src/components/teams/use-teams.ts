@@ -71,6 +71,10 @@ export type TeamSearch = ReturnType<typeof useTeamSearch>;
  * each one read on its own (getTeam), never the whole organization. Teams already in hand (`known`,
  * such as what a picker found) are not read again.
  *
+ * A team in hand is also kept as that id's read (its `initialData`), so it stays named once it
+ * leaves `known`: a team ticked from one search is still named the moment the search changes, with
+ * no read to wait for and no moment out of sight.
+ *
  * `teams` holds the ids' teams that exist, in no set order, and is undefined until every id is
  * answered, or when one couldn't be read: the same answer a screen once took from the whole list,
  * where a team not found is one deleted since. `byId` says per id: the team, null for one that is
@@ -85,21 +89,30 @@ export function useTeamsNamed(
 ) {
   const have = new Map(known.map((team) => [team.id, team]));
   const wanted = [...new Set(ids)];
-  const missing = wanted.filter((id) => !have.has(id)).sort();
+  // Every id keeps its read, so a team in hand stays named after it leaves `known`. One in hand
+  // starts from what is in hand and isn't read while it is there.
   const results = useQueries({
-    queries: missing.map((id) => ({ ...teamNamedQueryOptions(id), enabled })),
+    queries: wanted.map((id) => ({
+      ...teamNamedQueryOptions(id),
+      initialData: have.get(id),
+      enabled: enabled && !have.has(id),
+    })),
   });
   const byId = new Map<string, TeamSummary | null>();
-  for (const id of wanted) {
+  const missing: typeof results = [];
+  wanted.forEach((id, index) => {
     const team = have.get(id);
-    if (team) byId.set(id, team);
-  }
-  missing.forEach((id, index) => {
+    if (team) {
+      byId.set(id, team);
+      return;
+    }
     const result = results[index];
-    if (result?.data !== undefined) byId.set(id, result.data);
+    if (!result) return;
+    missing.push(result);
+    if (result.data !== undefined) byId.set(id, result.data);
   });
-  const error = results.find((result) => result.error)?.error ?? null;
-  const isPending = results.some((result) => result.isPending);
+  const error = missing.find((result) => result.error)?.error ?? null;
+  const isPending = missing.some((result) => result.isPending);
   return {
     teams:
       error || isPending

@@ -1,3 +1,5 @@
+import { useMutation } from "@tanstack/react-query";
+import { Fragment, useId, useState } from "react";
 import {
   IconBellRinging,
   IconBrandGithub,
@@ -8,8 +10,6 @@ import {
   IconPlus,
   IconWebhook,
 } from "@/components/icons";
-import { useMutation } from "@tanstack/react-query";
-import { Fragment, useId, useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,8 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { failureSaid } from "@/lib/load-failure";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
   createTriggerMutationOptions,
   type ResponsibilityRecord,
@@ -60,7 +62,6 @@ import {
 } from "@/lib/responsibilities";
 import { queryClient } from "@/query-client";
 import { useGoalTriggers } from "./use-goal-reads";
-import { failureSaid } from "@/lib/load-failure";
 
 export const KIND_LABEL: Record<TriggerKind, string> = {
   webhook: "Webhook",
@@ -283,6 +284,7 @@ function TriggerRow({
   const rotate = useMutation(setTriggerSecretMutationOptions(queryClient));
   const remove = useMutation(removeTriggerMutationOptions(queryClient));
   const toggle = useMutation(setTriggerEnabledMutationOptions(queryClient));
+  const publicAddress = usePublicAppAddress();
   const rotateSecret = () =>
     rotate.mutate(
       {
@@ -299,10 +301,10 @@ function TriggerRow({
     );
   // The server's whole address for it, on the address it gives programs: a sender posting to the
   // one the app is open at can be stopped by a bot check there. A server from before `url` is
-  // reached at the address the app is open at.
+  // reached on its own web address, never OpenBot Desktop's on this computer.
   const url =
     trigger.url ??
-    (trigger.path ? `${window.location.origin}${trigger.path}` : null);
+    (trigger.path ? addressForOutside(trigger.path, publicAddress) : null);
   const generated = trigger.kind === "webhook" || trigger.kind === "github";
   const Icon = KIND_ICON[trigger.kind];
   return (

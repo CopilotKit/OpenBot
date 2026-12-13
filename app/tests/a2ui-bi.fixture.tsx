@@ -4,13 +4,14 @@ import {
   CopilotKitProvider,
   HttpAgent,
 } from "@copilotkit/react-core/v2";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { MetricsCard } from "@/components/gallery/cards";
 import { BarChartCard } from "@/components/gallery/charts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { generativeUiProviderOptions, OPENBOT_UI } from "@/lib/copilot/a2ui";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A conversation with the business-intelligence answers a Bot draws, as a page of its own for
@@ -163,6 +164,91 @@ const SURFACES: Record<string, Component[]> = {
       data: REGIONS,
     },
   ],
+  /**
+   * The answer drawn on staging on 2026-12-07 to "which pipeline sources are growing and which are
+   * shrinking?", as the Bots drew it, figures and all: a change of −34.59% in a KPI and in a chart of
+   * percents, a bar below zero with its figure beside it, a table of raw numbers, and a source line
+   * long enough to wrap.
+   */
+  pipeline: [
+    {
+      id: "root",
+      component: "Column",
+      children: ["kpi", "change", "share", "table", "source"],
+    },
+    {
+      id: "kpi",
+      component: "KpiCard",
+      label: "Outbound SDR pipeline created",
+      period: "Jul–Nov 2026",
+      value: 23_353_500,
+      previous: 35_701_500,
+      previousLabel: "vs Jul–Nov 2025",
+      format: "currency",
+    },
+    {
+      id: "change",
+      component: "Chart",
+      title: "Year-over-year change in pipeline created",
+      chartType: "bar",
+      layout: "horizontal",
+      xKey: "source",
+      series: [{ key: "change", label: "Change in pipeline" }],
+      format: "currency",
+      showValueLabels: true,
+      data: [
+        { source: "Partner", change: 10_144_000 },
+        { source: "Customer Expansion", change: 2_409_000 },
+        { source: "Inbound", change: 1_631_500 },
+        { source: "Marketing Event", change: 640_000 },
+        { source: "Outbound SDR", change: -12_348_000 },
+      ],
+    },
+    {
+      id: "share",
+      component: "Chart",
+      title: "Year-over-year change",
+      chartType: "bar",
+      layout: "horizontal",
+      xKey: "source",
+      series: [{ key: "yoy", label: "Year-over-year change" }],
+      format: "percent",
+      data: [
+        { source: "Partner", yoy: 0.3424 },
+        { source: "Customer Expansion", yoy: 0.065 },
+        { source: "Outbound SDR", yoy: -0.3459 },
+      ],
+    },
+    {
+      id: "table",
+      component: "Table",
+      columns: [
+        "Pipeline source",
+        { label: "2025 (USD)", align: "end" },
+        { label: "2026 (USD)", align: "end" },
+        { label: "Change (USD)", align: "end" },
+        { label: "Year", align: "end" },
+      ],
+      rows: [
+        ["Partner", 29_625_000, 39_769_000, 10_144_000, 2026],
+        ["Outbound SDR", 35_701_500, 23_353_500, -12_348_000, 2026],
+      ],
+    },
+    {
+      id: "source",
+      component: "SourceNote",
+      source: "Sample RevOps data (synthetic)",
+      dateRange: "1 Jul–30 Nov 2026 vs 1 Jul–30 Nov 2025",
+      units: "USD annual contract value; year-over-year percent",
+      filters: [
+        { label: "Pipeline source", value: "Outbound SDR" },
+        { label: "Opportunity created", value: "Within each period" },
+        { label: "Opportunity status", value: "All" },
+        { label: "Region", value: "All" },
+      ],
+      sample: true,
+    },
+  ],
   /** A chart in a Card. */
   card: [
     { id: "root", component: "Card", child: "body" },
@@ -220,7 +306,7 @@ const messages: Message[] = [
     ),
 ];
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

@@ -13,11 +13,8 @@ import {
   useState,
 } from "react";
 import { IconCheck, IconSearch } from "@/components/icons";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
@@ -210,28 +207,28 @@ export function PagedPicker<Page, Key extends readonly unknown[]>({
   const failed = pages.isError && !pages.data;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <InputGroup className="h-8">
+      <SearchInput
+        aria-activedescendant={
+          current >= 0 && every.length > 0 ? optionId(current) : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-expanded
+        aria-label={placeholder}
+        autoComplete="off"
+        autoFocus
+        className="h-8"
+        onChange={(event) => setTyped(event.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        role="combobox"
+        spellCheck={false}
+        value={typed}
+      >
         <InputGroupAddon>
           <IconSearch />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-activedescendant={
-            current >= 0 && every.length > 0 ? optionId(current) : undefined
-          }
-          aria-autocomplete="list"
-          aria-controls={listId}
-          aria-expanded
-          aria-label={placeholder}
-          autoComplete="off"
-          autoFocus
-          onChange={(event) => setTyped(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          role="combobox"
-          spellCheck={false}
-          value={typed}
-        />
-      </InputGroup>
+      </SearchInput>
       <div
         aria-busy={pages.isFetching || undefined}
         aria-label={label}

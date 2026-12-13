@@ -253,6 +253,7 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
   await waitFor(() => expect(options("Bots")).toHaveLength(2));
   expect(options("Pages")).toEqual([
     "New conversation",
+    "Chief of Staff",
     "Bots",
     "Routines",
     "Memory",

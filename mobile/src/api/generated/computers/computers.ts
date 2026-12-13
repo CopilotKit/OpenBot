@@ -26,6 +26,7 @@ import type {
   ComputerReset,
   ComputerRestore,
   ComputerRestoreRequest,
+  ComputerRetention,
   ComputerScreenshot,
   ComputerScroll,
   ComputerSecretAsk,
@@ -39,6 +40,7 @@ import type {
   ComputerType,
   ComputerUpdated,
   GetComputerControlParams,
+  GetComputerRetentionParams,
   GetComputerScreenshotImageParams,
   GetComputerScreenshotParams,
   GetWorkspaceSnapshotsParams,
@@ -288,6 +290,45 @@ export const getWorkspaceSnapshots = async (
 ): Promise<WorkspaceSnapshots> => {
   return apiRequest<WorkspaceSnapshots>(
     getGetWorkspaceSnapshotsUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetComputerRetentionUrl = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/retention?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/retention`;
+};
+
+/**
+ * Return when OpenBot removes the computer this Bot runs on for the caller because no Bot has used it. Where removeUnusedAfterDays is set, a computer that is off and that no Bot has used for that many days has its files, browser sign-ins and saved copies removed, and the next Bot that needs it starts on a fresh computer. A running computer is never removed. removeUnusedAfterDays null means this OpenBot never removes unused computers. computer names another person's computer the Bot runs on (person:<id> or bot:<id>), which only an administrator of the organization may read. Reading it never starts the computer.
+ * @summary Read when an unused computer is removed
+ */
+export const getComputerRetention = async (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerRetentionParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ComputerRetention> => {
+  return apiRequest<ComputerRetention>(
+    getGetComputerRetentionUrl(organizationId, botId, params),
     {
       ...options,
       method: "GET",

@@ -10,7 +10,10 @@
 #     included, and is then given up (curl's --speed-limit 1 --speed-time). Nothing caps the whole
 #     download, so a slow line that keeps arriving is never cut off.
 #   - A failed attempt is tried again DOWNLOAD_RETRIES (5) times, curl waiting 1, 2, 4, 8 and 16
-#     seconds between. --retry-all-errors, so a stall, a cut connection, a 404 and a 5xx all count.
+#     seconds between. --retry-all-errors, so a stall, a cut connection, a 404 and a 5xx all count;
+#     --retry-connrefused, as --retry alone does not count a refused connection
+#     (https://curl.se/docs/manpage.html). No new try starts after 600 seconds (--retry-max-time),
+#     which leaves a long download that is still arriving alone.
 #
 # On 2026-11-08 a plain `curl` asked GitHub for a commit's archive and waited until it was killed by
 # hand: GitHub had sent nothing, and nothing told curl to stop waiting.
@@ -27,6 +30,6 @@ download() {
   curl -fsSL \
     --connect-timeout "$DOWNLOAD_CONNECT_SECONDS" \
     --speed-limit 1 --speed-time "$DOWNLOAD_STALL_SECONDS" \
-    --retry "$DOWNLOAD_RETRIES" --retry-all-errors \
+    --retry "$DOWNLOAD_RETRIES" --retry-all-errors --retry-connrefused --retry-max-time 600 \
     "$@"
 }

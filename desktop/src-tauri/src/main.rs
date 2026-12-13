@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 mod desktop_about;
+mod desktop_agent_sync;
 mod desktop_connected;
 mod desktop_connection;
 mod desktop_host_access;
@@ -151,6 +152,9 @@ struct Shell {
     waiting_notice_page: Mutex<Option<String>>,
     /// A newer OpenBot Desktop, as the feed last said, and an install of it under way.
     app_update: app_update::Known,
+    /// A page load in the window is asking the company's OpenBot it shows which release it runs
+    /// (`follow_company_release_after_load`).
+    following_company_release: std::sync::atomic::AtomicBool,
     /// Wakes the thread that gets a newer version ready when the feed names one.
     update_ready: update_ready::Nudge,
     /// The app connected to an OpenBot that runs somewhere else: its relay and sign-in while the
@@ -2620,24 +2624,83 @@ fn watch_for_app_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     true
                 },
                 || {
-                    let answer = feed.read();
-                    match &answer {
-                        Ok(Some(newer)) => log::info!("[app update] {newer} is available"),
-                        Ok(None) => log::info!("[app update] up to date"),
-                        Err(error) => {
-                            log::warn!("[app update] could not read the update feed: {error}")
-                        }
-                    }
-                    handle.state::<Shell>().app_update.record(&answer);
-                    if matches!(answer, Ok(Some(_))) {
-                        handle.state::<Shell>().update_ready.nudge();
-                    }
+                    // The company's OpenBot this app is connected to is asked again on the feed's
+                    // own schedule, so an upgrade there is followed within one read.
+                    desktop_connected::refresh_company_release(&handle);
+                    follow_company_release(&handle);
+                    read_app_update(&handle, &feed);
                 },
             )
         });
     if let Err(error) = watching {
         log::error!("[app update] could not start checking for updates: {error}");
     }
+}
+
+/// The release of the company's OpenBot this app is connected to, as last said
+/// (`desktop_connected::company_release`), kept for what the app is offered
+/// (`app_update::Known::follow`). Whether it changed.
+fn follow_company_release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.state::<Shell>().app_update.follow(
+        &app.package_info().version,
+        desktop_connected::company_release(app),
+    )
+}
+
+/// Read the update feed now, bounded by the company's OpenBot this app follows
+/// (`app_update::Feed::offer`), keep the answer, and get a newer version ready. Blocking.
+fn read_app_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>, feed: &app_update::Feed) {
+    let known = &app.state::<Shell>().app_update;
+    let answer = known.read(feed);
+    match &answer {
+        Ok(Some(offer)) => match &offer.from {
+            Some(from) => log::info!("[app update] {} is available from {from}", offer.version),
+            None => log::info!("[app update] {} is available", offer.version),
+        },
+        Ok(None) => log::info!("[app update] up to date"),
+        Err(error) => log::warn!("[app update] could not read the update feed: {error}"),
+    }
+    if matches!(answer, Ok(Some(_))) {
+        app.state::<Shell>().update_ready.nudge();
+    }
+}
+
+/**
+A page of the company's OpenBot finished loading in the window: that OpenBot is asked which release
+it runs, on a thread of its own, and when the last read of the update feed was bounded by another
+(the admin upgraded it, or the window shows another OpenBot now) the feed is read again at once, so
+the bar and every Check for Updates agree with it without waiting for the next scheduled read. One
+ask at a time.
+*/
+fn follow_company_release_after_load<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let shell = app.state::<Shell>();
+    if shell
+        .following_company_release
+        .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        desktop_connected::refresh_company_release(&app);
+        follow_company_release(&app);
+        let known = &app.state::<Shell>().app_update;
+        if known.read_is_stale() {
+            if let Some(feed) = app_update_feed(&app) {
+                log::info!(
+                    "[app update] the connected OpenBot runs {}; reading the update feed again",
+                    known.server().map_or_else(
+                        || "no release that bounds updates".into(),
+                        |r| r.to_string()
+                    )
+                );
+                read_app_update(&app, &feed);
+            }
+        }
+        app.state::<Shell>()
+            .following_company_release
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    });
 }
 
 /// Where this build reads the security floor and the keys it trusts: the addresses beside the
@@ -3291,6 +3354,9 @@ async fn check_app_update_now<R: tauri::Runtime>(
     std::thread::spawn(move || read_security_floor(&floor));
     let handle = app.clone();
     let asked = tauri::async_runtime::spawn_blocking(move || {
+        // Bounded by the release the company's OpenBot runs now, as the schedule's reads are.
+        desktop_connected::refresh_company_release(&handle);
+        follow_company_release(&handle);
         app_update::ask(
             app_update_feed(&handle).as_ref(),
             &handle.package_info().version,
@@ -3432,6 +3498,8 @@ fn show_prompt<R: tauri::Runtime>(
 
 /// What the banner and the setup window offer: the newer version, unless this person closed it.
 fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update::Status {
+    // An offer closed before comes back once the company's OpenBot moves past this app.
+    follow_company_release(app);
     let config = app.path().app_config_dir().ok();
     app_update::status(
         &app.state::<Shell>().app_update,
@@ -3453,6 +3521,8 @@ fn dismiss_app_update_for<R: tauri::Runtime>(
         .path()
         .app_config_dir()
         .map_err(|e| Problem::from(e.to_string()))?;
+    // Closed beside the release the company's OpenBot runs now, which holds it until that moves.
+    follow_company_release(app);
     app.state::<Shell>()
         .app_update
         .close(&config, &version)
@@ -3496,14 +3566,14 @@ async fn install_app_update_now<R: tauri::Runtime>(
 async fn install_app_update_steps<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<(), Problem> {
-    use tauri_plugin_updater::UpdaterExt;
     // The one condition the updater plugin is registered on (see `setup`).
     if !app.config().plugins.0.contains_key("updater") {
         return Err(Problem::plain("This build of OpenBot can't update itself."));
     }
     let _update = RuntimeUpdateGuard::begin(&app)?;
     let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let feeds = app_update::endpoints(app.config().plugins.0.get("updater")).unwrap_or_default();
+    // What was offered is what installs (`install_feeds`).
+    let (feeds, offered_from) = install_feeds(&app);
     // Usage data: started as the download begins, failed here when this version sees it fail. A
     // successful install is completed by the version it restarts into.
     let attempt = desktop_telemetry::AppUpdate::default();
@@ -3511,18 +3581,16 @@ async fn install_app_update_steps<R: tauri::Runtime>(
         let (update, bytes) = download_app_update_recorded(&app, &attempt, &feeds, |feed| {
             let handle = app.clone();
             let stopped_by_installer = stopped.clone();
-            let mut builder = app
-                .updater_builder()
+            app_updater(
+                &app,
+                feed.or_else(|| offered_from.clone()),
                 // Runs on Windows only, in place of the updater's own cleanup, which this
                 // ends with.
-                .on_before_exit(move || {
+                move || {
                     stopped_by_installer.store(true, std::sync::atomic::Ordering::SeqCst);
                     stop_before_installer(&handle);
-                });
-            if let Some(feed) = feed {
-                builder = builder.endpoints(vec![feed])?;
-            }
-            builder.build()
+                },
+            )
         })
         .await?;
         if app
@@ -3578,6 +3646,39 @@ async fn install_app_update_steps<R: tauri::Runtime>(
     }
     log::info!("[app update] installed; restarting into it");
     restart_into_update(&app)
+}
+
+/**
+The feeds an install reads, in order, and the one feed it reads alone when the offer came from
+there: what was offered is what installs. The connected company's OpenBot's own release, from that
+release's own feed, when the latest is outside its support window (`app_update::Feed::offer`);
+otherwise this build's own feeds, as always.
+*/
+fn install_feeds<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> (Vec<reqwest::Url>, Option<reqwest::Url>) {
+    let offered_from = app.state::<Shell>().app_update.install_from();
+    let feeds = match &offered_from {
+        Some(feed) => vec![feed.clone()],
+        None => app_update::endpoints(app.config().plugins.0.get("updater")).unwrap_or_default(),
+    };
+    (feeds, offered_from)
+}
+
+/// The updater an install checks and downloads with: reading `feed` alone when there is one, and
+/// otherwise the feeds in its configuration. The signature is checked against the key compiled
+/// into this build either way.
+fn app_updater<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    feed: Option<reqwest::Url>,
+    on_before_exit: impl Fn() + Send + Sync + 'static,
+) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
+    use tauri_plugin_updater::UpdaterExt;
+    let mut builder = app.updater_builder().on_before_exit(on_before_exit);
+    if let Some(feed) = feed {
+        builder = builder.endpoints(vec![feed])?;
+    }
+    builder.build()
 }
 
 /**
@@ -3719,10 +3820,75 @@ OpenBot was already stopped for the update, and the local Intelligence is meant 
 (`stop_for_update`). Tauri ignores `prevent_exit` for a restart, so a cleanup started by the exit it
 sends would be cut off halfway, possibly in the middle of stopping Intelligence. Marking Quit done
 for the restart's exit code makes the exit handler let it through untouched.
+
+On a Mac the installed bundle opens again only once this process has exited, through LaunchServices
+and as one instance (`open_in_place_once_exited`), so the Dock keeps the one OpenBot tile. Tauri's
+own restart runs `open -n` while this process still runs, which the Dock showed as a second OpenBot.
 */
 fn restart_into_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
     quit_done_for_restart(&app.state::<Shell>().quit);
+    #[cfg(target_os = "macos")]
+    if open_in_place_once_exited(&app.env(), &[]) {
+        exit_for_restart(app)
+    }
     app.restart()
+}
+
+/**
+Start what opens this OpenBot's installed bundle again, with `args`, once this process has exited:
+`relaunch::open_once_exited` with `/usr/bin/open`, never `-n`, as Sparkle and Squirrel.Mac relaunch
+an app they updated. The bundle is the one this process runs from, which an update replaces in
+place, so it is the copy kept in the Dock. False when OpenBot is not running from a bundle (a
+development build) or the helper could not start; the caller then restarts as Tauri does.
+*/
+#[cfg(target_os = "macos")]
+fn open_in_place_once_exited(env: &tauri::Env, args: &[std::ffi::OsString]) -> bool {
+    let bundle = match tauri::process::current_binary(env) {
+        Ok(exe) => app_location::bundle_of(&exe),
+        Err(error) => {
+            log::warn!("[restart] could not read where OpenBot runs from: {error}");
+            None
+        }
+    };
+    let Some(bundle) = bundle else {
+        return false;
+    };
+    match openbot_desktop_lib::relaunch::open_once_exited(
+        std::process::id(),
+        &bundle,
+        args,
+        Path::new("/usr/bin/open"),
+    ) {
+        Ok(_) => {
+            log::info!(
+                "[restart] {} opens again once this OpenBot has exited",
+                bundle.display()
+            );
+            true
+        }
+        Err(error) => {
+            log::warn!("[restart] could not start opening OpenBot again after exit: {error}");
+            false
+        }
+    }
+}
+
+/**
+Exit for a restart whose relaunch `open_in_place_once_exited` already started, the way Tauri's own
+restart exits but without starting OpenBot itself: off the main thread, through the exit the event
+loop runs (the restart's exit code, which `quit_done_for_restart` lets through, so the exit handlers
+run as before), and on it, at once after the cleanup Tauri does.
+*/
+#[cfg(target_os = "macos")]
+fn exit_for_restart<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
+    if objc2::MainThreadMarker::new().is_some() {
+        app.cleanup_before_exit();
+        std::process::exit(0);
+    }
+    app.exit(tauri::RESTART_EXIT_CODE);
+    loop {
+        std::thread::sleep(std::time::Duration::MAX);
+    }
 }
 
 fn quit_done_for_restart(quit: &QuitState) {
@@ -5859,6 +6025,11 @@ async fn start_stack_inner<R: tauri::Runtime>(
         )
         .map_err(|e| Problem::from(e.to_string()))?
         {
+            settings.insert(key, value);
+        }
+        // The release the server runs as and the commit it is from, which its image does not carry:
+        // from the image list this deployment runs (`deployment::release_variables`).
+        for (key, value) in deployment::release_variables(&root) {
             settings.insert(key, value);
         }
         /*
@@ -8514,6 +8685,26 @@ fn outside_links_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/**
+The opener plugin, for the commands the shell and the pages call (`plugin:opener|open_url` for a
+`mailto:` link, a sign-in, Settings' Open in browser), but without the script it would put in every
+page.
+
+That script sent a click on any link with Control or Shift held, or on any new-tab link, straight to
+the system browser, OpenBot's own pages included, and past the window's guard. On a Mac, Control-click
+is the secondary click, which opens the shortcut menu and nothing else, and WKWebView sends a click
+with it: a conversation's row, Control-clicked for its Delete, opened the person's browser at the
+relay's address ("This relay is for the OpenBot window.", Craig, OpenBot Desktop 1.2.16). The script
+can't be told the platform's keys or the window's own origin (tauri-plugin-opener 2.5.5 and 2.7.3
+alike), so `outside-links.js` reads link clicks instead: by the platform's keys, keeping OpenBot's own
+pages in the window, and handing a site outside OpenBot to the window's guard.
+*/
+fn opener_without_link_script<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
+    tauri_plugin_opener::Builder::new()
+        .open_js_links_on_click(false)
+        .build()
+}
+
 /// Hand `destination` to the person's default browser, and say in the log that it did, or that the
 /// browser did not open it (`outside_links::described` names it).
 fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &tauri::Url) {
@@ -8535,7 +8726,16 @@ fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &t
     let shown = outside_links::described(destination, connected.as_deref());
     match app.opener().open_url(destination.as_str(), None::<&str>) {
         Ok(()) => log::info!("[window] opened {shown} in the browser"),
-        Err(error) => log::warn!("[window] the browser did not open {shown}: {error}"),
+        Err(error) => {
+            log::warn!("[window] the browser did not open {shown}: {error}");
+            // And the page says so, with the address to copy: the click was the person's, and
+            // a link that does nothing looks broken (`outside_links::not_opened_script`).
+            let said = error.to_string();
+            let told = outside_links::not_opened_script(destination.as_str(), &said);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval(told);
+            }
+        }
     }
 }
 
@@ -9232,6 +9432,15 @@ is lent the mark on what it landed on, for Tauri's own drag script to move the w
 zoom it on a double-click), and the mark is given back on release. A control in the strip (a
 button, a link, a field, anything Tauri treats as one) is never lent it, and stays a control. Below
 the strip, nothing changes.
+
+The same holds over anything laid over the shell, and on a page with no shell: its top 48px, the
+window's title bar row (`TITLE_BAR`), moves the window, its controls stay controls. Reported on
+2026-12-11: with a table full screen, nothing moved the window at all. The view is drawn over the
+whole window, outside the shell, so a press on it never reached the shell's strip, and nothing in it
+carried a mark. A dialog's or a sheet's scrim did the same. Every Mac window's title bar moves it
+whatever is open in it, and Electron's drag regions (Claude Desktop, Cursor) move the window
+whatever the page draws over them, so this is one rule for every view over the shell, not a mark
+on each.
 */
 const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
   document.documentElement.dataset.desktopTitlebar = "overlay";
@@ -9264,6 +9473,9 @@ const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
   };
   // The page's first row under the bars over it: the height of the bar `PageShell` draws.
   const TOP_ROW = 56;
+  // The window's title bar row over anything laid over the shell: the room the app leaves above
+  // its content for the window's buttons (`pt-12`), which sit 21 to 37 down (`TRAFFIC_LIGHTS`).
+  const TITLE_BAR = 48;
   // What Tauri's drag script (tauri 2.12, window/scripts/drag.js) treats as a control.
   const CONTROL_TAGS = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"]);
   const CONTROL_ROLES = new Set(["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"]);
@@ -9324,9 +9536,12 @@ const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
       giveBack();
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       const wrapper = event.target.closest('[data-slot="sidebar-wrapper"]');
-      if (!wrapper) return;
-      const overSidebar = event.target.closest('[data-slot="sidebar-container"]') !== null;
-      if (event.clientY >= stripBottom(wrapper, overSidebar)) return;
+      const overSidebar =
+        wrapper !== null && event.target.closest('[data-slot="sidebar-container"]') !== null;
+      // Anything laid over the shell (a table full screen, a dialog, a sheet, a picture opened
+      // large) or a page with no shell: the window's own title bar row.
+      const bottom = wrapper ? stripBottom(wrapper, overSidebar) : TITLE_BAR;
+      if (event.clientY >= bottom) return;
       // What Tauri walks from: the element pressed, or what holds a picture's lines (an icon).
       let held = null;
       for (const el of event.composedPath()) {
@@ -9496,11 +9711,11 @@ const APP_PAGE_NOTIFICATIONS: [&str; 3] = [
 ];
 
 /**
-A link the page opens outside the window: a `mailto:` or `tel:` link, a link meant for a new tab
-that the outside-links shim leaves alone (another address on this computer), and a link pressed
-with Control or Shift. The opener plugin's own script, which Tauri puts in every page, takes those
-clicks and asks `plugin:opener|open_url`; without this grant the page was refused ("Command
-plugin:opener|open_url not allowed by ACL") and the link did nothing.
+A link the page opens outside the window: a `mailto:` or `tel:` link, and a link meant for a new tab
+to another address on this computer, which the window's guard would keep in the window. The
+outside-links shim asks `plugin:opener|open_url` for those (`opener_without_link_script`), as the
+opener plugin's own script did in releases that still put it in every page; without this grant the
+page was refused ("Command plugin:opener|open_url not allowed by ACL") and the link did nothing.
 
 URLs only, and only `http:`, `https:`, `mailto:` and `tel:` (the plugin's `allow-default-urls`
 scope): never a path, a file, or another app's scheme.
@@ -9718,9 +9933,10 @@ mod app_page_tests {
     /**
     PostHog, Dec 3 2026: OpenBot's page in the Desktop window threw "Command plugin:opener|open_url
     not allowed by ACL", and before that, from Desktop releases that still carried the shell plugin,
-    "Command plugin:shell|open not allowed by ACL". Tauri puts the opener plugin's link script in
-    every page; it takes a click on a `mailto:` link, a new-tab link the outside-links shim leaves
-    alone, or a link pressed with Control or Shift, and asks `plugin:opener|open_url`. OpenBot's own
+    "Command plugin:shell|open not allowed by ACL". Tauri put the opener plugin's link script in
+    every page then; it took a click on a `mailto:` link, a new-tab link the outside-links shim left
+    alone, or a link pressed with Control or Shift, and asked `plugin:opener|open_url`. The shim asks
+    it now, for a `mailto:` link and another address on this computer. OpenBot's own
     page (on this computer, or the relay's for OpenBot Cloud) was granted no opener permission, so the
     click was swallowed and the link opened nothing.
 
@@ -12166,6 +12382,9 @@ async fn run_local_eval<R: tauri::Runtime>(
     }
     if let Ok(answered) = &report {
         learn_dashboards(&app, answered.stack.iter());
+        if action == local_eval::Action::Status {
+            licence_seen::saw(answered);
+        }
     }
     *handed_back() = Some(HandedBack {
         attempt,
@@ -12177,6 +12396,144 @@ async fn run_local_eval<R: tauri::Runtime>(
         action.as_str()
     );
     report
+}
+
+/**
+`local renew` for the stack: a new evaluation licence from CopilotKit (`local_eval::renew_arguments`).
+
+Asked by the window on its own when the licence has ended or ends soon, with no agreement accepted,
+which renews only where CopilotKit asks for no acceptance; and again with the version the person
+accepted in the window when it asked them. A licence that runs out was a dead end before this: the
+window said it had expired and offered a Retry that read the same licence again.
+*/
+#[tauri::command]
+async fn renew_local_eval<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    attempt: String,
+    stack: String,
+    accepted_eula_version: Option<String>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    let stack = local_eval::StackId::parse(&stack)?;
+    // Only a version the person accepted in the window, after `local_eval_terms` showed it.
+    let accepted = accepted_eula_version
+        .as_deref()
+        .map(local_eval::EulaVersion::parse)
+        .transpose()?;
+    let root = {
+        let shell = app.state::<Shell>();
+        let selected = shell.selected_root.lock().unwrap().clone();
+        selected.unwrap_or_else(stack::default_root)
+    };
+    renew_licence(root, attempt, stack, accepted).await
+}
+
+/**
+`local renew`, logged as it is asked and as it ends, and the licence it leaves remembered.
+
+On OpenBot's own engine, as every CLI call (`know_cli_engine`): renewal applies the licence inside
+the backend's cluster. A renewal that finished reads the licence again (`local status`), so the
+banner and the next start see the new one rather than the one that was ending.
+*/
+pub(crate) async fn renew_licence(
+    root: std::path::PathBuf,
+    attempt: String,
+    stack: local_eval::StackId,
+    accepted: Option<local_eval::EulaVersion>,
+) -> Result<local_eval::Report, local_eval::Failure> {
+    log::info!(
+        "[licence] renewal asked{}",
+        if accepted.is_some() {
+            ", with the agreement accepted in OpenBot"
+        } else {
+            ", by OpenBot on its own"
+        }
+    );
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        know_cli_engine(&root);
+        if cli_left_to_pick(
+            std::env::consts::OS,
+            local_eval::engine_known(),
+            preparation::saved_engine(&root),
+        ) {
+            return Ok(local_eval::Report::engine_not_answering());
+        }
+        let renewed = local_eval::renew_installed(&attempt, &stack, accepted.as_ref())?;
+        if renewed.outcome == local_eval::Outcome::Completed {
+            licence_seen::renewed();
+            let read = format!("{attempt}-status");
+            if let Ok(status) = local_eval::run_installed(&read, local_eval::Action::Status, &stack)
+            {
+                licence_seen::saw(&status);
+            }
+        }
+        Ok(renewed)
+    })
+    .await
+    .map_err(|_| local_eval::Failure::Spawn)
+    .and_then(|answered| answered);
+    match &report {
+        Ok(answered) if answered.outcome == local_eval::Outcome::Completed => {
+            log::info!("[licence] renewed");
+        }
+        Ok(answered) => log::warn!(
+            "[licence] not renewed: {} ({:?})",
+            serde_json::json!(answered.outcome),
+            answered.reason
+        ),
+        Err(failure) => log::warn!("[licence] not renewed: {failure:?}"),
+    }
+    report
+}
+
+/**
+The evaluation licence of this installation's backend, as the last `local status` read it, for the
+banner on OpenBot's own page (`desktop_page::licence`).
+
+The setup window only told the person their licence was running out while it was on screen, and it
+is not on screen while OpenBot runs: on a dogfooding Mac the five-day warning was never seen, and the
+licence ran out between two launches. So what status read is kept here, and the page shows it where
+the person works, as the update banner does.
+*/
+pub(crate) mod licence_seen {
+    use openbot_desktop_lib::local_eval;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Seen {
+        pub licence: local_eval::Licence,
+        /// The signed expiry, a strict ISO-8601 instant, when the CLI could read it.
+        pub expires_at: Option<String>,
+    }
+
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+    fn seen() -> std::sync::MutexGuard<'static, Option<Seen>> {
+        SEEN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A completed `local status`: its licence, unless the CLI did not say.
+    pub fn saw(report: &local_eval::Report) {
+        if report.outcome != local_eval::Outcome::Completed
+            || report.licence == local_eval::Licence::Unknown
+        {
+            return;
+        }
+        *seen() = Some(Seen {
+            licence: report.licence,
+            expires_at: report.licence_expires_at.clone(),
+        });
+    }
+
+    /// A renewal finished: what was seen is out of date until the next status reads it.
+    pub fn renewed() {
+        *seen() = None;
+    }
+
+    pub fn last() -> Option<Seen> {
+        seen().clone()
+    }
 }
 
 /**
@@ -12751,8 +13108,17 @@ fn local_eval_update_step(
 #[tauri::command]
 async fn local_eval_terms(
     app: tauri::AppHandle,
+    window: tauri::Window,
     attempt: String,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    // Asked from a window that is not on screen, it is the Account step's wait asking again, never
+    // a person: nothing is checked, and the window asks again once it shows. Closing the window
+    // only hides it, and on Windows its page is not told (see the Status window's reads).
+    if !window_shows(&window) {
+        return Ok(local_eval::Terms::EngineNotReady {
+            cause: "window_hidden",
+        });
+    }
     let root = selected_root_or_default(&app);
     let measuring = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -14393,10 +14759,12 @@ OpenBot again, for the launch that came while it quit. Called from `RunEvent::Ex
 single-instance plugin's own `Exit` handler has released its mutex (Windows) or removed its socket
 (macOS), so the new OpenBot is the one running rather than handing itself back to this one.
 
-Through Tauri's `process::restart`: a new process on Windows, `open -n` through LaunchServices on a
-Mac. With `OPENED_AFTER_QUIT` only, as a launch from the Start menu or the Dock has no arguments,
-so its window comes forward at first show. On Windows this OpenBot's right to the foreground is
-passed on first, as the update's restart does (`pass_the_foreground_on`).
+On a Mac, the installed bundle through LaunchServices once this process has exited
+(`open_in_place_once_exited`), so it opens on OpenBot's one Dock tile; elsewhere, or when that
+can't start, through Tauri's `process::restart`, a new process. With `OPENED_AFTER_QUIT` only, as a
+launch from the Start menu or the Dock has no arguments, so its window comes forward at first show.
+On Windows this OpenBot's right to the foreground is passed on first, as the update's restart does
+(`pass_the_foreground_on`).
 */
 fn open_again_after_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
     log::info!("[quit] everything stopped; opening OpenBot again for the launch made meanwhile");
@@ -14411,6 +14779,10 @@ fn open_again_after_quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ! {
         .into_iter()
         .chain([std::ffi::OsString::from(OPENED_AFTER_QUIT)])
         .collect();
+    #[cfg(target_os = "macos")]
+    if open_in_place_once_exited(&env, &env.args_os[1..]) {
+        std::process::exit(0);
+    }
     tauri::process::restart(&env)
 }
 
@@ -15972,7 +16344,9 @@ fn main() {
         // page, sent each press of a link to a new tab to its `open`, which no page is granted. On
         // OpenBot's page that was an unhandled rejection ("Command plugin:shell|open not allowed by
         // ACL") on every link to another site, which `outside-links.js` already opens.
-        .plugin(tauri_plugin_opener::init())
+        //
+        // The opener plugin without its own page script (`opener_without_link_script`).
+        .plugin(opener_without_link_script())
         .plugin(tauri_plugin_dialog::init())
         // A reopened window comes back with the size and place it had, not where Windows puts a
         // new one. `fit_main_window_to_screen` then brings it onto a screen that is still there.
@@ -16046,6 +16420,7 @@ fn main() {
             finish_chatgpt_sign_in,
             cancel_chatgpt_sign_in,
             run_local_eval,
+            renew_local_eval,
             list_local_eval,
             cancel_local_eval,
             offer_local_intelligence,
@@ -16120,6 +16495,13 @@ fn main() {
                     payload.url(),
                     payload.event() == tauri::webview::PageLoadEvent::Finished,
                 );
+                // A page of the company's OpenBot it is connected to: which release that OpenBot
+                // runs is asked again, and updates follow it (`follow_company_release_after_load`).
+                if payload.event() == tauri::webview::PageLoadEvent::Finished
+                    && desktop_connected::is_relay_page(window.app_handle(), payload.url())
+                {
+                    follow_company_release_after_load(window.app_handle());
+                }
                 match payload.event() {
                     tauri::webview::PageLoadEvent::Started => {
                         desktop_stall::page_loaded(window, page == WindowPage::Setup);
@@ -16164,11 +16546,16 @@ fn main() {
             // The level kept from the last launch, on every page this window loads (`zoom`).
             let _ = window.set_zoom(saved_zoom(window.app_handle()));
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
-                // On the relay's pages only the page's own origin is OpenBot (`page_for`).
-                let _ = window.eval(outside_links::page_for(desktop_connected::is_relay_page(
-                    window.app_handle(),
-                    payload.url(),
-                )));
+                // On the relay's pages only the page's own origin is OpenBot, and its frames are
+                // the frames the guard keeps, that OpenBot's artifacts host among them (`page_for`).
+                let connected =
+                    desktop_connected::is_relay_page(window.app_handle(), payload.url());
+                let _ = window.eval(outside_links::page_for(
+                    connected,
+                    desktop_connected::artifacts_origin(window.app_handle())
+                        .filter(|_| connected)
+                        .as_deref(),
+                ));
                 // What View → Reload would lose, and the reload (`desktop_reload`).
                 let _ = window.eval(desktop_reload::PAGE);
             }
@@ -16240,6 +16627,8 @@ fn main() {
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
             desktop_onepassword::start(app.handle());
+            // Claude Code, Codex and Cursor kept in step, for the sources the person turned on.
+            desktop_agent_sync::start(app.handle());
             // The window is built visible, so this is its first show: a launch the installer
             // started comes forward now, while Starting OpenBot is what it shows.
             forward_at_first_show(from_installer, |why| bring_to_front(app.handle(), why));
@@ -16489,6 +16878,77 @@ mod background_launch_tests {
             !main.drag_drop_enabled,
             "Tauri's drag-and-drop handler is on, so a file dropped on the composer never reaches it"
         );
+    }
+}
+
+/**
+After every update since the start, OpenBot came back as a second OpenBot in the Mac's Dock: the
+restart ran Tauri's `open -n` on the bundle while the old OpenBot still ran, and the Dock gave the
+new instance a tile of its own. Every way OpenBot starts itself again (the update's restart, Restart
+from the stuck window's alert, opening again for a launch made while it quit) now opens the
+installed bundle once this process has exited (`open_in_place_once_exited`), and Tauri's restart is
+left only for when that can't start, and for Windows. What the helper does, against the real
+LaunchServices, is tested in `relaunch`.
+*/
+#[cfg(test)]
+mod relaunch_in_place_tests {
+    fn body<'a>(main: &'a str, start: &str) -> &'a str {
+        let body = &main[main.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn every_restart_on_a_mac_opens_the_installed_bundle_once_openbot_has_exited() {
+        let main = include_str!("main.rs");
+        let code = &main[..main
+            .find("#[cfg(test)]\nmod relaunch_in_place_tests")
+            .unwrap()];
+        for (restart, tauris) in [
+            ("\nfn restart_into_update<", "app.restart()"),
+            (
+                "\nfn open_again_after_quit<",
+                "tauri::process::restart(&env)",
+            ),
+        ] {
+            let body = body(code, restart);
+            let in_place = body
+                .find("if open_in_place_once_exited(")
+                .unwrap_or_else(|| panic!("{restart} opens the bundle once OpenBot has exited"));
+            let fallback = body.find(tauris).unwrap();
+            assert!(
+                in_place < fallback,
+                "{restart}: Tauri's restart only as the fallback"
+            );
+            assert!(
+                body[..in_place].ends_with("#[cfg(target_os = \"macos\")]\n    "),
+                "{restart}"
+            );
+        }
+        // No other way to start OpenBot again goes round it.
+        for tauris in [
+            "app.restart()",
+            ".request_restart()",
+            "tauri::process::restart(",
+        ] {
+            assert!(
+                code.matches(tauris).count() <= 1,
+                "{tauris} outside the two restarts"
+            );
+        }
+        let helper = body(code, "\nfn open_in_place_once_exited(");
+        assert!(helper.contains("relaunch::open_once_exited("));
+        assert!(helper.contains("Path::new(\"/usr/bin/open\")"));
+        assert!(!helper.contains("\"-n\""));
+    }
+
+    /// A development build is not in a bundle: it restarts as Tauri does, and starts no helper.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn outside_a_bundle_the_restart_is_left_to_tauri() {
+        assert!(!super::open_in_place_once_exited(
+            &tauri::Env::default(),
+            &[]
+        ));
     }
 }
 
@@ -17056,6 +17516,367 @@ mod update_download_fallback_tests {
                 assert_eq!(queued[1]["to_version"], "99.0.0");
             }
         }
+    }
+
+    /**
+    Offered the connected company's OpenBot's own release because the Latest is outside its support
+    window, Update and restart installs that release, through the real updater, from that release's
+    own feed alone: never the mirror's or GitHub's Latest. Its archive is verified against the key
+    the build was configured with, and one whose signature does not match is refused.
+    */
+    #[test]
+    fn the_servers_own_release_installs_from_its_own_feed_and_is_verified() {
+        for genuine in [true, false] {
+            // GitHub, as the build's second feed and the release's own: the release's feed names
+            // its archive beside it. The Latest's feeds name another release, which must not be
+            // what installs.
+            let archive = Arc::new(Mutex::new(String::new()));
+            let named = archive.clone();
+            let (github, asked) = serve(move |path| match path {
+                "/releases/download/v99.0.0/latest.json" => Some(feed(&named.lock().unwrap())),
+                "/releases/download/v99.0.0/OpenBot.app.tar.gz" if genuine => {
+                    Some(PACKAGE.to_vec())
+                }
+                "/releases/download/v99.0.0/OpenBot.app.tar.gz" => {
+                    Some(b"not the archive that was signed\n".to_vec())
+                }
+                "/latest/latest.json" | "/releases/latest/download/latest.json" => Some(
+                    serde_json::json!({ "version": "120.0.0", "platforms": {} })
+                        .to_string()
+                        .into_bytes(),
+                ),
+                _ => None,
+            });
+            *archive.lock().unwrap() =
+                format!("{github}/releases/download/v99.0.0/OpenBot.app.tar.gz");
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().plugins.0.insert(
+                "updater".into(),
+                serde_json::json!({
+                    "pubkey": PUBKEY,
+                    "endpoints": [
+                        format!("{github}/latest/latest.json"),
+                        format!("{github}/releases/latest/download/latest.json"),
+                    ],
+                    "dangerousInsecureTransportProtocol": true,
+                }),
+            );
+            use tauri_plugin_updater as updater_plugin;
+            let app = tauri::test::mock_builder()
+                .plugin(updater_plugin::Builder::new().build())
+                .manage(Shell::default())
+                .build(context)
+                .unwrap();
+            let own_feed =
+                reqwest::Url::parse(&format!("{github}/releases/download/v99.0.0/latest.json"))
+                    .unwrap();
+            // What a read bounded by the company's OpenBot offered (`app_update::Feed::offer`).
+            app.state::<Shell>()
+                .app_update
+                .record_offer(&Ok(Some(app_update::Offer {
+                    version: semver::Version::new(99, 0, 0),
+                    from: Some(own_feed.clone()),
+                })));
+            let (feeds, offered_from) = install_feeds(app.handle());
+            assert_eq!(feeds, std::slice::from_ref(&own_feed));
+            let downloaded = tauri::async_runtime::block_on(download_app_update(
+                &feeds,
+                |feed| app_updater(app.handle(), feed.or_else(|| offered_from.clone()), || {}),
+                |_| {},
+                |_, _| {},
+            ));
+            assert_eq!(
+                *asked.lock().unwrap(),
+                [
+                    "/releases/download/v99.0.0/latest.json",
+                    "/releases/download/v99.0.0/OpenBot.app.tar.gz"
+                ],
+                "only the release's own feed and archive"
+            );
+            match downloaded {
+                Ok((update, bytes)) => {
+                    assert!(
+                        genuine,
+                        "an archive whose signature does not match installed"
+                    );
+                    assert_eq!(update.version, "99.0.0");
+                    assert_eq!(bytes, PACKAGE);
+                }
+                Err(failed) => {
+                    assert!(!genuine, "the genuine archive was refused: {failed:?}");
+                    assert!(
+                        matches!(
+                            failed.class,
+                            telemetry::UpdateFailureClass::SignatureInvalid
+                        ),
+                        "{failed:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The shell following the company's OpenBot it is connected to, through its own commands and
+/// state: what the window's Check for updates answers, what the bar and Settings > This computer
+/// read (`app_update_status`), Not now, and what an install reads, against feeds on 127.0.0.1 that
+/// answer as the real ones do. What that OpenBot says it runs arrives as the shell keeps it from
+/// getPerson (`desktop_connected::remember_account`); getPerson itself, against the full OpenBot
+/// stand-in, is tested in the library (`app_update`).
+#[cfg(test)]
+mod follows_company_openbot_tests {
+    use super::*;
+    use openbot_desktop_lib::connected::{choice, credentials};
+    use tauri::test::MockRuntime;
+
+    const COMPANY: &str = "https://openbot.acme-robotics.example";
+    const CLOUD: &str = "https://api.open.bot";
+
+    /// The release feeds, as `app_update`'s tests serve them: the Latest at the mirror's and
+    /// GitHub's latest addresses, each release's own at its tag, 404 for any other.
+    fn feeds(releases: &[(&str, &str)]) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let mut platforms = serde_json::Map::new();
+        platforms.insert(
+            app_update::platform().unwrap(),
+            serde_json::json!({
+                "url": "https://github.com/CopilotKit/OpenBot/releases/download/v1/OpenBot.app.tar.gz",
+                "signature": "signed"
+            }),
+        );
+        let bodies: Vec<(String, String)> = releases
+            .iter()
+            .map(|(version, published)| {
+                (
+                    format!("/releases/download/v{version}/latest.json"),
+                    serde_json::json!({
+                        "version": version,
+                        "pub_date": published,
+                        "platforms": platforms,
+                    })
+                    .to_string(),
+                )
+            })
+            .collect();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0u8; 4096];
+                let read = std::io::Read::read(&mut stream, &mut request).unwrap_or(0);
+                let head = String::from_utf8_lossy(&request[..read]).into_owned();
+                let path = head
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let body = match path.as_str() {
+                    "/latest/latest.json" | "/releases/latest/download/latest.json" => {
+                        bodies.last().map(|(_, body)| body.clone())
+                    }
+                    _ => bodies
+                        .iter()
+                        .find(|(at, _)| *at == path)
+                        .map(|(_, body)| body.clone()),
+                };
+                let (status, body) = match body {
+                    Some(body) => ("200 OK", body),
+                    None => ("404 Not Found", "Not Found".to_owned()),
+                };
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    format!(
+                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        base
+    }
+
+    struct Shown {
+        app: tauri::App<MockRuntime>,
+        window: tauri::WebviewWindow<MockRuntime>,
+        connection: PathBuf,
+        settings: PathBuf,
+    }
+
+    impl Drop for Shown {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.connection);
+            let _ = std::fs::remove_dir_all(&self.settings);
+        }
+    }
+
+    /// A signed release at `version`, its feeds at `base`, under an identifier of its own (`name`)
+    /// so what it keeps (Not now) is the test's and never that of whoever runs the tests.
+    fn app(name: &str, version: &str, base: &str) -> Shown {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.package_info_mut().version = semver::Version::parse(version).unwrap();
+        context.config_mut().identifier =
+            format!("ai.copilotkit.openbot.test.follows-server.{name}");
+        let overlay: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.windows-signing.conf.json")).unwrap();
+        let mut updater = overlay["plugins"]["updater"].clone();
+        updater["endpoints"] = serde_json::json!([
+            format!("{base}/latest/latest.json"),
+            format!("{base}/releases/latest/download/latest.json"),
+        ]);
+        updater["dangerousInsecureTransportProtocol"] = true.into();
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), updater);
+        let app = tauri::test::mock_builder()
+            .manage(Shell::default())
+            .invoke_handler(tauri::generate_handler![check_app_update])
+            .build(context)
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let connection = test_support::temp_root("follows-server-connection");
+        desktop_connected::use_for_test(
+            app.handle(),
+            connection.clone(),
+            credentials::Store::of(keyring_core::mock::Store::new().unwrap()),
+        );
+        let settings = app.path().app_config_dir().unwrap();
+        // Nothing a run before left behind.
+        let _ = std::fs::remove_dir_all(&settings);
+        Shown {
+            app,
+            window,
+            connection,
+            settings,
+        }
+    }
+
+    impl Shown {
+        /// Connected to the OpenBot at `address`, which said it runs `release` (getPerson).
+        fn connected(&self, address: &str, release: Option<&str>) {
+            choice::write(&self.connection, &choice::signed_in_at(address)).unwrap();
+            desktop_connected::remember_account(
+                self.app.handle(),
+                address,
+                "dana@acme-robotics.example",
+                release,
+            );
+        }
+
+        /// Check for updates, as the window's button and Settings > This computer ask it.
+        fn check(&self) -> serde_json::Value {
+            tauri::test::get_ipc_response(
+                &self.window,
+                tauri::webview::InvokeRequest {
+                    cmd: "check_app_update".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: if cfg!(windows) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+            .unwrap()
+        }
+
+        /// What the bar and Settings > This computer offer.
+        fn offered(&self) -> Option<String> {
+            app_update_status(self.app.handle()).version
+        }
+
+        /// The feed an install reads alone, when it reads one alone.
+        fn installs_from(&self) -> Option<String> {
+            install_feeds(self.app.handle()).1.map(String::from)
+        }
+    }
+
+    /**
+    The admin upgrades the company's OpenBot past this app after the person said Not now to the
+    update: the bar offers it again. A Desktop newer than its server inside the window is offered
+    the Latest, never held at the server's release.
+    */
+    #[test]
+    fn the_bar_comes_back_when_the_company_upgrades_its_openbot_past_this_app() {
+        let base = feeds(&[
+            ("1.2.10", "2026-12-03T23:58:32Z"),
+            ("1.2.12", "2026-12-05T18:02:11Z"),
+            ("1.2.18", "2026-12-11T16:33:24Z"),
+        ]);
+        let shown = app("upgraded", "1.2.8", &base);
+        shown.connected(COMPANY, Some("v1.2.10"));
+        assert_eq!(shown.check()["version"], "1.2.18");
+        assert_eq!(shown.offered().as_deref(), Some("1.2.18"));
+        dismiss_app_update_for(shown.app.handle(), "1.2.18").unwrap();
+        assert_eq!(shown.offered(), None);
+
+        // The window loads a page of the upgraded OpenBot, which now says 1.2.12.
+        shown.connected(COMPANY, Some("v1.2.12"));
+        assert_eq!(shown.offered().as_deref(), Some("1.2.18"));
+        dismiss_app_update_for(shown.app.handle(), "1.2.18").unwrap();
+        assert_eq!(shown.offered(), None, "closed again, on the new release");
+
+        let newer = app("newer", "1.2.12", &base);
+        newer.connected(COMPANY, Some("v1.2.10"));
+        assert_eq!(newer.check()["version"], "1.2.18");
+        assert_eq!(newer.installs_from(), None);
+    }
+
+    /**
+    A company's OpenBot more than 12 months behind the Latest: Check for updates, the bar and the
+    install all name that OpenBot's own release, from its own feed. A page load that learns the
+    OpenBot was upgraded reads the feed again at once (`follow_company_release_after_load`). On
+    OpenBot Cloud and on this computer's own OpenBot, the Latest, as before.
+    */
+    #[test]
+    fn past_the_servers_window_every_place_offers_the_servers_own_release() {
+        let base = feeds(&[
+            ("1.2.10", "2025-12-01T10:00:00Z"),
+            ("1.2.14", "2026-06-01T10:00:00Z"),
+            ("1.2.18", "2026-12-11T16:33:24Z"),
+        ]);
+        let own_feed = format!("{base}/releases/download/v1.2.10/latest.json");
+        let shown = app("past-window", "1.2.8", &base);
+        shown.connected(COMPANY, Some("v1.2.10"));
+        assert_eq!(
+            shown.check(),
+            serde_json::json!({ "found": "available", "version": "1.2.10", "current": "1.2.8", "ready": null })
+        );
+        assert_eq!(shown.offered().as_deref(), Some("1.2.10"));
+        assert_eq!(shown.installs_from(), Some(own_feed));
+
+        // Upgraded to a release inside the Latest's window, learned as the window loads a page.
+        shown.connected(COMPANY, Some("v1.2.14"));
+        follow_company_release_after_load(shown.app.handle());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while shown.offered().as_deref() != Some("1.2.18") {
+            assert!(
+                std::time::Instant::now() < until,
+                "read again after the load"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(shown.installs_from(), None);
+
+        // OpenBot Cloud and this computer's own OpenBot: never bounded by a release.
+        let cloud = app("cloud", "1.2.8", &base);
+        cloud.connected(CLOUD, Some("v1.2.10"));
+        assert_eq!(cloud.check()["version"], "1.2.18");
+        assert_eq!(cloud.installs_from(), None);
+        let local = app("local", "1.2.8", &base);
+        assert_eq!(local.check()["version"], "1.2.18");
+        assert_eq!(local.installs_from(), None);
     }
 }
 
@@ -28448,6 +29269,7 @@ fn main() {
         std::fs::write(root.join("docker-compose.yml"), INSTALLED_COMPOSE).unwrap();
         let images = deployment::Images {
             version: DEPLOYMENT_VERSION.into(),
+            commit: None,
             images: std::collections::BTreeMap::from([
                 (
                     "server".into(),

@@ -183,7 +183,13 @@ describe("Admin, Apps, Add custom MCP", () => {
       expect(router.state.location.pathname).toBe("/admin/plugins"),
     );
     expect(adds).toEqual([
-      { from: "address", title: "Figma", url: "https://mcp.figma.com/mcp" },
+      {
+        from: "address",
+        title: "Figma",
+        url: "https://mcp.figma.com/mcp",
+        // Just me unless the admin chooses everyone.
+        visibility: "private",
+      },
     ]);
     const row = await view.findByTestId("plugin-figma");
     expect(row.textContent).toContain("Figma");

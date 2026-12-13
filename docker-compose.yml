@@ -7,13 +7,17 @@ x-openbot-scheduled-work: server
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    # PINNED BY DIGEST, with what it is in the tag: pgvector 1.0.0 on PostgreSQL 17, Debian 13.
+    # `pg17` alone moved under every install with no change here (pgvector 0.8 to 1.0, Debian 12 to
+    # 13, which dropped the old IANA zone names PostgreSQL then refused). Renovate proposes each new
+    # digest and tag as a pull request of its own (renovate.json); the server's tests run it.
+    image: pgvector/pgvector:1.0.0-pg17-trixie@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # Off the network the Bots are on, because a Bot's computer is on it and a Bot has a shell.
     #
     # With no `networks:` anywhere, Compose puts every service on one network with DNS by service
     # name, so `agent-computer` could open `postgres:5432` and the credentials three lines below are
     # in this file. That is the audit trail, the policy store and the agent tables, reachable from
-    # the one container whose whole job is to run what a Bot asks for. `agent-computer/src/shell.ts`
+    # the one container whose whole job is to run what a Bot asks for. The computer
     # says it plainly: isolation is the container's job, a shell can reach whatever the container
     # can reach.
     #
@@ -203,7 +207,7 @@ services:
         required: false
     environment:
       # Both names, because `.env` carries `SERVER_PORT` for the host port, and the server refuses to
-      # start when the two disagree (`serverPort` in server/src/config.ts). Inside this container it
+      # start when the two disagree (`serverPort` in the server). Inside this container it
       # is always 3001; the host port is the mapping's business, below.
       PORT: "3001"
       SERVER_PORT: "3001"
@@ -213,6 +217,13 @@ services:
       # `development`, because unset is what a host server has, and libraries that look at this
       # treat the two alike.
       NODE_ENV: ""
+      # The release this server runs as, and the public commit it is from. The image carries
+      # neither (one image serves as any release that ships it), so whatever runs it says them:
+      # OpenBot Desktop and an update from the release they run, else the tag the image was pulled
+      # by, as the Helm chart does. With neither, the server reports the release its source is and
+      # no commit.
+      OPENBOT_BUILD_VERSION: ${OPENBOT_BUILD_VERSION:-${OPENBOT_BACKEND_TAG:-}}
+      OPENBOT_BUILD_COMMIT: ${OPENBOT_BUILD_COMMIT:-}
       # Every address below names a service on this network rather than the loopback port the host
       # server reaches it on.
       DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
@@ -317,7 +328,7 @@ services:
       # below, so a host path here becomes the mount's. Empty stays empty: no sign-in, no file.
       OPENBOT_MODEL_OAUTH_FILE: ${OPENBOT_MODEL_OAUTH_FILE:+/openbot/model-oauth.json}
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
-      # ChatGPT plan for a step (server/src/learning/model-endpoint.ts). OpenBot Desktop mints it
+      # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.
       OPENBOT_LEARNING_MODEL_TOKEN: ${LEARNING_MODEL_TOKEN:-}
       # The AI connection, which the person changes inside the app with no restart. The server keeps
@@ -684,7 +695,7 @@ services:
   # published, never built from this tree.
   agent-harness:
     profiles: ["harness"]
-    image: ${PICKED_HARNESS_IMAGE:-busybox:1.37}
+    image: ${PICKED_HARNESS_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     ports:
       # Loopback, and on the image's own port on both sides. The server is a host process, so it
@@ -750,7 +761,7 @@ services:
   # `up` still starts only the services named.
   agent-claude-plan:
     profiles: ["claude-plan", "harness"]
-    image: ${CLAUDE_PLAN_IMAGE:-busybox:1.37}
+    image: ${CLAUDE_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     environment:
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
@@ -779,7 +790,7 @@ services:
   # server reaches it by name (CHATGPT_PLAN_HARNESS_URL), and it is the plan's Bot.
   agent-chatgpt-plan:
     profiles: ["chatgpt-plan", "harness"]
-    image: ${CHATGPT_PLAN_IMAGE:-busybox:1.37}
+    image: ${CHATGPT_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
     pull_policy: missing
     environment:
       MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}

@@ -108,7 +108,7 @@ change incompatibly becomes a new message beside the old one.
 | Add a value to an enum a request sends | Yes | Ship it. That loosens validation. |
 | Answer an existing "not found" with 410 instead of 404 | No | Keep 404. |
 | Change a problem's `code` for an existing refusal | No | Keep the code. A new situation may get a new code. |
-| Remove an operation added since the last release | Yes, with a line | List it in `accepted-breaking-changes.md` with "no release serves it". CI checks that against the last release. |
+| Remove an operation added since the last release | Yes, with a line | List it in `accepted-breaking-changes.md` with "no release serves it". CI checks that against every release whose apps are still served. |
 | Remove a deprecated operation once its sunset has passed and nothing uses it | Yes | Delete it from the spec (see [Deprecation](#deprecation)). |
 | The server starts needing a setting OpenBot Desktop must write | Only with a bump | Raise `launcherApi` (see [launcherApi](#launcherapi-and-extensionapi)). |
 
@@ -310,7 +310,7 @@ gone.
 | The bundled spec matches its sources; the generated clients match the spec | `api/openapi.yaml` or a generated client isn't what the sources make | `bun run api:generate` and commit the result | Editing `api/openapi.yaml` or a generated file by hand |
 | Lint the spec | A path outside `/api/v2/organizations/{organizationId}/`, an error that isn't `application/problem+json`, a write without `Idempotency-Key`, a list without `cursor` and `limit`, and the other conventions in `redocly.yaml` | Follow the convention | Adding an exception to the rules |
 | No breaking change against the base branch | oasdiff (pinned by version and checksum, one release behind its newest) reports a breaking change, warnings included, that `api/accepted-breaking-changes.md` doesn't list; or a deprecation breaks the 365-day window: `api-deprecated-sunset-missing`, `api-sunset-date-too-small`, `api-sunset-date-changed-earlier`, `api-removed-before-sunset` | Ship the change beside the old one; give a deprecation an `x-sunset` 365 or more days out; put back what was removed early | Listing a change that does take something from a client; moving a sunset earlier |
-| No breaking change against the last release | The same comparison against the newest published release at or below this tree's version. Lines saying "no release serves it" are not applied, so a change let through on that reason fails if the release does serve it | Fix the change; or, if the reason was wrong, take the line out and ship beside the old | Rewording the line to avoid "no release serves it" |
+| No breaking change against any release whose apps are served | The same comparison against every published release of the last 12 months at or below this tree's version, and the last release even once it has aged out (`scripts/support-window.ts held-releases`). Lines saying "no release serves it" are not applied, so a change let through on that reason fails if a release does serve it | Fix the change; or, if the reason was wrong, take the line out and ship beside the old | Rewording the line to avoid "no release serves it" |
 | The 12-month support window holds (`scripts/support-window.ts`) | A minimum in `MINIMUM_CLIENTS` would turn away an app published in the last 12 months on the one API; or a deprecation has no valid `x-sunset`, or one less than 365 days after the release that first served it deprecated | Lower the minimum to the oldest release in the window (the message names it); move the sunset to the date the message gives | Moving `FIRST_ONE_API_RELEASES` later to make a minimum fit |
 | No breaking change to the live channels against the base branch (`api/asyncapi-diff.ts`) | Anything in `api/asyncapi.yaml` that isn't new things, a new optional member or wording, and isn't listed in `api/accepted-live-breaking-changes.md` | A new message or member beside the old one | Listing a change a client would notice |
 
@@ -335,8 +335,9 @@ Fix the code, not the test. A failing case in `cases.json` is a rule every app k
 
 Runs OpenBot Desktop's own upgrade code (stop, back the database up, set the previous version
 aside, lay out, pull, start, put everything back on failure) from real published releases to this
-tree. On a pull request that touches the app, `docker-compose.yml`, `backend-images.env` or
-`release-policy.json`, it upgrades from the previous release. Nightly and on demand, from every
+tree. On a pull request that touches OpenBot Desktop's own code (`desktop/src-tauri`),
+`docker-compose.yml`, `backend-images.env` or `release-policy.json`, it upgrades from the previous
+release. Nightly and on demand, from every
 release of the last 12 months an installation can still be on (`desktop/scripts/upgrade-legs.ts`).
 
 **Fails when** the upgrade doesn't move, what the old release wrote doesn't read back from the new

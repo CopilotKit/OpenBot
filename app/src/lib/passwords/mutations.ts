@@ -5,7 +5,9 @@ import {
   purgeSavedLogins,
 } from "@/lib/api/generated/saved-logins/saved-logins";
 import {
+  backToSignInForm,
   cancelSignIn,
+  checkSignIn,
   createSignInRequest,
   finishSignIn,
   getSignInRequest,
@@ -99,6 +101,30 @@ export function submitSignInCodeMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Look at the Bot's page again while the request is `approval_required`: after the person approved
+ * the sign-in on their phone, or with `link`, the sign-in link the site emailed, which the server
+ * opens in the Bot's browser first. The link goes in the request body and nowhere else. Still
+ * waiting answers the request as it was; signed in, or a code asked for now, moves it on.
+ */
+export function checkSignInMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: { id: string; link?: string }) =>
+      (
+        await checkSignIn(
+          organizationId(),
+          ME,
+          variables.id,
+          once(),
+          variables.link ? { link: variables.link } : undefined,
+          said,
+        )
+      ).signInRequest,
+    onSuccess: show(queryClient),
+    onSettled: () => refresh(queryClient),
+  });
+}
+
 /** Choosing a saved login in the form is the owner's confirmation to use it for this sign-in. */
 export function confirmSavedLoginMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -122,6 +148,20 @@ export function takeOverSignInMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (id: string) =>
       (await takeOverSignIn(organizationId(), ME, id, once(), said))
+        .signInRequest,
+    // The request as the server left it, at once; everything else read again behind it.
+    onSuccess: (request) => {
+      show(queryClient)(request);
+      refresh(queryClient);
+    },
+  });
+}
+
+/** Leave a take-over for the private form again, at the step it was taken from. */
+export function backToSignInFormMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (id: string) =>
+      (await backToSignInForm(organizationId(), ME, id, once(), said))
         .signInRequest,
     // The request as the server left it, at once; everything else read again behind it.
     onSuccess: (request) => {

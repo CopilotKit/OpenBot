@@ -5,8 +5,8 @@ import {
   type BridgeHost,
   type BridgeHostOptions,
   createBridgeHost,
-  documentTheme,
   openLinkInNewTab,
+  pageTheme,
 } from "./host";
 
 export type ArtifactBridgeOptions = Omit<
@@ -76,7 +76,7 @@ export function useArtifactBridge(
         latest.current.onError?.(next);
       },
       onOpenLink: (url) => (latest.current.onOpenLink ?? openLinkInNewTab)(url),
-      getTheme: () => (latest.current.getTheme ?? documentTheme)(),
+      getTheme: () => (latest.current.getTheme ?? pageTheme)(),
     });
     host.current = created;
     return () => {

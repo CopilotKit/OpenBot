@@ -68,7 +68,7 @@ export const MAX_BAR_HEIGHT = 20;
 
 /** The type the axes are set in: the app's small text. */
 const TICK_FONT_SIZE = 12;
-const TICK_FONT = `${TICK_FONT_SIZE}px "Figtree Variable", ui-sans-serif, system-ui, sans-serif`;
+const TICK_FONT = `${TICK_FONT_SIZE}px "Inter Variable", ui-sans-serif, system-ui, sans-serif`;
 
 /** The category column of a horizontal chart never takes more than this of a narrow panel. */
 const MAX_LABEL_COLUMN = 168;
@@ -220,7 +220,7 @@ export function categoryColumnWidth(labels: readonly string[]): number {
     (most, label) => Math.max(most, labelWidth(label)),
     0,
   );
-  // A tenth to spare: a measure taken before Figtree loaded is of a face that may be narrower.
+  // A tenth to spare: a measure taken before Inter loaded is of a face that may be narrower.
   return Math.round(
     Math.min(Math.max(widest * 1.1 + 12, MIN_LABEL_COLUMN), MAX_LABEL_COLUMN),
   );
@@ -229,8 +229,8 @@ export function categoryColumnWidth(labels: readonly string[]): number {
 /**
  * The most a category label may take before it is cut: the widest column, less its gap. A label is
  * cut only for being longer than any column, never against the column of the moment. When it was
- * cut against that, a column measured in the fallback face before Figtree loaded cut "North America"
- * to "North Ameri…" once the ticks were drawn again in Figtree (WebKit on Linux, CI, 2026-12-07).
+ * cut against that, a column measured in the fallback face before Inter loaded cut "North America"
+ * to "North Ameri…" once the ticks were drawn again in Inter (WebKit on Linux, CI, 2026-12-07).
  */
 const LABEL_ROOM = MAX_LABEL_COLUMN - 8;
 
@@ -269,6 +269,42 @@ function CategoryTick({
       y={y}
     >
       {shown !== label ? <title>{label}</title> : null}
+      {shown}
+    </text>
+  );
+}
+
+type BarLabelProps = {
+  viewBox?: { x?: number; y?: number; width?: number; height?: number };
+  value?: unknown;
+  text: (value: unknown) => string;
+};
+
+/**
+ * The figure of a bar lying down, just past the end of the bar that points right: the bar's own end
+ * when it is above zero, the zero line when it is below. Recharts' "right" puts a figure past a bar
+ * below zero at its left end, into the category column, where "-$12.3M" sat over "Outbound SDR"
+ * (staging, 2026-12-07). ECharts' bar-negative example and LibreOffice's "near axis, other side"
+ * place it the same way.
+ */
+function HorizontalBarLabel({
+  viewBox,
+  value,
+  text,
+}: BarLabelProps): ReactElement | null {
+  const shown = text(value);
+  if (!shown || !viewBox) return null;
+  const { x = 0, y = 0, width = 0, height = 0 } = viewBox;
+  return (
+    <text
+      className="recharts-label"
+      dominantBaseline="central"
+      fill="var(--muted-foreground)"
+      fontSize={11}
+      textAnchor="start"
+      x={Math.max(x, x + width) + 6}
+      y={y + height / 2}
+    >
       {shown}
     </text>
   );
@@ -335,8 +371,8 @@ function cartesianChartOf(R: Recharts, chartType: string) {
 }
 
 /**
- * Draws again once the axis type has loaded. Labels are measured in it, and until Figtree has
- * loaded a measure is of the fallback face, so the category column is measured again in Figtree.
+ * Draws again once the axis type has loaded. Labels are measured in it, and until Inter has
+ * loaded a measure is of the fallback face, so the category column is measured again in Inter.
  */
 function useFontsLoaded(): number {
   const [loaded, setLoaded] = useState(0);
@@ -467,14 +503,20 @@ function createRechartsChart(R: Recharts) {
           fill: "var(--muted-foreground)",
         }
       : undefined;
-    const valueLabel = props.showValueLabels
-      ? {
-          position: isHorizontal ? "right" : "top",
-          fontSize: 11,
-          fill: "var(--muted-foreground)",
-          formatter: (value: unknown) => short(value),
-        }
-      : undefined;
+    const valueLabel = !props.showValueLabels
+      ? undefined
+      : isHorizontal
+        ? {
+            content: (label: Omit<BarLabelProps, "text">) => (
+              <HorizontalBarLabel {...label} text={short} />
+            ),
+          }
+        : {
+            position: "top",
+            fontSize: 11,
+            fill: "var(--muted-foreground)",
+            formatter: (value: unknown) => short(value),
+          };
     const dot = props.showDots ? { r: 3, strokeWidth: 0 } : false;
     const marks = series.map((item) => {
       const common = {

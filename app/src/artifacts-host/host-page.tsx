@@ -1,12 +1,18 @@
-import { IconLock, IconSparkles } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import {
   ArtifactViewer,
   NOT_THERE,
   viewerFailure,
 } from "@/components/artifacts/viewer/artifact-viewer";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { IconLock, IconSparkles } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,6 +26,7 @@ import {
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import type { HostSignIn } from "./boot";
 
 /**
  * An artifact at its own address on the artifacts host (`artifacts.open.bot/<id>`): what a share
@@ -34,10 +41,12 @@ export function ArtifactsHostPage({
   artifactId,
   version,
   onVersionChange,
+  signIn = "hand-off",
 }: {
   artifactId: string;
   version: number | undefined;
   onVersionChange: (version: number | undefined) => void;
+  signIn?: HostSignIn;
 }) {
   const me = useQuery(currentUserQueryOptions());
   // The host names the artifact's organization only to somebody who may already see it; for anybody
@@ -47,18 +56,49 @@ export function ArtifactsHostPage({
     ...artifactQueryOptions(artifactId),
     enabled: organization !== undefined,
   });
-  if (me.isPending || (organization !== undefined && artifact.isPending))
+  /*
+   * Nobody signed in on this host, and the artifact refused to them on first sight: ask the app's
+   * address, once, whether they are signed in there. Only then. A public link, or one their code
+   * opened, is drawn at once with no trip away, and one that closes while it is open says so where
+   * it is (the viewer's own notice), never by leaving the page.
+   */
+  const [leaving, setLeaving] = useState(false);
+  const refusedOnSight =
+    organization === undefined ||
+    (!artifact.isPending &&
+      artifact.dataUpdatedAt === 0 &&
+      isRefusal(artifact.error));
+  const silently =
+    signIn === "hand-off" &&
+    me.data === null &&
+    refusedOnSight &&
+    mayTrySilently(currentPath());
+  useEffect(() => {
+    if (!silently) return;
+    const to = currentPath();
+    noteTriedSilently(to);
+    setLeaving(true);
+    window.location.replace(artifactsHostSilentSignInPath(to));
+  }, [silently]);
+  if (
+    silently ||
+    leaving ||
+    me.isPending ||
+    (organization !== undefined && artifact.isPending)
+  )
     return null;
   const outside = !me.data;
+  // Nobody signs in to this OpenBot, and this browser isn't its own window: nothing here is readable.
+  if (outside && signIn === "none")
+    return (
+      <HostFrame artifactId={artifactId} outside signIn={signIn}>
+        <OpenInDesktop artifactId={artifactId} version={version} />
+      </HostFrame>
+    );
   const unnamed = organization === undefined;
-  const refused =
-    unnamed ||
-    (artifact.error instanceof ClientError &&
-      (artifact.error.status === 404 ||
-        artifact.error.status === 403 ||
-        artifact.error.status === 401));
+  const refused = unnamed || isRefusal(artifact.error);
   return (
-    <HostFrame artifactId={artifactId} outside={outside}>
+    <HostFrame artifactId={artifactId} outside={outside} signIn={signIn}>
       {unnamed || artifact.error ? (
         // A narrow column of its own: one sentence and, for somebody outside, one box.
         <div className="mx-auto w-full max-w-sm px-4 py-16">
@@ -71,7 +111,7 @@ export function ArtifactsHostPage({
                 {artifact.error ? viewerFailure(artifact.error) : NOT_THERE}
               </p>
             </div>
-            {outside && refused ? (
+            {outside && refused && signIn === "hand-off" ? (
               <>
                 <SignInHere artifactId={artifactId} />
                 <CodeForm artifactId={artifactId} />
@@ -94,6 +134,14 @@ export function ArtifactsHostPage({
   );
 }
 
+/** The server's answer that this person may not read the artifact (or that it isn't there). */
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof ClientError &&
+    (error.status === 404 || error.status === 403 || error.status === 401)
+  );
+}
+
 /**
  * Where somebody in the organization signs in on this host. The app's sign-in cookie never comes
  * here (it is the app's address alone), so this starts the server's hand-off: the app's address
@@ -102,6 +150,99 @@ export function ArtifactsHostPage({
  */
 export function artifactsHostSignInPath(artifactId: string): string {
   return `/api/auth/artifacts-host/start?${new URLSearchParams({ to: `/${artifactId}` })}`;
+}
+
+/**
+ * THE SILENT CHECK. Somebody who opens their own artifact's link in a browser where they are signed
+ * in to OpenBot should see it, not the sharing wall and a Sign in to press. So a page that finds
+ * nobody signed in on this host asks the app's address once, by the same hand-off, with
+ * `prompt=none`: signed in there, they come back signed in here; signed out, they come straight
+ * back, and the page offers Sign in as before. OpenID Connect's `prompt=none` asks the same of a
+ * sign-in server, and Microsoft's sign-in library checks for a session the same way, by a redirect
+ * through the sign-in address when the browser keeps another site's cookies from it.
+ *
+ * Once a tab and address for {@link SILENT_RETRY_MS}, kept in the tab's session storage, so it never
+ * goes round: a browser that keeps nothing there never tries.
+ */
+export function artifactsHostSilentSignInPath(to: string): string {
+  return `/api/auth/artifacts-host/start?${new URLSearchParams({ to, prompt: "none" })}`;
+}
+
+const SILENT_KEY = "openbot-artifacts-host-silent:";
+/** After this long a tab asks again: the person may have signed in to OpenBot since. */
+const SILENT_RETRY_MS = 10 * 60_000;
+
+function currentPath(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+function mayTrySilently(path: string): boolean {
+  try {
+    const at = Number(window.sessionStorage.getItem(SILENT_KEY + path));
+    return !(at > 0 && Date.now() - at < SILENT_RETRY_MS);
+  } catch {
+    return false;
+  }
+}
+
+function noteTriedSilently(path: string): void {
+  try {
+    window.sessionStorage.setItem(SILENT_KEY + path, String(Date.now()));
+  } catch {
+    // Nothing kept, so nothing tried: mayTrySilently says no where storage throws.
+  }
+}
+
+/**
+ * The address that opens an artifact in OpenBot Desktop: its own `openbot://open` link, which a
+ * notification's click uses too (desktop/src-tauri/src/notice.rs). Desktop brings its window forward
+ * at the artifact's own page.
+ */
+export function openInDesktopAddress(
+  artifactId: string,
+  version: number | undefined,
+): string {
+  const path = `/artifacts/${encodeURIComponent(artifactId)}${
+    version === undefined
+      ? ""
+      : `?${new URLSearchParams({ version: String(version) })}`
+  }`;
+  return `openbot://open?${new URLSearchParams({ path })}`;
+}
+
+/**
+ * An OpenBot with nobody to sign in (OpenBot Desktop's) answers only its own window, so a browser
+ * never shows its artifacts. Where the link was opened in one anyway, the page says where the
+ * artifact is and opens it there.
+ */
+function OpenInDesktop({
+  artifactId,
+  version,
+}: {
+  artifactId: string;
+  version: number | undefined;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-sm px-4 py-16">
+      <Card className="flex flex-col gap-4 p-5">
+        <div className="flex items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+            <IconLock aria-hidden className="size-4" />
+          </span>
+          <p className="text-sm" role="alert">
+            This artifact is in OpenBot on this computer. Open it in OpenBot to
+            see it.
+          </p>
+        </div>
+        <Button
+          nativeButton={false}
+          render={<a href={openInDesktopAddress(artifactId, version)} />}
+        >
+          Open in OpenBot
+        </Button>
+      </Card>
+    </div>
+  );
 }
 
 function SignInHere({ artifactId }: { artifactId: string }) {
@@ -172,10 +313,12 @@ function CodeForm({ artifactId }: { artifactId: string }) {
 function HostFrame({
   artifactId,
   outside,
+  signIn,
   children,
 }: {
   artifactId: string;
   outside: boolean;
+  signIn: HostSignIn;
   children: ReactNode;
 }) {
   return (
@@ -192,14 +335,16 @@ function HostFrame({
               <IconSparkles aria-hidden className="size-3.5" />
               Made by a Bot
             </span>
-            <Button
-              nativeButton={false}
-              render={<a href={artifactsHostSignInPath(artifactId)} />}
-              size="sm"
-              variant="ghost"
-            >
-              Sign in
-            </Button>
+            {signIn === "hand-off" ? (
+              <Button
+                nativeButton={false}
+                render={<a href={artifactsHostSignInPath(artifactId)} />}
+                size="sm"
+                variant="ghost"
+              >
+                Sign in
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </header>

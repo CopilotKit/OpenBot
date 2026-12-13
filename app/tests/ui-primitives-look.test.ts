@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { classes, offences, type Rule } from "./ui-look-rules";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * The primitives draw the web app's look (docs/app-guidelines.md, "The look"). Shadows say how far
@@ -404,9 +407,21 @@ describe("the primitives keep the look", () => {
     expect(inset.filter((name) => name.includes(":shadow-"))).toEqual([]);
   });
 
+  /*
+   * One exception, agreed with David on 2026-12-10 (docs/design-system.md, "Status fills"): a
+   * destructive or warning fill is 20% in dark, 25% under the pointer, as shadcn's dark fills are.
+   * At 10% over the dark blue-gray surfaces a red came out gray, and no red whose words still read
+   * could fix that alone. Only the fill's strength: never another color, never a screen.
+   */
+  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning)\/(?:20|25)$/;
+
   test("no primitive overrides a color in dark: the token carries both", () => {
     const found = FILES.flatMap((file) =>
-      offences(source(file)).darkColor.map((name) => `${file}: ${name}`),
+      offences(source(file))
+        .darkColor.filter(
+          (name) => !STATUS_FILL_IN_DARK.test(name.split(":").at(-1) ?? ""),
+        )
+        .map((name) => `${file}: ${name}`),
     );
     expect(found).toEqual([]);
   });

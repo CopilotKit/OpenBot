@@ -143,7 +143,7 @@ test("a search finds one of your Bots past the first page, and pressing it puts 
   const requests = serving(MANY);
   const view = draw(["zephyr"]);
   const person = userEvent.setup({ document });
-  const box = await view.findByRole("textbox", { name: "Search your Bots" });
+  const box = await view.findByRole("searchbox", { name: "Search your Bots" });
   await person.type(box, "own 055");
   const found = await view.findByRole(
     "button",

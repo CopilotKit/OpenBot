@@ -132,8 +132,17 @@ export function rejectedParts(surface: Surface | undefined) {
  *   turn still running in another conversation would take the canvas over.
  * - Reads every canvas surface the conversation holds, so a reloaded conversation's canvas is its
  *   newest answer whichever page of the history drew it.
- * - Opens the canvas when a surface starts streaming into it while the Bot works, the first time and
- *   for every follow-up that updates it, even after the person closed it.
+ * - Opens the canvas when a surface is drawn into while the Bot works, the first time and for every
+ *   follow-up that updates it, even after the person closed it.
+ *
+ * WHETHER THE BOT WORKS IS ASKED AT THE MOMENT THE SURFACE CHANGES, NOT TAKEN FROM THE LAST RENDER.
+ * CopilotKit reads a surface into the manager as the agent hears it (`onMessagesChanged`), before
+ * React renders anything, and a stock agent draws 15ms into its run. Read from the last render, a
+ * busy screen still said "not working" then: the surface was noted as seen and the canvas never
+ * opened. So `live` is a question asked of the run's own state (the agent's `isRunning`, set before
+ * its first event), and the decision is made again on every change of the surface rather than once
+ * on the edge where it starts: a surface that was already drawing when the screen found the run live
+ * (a join that turns out to carry the Bot's answer) opens the canvas with its next part.
  */
 export function CanvasHost({
   threadId,
@@ -145,8 +154,11 @@ export function CanvasHost({
   threadId: string;
   agentId: string | undefined;
   messages: readonly Message[];
-  /** The Bot is working on a turn now, not replaying one that is over. */
-  live: boolean;
+  /**
+   * Whether the Bot is working on a turn now, not replaying one that is over: asked at the moment a
+   * surface changes, so read it from the run's own state, never from React state that renders later.
+   */
+  live: () => boolean;
   onOpen: () => void;
 }): null {
   const runtime = useGenerativeUIRuntime();
@@ -187,19 +199,31 @@ export function CanvasHost({
   useEffect(() => {
     if (!runtime) return;
     const { manager } = runtime;
+    /** What each canvas surface was when last looked at, to tell a change from any other notice. */
+    const last = new Map<string, string>();
     /**
-     * Whether each canvas surface was last seen streaming with something to show, so a new round of
-     * streaming is told apart. Not before its root: a surface created with no components draws
-     * nothing, and opens the canvas when its root arrives.
+     * The surfaces whose round of drawing has opened the canvas. A round is the time a surface streams
+     * with something to show (not before its root: a surface created with no components draws
+     * nothing); it ends when the surface stops streaming, and a follow-up starts the next.
      */
-    const seen = new Map<string, boolean>();
+    const opened = new Set<string>();
     const watch = () => {
       const surface = manager.getSurfaceForTarget(CANVAS_TARGET, threadId);
       if (!surface) return;
       const drawing = surface.status === "streaming" && hasRoot(surface);
-      const before = seen.get(surface.key) ?? false;
-      seen.set(surface.key, drawing);
-      if (drawing && !before && liveRef.current) openRef.current();
+      if (!drawing) {
+        opened.delete(surface.key);
+        last.set(surface.key, "");
+        return;
+      }
+      // Drawn into: streaming again, or a part more. A surface left streaming in the history, with
+      // nothing more coming, is not drawn into by a later turn, and opens nothing then.
+      const now = `${surface.operations.length}`;
+      const changed = last.get(surface.key) !== now;
+      last.set(surface.key, now);
+      if (!changed || opened.has(surface.key) || !liveRef.current()) return;
+      opened.add(surface.key);
+      openRef.current();
     };
     watch();
     return manager.subscribe(watch);
@@ -220,6 +244,41 @@ export function CanvasTitle({ threadId }: { threadId: string }) {
     <span className="min-w-0 truncate px-2 font-medium text-sm" title={title}>
       {title ?? "Canvas"}
     </span>
+  );
+}
+
+/**
+ * The canvas's button in the conversation header, beside the Computer's and built as it is: there
+ * from the moment the conversation has a canvas answer, so the canvas is one press away however far
+ * the card that opened it has scrolled up. Nothing when it has none.
+ *
+ * The leaders keep the way back to a side panel outside the transcript: ChatGPT's canvas had an
+ * "Open canvas" icon at the top of the chat, Claude Code keeps a pill below the prompt naming the
+ * session's artifact (and Ctrl+] reopens it), and Cursor toggles its side panels from the header.
+ */
+export function CanvasButton({
+  threadId,
+  open,
+  onOpenChange,
+}: {
+  threadId: string | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const runtime = useGenerativeUIRuntime();
+  useSurfacesVersion(runtime);
+  if (!newestCanvasSurface(runtime, threadId)) return null;
+  return (
+    <Button
+      aria-expanded={open}
+      aria-label={open ? "Close canvas" : "Open canvas"}
+      className={open ? "bg-foreground/5" : undefined}
+      onClick={() => onOpenChange(!open)}
+      size="icon"
+      variant="ghost"
+    >
+      <IconLayoutDashboard className="size-4.5" />
+    </Button>
   );
 }
 

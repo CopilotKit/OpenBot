@@ -75,7 +75,15 @@ info:
     Every signed-in operation can answer 429 with the code RATE_LIMITED
     (category rate_limit, retryable) when the caller, a person, an API key
     or an organization, asks faster than this OpenBot answers for it. Wait
-    the whole seconds its Retry-After header gives, then try again.
+    the whole seconds its Retry-After header gives, then try again. The
+    limit is counted in fixed windows: a client asking steadily below it is
+    never refused, however long it runs. An answer under /api/v2 that the
+    limit counted says what is left of the caller's window in
+    `X-RateLimit-Limit` (the requests the window lets through),
+    `X-RateLimit-Remaining` (how many are left) and `X-RateLimit-Reset`
+    (when it starts again, in seconds since the Unix epoch), and so does the
+    429 it refuses with. An OpenBot of several servers counts on each, so
+    the numbers are the server's that answered.
 
 
     OpenBot's own apps name themselves on every request in the header
@@ -113,6 +121,17 @@ info:
     the socket is sent artifactActivity (api/asyncapi.yaml). A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
+
+
+    An app names the IANA time zone its device is set to in the header
+    `OpenBot-Time-Zone`, on every request, such as
+    `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has
+    no time zone of their own yet, OpenBot keeps it as theirs: the one their
+    morning brief and every run no app starts are read in. A zone kept is
+    never changed from here, by this device or another; the person changes
+    it with updateMorningBriefSettings. A device's UTC, and a name that is no
+    IANA zone, are never kept. Optional: a request without it keeps nothing,
+    and nothing is refused for it.
 
 
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the
@@ -189,7 +208,12 @@ tags:
   - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
   - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
   - { name: Bug reports, description: "A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's." }
+  - { name: Chief of Staff, description: "A person's Chief of Staff: one Bot of their own that looks across the Bots they use and brings them what matters. Which Bots it covers, whether each reports to it or reaches the person directly, its instructions and their history, and what it closed. Each person's is theirs alone." }
+  - { name: Proactivity activity, description: "Every look a person's Bots and their Chief of Staff took for them: what woke it, what it read, how it ended and what it cost, what the Chief of Staff held back, and how many looks were used, by Bot and by what woke them. Each person's is theirs alone." }
   - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
+  - { name: Imports, description: "Bringing a person's history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across." }
+  - { name: Event wake-ups, description: "Events from an app that wake a Bot's check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn't match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day." }
+  - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -226,6 +250,8 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
   /api/v2/organizations/{organizationId}/capabilities: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities' }
   /api/v2/organizations/{organizationId}/capabilities/{capabilityId}: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1capabilities~1{capabilityId}' }
@@ -242,6 +268,7 @@ paths:
   /api/v2/organizations/{organizationId}/computer-actions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computer-actions' }
   /api/v2/organizations/{organizationId}/setup-checklist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist' }
   /api/v2/organizations/{organizationId}/setup-checklist/check: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1setup-checklist~1check' }
+  /api/v2/organizations/{organizationId}/openbot-update: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1openbot-update' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1join-tokens' }
   /api/v2/organizations/{organizationId}/conversations: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations' }
   /api/v2/organizations/{organizationId}/conversations/route: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1route' }
@@ -281,12 +308,14 @@ paths:
   /api/v2/organizations/{organizationId}/ai-connections: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections' }
   /api/v2/organizations/{organizationId}/ai-connections/{connectionId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}' }
   /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}~1make-default' }
+  /api/v2/organizations/{organizationId}/ai-connections/{connectionId}/check: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connections~1{connectionId}~1check' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins/{signInId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins~1{signInId}' }
   /api/v2/organizations/{organizationId}/ai-connection-sign-ins/{signInId}/code: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1ai-connection-sign-ins~1{signInId}~1code' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1make-default' }
+  /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/check: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1check' }
   /api/v2/organizations/{organizationId}/apps: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps' }
   /api/v2/organizations/{organizationId}/apps/{appId}: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}' }
   /api/v2/organizations/{organizationId}/apps/{appId}/tools: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1tools' }
@@ -316,6 +345,7 @@ paths:
   /api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/authorizations: { $ref: './connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1shared-connection~1authorizations' }
   /api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/authorize: { $ref: './connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1shared-connection~1authorize' }
   /api/v2/organizations/{organizationId}/bots/{botId}/grants: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants' }
+  /api/v2/organizations/{organizationId}/bot-grants/read: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-grants~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/batch-update: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1batch-update' }
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/translate: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1translate' }
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/replay: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1replay' }
@@ -347,6 +377,7 @@ paths:
   /api/v2/organizations/{organizationId}/skills: { $ref: './skills.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1skills' }
   /api/v2/organizations/{organizationId}/skills/{skillId}: { $ref: './skills.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1skills~1{skillId}' }
   /api/v2/organizations/{organizationId}/skills/{skillId}/team-grants: { $ref: './skills.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1skills~1{skillId}~1team-grants' }
+  /api/v2/organizations/{organizationId}/skill-uploads: { $ref: './skills.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1skill-uploads' }
   /api/v2/organizations/{organizationId}/people/{personId}/devices: { $ref: './notifications.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1devices' }
   /api/v2/organizations/{organizationId}/people/{personId}/devices/{deviceId}: { $ref: './notifications.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1devices~1{deviceId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/destinations: { $ref: './notifications.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1destinations' }
@@ -369,9 +400,13 @@ paths:
   /api/v2/organizations/{organizationId}/check-ins/{checkInId}: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}' }
   /api/v2/organizations/{organizationId}/check-ins/{checkInId}/run: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1run' }
   /api/v2/organizations/{organizationId}/check-in-items: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items' }
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items~1{checkInItemId}' }
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/start: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items~1{checkInItemId}~1start' }
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/work-on: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items~1{checkInItemId}~1work-on' }
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/dismiss: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items~1{checkInItemId}~1dismiss' }
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-items~1{checkInItemId}~1feedback' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-note: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1check-in-note' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-pause: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1check-in-pause' }
   /api/v2/organizations/{organizationId}/check-in-usage: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-in-usage' }
   /api/v2/organizations/{organizationId}/goals: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals' }
   /api/v2/organizations/{organizationId}/goals/{goalId}: { $ref: './schedules.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1goals~1{goalId}' }
@@ -405,6 +440,7 @@ paths:
   /api/v2/people/me/account-deletion/cancel: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion~1cancel' }
   /api/v2/account-deletion-receipts/{receiptId}: { $ref: './accounts.yaml#/paths/~1api~1v2~1account-deletion-receipts~1{receiptId}' }
   /api/v2/people/me/desktop-installations: { $ref: './conversations.yaml#/paths/~1api~1v2~1people~1me~1desktop-installations' }
+  /api/v2/people/me/app-opens: { $ref: './conversations.yaml#/paths/~1api~1v2~1people~1me~1app-opens' }
   /api/v2/organizations/{organizationId}/teams: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams' }
   /api/v2/organizations/{organizationId}/teams/{teamId}: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}' }
   /api/v2/organizations/{organizationId}/teams/{teamId}/members: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}~1members' }
@@ -432,6 +468,8 @@ paths:
   /api/v2/organizations/{organizationId}/reviewer-guidance/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1check' }
   /api/v2/organizations/{organizationId}/reviewer-guidance/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reviewer-guidance~1replay' }
   /api/v2/organizations/{organizationId}/boundaries: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries' }
+  /api/v2/organizations/{organizationId}/boundaries/rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules' }
+  /api/v2/organizations/{organizationId}/boundaries/rules/{boundaryRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1rules~1{boundaryRuleId}' }
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }
@@ -479,6 +517,7 @@ paths:
   /api/v2/organizations/{organizationId}/computers/{botId}: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}' }
   /api/v2/organizations/{organizationId}/computers/{botId}/wake: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1wake' }
   /api/v2/organizations/{organizationId}/computers/{botId}/workspace-snapshots: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1workspace-snapshots' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/retention: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1retention' }
   /api/v2/organizations/{organizationId}/computers/{botId}/restore: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1restore' }
   /api/v2/organizations/{organizationId}/computers/{botId}/screenshot: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1screenshot' }
   /api/v2/organizations/{organizationId}/computers/{botId}/screenshot/image: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1screenshot~1image' }
@@ -508,6 +547,11 @@ paths:
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/recording: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1recording' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/narration: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1narration' }
   /api/v2/organizations/{organizationId}/computers/{botId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1clear' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/sign-ins/sign-out: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1sign-ins~1sign-out' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/console: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1console' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network' }
+  /api/v2/organizations/{organizationId}/computers/{botId}/browser/network/{requestId}: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1{botId}~1browser~1network~1{requestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/open: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1open' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/tabs: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1tabs' }
@@ -516,6 +560,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/browser/narration: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1narration' }
   /api/v2/organizations/{organizationId}/people/{personId}/browser/clear: { $ref: './browsers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1browser~1clear' }
   /api/v2/organizations/{organizationId}/windows-computer: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer' }
+  /api/v2/organizations/{organizationId}/windows-computer/wake: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1wake' }
   /api/v2/organizations/{organizationId}/windows-computer/control/take: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1take' }
   /api/v2/organizations/{organizationId}/windows-computer/control/release: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1control~1release' }
   /api/v2/organizations/{organizationId}/windows-computer/recording/start: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1start' }
@@ -529,9 +574,11 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/submit: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1submit' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/code: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1code' }
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/check: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1check' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/use-saved: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1use-saved' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/take-over: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1take-over' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/finish: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1finish' }
+  /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/back-to-form: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1back-to-form' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/cancel: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1cancel' }
   /api/v2/organizations/{organizationId}/people/{personId}/saved-logins: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1saved-logins' }
   /api/v2/organizations/{organizationId}/people/{personId}/saved-logins/{savedLoginId}: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1saved-logins~1{savedLoginId}' }
@@ -546,6 +593,8 @@ paths:
   /api/v2/organizations/{organizationId}/recorder/me: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1me' }
   /api/v2/organizations/{organizationId}/recorder/learning: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1learning' }
   /api/v2/organizations/{organizationId}/recorder/activity: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1activity' }
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/next: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1browser-tasks~1next' }
+  /api/v2/organizations/{organizationId}/recorder/browser-tasks/{taskId}/result: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1browser-tasks~1{taskId}~1result' }
   /api/v2/organizations/{organizationId}/product-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1product-events' }
   /api/v2/organizations/{organizationId}/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-errors' }
   /api/v2/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1app-errors' }
@@ -583,6 +632,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/memory-sources: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-sources' }
   /api/v2/organizations/{organizationId}/people/{personId}/memory-sources/{memorySourceId}: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-sources~1{memorySourceId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/memory-sources/{memorySourceId}/sync: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-sources~1{memorySourceId}~1sync' }
+  /api/v2/organizations/{organizationId}/people/{personId}/memory-imports: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-imports' }
   /api/v2/organizations/{organizationId}/bots/{botId}/memory-source-tools: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1memory-source-tools' }
   /api/v2/organizations/{organizationId}/bot-agents: { $ref: './agents.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-agents' }
   /api/v2/organizations/{organizationId}/bot-agents/{botAgentId}: { $ref: './agents.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-agents~1{botAgentId}' }
@@ -602,6 +652,9 @@ paths:
   /api/v2/organizations/{organizationId}/imports/{importId}/verification: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1verification' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}~1stop' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1carry-on' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1mid-turn-messages' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages/{midTurnMessageId}/withdraw: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1mid-turn-messages~1{midTurnMessageId}~1withdraw' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
   /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
   /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
@@ -656,6 +709,42 @@ paths:
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
   /api/v2/organizations/{organizationId}/token-usage: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage' }
   /api/v2/organizations/{organizationId}/token-usage/export: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage~1export' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1set-up' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1coverage' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/schedule: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1schedule' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/versions: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1versions' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/instructions/reset: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1instructions~1reset' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/closed-items: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1closed-items' }
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/activity: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1activity' }
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/usage: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1usage' }
+  /api/v2/organizations/{organizationId}/people/{personId}/proactivity/held-back/{itemId}/raise: { $ref: './proactivity-activity.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1proactivity~1held-back~1{itemId}~1raise' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/bot: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1bot' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/apps: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1apps' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/in-flight: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1in-flight' }
+  /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/made: { $ref: './chief-of-staff-made.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1made' }
+  /api/v2/organizations/{organizationId}/assistant-imports: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports' }
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}' }
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1parts~1{partNumber}' }
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1start' }
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/projects/{botId}/instructions: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1assistant-imports~1{assistantImportId}~1projects~1{botId}~1instructions' }
+  /api/v2/organizations/{organizationId}/import-reminder: { $ref: './imports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-reminder' }
+  /api/v2/organizations/{organizationId}/import-syncs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/pause: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1pause' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/resume: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1resume' }
+  /api/v2/organizations/{organizationId}/import-syncs/{source}/runs: { $ref: './import-sync.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1import-syncs~1{source}~1runs' }
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1task-list' }
+  /api/v2/organizations/{organizationId}/tasks/{taskId}/keep-open: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tasks~1{taskId}~1keep-open' }
+  /api/v2/organizations/{organizationId}/paused-runs/{pausedRunId}/answer: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1paused-runs~1{pausedRunId}~1answer' }
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-brief: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-brief' }
+  /api/v2/organizations/{organizationId}/people/{personId}/morning-briefs/{morningBriefId}: { $ref: './tasks.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1morning-briefs~1{morningBriefId}' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-ups' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-ups/{eventWakeUpId}: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-ups~1{eventWakeUpId}' }
+  /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-up-test' }
+  /api/v2/organizations/{organizationId}/event-wake-up-sources: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-sources' }
+  /api/v2/organizations/{organizationId}/event-wake-up-checks: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-checks' }
 components:
   securitySchemes:
     webSession:
@@ -855,6 +944,8 @@ components:
             bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
             bug-reports:write: Report a bug as the signed-in person.
             token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
+            assistant-imports:read: Read the signed-in person's imports from other assistants and what each brought in, and their reminder to import a fresh export.
+            assistant-imports:write: Upload and import the signed-in person's exports from other assistants, and change their reminder to import a fresh export.
     apiKey:
       type: http
       scheme: bearer
@@ -1013,6 +1104,31 @@ components:
         minLength: 1
         maxLength: 128
       example: req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    RateLimitLimit:
+      description: >-
+        How many requests the caller's window lets through on the server
+        that answered. Sent on an answer under /api/v2 that the limit every
+        signed-in operation has counted, and on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 1
+      example: 40
+    RateLimitRemaining:
+      description: >-
+        How many requests are left in the caller's window on the server that
+        answered. 0 on the 429 it refuses with.
+      schema:
+        type: integer
+        minimum: 0
+      example: 39
+    RateLimitReset:
+      description: >-
+        When the caller's window starts again, in seconds since the Unix
+        epoch.
+      schema:
+        type: integer
+        minimum: 0
+      example: 1765324800
   schemas:
     BotVisibility: { $ref: './bots.yaml#/components/schemas/BotVisibility' }
     Bot: { $ref: './bots.yaml#/components/schemas/Bot' }
@@ -1024,7 +1140,6 @@ components:
     SharedAppsAfterChange: { $ref: './bots.yaml#/components/schemas/SharedAppsAfterChange' }
     UpdateBotResponse: { $ref: './bots.yaml#/components/schemas/UpdateBotResponse' }
     BotKey: { $ref: './bots.yaml#/components/schemas/BotKey' }
-    BotFields: { $ref: './bots.yaml#/components/schemas/BotFields' }
     CreateBotRequest: { $ref: './bots.yaml#/components/schemas/CreateBotRequest' }
     UpdateBotRequest: { $ref: './bots.yaml#/components/schemas/UpdateBotRequest' }
     AuditFilterText: { $ref: './audit-events.yaml#/components/schemas/AuditFilterText' }
@@ -1133,6 +1248,20 @@ components:
         A notice OpenBot shows a person once, such as a nudge, by its id:
         star-on-github is the ask to star OpenBot on GitHub.
       example: star-on-github
+    TimeZoneName:
+      type: string
+      format: iana-time-zone
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$
+      description: >-
+        A time zone by its name in the IANA time zone database
+        (America/Los_Angeles, Europe/London, UTC), never an offset such as
+        +05:00. The pattern holds a name's shape: ASCII letters, digits, _, +
+        and -, parts joined by /, starting with a letter. A request
+        naming a zone of that shape the database doesn't hold is still
+        refused with 400. Every new time zone field uses this schema.
+      example: America/Los_Angeles
     AssignableRole: { $ref: './accounts.yaml#/components/schemas/AssignableRole' }
     OnboardingStatus: { $ref: './accounts.yaml#/components/schemas/OnboardingStatus' }
     Person: { $ref: './accounts.yaml#/components/schemas/Person' }
@@ -1215,6 +1344,7 @@ components:
     ComputerAction: { $ref: './admin-settings.yaml#/components/schemas/ComputerAction' }
     ComputerActionPage: { $ref: './admin-settings.yaml#/components/schemas/ComputerActionPage' }
     SetupChecklist: { $ref: './admin-settings.yaml#/components/schemas/SetupChecklist' }
+    OpenBotUpdate: { $ref: './admin-settings.yaml#/components/schemas/OpenBotUpdate' }
     Problem:
       type: object
       description: >-
@@ -1539,8 +1669,17 @@ components:
                 traceId: trace_example
     BotNotFound: { $ref: './bots.yaml#/components/responses/BotNotFound' }
     IdempotencyConflict:
-      description: The Idempotency-Key was already used for a different request.
+      description: >-
+        The Idempotency-Key was already used for a different request
+        (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with
+        it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again
+        with the same key after Retry-After).
       headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:
@@ -1557,6 +1696,17 @@ components:
                 code: IDEMPOTENCY_KEY_CONFLICT
                 category: conflict
                 retryable: false
+                requestId: req_example
+                traceId: trace_example
+            inProgress:
+              value:
+                type: https://open.bot/errors/idempotency-in-progress
+                title: The first request with that Idempotency-Key is still in progress.
+                status: 409
+                detail: The first request with that Idempotency-Key is still in progress. Retry with the same key.
+                code: IDEMPOTENCY_IN_PROGRESS
+                category: conflict
+                retryable: true
                 requestId: req_example
                 traceId: trace_example
     InvalidPerson: { $ref: './accounts.yaml#/components/responses/InvalidPerson' }
@@ -1696,6 +1846,12 @@ components:
           schema:
             type: integer
             minimum: 0
+        X-RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        X-RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        X-RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
       content:

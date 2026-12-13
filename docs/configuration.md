@@ -90,7 +90,7 @@ at the LangGraph harness, `agent-langgraph-agui`, on a laptop.
 
 `LANGGRAPH_TS_AG_UI_URL` is where the server finds the TypeScript LangGraph engine,
 `agent-langgraph-ts`, which new Bots run on. It is called with `MANAGED_AGENT_TOKEN`, like the managed
-Bot, and reaches the model through the server's model gateway with `MODEL_GATEWAY_TOKEN` where one
+Bot, and the server refuses to start with the URL set and no token. It reaches the model through the server's model gateway with `MODEL_GATEWAY_TOKEN` where one
 is set. The engine is required for new Bots: a server that cannot find it refuses them, with a
 sentence telling the person to ask an admin, and logs why. It does not run them on its built-in
 agent instead. The server looks in this order: `LANGGRAPH_TS_AG_UI_URL`; then the picked harness,
@@ -142,11 +142,14 @@ model ignores.
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | unset                   | Google-compatible endpoint that key is spent against.               |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `CHATGPT_AUTH_FILE` | unset    | A model plan sign-in in place of a key: the Anthropic token from `claude setup-token`, or the file a signed-in ChatGPT plan writes. Set one, not both. The built-in Bots then run on the plan through the installed harness that holds it (`agent-claude-sdk` for Claude, `agent-langgraph-agui` for ChatGPT), named by `PICKED_HARNESS_IMAGE` and `PICKED_HARNESS_URL`, with `MANAGED_AGENT_TOKEN`. A ChatGPT plan can instead name that harness by `CHATGPT_PLAN_HARNESS_URL` (and `CHATGPT_PLAN_HARNESS_TOKEN`, which defaults to `MANAGED_AGENT_TOKEN`), which is how the TypeScript LangGraph engine reaches it too. OpenBot Desktop signs in to a ChatGPT plan with OpenAI's Sign in with ChatGPT plan usage and runs `agent-openai-agents` (the OpenAI Agents SDK) as the plan's Bot and as its harness, at `CHATGPT_PLAN_HARNESS_URL`; `CHATGPT_AUTH_FILE` then holds that sign-in's credential record, which the engine renews. A server that runs the ChatGPT sign-in itself keeps `agent-langgraph-agui` for it. The server refuses to start with both set, or with either set and that harness missing. OpenBot Desktop writes these itself; see below. |
 | `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-3.8-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
-| `CHATGPT_CODEX_CLIENT_VERSION` | `0.167.0` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. Change it only if the plan's list comes back empty after a Codex release. |
+| `CHATGPT_CODEX_CLIENT_VERSION` | `0.177.3` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. OpenAI lists a model to a plan only for a client at least as new as that model needs (GPT-6.3 Astra needs 0.177.0). Set it higher if a new model is missing from the plan's list before an OpenBot release moves the default. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `https://models.dev/api.json` | Where the model list reads each model's thinking levels, line and price when the provider's own listing does not say. `off` reads none: providers that publish their own (Anthropic, xAI, a ChatGPT plan) still show thinking levels, and the default falls back to the configured model. See [The model list](#the-model-list). |
 | `AGENT_STALL_TIMEOUT_MS` | unset (off)                    | How long a Bot's stream may produce nothing before the turn is ended for it, in milliseconds. A value that is not a whole number of zero or more refuses to start. |
 | `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
+| `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
+| `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a granted tool back through this server. |
+| `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a granted tool back through this server. Set it when the server is not on that address, as when it runs in a container or on another port. |
 | `APP_DIST_DIR`       | unset                              | Where the built app is, when this process serves it. Set inside the container image; unset in development, where Vite serves the app. |
 | `AUDIT_RETENTION_DAYS` | unset                            | Whole number of days to keep audit rows, at least `1`; older ones are removed. Unset keeps the trail forever. Any other value refuses to start. |
@@ -154,6 +157,8 @@ model ignores.
 | `OPENBOT_TOOL_GUIDES` | unset                             | Path to a JSON file of `{ "<ACTION>": guide }` that replaces or adds to the guides OpenBot ships for Composio actions; `null` for an action puts the app's own words back. Read once. A file that cannot be read is logged and left out, and the shipped guides are used. |
 | `OPENBOT_GENERATIVE_UI` | unset (capability on)               | Set `false` or `0` to stop Bots from answering with generated interfaces. |
 | `OPENBOT_SELF_HOST_BANNER` | unset (banner on)               | Set `false` or `0` to hide the bar offering help self-hosting OpenBot, for everybody. It never shows on a paid Intelligence plan, and each person can also close it for themselves. |
+| `OPENBOT_UPDATE_CHECK` | unset (on)                        | An OpenBot your company runs looks once a day for a newer release of itself and tells its admins in Admin. `off`, `false` or `0` stops it: nothing is looked up and Admin shows nothing, as an installation with no way out to the internet wants. See [Checking for a newer OpenBot](#checking-for-a-newer-openbot). |
+| `OPENBOT_BUG_REPORTS` | unset (on)                          | From OpenBot 1.2.14, Report a bug sends the report to CopilotKit. `off` turns bug reporting off for the whole install: no app offers Report a bug, and the server refuses one. On Helm, `config.bugReports.enabled: false`. See [Bug reports](#bug-reports). |
 | `OPENBOT_PERSONAL_AI` | unset (off)                       | Lets each person connect an AI of their own, ahead of the one this OpenBot sets for everyone: `keys` for their own API key or address, `on` to add signing in with their own ChatGPT or Claude plan or xAI account. Anyone who connects none keeps using this OpenBot's. Unset or `off` keeps this OpenBot's AI as the only one. Any other value refuses to start, and so does any value but `off` with `OPENBOT_EDITION=personal`. On Helm, `config.personalAi`. See [Each person's own AI](#each-persons-own-ai). |
 | `OPENBOT_ORGANIZATION_AUTHORITY` | `local` (one organization) | Which organization authority this OpenBot runs on, which decides how many organizations it holds. `local` keeps one: everybody who signs in is a member of `default`, and creating another is refused. `intelligence-platform`, for a self-hosted OpenBot, holds as many as people make, each with an organization, a project and a key of its own on this deployment's CopilotKit Intelligence, made through Intelligence's platform routes; it needs `INTELLIGENCE_PLATFORM_TOKEN`. A self-hosted OpenBot is one company's, so everybody who signs in there is a member of `default`, the company's shared organization, and more are made only when somebody creates one (see `OPENBOT_OWN_ORGANIZATIONS`). An organization made before it was set, such as one an OpenBot held on 1.1.2, is given its own Intelligence organization at the next start and starts fresh there: its earlier conversation history, Learning and memory stay with `default` and aren't moved, while its members, Bots and settings are kept. `ops` is a hosted OpenBot by CopilotKit's. Anything but `local` needs people to sign in. Any other value refuses to start. |
 | `INTELLIGENCE_PLATFORM_TOKEN`, `INTELLIGENCE_PLATFORM_TOKEN_FILE` | unset | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: the platform service token this deployment's Intelligence was given (its `CPKI_EI_PLATFORM_SERVICE_TOKEN_FILE`), given directly or in a file. Required there, and never logged. |
@@ -172,6 +177,14 @@ model ignores.
 | `OPENBOT_INSTALLATION_ID` | a fresh private UUID in `.env.openbot-installation-id` | Stable Composio provisioning identity, persisted before a request. Optional explicit UUID for first setup; later values must match the saved file. Retain it for retries and restarts, and generate a fresh identity for a new installation. It never falls back to `DEPLOYMENT_ID`. |
 | `ARCADE_API_KEY`     | unset                              | The Arcade project key, for a deployment that brokers apps through Arcade instead of Composio. See [Arcade](plugins/arcade.md). |
 | `OPENBOT_BROKER_PROVIDER` | unset (chosen by which key is set) | `composio` or `arcade`: which broker is live when both `COMPOSIO_API_KEY` and `ARCADE_API_KEY` are set. Any other value refuses to start, and so does naming a provider whose key is unset, or setting both keys with this unset. See [Choosing the provider](plugins/arcade.md#choosing-the-provider). |
+| `PARALLEL_API_KEY`   | unset (Parallel's keyless free tier) | This deployment's own Parallel key. The default Parallel web search is reached with it in every organization, and every Bot is told to search with Parallel. Never stored or shown. On Helm, the Secret key `parallel-api-key`. See [Web research](web-research.md). |
+| `OPENBOT_COMPOSIO_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_ARCADE_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_SMTP_SENDS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_INBOUND_EMAILS_PER_MINUTE_PER_ORGANIZATION` | `1200`, `1200`, `120`, `600` | How many calls one organization may make in a minute to each account the deployment shares: Composio, Arcade, the mail server, and mail to Bots' trigger addresses. Set each to the organization's share of that vendor plan's own limit. A value that is not a whole number of 1 or more refuses to start. |
+| `OPENBOT_TASK_THREADS` | unset (off)                        | `on`, `true` or `1` lets a Bot hand a person's ask into a task thread of its own, shown as a "Working" card in the conversation. Off, every Bot does the work itself in the conversation, and a task started earlier keeps its card and its thread. |
+| `OPENBOT_OWN_GENERAL_ASSISTANT` | `true`                    | Every member of an organization gets a General Assistant of their own. `false` keeps one General Assistant the organization shares. Any other value refuses to start. On Helm, `config.ownGeneralAssistant`. |
+| `OPENBOT_DATABASE_POOL_MAX`, `OPENBOT_DATABASE_SYSTEM_POOL_MAX` | `10`, `4` | The most connections each server opens on each database, for requests and for the work across organizations. A server also holds two more of its own, so N servers hold at most N x (both + 2). A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.max` and `database.pool.systemMax`. |
+| `OPENBOT_DATABASE_IDLE_SECONDS` | `60`                      | How long a pooled connection may sit unused before it is closed. `0` keeps it. On Helm, `database.pool.idleTimeoutSeconds`. |
+| `OPENBOT_REQUEST_LIMITS` | on                             | How much one person, API key and organization may ask of each server at once and per minute; over it, a request is refused with 429 and `Retry-After`. `off` turns the limits off; any value but `on` or `off` refuses to start. Each limit is `OPENBOT_LIMIT_{PERSON,API_KEY,ORGANIZATION,DEVICE_REGISTRATION}_{PER_MINUTE,BURST,CONCURRENT}`, the share of the request pool is `OPENBOT_LIMIT_PERSON_CONNECTIONS` and `OPENBOT_LIMIT_ORGANIZATION_CONNECTIONS`, and `OPENBOT_REQUEST_STATEMENT_TIMEOUT_MS` (`15000`, `0` for none) is how long one statement may run. Counted per server. On Helm, `server.requestLimits`. |
+| `FILES_STORE`        | `postgres`                         | Where a file's bytes are kept: `postgres`, or `objectStorage`, the one store named by `S3_BUCKET` (with `S3_REGION`, default `us-east-1`, `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE`, and `S3_ACCESS_KEY_ID` with `S3_SECRET_ACCESS_KEY` or the pod's identity), `GCS_BUCKET` (Application Default Credentials), or `AZURE_STORAGE_CONTAINER` (with `AZURE_STORAGE_ACCOUNT_URL` or `AZURE_STORAGE_CONNECTION_STRING`). Switched to `objectStorage`, new files go to the bucket and the files already in Postgres move there in the background; switched back with the store still named, they move back. `FILES_PREFIX` (`openbot/`) is the key prefix and `FILES_DELETE_AFTER_DAYS` (`7`) how long a deleted file's bytes are kept. Naming more than one store, or `objectStorage` with none, refuses to start. On Helm, `attachments.store` and `objectStorage`. |
 
 **`OPENBOT_GENERATIVE_UI`** enables generated interfaces by default: streamed HTML/CSS/JavaScript
 in a sandboxed iframe, and A2UI 1.0 interfaces built from CopilotKit's standard catalog (every
@@ -240,6 +253,35 @@ itself to a Bot, this is a Bot proving itself to the server. Rotating either mea
 holding the old one refuses every call, which is why `start.sh` restarts the server and recreates the
 Bot containers on a run that mints one.
 
+### Checking for a newer OpenBot
+
+An OpenBot your company runs can't update itself, so it tells its admins when a newer release is
+out, as GitLab, Grafana, Metabase and Mattermost do. Admin's overview and Admin → Managed updates
+name the release it runs and the newest one, with the release notes and the [update
+steps](deployment.md#updating-openbot), and the Admin tab in Settings carries a small mark. When
+CopilotKit has said the running release has a security problem, the notice is in the warning color
+and says updating fixes it. Only admins of the organization `default` see it, and a member's
+browser asks nothing. Admins can also ask a Bot whether OpenBot is up to date.
+
+- **What the server reads.** Two plain HTTPS requests to GitHub, to the repository the release was
+  built from (`CopilotKit/OpenBot`, or a fork's own): `/releases/latest`, which GitHub answers with
+  a redirect naming the newest release, and that release's `security-floor.json`, CopilotKit's
+  signed statement of the lowest safe release, which the server checks against the key it ships
+  with before believing it. A floor that is missing or doesn't verify counts as no security problem.
+- **What it sends.** Nothing about this installation: no version, no id, no address, and a plain
+  User-Agent. The browser never asks GitHub; the server does, and hands its answer to the admins'
+  browsers.
+- **How often.** On the first time an admin opens Admin after the server starts, then once a day.
+  A look that fails is tried again after an hour. No page waits more than about a second for it.
+- **Behind a proxy.** The server reads `HTTPS_PROXY`, as for every other request it makes.
+- **No internet.** Every look fails quietly and Admin shows nothing. Set
+  `OPENBOT_UPDATE_CHECK=off` so the server doesn't try at all.
+- **Where it never looks.** OpenBot Cloud, which CopilotKit updates; the OpenBot inside OpenBot
+  Desktop, which updates with the app; and a build that isn't a release, such as a development
+  server or an image built from a checkout.
+
+On Helm, set it through `config.extraEnv`; under Docker Compose, in `.env`.
+
 ### Rotating a Composio app's own client
 
 `COMPOSIO_<SLUG>_CLIENT_ID` and `COMPOSIO_<SLUG>_CLIENT_SECRET` are read when an administrator
@@ -264,6 +306,20 @@ deployment's client, a personal account would give anyone who can see the app it
 **Connect** refuses one and the screens don't offer it. Make the app shared on its page under Apps, and
 an administrator connects it there.
 
+## Bug reports
+
+From OpenBot 1.2.14, **Report a bug** (in the web app, OpenBot Desktop and the phone app) sends the
+report to CopilotKit, never to the person's own organization, and OpenBot keeps no copy. A report
+holds what the person wrote, any files they attach, the app and server versions, and the request
+and run ids from around the problem. It carries no names or email addresses, and the form shows the
+person what will be sent before they send it. Admin → Bug reports and Your bug reports are gone, so
+reports can't be read inside OpenBot.
+
+Bug reporting is on by default. `OPENBOT_BUG_REPORTS=off` turns it off for the whole install
+(on Helm, `config.bugReports.enabled: false`): no app offers Report a bug, and the server refuses
+one. An install with neither a CopilotKit license nor a managed Intelligence project key can't
+send reports, so it is off there.
+
 ## Each person's own AI
 
 A team OpenBot runs every Bot on the AI its configuration sets (`BOT_PROVIDER`, `BOT_MODEL` and the
@@ -279,7 +335,7 @@ it.
   organization runs. `keys` keeps to API keys. Moving from `on` to `keys` stops sign-ins that were
   already connected, and those people are asked to connect a key.
 
-The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → Providers.
+The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → AI providers.
 OpenBot Cloud always lets each person connect their own, and there a person has to have one before
 Bots run for them.
 
@@ -303,7 +359,7 @@ provider and model each Bot runs:
   },
   "bots": {
     "agent-agno": { "provider": "openai", "model": "gpt-5.5" },
-    "agent-adk": { "provider": "openai", "model": "gpt-4o-mini" }
+    "agent-adk": { "provider": "openai", "model": "gpt-6-luna" }
   }
 }
 ```
@@ -315,7 +371,7 @@ of it:
 2. the Bot's row in this file — what the repository decided;
 3. the provider's `default_model` — what is left when neither says.
 
-Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-4o-mini`, while
+Each Bot retains its existing default: for example, `agent-mastra` uses `gpt-6-luna`, while
 `agent-agno` uses `gpt-5.5`. Editing a Bot's row changes that Bot's default without changing
 another Bot's choice. The Python LangGraph harness also accepts `BOT_PROVIDER=google_genai` as an
 alias for the spec's `google` provider.
@@ -337,6 +393,54 @@ directions, so neither the Python Bots nor the TypeScript ones start against a p
 own loader has never heard of, nor against a provider their own loader names when the file has no
 row for it. Either refusal names the key that is wrong, at startup rather than at the first model
 call, in either language.
+
+## The model-call policy
+
+`shared/model-call-policy.json` says, for each way OpenBot reaches a model, how that provider is
+best called: how it caches a prompt (a per-conversation key and routing headers, explicit cache
+marks, or nothing to send), how long a cached prompt lives and the fewest tokens it caches, how a
+model's reasoning is carried from one step to the next, how tools load on demand without changing
+the start of the prompt, what clearing or compaction the provider offers itself, and where a
+provider bills a whole request at a higher rate past a size. The model gateway, the built-in Bots
+and the engines all read it, so a change to how one provider works is made once. Every fact names
+the provider page it was read from.
+
+One row per route: the OpenAI API, a ChatGPT plan, the Anthropic API, a Claude plan, Claude and
+other models on Amazon Bedrock, the Gemini API, xAI, and any other OpenAI-compatible address. A
+route is picked by the sign-in a call uses, then by its address, then, at an address no row names
+(a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
+behind OpenRouter or LiteLLM gets the cache marks those models need, and anything else is called
+the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
+mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
+
+Each row also says how its provider says a model declined (`refusals`): in an answer (Anthropic's
+`stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops, Bedrock's guardrails) or
+as an error (OpenAI's 400 "your prompt was flagged as potentially violating our usage policy",
+Anthropic's "Output blocked by content filtering policy", Azure's `content_filter`). Every engine and
+the gateway read them through `refusalInAnswer` and `refusalInError` (`refusal_in_answer`,
+`refusal_in_error` in Python), so a refusal is always told as one, in plain words, never as a broken
+request. An error shape may name the tries the model gateway makes before the refusal stands
+(`retry`): `as_sent` sends the same request again, and `without_reasoning` sends it once more with the
+reasoning carried from earlier steps taken out. OpenAI's flagged 400 takes both. A refusal with no
+tries named stands at once, and the run is tried once more from the start.
+
+`sampling` says which sampling settings (`temperature`, `top_p`, `top_k`) each model family takes.
+Claude 4.7 and later, Claude Mythos Preview, and any Claude model called with API version
+2026-10-21 or later refuse all three with a 400; Claude 4.1 to 4.6 refuse `temperature` and `top_p`
+together. OpenAI's reasoning models (the o-series, GPT-5 and later) refuse `temperature` and `top_p`
+unless the request sets reasoning effort `none` itself, and a ChatGPT plan refuses them on every
+model. The rule is written by version, not as a list of models, so a Claude model released
+tomorrow is covered today, and a Claude model id it can't read is taken to refuse them, since
+leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Python) names the
+settings a request carries that its model refuses, so the caller leaves them out rather than fail
+the call. A family the table says nothing about takes all three.
+
+TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
+`shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
+are held to the same real addresses in `shared/fixtures/model-call-routes.json`, and to the same
+refusals in `shared/fixtures/model-refusals.json`. A row may
+`extends` another and say only what differs. A row the file gets wrong stops the process at startup
+with the path of the key.
 
 ## OpenAI-compatible endpoints
 
@@ -368,6 +472,63 @@ model:
 ```
 
 Most gateways publish a model list, which is the way to check a name before configuring it.
+
+### Gateways the AI provider picker names
+
+The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
+Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint first, and LiteLLM,
+TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock under **Show more**. The named
+gateways are OpenAI-compatible endpoints with the address filled in, so a person pastes a key and
+nothing else; the connection keeps the gateway's name. Both lists come from
+`shared/ai-providers.ts`, and each provider's name and logo, as its owner gives them, from
+`shared/ai-provider-brands.ts`. The row for xAI's models is named Grok, as its owner (now SpaceXSI)
+names its API; the API and the configuration still call the provider `xai`.
+
+| Provider | Address | Model when nobody picked | Key |
+| -------- | ------- | ------------------------ | --- |
+| OpenRouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-5.5` | An OpenRouter API key, made at [openrouter.ai/keys](https://openrouter.ai/keys). |
+| LiteLLM | Your proxy's own address. The row starts at `http://localhost:4000/v1`, the proxy's default, and the address can be changed. | The model name your proxy's config gives. The row asks for it. | A LiteLLM [virtual key](https://docs.litellm.ai/docs/proxy/virtual_keys), where the proxy has a master key. Optional. |
+| TrustedRouter | `https://api.trustedrouter.com/v1` | `anthropic/claude-sonnet-5.5` | A TrustedRouter API key. |
+| Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
+| Amazon Bedrock | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, in the AWS Region the row asks for. | `global.anthropic.claude-sonnet-5-5`, Claude Sonnet 5.5's global inference profile. | An Amazon Bedrock API key, made on the Bedrock console's [API keys page](https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create). |
+
+#### Amazon Bedrock
+
+Amazon Bedrock's row asks for two things: the AWS Region your Bots' models run in, and a Bedrock API
+key. A long-term key is the one a connection can keep; a short-term key lasts 12 hours at most
+([Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)). The
+regions offered are the commercial ones where Bedrock takes API keys
+([supported Regions](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-supported.html));
+a GovCloud address still connects on the OpenAI-compatible endpoint's row.
+
+Bedrock pairs a model with the region it is called in. The model list offers only what your account
+can call in the connection's region, and where AWS serves a model only through a cross-region
+inference profile (Claude Sonnet 5.5 is one), it offers the profile, not the bare model
+([cross-region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html)).
+A model that isn't available in the region, or a profile of another geography (a `us.` profile on a
+connection in Europe), is refused in words that say so. Moving a connection to another region starts
+it on the global Claude Sonnet 5.5 profile, which every offered region can call. Models that can't
+call tools aren't offered, since no Bot can work on them.
+
+Every Bot runs on a Bedrock connection: the built-in Bots through Bedrock's own Converse API, and
+the engines and Bots connected over AG-UI through OpenBot's model gateway, on OpenAI's or
+Anthropic's API as each speaks it. OpenBot Desktop keeps a Bedrock connection as an OpenAI-compatible
+endpoint at Bedrock's address, and the server knows it as Amazon Bedrock by that address.
+
+OpenRouter names its models `vendor/model`, as its [model list](https://openrouter.ai/api/v1/models)
+gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
+answers OpenAI's API under `/v1` on port 4000 ([LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)),
+and its model names are the ones its config sets. On OpenBot Desktop a proxy on this machine
+(`localhost`) is reached from OpenBot's containers as the machine itself. On OpenBot Cloud a
+private address is refused, so the proxy needs an address the internet reaches.
+
+Without the picker, the same gateways are addressed the usual way:
+
+```sh
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_API_KEY=sk-or-...
+BOT_MODEL=anthropic/claude-sonnet-5.5
+```
 
 Two things are worth knowing before pointing a deployment at any gateway. Not every catalogue entry accepts tools, and a Bot without tool calling cannot drive its computer; the model list says which do. And a model that takes tools only through the Responses API (see the next paragraph) needs an endpoint that implements it, not only chat completions. `BOT_RESPONSES_API=true` is read only by the example Bots in `examples/langgraph-bot` and `examples/mastra-bot`, where it turns that API on for a model they do not recognize; the managed Bot and the built-in Bots do not read it.
 
@@ -469,12 +630,18 @@ does not imply realtime voice support.
 Calls require HTTPS or localhost, microphone permission, and browser audio playback. You can mute,
 minimize, or end the call. Joining is silent: the agent waits for you to speak. Mute affects only
 your microphone; you can still hear the agent. The compact widget shows both participants, with
-optional live captions in call settings. Speaking interrupts audio playback. Agent actions already started
+optional live captions in call settings. Speaking interrupts audio playback. With OpenAI, background
+noise such as typing and footsteps is filtered out before the provider decides someone is speaking
+(`far_field` noise reduction), so it doesn't interrupt; the browser's own noise suppression is on
+for every provider. Agent actions already started
 continue until completion or the stop button in chat is pressed; hanging up does not undo work.
 A second agent request while the thread is busy is refused with an explanation rather than run
 concurrently. Existing typed-message queuing remains available. Switching channels or leaving the
-page ends the call, and calls do not automatically reconnect or repeat actions. The browser ends
-calls after fifteen minutes; this is a UX limit, not an enforceable provider spending quota.
+page ends the call. A call has no time limit of its own. A provider session does (OpenAI Realtime:
+60 minutes), so after 50 minutes, at a pause, the call moves to a new provider session that is
+handed what was said, and the person hears no break. A session that drops reconnects the same
+way; the call ends only if that fails. Actions are never repeated. A call too long to save as one
+transcript is saved in parts while it goes on.
 
 Configuration enables the voice call button but does not prove provider/model availability. Connection
 failures appear in the widget while text chat remains available. The call endpoint verifies channel
@@ -513,6 +680,7 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `OPENBOT_APP_URL`            | Where the browser app is served. Defaults to the first `TRUSTED_ORIGINS` entry, then the public address. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Comma-separated email domains admitted at sign-in. Empty means no opinion. Exact, no wildcards. |
 | `OPENBOT_ORGANIZATION_AUTH_URL` | An OpenBot deployment that verifies employee identity and roles. Decides sign-in ahead of `OPENBOT_SINGLE_USER`. |
+| `CLIENT_IP_HEADER`           | Optional. The one request header your front door writes the caller's own address in, such as `cf-connecting-ip`, so sign-in attempts are limited per person rather than per proxy. Unset, the address is read from `X-Forwarded-For` only when it holds exactly one. Set it only where every request comes through the proxy that writes it. A value that is not a header name refuses to start. |
 | `OPENBOT_RECORDER_EXTRA_EXTENSION_IDS` | Extra extension ids OpenBot trusts besides the Recorder's own, for a fork or a build signed with another key. Comma separated, each 32 letters from a to p, or the server refuses to start. Unset trusts only the Recorder's own id. |
 
 **Some variables belong to the desktop app, not to you.** A desktop installation runs the
@@ -624,7 +792,8 @@ OpenBot keeps only which recordings are whose. Intelligence has no API a server 
 to delete a recording, or a Learning space that still holds one, so nobody can delete a recording
 from OpenBot, and a person's recordings stay in Intelligence after they are removed from OpenBot.
 
-**Any one provider turns sign-in on**, and several may be configured at once. Each provider's id and
+**Any one provider turns sign-in on**, and several may be configured at once. So does embedded
+sign-in (`OPENBOT_EMBED_ISSUER`, below), which may be the only way in. Each provider's id and
 secret must be set together, Okta additionally needs its issuer, Apple needs its Services ID, team
 id, key id and private key together, and any of them requires
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `INITIAL_ADMIN_EMAILS`. Every incomplete combination is
@@ -656,7 +825,7 @@ where `<provider>` is `google`, `microsoft`, `okta` or `apple`.
 
 `OPENBOT_PUBLIC_URL` and `OPENBOT_APP_URL` matter only for a connector each person connects their own account to, such as Google Drive.
 
-`OPENBOT_PUBLIC_URL` builds the redirect URI the vendor sends somebody back to after they consent, which has to match what an administrator registered with that vendor character for character — so it comes from configuration rather than from the incoming request. Most deployments never set it, because `BETTER_AUTH_URL` is already the same public address. With neither, the Apps page says the deployment cannot complete a consent flow, and no account can be connected.
+`OPENBOT_PUBLIC_URL` builds the redirect URI the vendor sends somebody back to after they consent, which has to match what an administrator registered with that vendor character for character, so it comes from configuration rather than from the incoming request. Most deployments never set it, because `BETTER_AUTH_URL` is already the same public address. With neither, the Apps page says the deployment cannot complete a consent flow, and no account can be connected.
 
 `OPENBOT_APP_URL` is where the callback sends the person afterwards. It is a separate setting because the app and the API are separate addresses: locally the app is Vite on `3010` and the API is `3001`, so a relative redirect would land on the API, which serves no pages. A deployment serving both from one origin can leave it unset.
 
@@ -712,7 +881,7 @@ Idempotency-Key: <a key of your own>
 Each call then goes out with a token Entra issues for the person asking, through Microsoft's
 on-behalf-of exchange (`requested_token_use=on_behalf_of`) with that scope. The token it exchanges
 is the person's token to OpenBot's own API: the one their app sent, or, for work nobody is watching
-(routines, check-ins), one OpenBot gets from their stored Microsoft sign-in. Tokens are reused until
+(routines, proactivity), one OpenBot gets from their stored Microsoft sign-in. Tokens are reused until
 a few minutes before they expire. A person who has not signed in with Microsoft, whose sign-in has
 expired, or whose admin has not granted OpenBot access to the system or to OpenBot's own API is told
 so in those words.
@@ -733,12 +902,12 @@ person or an admin consents to, including other companies' multi-tenant apps if 
 people consent to apps themselves. So OpenBot also checks the token's `azp` claim, the client id of
 the app the token was issued to, against `MICROSOFT_OAUTH_ALLOWED_CLIENTS`. A token from any other
 app is refused, and the server logs `entra-token-client-not-allowed` with that app's client id.
-With the setting unset, no app can call in. Routines and check-ins still reach marked servers from
+With the setting unset, no app can call in. Routines and proactivity still reach marked servers from
 each person's stored Microsoft sign-in.
 
 **Routines need a browser sign-in once.** A token from a person's app lasts 60 to 90 minutes and
 is kept in memory only, so it can't stand in for them later. Work nobody is watching (routines,
-check-ins) uses their stored Microsoft sign-in, which only signing in to OpenBot in the browser
+proactivity) uses their stored Microsoft sign-in, which only signing in to OpenBot in the browser
 with Microsoft creates. Someone who has only ever used OpenBot through an app is asked to do that
 once, in the message their routine leaves.
 
@@ -759,13 +928,17 @@ In Entra, on OpenBot's app registration:
 ### SCIM provisioning
 
 A directory such as Okta or Entra ID can create, update and remove people through SCIM 2.0 at
-`<BETTER_AUTH_URL>/api/auth/scim/v2`. It is off while `SCIM_BEARER_TOKEN` is unset.
+`<OPENBOT_API_URL>/api/auth/scim/v2`, or `<BETTER_AUTH_URL>/api/auth/scim/v2` where
+`OPENBOT_API_URL` is unset. It is off while `SCIM_BEARER_TOKEN` is unset and the deployment has only
+one organization. Where it may hold several, each other organization makes a directory connection
+of its own, with its own token.
 
 | Variable                 | Meaning                                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `SCIM_BEARER_TOKEN`      | The token the directory sends as a bearer token. Setting it switches SCIM on.                              |
 | `SCIM_BEARER_TOKEN_NEXT` | Optional second token accepted beside the first, so the directory can move to a new one before the old one is removed. |
 | `SCIM_CONNECTION_ID`     | The name of the directory connection. Defaults to `directory`.                                             |
+| `SCIM_BEARER_TOKEN_ORGANIZATION` | The id of the organization `SCIM_BEARER_TOKEN` provisions. Unset, that is `default` where the deployment keeps one organization; where it may hold several, the token is refused until this names one. |
 
 A person the directory creates gets the `user` role, or `admin` when their address is in
 `INITIAL_ADMIN_EMAILS`, and still signs in through the company's identity provider: SCIM creates no
@@ -781,9 +954,6 @@ An app that already signs its own people in can open OpenBot for them without a 
 docs call it the host app. What OpenBot shows a person calls it "the app OpenBot is part of". The
 host app vouches for each person with a short-lived signed token, and OpenBot trusts that one
 issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
-
-The server and web app side of embedded sign-in comes in a later release. Until then, what's here
-is the token contract a host app builds against and the token checker below.
 
 **The token.** The host signs a JWT and OpenBot checks it against the issuer's published keys.
 
@@ -811,15 +981,20 @@ is the token contract a host app builds against and the token checker below.
 | `OPENBOT_EMBED_CLAIM_NAME`           | Claim that holds the name. Default `name`.                                                                                             |
 | `OPENBOT_EMBED_CLAIM_ORG`            | Claim that holds the organization. Default `org`.                                                                                      |
 | `OPENBOT_EMBED_CLAIM_ROLE`           | Claim that holds the role. Default `role`.                                                                                             |
-| `OPENBOT_EMBED_SESSION_SECONDS`      | How long a session lasts. Default `3600`.                                                                                              |
-| `OPENBOT_EMBED_COOKIE`               | `lax` or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
+| `OPENBOT_EMBED_SESSION_SECONDS`      | How long a session lasts. Default `3600`, at most `34560000` (400 days).                                                               |
+| `OPENBOT_EMBED_COOKIE`               | `lax` (the default) or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
 | `OPENBOT_EMBED_HOST_TOKEN_KEY`       | Optional. A P-256 private key (JWK) to sign assertions to the host. Turns on calling an MCP server as the person (below).              |
 | `OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS` | Optional. Comma-separated token endpoints, besides the issuer's origin, an admin may name (below).                                     |
 
-OpenBot refuses to start when the settings break one of three rules. The JWKS URL must be `https`
-(`http` only on a loopback address). Setting `OPENBOT_EMBED_ISSUER` requires both
-`OPENBOT_EMBED_JWKS_URL` and `OPENBOT_EMBED_AUDIENCE`. Embedded sign-in is refused together with
-`OPENBOT_SINGLE_USER` or `OPENBOT_ORGANIZATION_AUTH_URL`.
+OpenBot refuses to start when the settings break these rules. The JWKS URL and each
+`OPENBOT_EMBED_ORIGINS` entry must be `https` (`http` only on a loopback address), and each origin
+is an origin only, with no path. Setting `OPENBOT_EMBED_ISSUER` requires both
+`OPENBOT_EMBED_JWKS_URL` and `OPENBOT_EMBED_AUDIENCE`, and, as any sign-in does,
+`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `INITIAL_ADMIN_EMAILS`. Embedded sign-in is refused
+together with `OPENBOT_SINGLE_USER`, `OPENBOT_ORGANIZATION_AUTH_URL` or
+`OPENBOT_ORGANIZATION_AUTHORITY=ops`. `none-partitioned` is refused where `BETTER_AUTH_URL` or
+`OPENBOT_PUBLIC_URL` is plain `http` off loopback, because a browser keeps those cookies only from
+`https`.
 
 **Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
 `configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. `apiBaseUrl` is OpenBot's `https`
@@ -1248,7 +1423,7 @@ them, including a saved off. See [automatic-learning.md](automatic-learning.md).
 | `INTELLIGENCE_SERVICE_TOKEN`             | An Intelligence service token that creates the `openbot` Learning container (local evaluation installs only; see [Creating the container](automatic-learning.md#creating-the-container)). Requires `INTELLIGENCE_PROJECT_ID`. |
 | `INTELLIGENCE_PROJECT_ID`                | The numeric ID of the runtime key's Intelligence project, where the service token creates the container. Set both or neither, or the server refuses to start. |
 | `OPENBOT_MEMORY_SOURCE_DEFAULTS`         | `true` or `1` makes each app a person connected into a memory source for the Bots they talk to, as OpenBot did before, and imports that app's records (pages, files, issues) for review. Off otherwise: memory holds facts about the person, and a person adds a memory source by hand on a Bot's Memory page. |
-| `OPENBOT_PROACTIVE_DEFAULTS`             | `true` or `1` switches on an hourly check-in on everything a Bot can read the first time a person talks to it alone, as OpenBot did before. Off otherwise: a Bot offers a check-in on one thing in the conversation, and it runs only once the person accepts. Existing settings are left as they are. |
+| `OPENBOT_PROACTIVE_DEFAULTS`             | `true` or `1` switches on hourly proactivity on everything a Bot can read the first time a person talks to it alone, as OpenBot did before. Off otherwise: a Bot offers proactivity on one thing in the conversation, and it runs only once the person accepts. Existing settings are left as they are. |
 
 ## OpenTelemetry export
 
@@ -1288,7 +1463,7 @@ The chart sets the server's environment from them. You don't set these by hand:
 
 | Variable | Meaning |
 | --- | --- |
-| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server connects by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
+| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server asks to connect by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. On a server that asks for approval, an admin of the licence's organization approves the code it shows at CopilotKit's page; 1.2.16 and earlier connect with the licence alone. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
 | `OPENBOT_MANAGEMENT_AGENT_SERVER_URL` | The server's internal port as the agent dials it, `http://<release>-server-internal.<namespace>.svc:9464`. Unset, management doesn't apply and Admin doesn't show Managed updates. Needs `RELEASE_STATUS_PORT`, or the server refuses to start. |
 | `OPENBOT_MANAGEMENT_ENROLL_URL` | CopilotKit's enrollment service. Defaults to `https://enroll.bot.copilotkit.ai`. |
 | `COPILOTKIT_LICENSE_TOKEN` | The licence the server connects with. Without one, nothing connects. |
@@ -1300,7 +1475,7 @@ The chart sets the server's environment from them. You don't set these by hand:
 | `AGENT_COMPUTER_URL`                 | Shared computer URL. If absent, computer routes are not mounted.                          |
 | `COMPUTER_TOKEN`                     | Secret every computer request must present. The computer refuses to start without it. The shared computer holds it as it is. A computer the supervisor or a Sandbox makes for one person or one isolated Bot is given its own token instead, derived from this one and whose computer it is, so a Bot that reads its computer's token cannot open anybody else's. |
 | `COMPUTER_MAX_BROWSERS`              | How many Bots may hold a running browser at once. `8` by default; the least recently used is closed past it. A person's browser in a native window (a host-side computer of people's browsers) counts toward it and is closed only when no Bot's browser is left to close; a person's cloud browser is ranked by use like a Bot's. |
-| `COMPUTER_SEPARATE_WORKSPACES`       | `on` gives each Bot its own folder of files on a computer many Bots share, with its shell starting there. On for Helm's `shared` computer and the docker-compose `agent-computer`; off elsewhere. Files saved before it was on stay at the root of the volume. Commands can still read other folders: use `computers.mode: sandbox` to keep people apart. |
+| `COMPUTER_SEPARATE_WORKSPACES`       | `on` gives each Bot its own folder of files on a computer many Bots share, with its shell starting there. On for Helm's `shared` computer, the docker-compose `agent-computer`, every computer the supervisor creates and a person's Sandbox; off for an isolated Bot's Sandbox and elsewhere. Files saved before it was on stay at the root of the volume. Commands can still read other folders: use `computers.mode: sandbox` to keep people apart. |
 | `COMPUTER_BROWSER_IDLE_MS`           | How long an untouched browser is kept. 30 minutes by default; `0` keeps them resident. A person's cloud browser takes the same rule: the Browser page touches it every second while it is open, so it closes once nobody is on that page. A person's native window (a host-side computer of people's browsers) is never closed for being idle. |
 | `COMPUTER_MEMORY_HIGH_PERCENT`       | At what share of its memory limit a computer starts closing browsers nobody is using, least recently used first and one at a time, until it is ten points under that share (75% at the default). `85` by default; `0` switches it off. Memory is the container's working set, as the kubelet reads it (usage less the inactive page cache), checked before every launch and every minute, one pass at a time however many launches arrive together. It is a check, not a guarantee: a page that grows between two checks can still run the container out of memory. A container with no limit is measured against the machine's memory; a computer outside a container (the local Chrome helper) closes nothing for memory. Never closed for memory: the browser being launched, the most recently used one, any used in the last minute, a person's own browser (cloud or native), and a Bot's whose wheel a person holds or has been asked to take. In the all-in-one image the share counts the database and the API server as well as the browsers, on purpose: the kernel's out-of-memory kill counts them too and can take the database down, and closing a browser first is how the database is protected. Each close logs `computer-browser-closed-for-memory` with the working set and the limit in bytes. |
 | `COMPUTER_TAB_IDLE_MS`               | How long a Bot's background tab may sit untouched before it is closed. 10 minutes by default; `0` keeps them. A Bot is always on its newest page, so an older tab (the page a sign-in popup opened from, a link opened in a new tab) is one it cannot go back to. Navigating, being acted on, or being in front counts as use. Never closed: the page the Bot is on, a person's own browser, and any tab of a Bot whose wheel a person holds. |
@@ -1402,6 +1577,13 @@ and .rpm packages. On macOS, and for an AppImage, it stays until removed by hand
 - `EGRESS_PROXY_DEFAULT` (in `egress.env`, see below)
 - `EGRESS_PROXY_<BOT_ID>` (in `egress.env`, see below)
 - `COMPUTER_SHELL_ENV`
+- `COMPUTER_SCRATCH_DIR`: a folder on the computer's own disk where each Bot's caches and
+  user-installed tools go (`XDG_CACHE_HOME`, npm's cache and global prefix, Bun's cache,
+  `PYTHONUSERBASE`), instead of the workspace volume. Gone on a restart. The Helm chart sets
+  `/tmp/openbot-scratch`; unset (Compose, OpenBot Desktop), they stay under the workspace.
+- `COMPUTER_ATTACHMENT_COPIES_KEEP_DAYS`: clears the copies of a conversation's files under a
+  workspace's `attachments/` once nobody has touched them for this many days. The server copies them
+  back before the next run that needs them. The Helm chart sets `7`; unset, nothing is cleared.
 
 The numeric ones take whole numbers; anything else, or a blank value, falls back to the default.
 Compose's `agent-computer` service passes only the names it lists, plus whatever is in `egress.env`,
@@ -1411,6 +1593,41 @@ A command on the computer inherits PATH, locale and terminal names, and the prox
 the rest of the process environment. Userinfo is stripped from a proxy URL, so a password in
 `HTTP_PROXY` is not in `env`. `COMPUTER_SHELL_ENV` is a comma-separated list of extra names to
 pass. Naming a secret or a credentialed proxy there is an operator's decision; the default does not.
+
+### A Bot's browser console and network log
+
+A Bot's browser keeps a log of what its pages do: what each page wrote to its console, with its
+uncaught errors, and the network requests it made. A person and the Bot read the same log.
+
+- **The person** presses **Developer tools** at the end of the Bot's browser bar. A panel opens under
+  the screen with **Console** and **Network**. A failed request and an error are marked; selecting a
+  request shows its headers and its body. Anybody who may watch the Bot's screen may open it, without
+  taking control. It is on the web app and OpenBot Desktop, not on OpenBot Mobile.
+- **The Bot** has three tools for it, the names and shapes of Chrome DevTools MCP's and Playwright
+  MCP's: `openbot_browser_console_messages` (the console, by level), `openbot_browser_network_requests`
+  (the requests, all or only the failed ones) and `openbot_browser_network_request` (one request's
+  headers and, when asked, its body). A Bot reaches for them when a page misbehaves, a form fails or a
+  request errors, so you can ask it "why won't this form submit?". Every Bot holds them, a Bot
+  connected over AG-UI as much as a built-in one, in a conversation, a routine and a task. They are
+  reads: they ask nobody's approval and need nobody to hand over control. They need the Bots'
+  browser switch (`cloudBrowser`), as every browser tool does, and a computer that is asleep is not
+  woken to read them: its browser has no log yet.
+
+What is kept, and what isn't:
+
+- The last 500 console messages and the last 500 requests of each tab, in the computer's memory
+  only. Nothing is written to disk or to the database. **Clear browser data** and closing the
+  browser drop the log, and a request's detail is gone once it falls out of the last 500.
+- Text and addresses are cut to 2,048 characters and masked by the computer's secret masking, so a
+  key or a token in a console message or a URL never reaches the person's panel or the Bot. The
+  values of headers that carry credentials (`Cookie`, `Set-Cookie`, `Authorization`,
+  `Proxy-Authorization`, and any the masking treats as secret) read `[redacted]`. A response body is
+  read only when asked for, for text types only, and only its first 65,536 characters, masked.
+- Reading the log leaves no row on the audit trail. It shows what the person watching the screen
+  can already see.
+
+The API is `listBotBrowserConsoleMessages`, `listBotBrowserNetworkRequests` and
+`getBotBrowserNetworkRequest` under Browsers, served where the deployment answers `botBrowserLogs`.
 
 ### Per-Bot egress
 
@@ -1456,6 +1673,10 @@ The supervisor also reads:
   (`/app/bin/openbot-computer`)
 - `COMPUTER_NAMESPACE`
 - `COMPUTER_NETWORK`
+- `COMPUTER_SERVER_CONTAINER`: the server's container (a name, an id or a Compose service), which
+  the supervisor puts on each organization's own computer network when `COMPUTER_NETWORK` is set.
+  Needed only once an organization other than `default` has computers; without it, those computers
+  are refused, naming this setting.
 - `COMPUTER_MEMORY_BYTES`: a memory limit for each computer it creates, as a whole number of bytes.
   Anything else stops the supervisor at start. Unset, no limit.
 - `COMPUTER_BROWSER_MODE`, which it passes to each computer it creates. Anything but `headed` or
@@ -1660,6 +1881,7 @@ Teams. They are read from `GET /api/v2/organizations/{organizationId}/setup-chec
 | `agent-computer`  | 4100                       | `COMPUTER_PORT`   |
 | `agent-langgraph-agui` | 4201 host / 4206 container | `LANGGRAPH_PORT` |
 | `agent-langgraph-ts` | 4215                       | `LANGGRAPH_TS_PORT` |
+| `agent-harness` (the harness picked in setup) | 4202 | `PICKED_HARNESS_PORT` |
 | `supervisor`      | 4500 host / 4300 container | `SUPERVISOR_PORT` |
 | PostgreSQL        | 5432                       | `POSTGRES_PORT`   |
 | artifacts host    | none (OpenBot Desktop: 3011) | `ARTIFACTS_PORT` |
@@ -1847,8 +2069,9 @@ Each channel requires `id`, `name`, `description`, `permitted_agents`, and `allo
 
 `allowed_groups` is validated and stored, and nothing reads it. It decides nothing today, and a
 deployment that writes one must not treat it as an access control. Both halves of that control are
-missing, not one: `users.groups` exists as a column and no sign-in path, claim mapping or admin
-screen ever populates it, so there is nothing for a channel's list to be compared against. Channel
+missing, not one: `users.groups` is filled by [SCIM provisioning](#scim-provisioning) and read by
+per-group capability switches and network policies, but no channel route compares it with a
+channel's list. Channel
 access is decided by membership alone — every channel route resolves the caller's row in
 `channel_memberships` and refuses without it.
 

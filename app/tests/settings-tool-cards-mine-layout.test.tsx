@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -163,7 +165,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Scene = {
   name: string;
@@ -207,12 +209,38 @@ const SCENES: Scene[] = [
     },
   },
   {
+    name: "mine-browser",
+    script: "conversation",
+    path: "/conversation/browser",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.getByText("Sign out of github.com").waitFor();
+    },
+  },
+  {
+    name: "mine-key",
+    script: "conversation",
+    path: "/conversation/key",
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.locator('[data-key-check="passed"]').waitFor();
+    },
+  },
+  {
     name: "mine-beside-screens",
     script: "screens",
     path: "/",
     ready: async (page) => {
       await page.getByText("Chrome on Dana's MacBook").last().waitFor();
       await page.getByText("Sara Lindqvist", { exact: false }).last().waitFor();
+      await page
+        .getByText("admin.quarterly-reconciliation.northwind-freight.example")
+        .last()
+        .waitFor();
     },
   },
 ];
@@ -222,6 +250,8 @@ const APPROVAL_TITLES: Record<string, string[]> = {
   connections: ["Revoke an API key"],
   membership: ["Join an organization"],
   devices: ["Change your settings"],
+  browser: ["Sign Scout out of a site"],
+  key: ["Check that an app's key still works"],
 };
 
 async function open(
@@ -239,13 +269,13 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const script = scripts.get(scene.script) ?? "";
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -276,7 +306,9 @@ async function open(
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The screens page draws what it was given and holds every read it repeats on purpose
+  // (settings-tool-cards-mine-screens.fixture.tsx): still means only that nothing moves.
+  await still(page, { heldReads: scene.script === "screens" });
   return page;
 }
 
@@ -386,6 +418,7 @@ describe.skipIf(!asked)(
                     "connections",
                     "membership",
                     "devices",
+                    "browser",
                   ]);
                   for (const pair of Object.values(drawn))
                     expect(pair.side).toBe(size.width >= 1024);
@@ -403,19 +436,28 @@ describe.skipIf(!asked)(
                     expect(drawn.membership?.screen).toContain(title);
                   }
                   expect(drawn.devices?.screen).toContain("Your devices");
+                  // Every site the card lists, the Bot's Computer page lists too, by the same host.
+                  for (const title of [
+                    "github.com",
+                    "carrier-portal.northwind-freight.example",
+                    "admin.quarterly-reconciliation.northwind-freight.example",
+                  ]) {
+                    expect(drawn.browser?.titles).toContain(title);
+                    expect(drawn.browser?.screen).toContain(title);
+                  }
                   return;
                 }
                 const key = scene.path.split("/").pop() ?? "";
                 const calls = MINE_CALLS.filter((call) => call.scene === key);
                 // Each call that ran or was refused is its own card.
-                expect(await page.locator("[data-settings-card]").count()).toBe(
-                  calls.filter((call) => call.state !== "waiting").length,
-                );
+                await expectSettled(() =>
+                  page.locator("[data-settings-card]").count(),
+                ).toBe(calls.filter((call) => call.state !== "waiting").length);
                 const waiting = page.getByRole("region", {
                   name: "Waiting for your approval",
                 });
-                expect(
-                  await waiting
+                await expectSettled(() =>
+                  waiting
                     .locator(
                       "[data-slot=decision-card] figcaption > div > p:first-child",
                     )

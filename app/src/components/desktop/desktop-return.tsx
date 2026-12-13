@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCountdown } from "@/components/plugins/consent-handoff";
 import { buttonVariants } from "@/components/ui/button";
 import { desktopShell } from "@/lib/desktop/shell";
+import { connectFailureNotice } from "@/lib/connections/connect-failure";
 import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 
 /**
@@ -35,12 +36,24 @@ export const DESKTOP_LINK = "openbot://open";
 export function DesktopReturn({
   app,
   status,
+  failure,
   openDesktop = (link: string) => window.location.assign(link),
 }: {
   /** The app the sign-in was for, by its key. */
-  app?: string;
+  app?: string | undefined;
   /** How the sign-in went, as the broker reported it on the way back. */
-  status?: string;
+  status?: string | undefined;
+  /**
+   * Which step failed, as the server's callback named it. With one, the page says why and waits
+   * for the person rather than counting down: a reason that flashes by is no reason at all.
+   */
+  failure?:
+    | {
+        reason: string;
+        code?: string | undefined;
+        ref?: string | undefined;
+      }
+    | undefined;
   /** Follows the `openbot://` link. Replaced in tests, which cannot follow one. */
   openDesktop?: (link: string) => void;
 }) {
@@ -52,19 +65,35 @@ export function DesktopReturn({
   useEffect(() => {
     if (started.current || !inWindow) return;
     started.current = true;
+    // A failure goes to the list, which says what failed, as a browser's sign-in does.
     void navigate(
-      app
-        ? { to: "/connections/$key", params: { key: app } }
-        : { to: "/connections" },
+      status === "failed"
+        ? {
+            to: "/connections",
+            search: {
+              connected: "failed",
+              ...(failure?.reason ? { reason: failure.reason } : {}),
+              ...(failure?.code ? { code: failure.code } : {}),
+              ...(failure?.ref ? { ref: failure.ref } : {}),
+              ...(app ? { app } : {}),
+            },
+          }
+        : app
+          ? { to: "/connections/$key", params: { key: app } }
+          : { to: "/connections" },
     );
-  }, [app, inWindow, navigate]);
+  }, [app, failure, inWindow, navigate, status]);
 
   const handBack = () => {
     if (handedBack) return;
     setHandedBack(true);
     openDesktop(DESKTOP_LINK);
   };
-  const seconds = useCountdown(!inWindow && !handedBack, handBack);
+  const said =
+    status === "failed" && failure
+      ? connectFailureNotice(failure, app ? appNameFromKey(app) : null)
+      : null;
+  const seconds = useCountdown(!inWindow && !handedBack && !said, handBack);
 
   const name = app ? appNameFromKey(app) : null;
   const heading =
@@ -76,16 +105,40 @@ export function DesktopReturn({
   const line =
     status === "success"
       ? `Bots that have ${name ?? "the app"} can use it now.`
-      : status === "failed"
-        ? "Nothing was connected. You can try again in OpenBot."
-        : null;
+      : said
+        ? said.text
+        : status === "failed"
+          ? "Nothing was connected. You can try again in OpenBot."
+          : null;
 
   return (
     <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
         <h1 className="text-xl font-semibold">{heading}</h1>
-        {line ? <p className="text-sm text-muted-foreground">{line}</p> : null}
-        {handedBack ? (
+        {said ? (
+          <div role="alert" className="flex flex-col gap-1">
+            <p className="text-sm text-destructive">{said.text}</p>
+            {said.reference ? (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {said.reference}
+              </p>
+            ) : null}
+          </div>
+        ) : line ? (
+          <p className="text-sm text-muted-foreground">{line}</p>
+        ) : null}
+        {said && !handedBack ? (
+          <a
+            className={buttonVariants()}
+            href={DESKTOP_LINK}
+            onClick={(event) => {
+              event.preventDefault();
+              handBack();
+            }}
+          >
+            Back to OpenBot
+          </a>
+        ) : handedBack ? (
           <>
             <p className="text-sm text-muted-foreground" role="status">
               OpenBot opens on its own. You can close this tab.

@@ -47,11 +47,25 @@ import {
   isHeld,
   loadFailure,
 } from "@/lib/load-failure";
+import { useLearningOffered } from "@/lib/learning/queries";
 import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
-import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
+import {
+  type Skill,
+  type SkillOrigin,
+  skillListQueryOptions,
+  skillOrigin,
+} from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { NewSkill } from "./new-skill";
+import { useSkillUpload } from "./skill-upload";
+
+/** The mark beside a skill's title on the list: how it was made. */
+const ORIGIN_MARK: Record<SkillOrigin, string> = {
+  written: "Written",
+  uploaded: "Uploaded",
+  imported: "Imported",
+};
 
 /**
  * Skills: the one page, for every Bot, that answers "what does it know how to do?", in the main
@@ -66,6 +80,9 @@ import { NewSkill } from "./new-skill";
  * 4. Organization skills, team edition only: the admin's. Each opens the same screen, with no Edit.
  * 5. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  *
+ * Where the organization has no Learning (`learning` on the deployment), 2, 3, 5 and the learned
+ * skills in 1 aren't there at all: Your skills lists what the person wrote.
+ *
  * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
  * list stays behind the panel and the panel is linkable and closed by Back.
  */
@@ -76,6 +93,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
   const browser = useQuery(browserStateQueryOptions());
+  // Where the organization has no Learning: no Learning section, no learned skills, no teaching.
+  const learning = useLearningOffered();
   const { data: agents } = useQuery(agentListQueryOptions());
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
@@ -85,6 +104,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     onError: (thrown: Error) => setError(thrown),
     onSuccess: () => setError(null),
   });
+
+  const upload = useSkillUpload();
 
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
@@ -119,7 +140,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <ItemContent>
           <ItemTitle>
             {skill.title}
-            <SkillMark>Written</SkillMark>
+            <SkillMark>{ORIGIN_MARK[skillOrigin(skill)]}</SkillMark>
           </ItemTitle>
           {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
           {skill.summary ? (
@@ -184,7 +205,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <ItemContent>
           <ItemTitle>
             {skill.title}
-            <SkillMark>Written</SkillMark>
+            <SkillMark>{ORIGIN_MARK[skillOrigin(skill)]}</SkillMark>
           </ItemTitle>
           {skill.summary ? (
             <ItemDescription>{skill.summary}</ItemDescription>
@@ -249,21 +270,34 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     >
       <PageShell
         action={
-          <PageAddButton
-            link={
-              personal
-                ? paths.newSkill()
-                : { search: { new: true }, to: "/skills" }
-            }
-          >
-            New skill
-          </PageAddButton>
+          /*
+           * Two ways to add one. New skill stays the page's one filled button; Upload skill sits
+           * before it, outlined, as a second verb does beside a primary one (teach-steps.tsx).
+           */
+          <div className="flex flex-wrap justify-end gap-2">
+            {upload.action}
+            <PageAddButton
+              link={
+                personal
+                  ? paths.newSkill()
+                  : { search: { new: true }, to: "/skills" }
+              }
+            >
+              New skill
+            </PageAddButton>
+          </div>
         }
         className="@container"
-        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+        // The page's sentence names teaching and proposals, which are Learning's: none without it.
+        description={
+          learning
+            ? "Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+            : undefined
+        }
         learnMore="Skills are how your Bots do a task your way."
         title="Skills"
       >
+        {upload.notice}
         {error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {failureSaid(error)}
@@ -281,29 +315,31 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         <LearningSharing
           afterSkills={
             <>
-              <PageSection title="Learning">
-                {browser.data?.available && (
-                  <PageRows>
-                    <Item render={<Link to="/browser" />} size="sm">
-                      <ItemMedia variant="icon">
-                        <IconChalkboardTeacher />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>Record a task</ItemTitle>
-                        <ItemDescription>
-                          Show a Bot a task once in your browser. When Learning
-                          is on, OpenBot automatically checks your recording for
-                          skills.
-                        </ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        <IconChevronRight className="size-4 text-muted-foreground" />
-                      </ItemActions>
-                    </Item>
-                  </PageRows>
-                )}
-                <LearningReview heldAbove={heldAbove} />
-              </PageSection>
+              {learning ? (
+                <PageSection title="Learning">
+                  {browser.data?.available && (
+                    <PageRows>
+                      <Item render={<Link to="/browser" />} size="sm">
+                        <ItemMedia variant="icon">
+                          <IconChalkboardTeacher />
+                        </ItemMedia>
+                        <ItemContent>
+                          <ItemTitle>Record a task</ItemTitle>
+                          <ItemDescription>
+                            Show a Bot a task once in your browser. When
+                            Learning is on, OpenBot automatically checks your
+                            recording for skills.
+                          </ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      </Item>
+                    </PageRows>
+                  )}
+                  <LearningReview heldAbove={heldAbove} />
+                </PageSection>
+              ) : null}
               {workspace}
             </>
           }

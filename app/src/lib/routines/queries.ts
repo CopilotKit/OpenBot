@@ -28,6 +28,15 @@ import { hinted } from "@/lib/live/hinted";
  */
 export type RoutineRecord = Routine;
 
+/**
+ * Whether its conversation can be opened: not deleted, and begun. A routine an import brought has
+ * none until its first run (`started: false`), which posts in the person's conversation with its
+ * Bot. A server that doesn't say `started` means begun.
+ */
+export function conversationOpens(routine: RoutineRecord): boolean {
+  return !routine.conversation.gone && routine.conversation.started !== false;
+}
+
 /** What the routines screens read: every one of the person's routines. */
 export type RoutinesPage = { routines: RoutineRecord[] };
 

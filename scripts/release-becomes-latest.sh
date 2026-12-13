@@ -23,7 +23,7 @@ if [ "${PRERELEASE:-false}" = true ]; then
   exit 0
 fi
 
-if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
+if out="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh.sh" api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1)"; then
   current="$out"
 elif grep -q 'HTTP 404' <<<"$out"; then
   current=""

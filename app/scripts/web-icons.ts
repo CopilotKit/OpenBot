@@ -1,10 +1,11 @@
 /**
- * Writes the web app's icons into `app/public`, from OpenBot Desktop's own icon.
+ * Writes the web app's icons into `app/public`, from the orb in OpenBot Desktop's icon.
  *
- * The source is `desktop/src-tauri/icons/icon.png`, the orb's 1024px master that the desktop app,
- * its tray and the web app's own logo are drawn from (desktop/src-tauri/icons/README.md). Nothing
- * here draws the mark again: each file is the master scaled down, alone on a clear ground, or on
- * the scheme's light `background` where a platform wants a square with no clear pixels in it:
+ * The source is `desktop/src-tauri/icons/orb.png`, the orb's 1024px master, which OpenBot
+ * Desktop's tray is drawn from too: the app icon's orb without the icon's square
+ * (desktop/src-tauri/icons/README.md). Nothing here draws the mark again: each file is the master
+ * scaled down, alone on a clear ground, or on the scheme's light `background` where a platform
+ * wants a square with no clear pixels in it:
  *
  * - `favicon.ico`: 16, 32 and 48 pixels, clear around the orb. A browser's tab.
  * - `icon-192.png`, `icon-512.png`: clear around the orb. An installed app's icon and splash.
@@ -21,7 +22,7 @@
  *
  * `manifest.webmanifest` and `manifest-staging.webmanifest` beside them name them;
  * `bun run tokens:generate` writes both, since they carry the scheme's colors. Run this again when
- * the desktop's icon or the light background changes:
+ * the desktop's orb or the light background changes:
  *
  *   bun app/scripts/web-icons.ts
  *
@@ -37,7 +38,7 @@ import { oklchToHex } from "../../tokens/src/color";
 import { scheme } from "../../tokens/src/scheme";
 
 const ROOT = join(import.meta.dir, "../..");
-const MASTER = join(ROOT, "desktop/src-tauri/icons/icon.png");
+const MASTER = join(ROOT, "desktop/src-tauri/icons/orb.png");
 const PUBLIC = join(import.meta.dir, "../public");
 
 /** The light page's ground, as a phone's square icon is filled with. */

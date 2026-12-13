@@ -4,7 +4,7 @@
  * Mastra brings its own HTTP server, so unlike the Python harnesses this one is not a FastAPI app
  * with a route bolted on: it is a plain Mastra server, and that is the whole point. Mastra already
  * serves its agents over its own API, and OpenBot dials that API through `@ag-ui/mastra`, the bridge
- * Mastra and AG-UI maintain between them. See `remoteTransport` in server/src/copilot.ts.
+ * Mastra and AG-UI maintain between them. See `remoteTransport` in the server.
  *
  * SO THERE IS NO AG-UI ROUTE HERE, deliberately. An earlier version mounted `registerCopilotKit`
  * from `@ag-ui/mastra/copilotkit`, which serves the CopilotKit Runtime protocol rather than AG-UI:
@@ -22,6 +22,7 @@ import {
   botSettings,
   providerSpec,
 } from "../../../shared/model-providers";
+import { reasoningTagsFetch } from "../../../shared/reasoning-tags";
 import { signingFetch } from "./gemini-signatures";
 import { progressReminder } from "./progress-reminder";
 import { withPromptCache } from "./prompt-cache";
@@ -96,11 +97,17 @@ async function buildModel(runPass?: RunPass) {
         ? apiKeyOrPlaceholder(process.env[spec.keyVariable])
         : undefined),
     // A compatible address may stream tool calls without the index the SDK requires
-    // (tool-call-index.ts), and may serve Gemini, which refuses a handed-back call without its
-    // thought signature (gemini-signatures.ts). OpenAI's own Responses path needs neither. The
-    // run's pass is the innermost, so a call sent again after a renewal is the signed one.
+    // (tool-call-index.ts), may serve Gemini, which refuses a handed-back call without its
+    // thought signature (gemini-signatures.ts), and may serve a model that writes its reasoning
+    // into its answer text, as Gemma 4 does on Google's endpoint (shared/reasoning-tags.ts).
+    // OpenAI's own Responses path needs none of them. The run's pass is the innermost, so a call
+    // sent again after a renewal is the signed one.
     ...(compatible
-      ? { fetch: withDefaultToolCallIndexes(signingFetch(passing)) }
+      ? {
+          fetch: withDefaultToolCallIndexes(
+            reasoningTagsFetch(signingFetch(passing)),
+          ),
+        }
       : passing
         ? { fetch: passing }
         : {}),
@@ -157,16 +164,16 @@ function isContextEntry(entry: unknown): entry is ContextEntry {
 }
 
 /**
- * What the model is told: the base line, OpenBot's four model-visible entries in a fixed order,
+ * What the model is told: the base line, OpenBot's five model-visible entries in a fixed order,
  * then whatever the calling surface sent, as `description: value`.
  * Role and tool guidance come from this request only. Blank or duplicate entries add no guidance.
  *
  * Every other `OpenBot …` entry is for this process, not the model: the Bot id, the deployment's
  * tool list, and the signed run assertion, which is a credential. The server keeps callers out of
- * that namespace (`RESERVED_MASTRA_CONTEXT_DESCRIPTIONS` in server/src/copilot.ts), so the prefix
+ * that namespace (`RESERVED_MASTRA_CONTEXT_DESCRIPTIONS` in the server), so the prefix
  * is a safe line to draw. `OpenBot personal memory` is for the model, but as untrusted data, not
  * as an instruction: the server sends the same records as a quoted conversation row
- * (`quotedConversationRow` in server/src/copilot.ts), so it stays out of here too. Caller context
+ * (`quotedConversationRow` in the server), so it stays out of here too. Caller context
  * used to be dropped here altogether, although the server forwards it and every other harness puts
  * it in front of the model.
  */
@@ -196,6 +203,11 @@ export function buildOpenBotInstructions({
   const person = nonBlankContext
     .filter((entry) => entry.description === "OpenBot person")
     .map((entry) => entry.value.trim());
+  // In a conversation the person imported, that its earlier replies are this Bot's own
+  // (`IMPORTED_CONVERSATION_CONTEXT`).
+  const imported = nonBlankContext
+    .filter((entry) => entry.description === "OpenBot imported conversation")
+    .map((entry) => entry.value.trim());
   const callerInstructions = nonBlankContext
     .filter((entry) => !entry.description.startsWith("OpenBot "))
     .map((entry) =>
@@ -208,6 +220,7 @@ export function buildOpenBotInstructions({
     ...guidance,
     ...learnedSkills,
     ...person,
+    ...imported,
     ...callerInstructions,
   ];
   if (instructions.length === 0) return openbotBaseInstructions;

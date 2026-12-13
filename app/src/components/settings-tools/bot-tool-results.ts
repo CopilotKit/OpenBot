@@ -1,4 +1,10 @@
 import type { Affected, ChangeLine } from "./admin-tool-results";
+import {
+  PROACTIVITY_ACTIONS,
+  type ProactivityAction,
+  type ProactivityShown,
+  proactivityOf,
+} from "./manage-bot-proactivity";
 
 /**
  * What `manage_bot` and `share_bot` answer with, read tolerantly: a field this app doesn't know is
@@ -19,12 +25,76 @@ export type ManageBotAction =
   | "reset"
   | "delete"
   | "allow_handoff"
-  | "stop_handoff";
+  | "stop_handoff"
+  | ProactivityAction
+  | "templates"
+  | "from_template"
+  | "stop_handed_work"
+  | "saved_copies"
+  | "restore_computer";
+
+/** A task handed between two Bots, as its row on the Bot's Activity page names it. */
+export type HandedWork = {
+  id: string;
+  task: string;
+  from: string;
+  to: string;
+  status: string;
+};
+
+/** One saved copy of a computer, as the Saved copies section lists it. */
+export type SavedCopy = {
+  id: string;
+  takenAt: string;
+  kind: "daily" | "before-restore";
+};
+
+/** A restore of a computer, running or ended. */
+export type RestoreRun = {
+  id: string;
+  snapshotId: string;
+  snapshotTakenAt: string;
+  beforeSnapshotId: string | null;
+  state: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+};
+
+/** A Bot's computer's saved copies, newest first, and its latest restore. */
+export type SavedCopies = {
+  available: boolean;
+  canRestore: boolean;
+  copies: SavedCopy[];
+  restore: RestoreRun | null;
+};
+
+/** A template a new Bot can start from, as the Templates tab draws it. */
+export type TemplateView = {
+  id: string;
+  name: string;
+  summary: string;
+  category: string;
+  /** A name the app's icon set exports, drawn by `templateIcon`. */
+  icon: string;
+  needs: string;
+  examples: string[];
+  skills: { slug: string; title: string; summary: string }[];
+};
+
+/** Where one of a template's skills went on the Bot made from it. */
+export type PlacedSkill = {
+  wanted: string;
+  slug: string;
+  title: string;
+  reused: boolean;
+};
 
 export type ManageBotResult = {
   kind: "bot";
   action: ManageBotAction;
-  bot: BotRef;
+  /** The Bot it was done to, or the new Bot a template made. Absent on a read of the templates. */
+  bot?: BotRef;
   /** The Bot as it now is for the person. Null once deleted. */
   state: { active: boolean; pinned: boolean; hidden: boolean } | null;
   copy?: BotRef;
@@ -34,7 +104,19 @@ export type ManageBotResult = {
     ownMemoriesKept: boolean;
   };
   handoff?: { to: BotRef; allowed: boolean; handoffsOn: boolean };
+  /** The Bot's Proactivity page for the person, for its Proactivity actions. */
+  proactivity?: ProactivityShown;
+  /** templates: every template. */
+  templates?: TemplateView[];
+  /** from_template: the template the new Bot was made from, and its skills as they went on. */
+  template?: TemplateView;
+  skills?: PlacedSkill[];
+  /** stop_handed_work: the task, as its Activity row names it. */
+  handedWork?: HandedWork;
+  /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
+  savedCopies?: SavedCopies;
   screen: { label: string; path: string };
+  /** Empty on read_proactivity, which changes nothing. */
   summary: string;
   changes: ChangeLine[];
   affected?: Affected;
@@ -155,13 +237,133 @@ const MANAGE_ACTIONS = new Set<string>([
   "delete",
   "allow_handoff",
   "stop_handoff",
+  ...PROACTIVITY_ACTIONS,
+  "templates",
+  "from_template",
+  "stop_handed_work",
+  "saved_copies",
+  "restore_computer",
 ]);
+
+/** A handed task, as the server sent it, or undefined where it isn't one. */
+export function handedWorkOf(value: unknown): HandedWork | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = text(value.id);
+  const task = text(value.task);
+  if (!id || !task) return undefined;
+  return {
+    id,
+    task,
+    from: text(value.from) ?? "",
+    to: text(value.to) ?? "",
+    status: text(value.status) ?? "",
+  };
+}
+
+/** A restore, as the server sent it, or null where it isn't one. */
+export function restoreRunOf(value: unknown): RestoreRun | null {
+  if (!isRecord(value)) return null;
+  const snapshotId = text(value.snapshotId);
+  const snapshotTakenAt = text(value.snapshotTakenAt);
+  const state = value.state;
+  if (
+    !snapshotId ||
+    !snapshotTakenAt ||
+    (state !== "running" && state !== "done" && state !== "failed")
+  )
+    return null;
+  return {
+    id: text(value.id) ?? snapshotId,
+    snapshotId,
+    snapshotTakenAt,
+    beforeSnapshotId: text(value.beforeSnapshotId) ?? null,
+    state,
+    startedAt: text(value.startedAt) ?? snapshotTakenAt,
+    finishedAt: text(value.finishedAt) ?? null,
+    error: text(value.error) ?? null,
+  };
+}
+
+/** A computer's saved copies, as the server sent them, or undefined where they aren't. */
+export function savedCopiesOf(value: unknown): SavedCopies | undefined {
+  if (!isRecord(value)) return undefined;
+  return {
+    available: value.available !== false,
+    canRestore: value.canRestore === true,
+    copies: Array.isArray(value.copies)
+      ? value.copies.flatMap((one): SavedCopy[] =>
+          isRecord(one) &&
+          typeof one.id === "string" &&
+          typeof one.takenAt === "string"
+            ? [
+                {
+                  id: one.id,
+                  takenAt: one.takenAt,
+                  kind:
+                    one.kind === "before-restore" ? "before-restore" : "daily",
+                },
+              ]
+            : [],
+        )
+      : [],
+    restore: restoreRunOf(value.restore),
+  };
+}
+
+/** A template, as the server sent it, or undefined where it isn't one. */
+export function templateOf(value: unknown): TemplateView | undefined {
+  if (!isRecord(value)) return undefined;
+  const id = text(value.id);
+  const name = text(value.name);
+  if (!id || !name) return undefined;
+  return {
+    id,
+    name,
+    summary: text(value.summary) ?? "",
+    category: text(value.category) ?? "",
+    icon: text(value.icon) ?? "",
+    needs: text(value.needs) ?? "",
+    examples: texts(value.examples),
+    skills: Array.isArray(value.skills)
+      ? value.skills.flatMap((skill) =>
+          isRecord(skill) && typeof skill.slug === "string"
+            ? [
+                {
+                  slug: skill.slug,
+                  title: text(skill.title) ?? skill.slug,
+                  summary: text(skill.summary) ?? "",
+                },
+              ]
+            : [],
+        )
+      : [],
+  };
+}
+
+/** A template's skills as they went on a new Bot, as the server sent them. */
+export function placedSkillsOf(value: unknown): PlacedSkill[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((one) =>
+    isRecord(one) && typeof one.slug === "string"
+      ? [
+          {
+            wanted: text(one.wanted) ?? one.slug,
+            slug: one.slug,
+            title: text(one.title) ?? one.slug,
+            reused: one.reused === true,
+          },
+        ]
+      : [],
+  );
+}
 
 export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
   if (!isRecord(value) || value.kind !== "bot") return undefined;
   const action = text(value.action);
   const bot = botRefOf(value.bot);
-  if (!action || !MANAGE_ACTIONS.has(action) || !bot) return undefined;
+  if (!action || !MANAGE_ACTIONS.has(action)) return undefined;
+  // Only a read of the templates is about no Bot.
+  if (!bot && action !== "templates") return undefined;
   const state = isRecord(value.state)
     ? {
         active: value.state.active !== false,
@@ -198,14 +400,32 @@ export function manageBotResultOf(value: unknown): ManageBotResult | undefined {
       : undefined;
   const copy = botRefOf(value.copy);
   const affected = affectedOf(value.affected);
+  const proactivity = proactivityOf(value.proactivity);
+  const template = templateOf(value.template);
+  const handedWork = handedWorkOf(value.handedWork);
+  const savedCopies = savedCopiesOf(value.savedCopies);
+  const templates = Array.isArray(value.templates)
+    ? value.templates.flatMap((one) => {
+        const read = templateOf(one);
+        return read ? [read] : [];
+      })
+    : undefined;
   return {
     kind: "bot",
     action: action as ManageBotAction,
-    bot,
+    ...(bot ? { bot } : {}),
     state,
     ...(copy ? { copy } : {}),
     ...(reset ? { reset } : {}),
     ...(handoff ? { handoff } : {}),
+    ...(proactivity ? { proactivity } : {}),
+    ...(templates ? { templates } : {}),
+    ...(template ? { template } : {}),
+    ...(Array.isArray(value.skills)
+      ? { skills: placedSkillsOf(value.skills) }
+      : {}),
+    ...(handedWork ? { handedWork } : {}),
+    ...(savedCopies ? { savedCopies } : {}),
     screen: screenOf(value.screen),
     summary: text(value.summary) ?? "",
     changes: changeLinesOf(value.changes),

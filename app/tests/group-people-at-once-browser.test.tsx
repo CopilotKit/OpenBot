@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright-core";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   answerGroupRead,
   conversationPath,
@@ -23,6 +24,7 @@ import {
   THEMES,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Who is in a group, added and taken out from its People dialog, answers in the frame it is pressed
@@ -134,7 +136,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The People dialog open, answered by `server`. */
 async function dialog(
@@ -187,7 +189,9 @@ describe.skipIf(!asked)("who is in a group answers at once", () => {
           console.log(
             `[${engine}] Sam listed, adding: within ${Date.now() - start} ms of the click`,
           );
-          expect(await page.getByText("Sam Okafor").count()).toBeGreaterThan(0);
+          await expectSettled(() =>
+            page.getByText("Sam Okafor").count(),
+          ).toBeGreaterThan(0);
           await shoot(page, `group-add-pending-${engine}-${theme}`);
           server.reads = deferred();
           server.writes.release();
@@ -242,7 +246,9 @@ describe.skipIf(!asked)("who is in a group answers at once", () => {
           console.log(`[${engine}] Remove waiting: ${ms.toFixed(1)} ms`);
           expect(ms).toBeLessThan(AT_ONCE_MS);
           // Still listed, and Sam's Remove as it was.
-          expect(await page.getByText("Alex Rivera").count()).toBe(1);
+          await expectSettled(() => page.getByText("Alex Rivera").count()).toBe(
+            1,
+          );
           expect(
             await shows(
               page,

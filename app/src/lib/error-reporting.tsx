@@ -1,5 +1,4 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
@@ -181,9 +180,10 @@ export function thrownAt(event: ErrorEvent): string | undefined {
  * Cloudflare writes a script into every page: a hidden frame on the page's own address, and its
  * loader (`/cdn-cgi/challenge-platform/…`) written into the frame with `innerHTML`. The frame keeps
  * the page's Trusted Types rule but not OpenBot's policies (`trusted-types.ts`), so the browser
- * refuses the write, in Chromium and in WebKit, and the refusal reaches this window as an error
- * nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026. Nothing in
- * OpenBot can act on it, and OpenBot doesn't loosen Trusted Types for it.
+ * refuses the write, in Chromium, in WebKit and in Firefox, and the refusal reaches this window as an
+ * error nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026, and from
+ * Firefox 161 from 6 December. Nothing in OpenBot can act on it, and OpenBot doesn't loosen Trusted
+ * Types for it.
  *
  * Two kinds are left out, as Sentry's `denyUrls` and its third-party error filter leave out errors
  * from code that isn't the app's:
@@ -192,14 +192,22 @@ export function thrownAt(event: ErrorEvent): string | undefined {
  *   address (where the browser says it was thrown, else the top of its stack);
  * - that refusal: a Trusted Types refusal made in another frame, every line of whose stack is in
  *   the page's own markup rather than one of OpenBot's files, on a page Cloudflare wrote its
- *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit as
- *   `c@https://…/sign:291:145`.
+ *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit and
+ *   Firefox as `c@https://…/sign:291:145`.
+ *
+ * Chromium and WebKit name the type the write needed ("requires 'TrustedHTML' assignment"). Firefox
+ * names none: every Trusted Types sink, whether it wants TrustedHTML, TrustedScript or
+ * TrustedScriptURL, refuses with the one message "Sink type mismatch violation blocked by CSP",
+ * after the sink's name ("Element.innerHTML setter: …"; `dom/security/trusted-types/
+ * TrustedTypeUtils.cpp` in Firefox's source). Firefox calls a frame's setter in the frame's realm,
+ * so its refusal is the frame's TypeError too.
  *
  * Narrow on purpose: OpenBot's own Trusted Types refusals are thrown from its own files, in this
  * window or in a frame of its own, and are reported as before.
  */
 const CLOUDFLARE_FILES = /^\/cdn-cgi\//;
-const TRUSTED_TYPES_REFUSAL = /\bTrusted(?:HTML|Script|ScriptURL)\b/;
+const TRUSTED_TYPES_REFUSAL =
+  /\bTrusted(?:HTML|Script|ScriptURL)\b|\bSink type mismatch violation blocked by CSP\b/;
 /** Cloudflare's loader, as its script in the page names it. */
 const CLOUDFLARE_LOADER = "/cdn-cgi/challenge-platform/";
 
@@ -265,9 +273,154 @@ function fromCloudflare(
   return cloudflareLoaderInPage();
 }
 
+/*
+ * A BROWSER EXTENSION'S OWN ERRORS, AND SCRIPTS THE BROWSER PUTS IN THE PAGE, ARE NOT OPENBOT'S.
+ *
+ * An extension runs its scripts in the page (a "main world" content script), and some browsers add
+ * their own: Firefox on iOS for its reader view (`window.__firefox__`), Chrome on iOS (`_gCrWeb`), a
+ * Safari web extension calling its app (`runtime.sendNativeMessage`). Whatever they throw reached
+ * this window as an error nobody caught and was told to OpenBot as the app's own, which set off the
+ * alert for a new kind of error (OpenBot Cloud, 11 December 2026: a Chrome extension's
+ * `/scripts/main-world.js` making lit-html's Trusted Types policy, Firefox on iOS's reader view, and
+ * a Safari extension's `sendNativeMessage`).
+ *
+ * Left out as Sentry's inbound filter for browser extensions leaves them out (its `browser_extensions`
+ * filter in Relay): by where the error was thrown, an extension's address or a third party's, and by
+ * the words extensions and injected scripts are known to throw. Narrowed so that no error of
+ * OpenBot's own is lost:
+ *
+ * - an error with a line in one of OpenBot's own files (this page's origin, not the page itself) is
+ *   always told, whatever its words;
+ * - an error with no line in one: left out when its words are a known injected script's, or when a
+ *   line is in a file of another origin (an extension's, a third party's). A line in the page itself
+ *   could be OpenBot's own markup or a script the browser put there, so on its own it decides nothing.
+ * - an error with no lines at all is told, unless its words are a known injected script's.
+ */
+
+/** Addresses no OpenBot file has: an extension's, and WebKit's for a script it hides the address of. */
+const EXTENSION_SOURCES =
+  /^(?:chrome(?:-extension)?|moz-extension|safari(?:-web)?-extension|webkit-masked-url):/i;
+
+/**
+ * Words extensions and scripts the browser injects are known to throw. Sentry's list (Relay,
+ * `relay-filter/src/browser_extensions.rs`, read 11 December 2026), and those found on OpenBot Cloud.
+ */
+const INJECTED_SCRIPT_WORDS = new RegExp(
+  [
+    // Sentry's.
+    "top\\.GLOBALS",
+    "originalCreateNotification",
+    "canvas\\.contentDocument",
+    "MyApp_RemoveAllHighlights",
+    "http://tt\\.epicplay\\.com",
+    "Can't find variable: ZiteReader",
+    "jigsaw is not defined",
+    "ComboSearch is not defined",
+    "http://loading\\.retry\\.widdit\\.com/",
+    "atomicFindClose",
+    "fb_xd_fragment",
+    "bmi_SafeAddOnload",
+    "EBCallBackMessageReceived",
+    "_gCrWeb",
+    "conduitPage",
+    "null is not an object \\(evaluating 'elt\\.parentNode'\\)",
+    "plugin\\.setSuspendState is not a function",
+    "Extension context invalidated",
+    "webkit-masked-url:",
+    "can't access dead object",
+    "Cannot redefine property: (?:solana|ethereum|googletag)",
+    "undefined is not an object \\(evaluating 'a\\..'\\)",
+    "Permission denied to access property ",
+    "Can't find variable: gmo",
+    // Found on OpenBot Cloud: Firefox on iOS's reader view, and a Safari web extension calling its app.
+    "__firefox__",
+    "runtime\\.sendNativeMessage",
+  ].join("|"),
+  "i",
+);
+
+/** Whether an address is one of OpenBot's own files: this page's origin, and not the page itself. */
+function ownFile(address: string, page: string[]): boolean {
+  if (EXTENSION_SOURCES.test(address)) return false;
+  try {
+    const url = new URL(address, window.location.href);
+    return (
+      url.origin === window.location.origin &&
+      !page.includes(withoutQuery(url.href))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an address is the page itself, where its own markup and an injected script both run. */
+function inPage(address: string, page: string[]): boolean {
+  try {
+    return page.includes(
+      withoutQuery(new URL(address, window.location.href).href),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this error is a browser extension's, or a script's the browser put in the page. */
+export function fromExtension(
+  report: { message: string; stack?: string },
+  where: string | undefined,
+): boolean {
+  if (typeof window === "undefined") return false;
+  const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
+  const lines = [...(thrownIn ? [thrownIn] : []), ...stackFiles(report.stack)];
+  const page = pageAddresses();
+  if (lines.some((line) => ownFile(line, page))) return false;
+  if (INJECTED_SCRIPT_WORDS.test(report.message)) return true;
+  return lines.some((line) => !inPage(line, page));
+}
+
+/*
+ * THE BROWSER'S OWN NOISE IS NOT AN ERROR OF OPENBOT'S.
+ *
+ * Some messages say nothing OpenBot can act on, wherever they come from: "ResizeObserver loop
+ * completed with undelivered notifications" is the browser saying a resize took more than one frame
+ * to settle (the page is drawn right, and nothing threw), and "Script error." is all a browser tells
+ * of an error in a script from another origin. Both reached OpenBot as errors of its own on 1.2.18,
+ * from Chrome, Edge and Safari, with no stack to tell them by.
+ *
+ * Left out by their words, as Sentry's JavaScript SDK leaves them out of every app by default: its
+ * `DEFAULT_IGNORE_ERRORS` (packages/core/src/integrations/eventFilters.ts, read 11 December 2026),
+ * taken whole, so the next one it adds is one line here.
+ */
+const BROWSER_NOISE = [
+  /^Script error\.?$/,
+  /^Javascript error: Script error\.? on line 0$/,
+  /^ResizeObserver loop completed with undelivered notifications.$/,
+  /^Cannot redefine property: googletag$/,
+  /^Can't find variable: gmo$/,
+  /^undefined is not an object \(evaluating 'a\.[A-Z]'\)$/,
+  /can't redefine non-configurable property "solana"/,
+  /vv\(\)\.getRestrictions is not a function/,
+  /Can't find variable: _AutofillCallbackHandler/,
+  /Object Not Found Matching Id:\d+, MethodName:simulateEvent/,
+  /Java exception was raised during method invocation$/,
+  /Java object is gone$/,
+];
+
+/** Whether this error is one of the browser's own messages that no app can act on. */
+export function browserNoise(report: {
+  type: string;
+  message: string;
+}): boolean {
+  // Sentry reads both the message and "Type: message"; so does this.
+  const said = [report.message, `${report.type}: ${report.message}`];
+  return BROWSER_NOISE.some((noise) => said.some((words) => noise.test(words)));
+}
+
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
- * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`).
+ * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`), and
+ * so are browser extensions' and injected scripts' (`fromExtension`), and the browser's own noise
+ * (`browserNoise`).
  */
 export function reportAppError(
   source: AppErrorSource,
@@ -275,7 +428,13 @@ export function reportAppError(
   where?: string,
 ): void {
   try {
-    if (fromCloudflare(error, described(error), where)) return;
+    const report = described(error);
+    if (
+      fromCloudflare(error, report, where) ||
+      fromExtension(report, where) ||
+      browserNoise(report)
+    )
+      return;
   } catch {
     // Reading the page went wrong: the error is told, as any other.
   }
@@ -356,13 +515,12 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
-  const answer = none || heldOut || beingDeleted || unavailable !== undefined;
-  useEffect(() => {
-    // Somebody in no organization, or held out until they sign in through their company, or whose account is being
-    // deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
-    // OpenBot.
-    if (!answer) reportAppError("error_boundary", error);
-  }, [error, answer]);
+  /*
+   * Somebody in no organization, or held out until they sign in through their company, or whose account is being
+   * deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
+   * OpenBot. Anything else is told once the error screen is up (`onShown`), not before: a part of the app that
+   * didn't load loads again by itself first, and a page that did was told as an error screen nobody saw.
+   */
   // Wherever it was found, it is answered with its own page, never the router's error screen.
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
@@ -375,5 +533,10 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
         said={unavailable}
       />
     );
-  return <RouteError {...props} />;
+  return (
+    <RouteError
+      {...props}
+      onShown={() => reportAppError("error_boundary", error)}
+    />
+  );
 }

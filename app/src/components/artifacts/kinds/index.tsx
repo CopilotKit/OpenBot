@@ -4,6 +4,7 @@ import type {
   TypedArtifactKind,
 } from "@openbot/shared/artifacts/kinds";
 import { IconAlertTriangle } from "@/components/icons";
+import { statusFill } from "@/components/ui/status-tint";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { DashboardView } from "./dashboard";
 import { Diagram } from "./diagram";
@@ -96,7 +97,7 @@ class KindBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return (
       <div
-        className="flex items-center gap-2 rounded-lg bg-warning/10 px-4 py-3 text-sm"
+        className={`flex items-center gap-2 rounded-lg px-4 py-3 text-sm ${statusFill.warning}`}
         role="alert"
       >
         <IconAlertTriangle

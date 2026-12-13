@@ -35,6 +35,7 @@ import {
 import {
   type PersonalLearningSharing,
   personalLearningQueryOptions,
+  useLearningOffered,
 } from "@/lib/learning/queries";
 import { failureSaid, isHeld } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -81,25 +82,26 @@ function choiceSentence(data: PersonalLearningSharing): string {
     : `${off} Your choice below applies again if an admin turns it on.`;
 }
 
-/** What the Skills list says when it has none to show. */
-function emptySentence(
-  data: PersonalLearningSharing,
-  mode: LearningSharingMode,
-  personal: boolean,
-): string {
-  if (personal) {
-    return data.skills === null
-      ? "Couldn't read your Skills from the backend just now. Try again in a moment."
-      : "No skills learned from your recordings and conversations yet. Once there are, they show up here.";
-  }
-  if (data.unavailable === "off")
-    return "An admin has turned off automatic learning, so no skills are learned from your recordings.";
-  if (data.skills === null)
-    return "Couldn't read your skills just now. Your choice below still applies to them.";
-  return mode === "choose"
-    ? "No Skills learned from your recordings yet. Once there are, each one you open here reaches every Bot."
-    : "No Skills learned from your recordings yet. Once there are, they show up here.";
+/**
+ * What Your skills says when it has none to show: the app's empty state, as every other list says
+ * it. Learned skills Intelligence didn't hand over (`skills: null`) are none to show, not a failure
+ * to report: with a written skill in the list the page says nothing about them either, and on a new
+ * account there are none to read. A read of this page that fails is said in red above (`failureSaid`).
+ * Only an admin turning automatic learning off is said, since that is why none will come.
+ */
+function emptySentence(data: PersonalLearningSharing): string {
+  return data.unavailable === "off"
+    ? "An admin has turned off automatic learning, so no skills are learned from your recordings."
+    : "No skills yet. Write one with New skill, or teach a Bot a task.";
 }
+
+/** What Your skills says over the skills a person wrote alone, in the team edition: only they see them. */
+const WRITTEN_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Only you see yours.";
+
+/** What Your skills says over its skills in the personal edition, where each opens to be read or changed. */
+const PERSONAL_DESCRIPTION =
+  "Type / and a skill's name to give a Bot that instruction. Open one to read or change it.";
 
 /** What the Your Skills section says about who draws on them, in the mode chosen. */
 const SKILLS_DESCRIPTION: Record<LearningSharingMode, string> = {
@@ -152,7 +154,12 @@ export function LearningSharing({
    */
   afterSkills?: React.ReactNode;
 } = {}) {
-  const sharing = useQuery(personalLearningQueryOptions());
+  // Where the organization has no Learning, nothing of it is asked for or drawn: no learned skills, no sharing.
+  const learning = useLearningOffered();
+  const sharing = useQuery({
+    ...personalLearningQueryOptions(),
+    enabled: learning,
+  });
   const setMode = useMutation(
     setLearningSharingModeMutationOptions(queryClient),
   );
@@ -182,9 +189,38 @@ export function LearningSharing({
   ));
   // Which edition decides the layout, so nothing draws until it is known. A failed read counts as the team edition.
   if (capabilities.isPending) return afterSkills;
+  const personal = capabilities.data?.edition === "personal";
+  /*
+   * No Learning in this organization: Your skills is the skills the person wrote, as if Learning had
+   * never been, and nothing follows about who else's Bots use them.
+   */
+  if (!learning) {
+    if (!writtenKnown) return afterSkills;
+    return (
+      <>
+        <PageSection
+          action={action}
+          title="Your skills"
+          description={
+            written.length === 0
+              ? undefined
+              : personal
+                ? PERSONAL_DESCRIPTION
+                : WRITTEN_DESCRIPTION
+          }
+        >
+          {written.length === 0 ? (
+            <PageEmpty>No skills yet.</PageEmpty>
+          ) : (
+            <PageRows>{writtenRows}</PageRows>
+          )}
+        </PageSection>
+        {afterSkills}
+      </>
+    );
+  }
   // Nothing to list yet from either read.
   if (sharing.isPending && !writtenKnown) return afterSkills;
-  const personal = capabilities.data?.edition === "personal";
   /*
    * The skills a person wrote don't come from Learning, so they and New skill are drawn whether or
    * not it answered. Its failure is said inside the section, above what is still known.
@@ -224,19 +260,11 @@ export function LearningSharing({
           action={action}
           title="Your skills"
           // Said only over skills to open: above the empty state it would point at nothing.
-          description={
-            none
-              ? undefined
-              : "Type / and a skill's name to give a Bot that instruction. Open one to read or change it."
-          }
+          description={none ? undefined : PERSONAL_DESCRIPTION}
         >
           {none ? (
             writtenKnown ? (
-              <PageEmpty>
-                {data.skills === null
-                  ? emptySentence(data, mode, true)
-                  : "No skills yet. Write one with New skill, or teach a Bot a task."}
-              </PageEmpty>
+              <PageEmpty>{emptySentence(data)}</PageEmpty>
             ) : null
           ) : (
             <PageRows>
@@ -337,17 +365,13 @@ export function LearningSharing({
           learned.length > 0
             ? SKILLS_DESCRIPTION[data.sharingAllowed ? mode : "closed"]
             : written.length > 0
-              ? "Type / and a skill's name to give a Bot that instruction. Only you see yours."
+              ? WRITTEN_DESCRIPTION
               : undefined
         }
       >
         {learned.length === 0 && written.length === 0 ? (
           writtenKnown ? (
-            <PageEmpty>
-              {data.skills === null || data.unavailable === "off"
-                ? emptySentence(data, mode, false)
-                : "No skills yet. Write one with New skill, or teach a Bot a task."}
-            </PageEmpty>
+            <PageEmpty>{emptySentence(data)}</PageEmpty>
           ) : null
         ) : (
           <PageRows>

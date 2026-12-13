@@ -10,6 +10,9 @@ import type { Problem } from "./problem";
 export type AccountDeletionProblem = Problem & {
   /** The organizations to deal with first, as getAccountDeletion lists them. */
   blockers?: AccountDeletionBlocker[];
-  /** The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone. */
+  /**
+   * Deprecated: the apps no longer show a receipt, and there is nothing to read instead. The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone.
+   * @deprecated
+   */
   receiptId?: string;
 };

@@ -346,7 +346,7 @@ async function search(
   drawn: ReturnType<typeof draw>,
   term: string,
 ): Promise<HTMLElement> {
-  const box = await drawn.view.findByRole("textbox", {
+  const box = await drawn.view.findByRole("searchbox", {
     name: "Search apps",
   });
   await drawn.user.type(box, term);
@@ -392,7 +392,7 @@ describe("Browse apps on the team edition's Connections", () => {
       expect(view.queryByTestId("directory-notion")).toBeNull(),
     );
     await user.type(
-      view.getByRole("textbox", { name: "Search apps" }),
+      view.getByRole("searchbox", { name: "Search apps" }),
       "notion",
     );
     await view.findByTestId("directory-notion");

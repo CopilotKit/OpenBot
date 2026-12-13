@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -139,7 +140,7 @@ test("making somebody an admin asks with the role before and after and who it re
   expect(waiting.getByText("Gains access")).toBeTruthy();
   // Asked every time: only once, or no.
   expect(
-    waiting.queryByRole("radio", { name: "Always allow here" }),
+    waiting.queryByRole("radio", { name: APPROVAL_CHOICES.allow_always.label }),
   ).toBeNull();
 
   await view.findByText(
@@ -174,7 +175,7 @@ test("a change to the settings and switches names each one as its screen does, a
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
   expect(waiting.getByText("Action Recording")).toBeTruthy();
-  expect(waiting.getByText("Check-ins · Members")).toBeTruthy();
+  expect(waiting.getByText("Proactivity · Members")).toBeTruthy();
   expect(waiting.getAllByText("Loses access").length).toBe(4);
   expect(waiting.getByText("And 9 more people.")).toBeTruthy();
   const [done] = cardsOf(view.container);

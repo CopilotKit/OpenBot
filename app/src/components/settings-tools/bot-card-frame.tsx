@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { BotRef } from "./bot-tool-results";
 import type { SettingsToolCallState } from "./registry";
 import { ScreenLink } from "./screen-link";
+import { STATE_BADGES } from "./settings-change-card";
 
 /**
  * The frame the Bots cards (`manage_bot`, `share_bot`) draw in: the card every settings card is, with
@@ -18,19 +19,9 @@ import { ScreenLink } from "./screen-link";
 /** The badge's words for each state, as one action of the tool says them. */
 export type StateWords = Partial<Record<SettingsToolCallState, string>>;
 
-const TONE: Record<SettingsToolCallState, Tone> = {
-  running: "neutral",
-  done: "positive",
-  refused: "negative",
-  failed: "negative",
-};
-
-const WORDS: Record<SettingsToolCallState, string> = {
-  running: "Changing",
-  done: "Changed",
-  refused: "Not changed",
-  failed: "Didn't work",
-};
+const TONE = (state: SettingsToolCallState): Tone => STATE_BADGES[state].tone;
+const WORDS = (state: SettingsToolCallState): string =>
+  STATE_BADGES[state].label;
 
 /**
  * The Bot a call is about before it has an answer: the Bot named in its arguments, as the person's
@@ -52,6 +43,7 @@ export function useAskedBot(args: Record<string, unknown>): BotRef | null {
 export function BotCardFrame({
   bot,
   fallbackTitle,
+  heading,
   icon: Icon,
   caption,
   state,
@@ -65,6 +57,11 @@ export function BotCardFrame({
   bot: BotRef | null;
   /** The title before the Bot is known. */
   fallbackTitle: string;
+  /**
+   * A title that is more than words, in place of `fallbackTitle` while no Bot is known: a link to
+   * what the card is about elsewhere (a repository on GitHub).
+   */
+  heading?: ReactNode;
   /** The action's mark, beside the Bot's name. */
   icon: ComponentType<{ className?: string }>;
   caption?: string;
@@ -76,8 +73,8 @@ export function BotCardFrame({
   link?: { to: string; label: string };
   children?: ReactNode;
 }) {
-  const label = stateWords?.[state] ?? WORDS[state];
-  const tone = state === "done" ? doneTone : TONE[state];
+  const label = stateWords?.[state] ?? WORDS(state);
+  const tone = state === "done" ? doneTone : TONE(state);
   const body = Boolean(reason || children || (link && state === "done"));
   return (
     // The app's card primitive, at the size and corner every settings card in the chat draws at.
@@ -118,7 +115,7 @@ export function BotCardFrame({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="truncate font-medium text-sm">
-                {bot?.name ?? fallbackTitle}
+                {bot?.name ?? heading ?? fallbackTitle}
               </p>
               <Badge tone={tone}>{label}</Badge>
             </div>

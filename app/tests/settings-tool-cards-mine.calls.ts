@@ -22,7 +22,7 @@ export type Change = {
 
 export type MineCall = {
   id: string;
-  scene: "connections" | "membership" | "devices";
+  scene: "connections" | "membership" | "devices" | "browser" | "key";
   ask: string;
   tool: "manage_my_connections" | "manage_my_membership" | "update_my_settings";
   args: Record<string, unknown>;
@@ -33,6 +33,8 @@ export type MineCall = {
   state: "waiting" | "done" | "refused";
   /** What the transcript holds as the call's result, if it has one yet. */
   result?: string;
+  /** Why a waiting call asks, where it isn't its tool's own reason: a routine's, say. */
+  reason?: string;
 };
 
 const change = (
@@ -102,10 +104,80 @@ const REMOVE_PHONE = {
   ],
 };
 
+/** Checking the Ledger key, as the backend's check_key previews it: one read-only call, nothing changes. */
+const LEDGER = { id: "ledger", name: "Ledger" };
+const CHECK_LEDGER = change(
+  "Check your Ledger key with one read-only call in your Ledger account. Nothing in Ledger changes.",
+  [
+    {
+      label: "Ledger key",
+      before: "Passed its last check, Nov 2, 2026",
+      after: "Checked now",
+    },
+  ],
+);
+const LEDGER_SCREEN = { label: "Ledger", path: "/connections/ledger" };
+
+/** Why a change to the person's own settings asks, from a run nobody started in a conversation. */
+export const UNASKED_PERSONAL_CHANGE =
+  "Nobody asked for this in a conversation, so changes to your own settings ask you every time.";
+
+/** What the Re-check route says when the app turns the key down, carried to the card as the refusal. */
+export const KEY_REFUSED =
+  "Ledger didn't accept the key when it was checked. Nothing was disconnected. Press Re-check again in a few minutes, or disconnect and connect again with a new key.";
+
+const SCOUT = { id: "bot-scout", name: "Scout" };
+const SCOUT_COMPUTER = { label: "Computer", path: "/bots/bot-scout/computer" };
+
+/** Signing Scout out of GitHub, as the backend's sign_out_of_site previews it. */
+const SIGN_OUT_GITHUB = change(
+  "Sign Scout's browser out of github.com. To use it again, sign Scout in again. It isn't signed out of Google or another account the site signed you in with.",
+  [
+    {
+      label: "Scout's browser: github.com",
+      before: "Signed in",
+      after: "Signed out",
+    },
+  ],
+  { bot: SCOUT },
+);
+
+/** The sites Scout's browser is signed in to, as the Bot's Computer page lists them. */
+export const SIGN_INS_OUTPUT = {
+  action: "list_sign_ins",
+  summary: "Scout is signed in to 3 sites in its browser.",
+  signIns: {
+    bot: SCOUT,
+    sites: [
+      {
+        site: "https://github.com",
+        host: "github.com",
+        signedInAt: "2026-12-08T09:00:00.000Z",
+      },
+      {
+        site: "https://carrier-portal.northwind-freight.example",
+        host: "carrier-portal.northwind-freight.example",
+        signedInAt: "2026-12-02T09:00:00.000Z",
+      },
+      {
+        site: "https://admin.quarterly-reconciliation.northwind-freight.example",
+        host: "admin.quarterly-reconciliation.northwind-freight.example",
+        signedInAt: "2025-11-14T09:00:00.000Z",
+      },
+    ],
+  },
+  screen: SCOUT_COMPUTER,
+};
+
 export const LIST_OUTPUT = {
   action: "list",
   summary:
-    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected.",
+    "You have 3 apps, 1 AI of your own, 2 API keys, 1 saved login, 1 Recorder browser and 1 folder connected. 2 apps added for you aren't connected yet: Google Drive and Linear.",
+  // Apps an admin added for everybody that Dana hasn't connected yet.
+  toConnect: [
+    { id: "google-drive", name: "Google Drive" },
+    { id: "composio-linear", name: "Linear" },
+  ],
   apps: [
     {
       id: "gmail",
@@ -244,6 +316,54 @@ export const MINE_CALLS: MineCall[] = [
       "Refused. This cuts off something of yours, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done.",
   },
   ran({
+    id: "call-sign-ins",
+    scene: "browser",
+    ask: "Which sites are you signed in to?",
+    tool: "manage_my_connections",
+    args: { action: "list_sign_ins" },
+    output: SIGN_INS_OUTPUT,
+  }),
+  {
+    id: "call-sign-out-waiting",
+    scene: "browser",
+    ask: "Sign out of GitHub.",
+    tool: "manage_my_connections",
+    args: { action: "sign_out_of_site", id: "github.com" },
+    change: SIGN_OUT_GITHUB,
+    state: "waiting",
+  },
+  ran({
+    id: "call-sign-out-done",
+    scene: "browser",
+    ask: "Allowed.",
+    tool: "manage_my_connections",
+    args: { action: "sign_out_of_site", id: "github.com" },
+    change: SIGN_OUT_GITHUB,
+    output: {
+      action: "sign_out_of_site",
+      done: {
+        kind: "site",
+        label: "github.com",
+        detail: "Scout has to be signed in again to use it.",
+      },
+      screen: SCOUT_COMPUTER,
+    },
+  }),
+  {
+    id: "call-sign-out-refused",
+    scene: "browser",
+    ask: "Sign Scout out of the carrier portal every Friday.",
+    tool: "manage_my_connections",
+    args: {
+      action: "sign_out_of_site",
+      bot: "Scout",
+      id: "carrier-portal.northwind-freight.example",
+    },
+    state: "refused",
+    result:
+      "Refused. This cuts off something of yours, so it only happens when you ask for it in a conversation. Nobody asked for it here, so it wasn't done.",
+  },
+  ran({
     id: "call-orgs",
     scene: "membership",
     ask: "Which organizations am I in?",
@@ -347,6 +467,51 @@ export const MINE_CALLS: MineCall[] = [
     change: REMOVE_PHONE as unknown as Change,
     output: {},
   }),
+  // The app page's Re-check, asked for by a routine: it waits on the person with the routine's reason.
+  {
+    id: "call-check-key-waiting",
+    scene: "key",
+    ask: "Every Monday, check my Ledger key still works.",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    change: CHECK_LEDGER,
+    state: "waiting",
+    reason: UNASKED_PERSONAL_CHANGE,
+  },
+  ran({
+    id: "call-check-key-done",
+    scene: "key",
+    ask: "Is my Ledger key still good?",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    change: CHECK_LEDGER,
+    output: {
+      action: "check_key",
+      summary: CHECK_LEDGER.summary,
+      done: {
+        kind: "key_check",
+        label: "Ledger",
+        detail:
+          "Your Ledger key works. It answered a read-only check just now.",
+      },
+      screen: LEDGER_SCREEN,
+      keyCheck: {
+        app: LEDGER,
+        verified: true,
+        verifiedAt: "2026-12-11T09:30:00.000Z",
+        checkedWith: "LEDGER_LIST_ACCOUNTS",
+      },
+    },
+  }),
+  {
+    id: "call-check-key-refused",
+    scene: "key",
+    ask: "Check it again.",
+    tool: "manage_my_connections",
+    args: { action: "check_key", id: "Ledger" },
+    state: "refused",
+    result: `Refused. ${KEY_REFUSED}`,
+  },
 ];
 
 /** Why each tool's approval asks every time, as the server says it. */
@@ -377,7 +542,7 @@ export function mineWaitingRequests(): unknown[] {
       policy: {
         behaviour: "ask",
         source: "safety",
-        reason: ASKS[call.tool],
+        reason: call.reason ?? ASKS[call.tool],
         closed: true,
       },
     },

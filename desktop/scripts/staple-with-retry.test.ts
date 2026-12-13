@@ -8,7 +8,7 @@
  * A dropped connection is tried again; Apple's answer is not. Needs only bash, so it runs in
  * Desktop macOS signing's checks with no Apple access.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -19,6 +19,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (3,177 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(20_000);
 
 const script = join(import.meta.dir, "staple-with-retry.sh");
 const shimDir = join(import.meta.dir, "xcrun-staple-retry");

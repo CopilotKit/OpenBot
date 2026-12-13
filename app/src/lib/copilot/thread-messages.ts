@@ -78,6 +78,12 @@ export type StoredThread = {
    */
   noAnswer?: true;
   /**
+   * Set when the store answered that it holds no such thread (404), told apart from a read that
+   * failed. A subagent's thread is made only once it starts, so a stopped subtask with none never
+   * began. With the runner's own store an unknown thread answers 200 with no messages instead.
+   */
+  missing?: true;
+  /**
    * Set when the store refused the read because this person asked too much of OpenBot at once (429),
    * with the `Retry-After` it gave. Nothing is lost: the history is there to read a little later.
    * A shared read waits that long, doubled for each refusal in a row, before it asks again
@@ -104,6 +110,9 @@ const NO_ANSWER_THREAD: StoredThread = {
 };
 
 const THREAD_MESSAGES_DEADLINE_MS = 1500;
+
+/** The store holds no such thread. */
+const NOT_FOUND = 404;
 
 /**
  * How long a shared read of a thread's history is let run before it is given up.
@@ -211,6 +220,7 @@ function threadMessagesUrl(
   if (query.anchor) params.set("after", query.anchor.messageId);
   else if (query.before !== undefined) params.set("before", query.before);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
+  // window from the caller: every read through here is one of the readers below, each guarded.
   return `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?${params}`;
 }
 
@@ -235,6 +245,8 @@ async function fetchThread(
         ...UNAVAILABLE_THREAD,
         tooManyRequests: { retryAfterMs: retryAfterOf(response) },
       };
+    if (response.status === NOT_FOUND)
+      return { ...UNAVAILABLE_THREAD, missing: true };
     if (!response.ok) return UNAVAILABLE_THREAD;
     const body: unknown = await response.json();
     const stored =
@@ -546,6 +558,47 @@ export async function readOlderThreadMessages(
   } finally {
     clearTimeout(ceiling);
   }
+}
+
+/**
+ * The most a page of {@link readEveryPage} asks for: the most the store answers in one page
+ * (Intelligence caps `limit` at 1000).
+ */
+export const EVERY_PAGE_SIZE = 1000;
+
+/**
+ * Every stored message of a conversation, read a page at a time from the newest back to the first,
+ * for the one thing that must carry all of it: a run the server could not put the older history back
+ * in front of (`run-parts.ts`). Each page is a read the server answers from a window, never the whole
+ * thread at once. A store that doesn't page answers the whole conversation to the first read, which
+ * is then all of it, as before. Unavailable when any page fails.
+ */
+export async function readEveryPage(
+  threadId: string,
+  agentId: string,
+  options: { pageSize?: number; ceilingMs?: number } = {},
+): Promise<StoredThread> {
+  const pageSize = options.pageSize ?? EVERY_PAGE_SIZE;
+  const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
+  const newest = await readThreadMessages(threadId, agentId, {
+    pageSize,
+    deadlineMs: ceilingMs,
+  });
+  if (newest.availability !== "ready") return newest;
+  const pages: Message[][] = [newest.messages];
+  let unreadable = newest.unreadable;
+  let before = newest.olderThan;
+  while (before !== undefined) {
+    const page = await readOlderThreadMessages(threadId, agentId, before, {
+      pageSize,
+      ceilingMs,
+    });
+    if (page.outcome !== "read") return UNAVAILABLE_THREAD;
+    pages.unshift(page.messages);
+    unreadable += page.unreadable;
+    before = page.olderThan;
+  }
+  return { messages: pages.flat(), unreadable, availability: "ready" };
 }
 
 /**

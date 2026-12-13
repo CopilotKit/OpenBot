@@ -19,6 +19,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { statusInk } from "@/components/ui/status-tint";
 import { AI_PROVIDERS, providerById } from "@/lib/ai-connection/providers";
 import { VAULT } from "@/lib/primitives";
 import type { SetupRow, SetupRowId } from "@/lib/setup/queries";
@@ -40,7 +41,7 @@ import {
   organizationResultOf,
   type SetupCheckRow,
 } from "./organization-tool-results";
-import type { SettingsToolCardProps } from "./registry";
+import { type SettingsToolCardProps, spokenName } from "./registry";
 import { openScreen } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -128,8 +129,8 @@ function askedTitle(args: Record<string, unknown>): string {
     case "update_computer":
       return "Update a computer";
     case "stop_person_computers":
-      return asText(args.person)
-        ? `Stop ${asText(args.person)}'s computers`
+      return spokenName(asText(args.person))
+        ? `Stop ${spokenName(asText(args.person))}'s computers`
         : "Stop someone's computers";
     default:
       return "Change the organization";
@@ -358,10 +359,16 @@ const PROVIDER_WORDS: Record<string, string> = {
   Anthropic: "anthropic",
   Google: "google",
   "Google Gemini": "google",
+  // A server from before 2026-12-10 says xAI; one since, the row's name, Grok.
   xAI: "xai",
+  Grok: "xai",
   Cloudflare: "cloudflare",
   TrustedRouter: "trustedrouter",
   Privatemode: "privatemode",
+  "Privatemode AI": "privatemode",
+  OpenRouter: "openrouter",
+  LiteLLM: "litellm",
+  "Amazon Bedrock": "bedrock",
   "Your own server": "openai-compatible",
 };
 
@@ -463,12 +470,10 @@ function pillOf(row: SetupCheckRow) {
   if (row.status === "ready")
     return { label: "Ready", tone: "bg-success/10 text-success" };
   if (row.status === "not_checked")
-    return { label: "Not checked", tone: "bg-warning/10 text-warning" };
+    return { label: "Not checked", tone: statusInk.warning };
   return {
     label: "Needs setup",
-    tone: row.required
-      ? "bg-destructive/10 text-destructive"
-      : "bg-warning/10 text-warning",
+    tone: row.required ? statusInk.destructive : statusInk.warning,
   };
 }
 

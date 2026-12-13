@@ -6,6 +6,7 @@
  * nothing that needs a phone, so it can be tested.
  */
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
+import { stoppedLabel } from "./routines";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -70,6 +71,8 @@ export function taskGroup(
   if (task.status === "working") return "working";
   if (task.status === "failed")
     return stoppedByYou(task) ? "stopped" : "failed";
+  // OpenBot stopped its turn before its Bot finished: stopped, never done.
+  if (task.status === "stopped") return "stopped";
   return "done";
 }
 
@@ -88,10 +91,12 @@ const TASK_LABEL: Record<string, string> = {
 
 /** A task's state in a word or two. Under Done it is always Done. One this app doesn't know has none. */
 export function taskLabel(
-  task: Pick<Task, "status" | "stoppedAt">,
+  task: Pick<Task, "status" | "stoppedAt" | "stopReason">,
   group: ActivityGroupId,
 ): string | undefined {
   if (stoppedByYou(task)) return "Stopped";
+  // OpenBot stopped it: why, in a few words.
+  if (task.status === "stopped") return stoppedLabel(task.stopReason);
   if (group === "done") return "Done";
   return TASK_LABEL[task.status];
 }
@@ -174,8 +179,15 @@ export function groupActivity({
   }
   for (const item of activity.scheduled ?? [])
     (isRoutine(item) ? groups.recurring : groups.scheduled).push(entry(item));
+  // A run OpenBot stopped before its Bot finished is not done: it is listed with what stopped.
   for (const item of activity.completed ?? [])
-    groups[item.status === "failed" ? "failed" : "done"].push(entry(item));
+    groups[
+      item.status === "failed"
+        ? "failed"
+        : item.status === "stopped"
+          ? "stopped"
+          : "done"
+    ].push(entry(item));
 
   for (const id of [
     "needs_you",

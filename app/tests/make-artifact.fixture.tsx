@@ -77,9 +77,26 @@ const rootRoute = createRootRoute({
     </SidebarShell>
   ),
 });
+/*
+ * The conversation's screen under the app's own route ids (`/_authed/_app/channel/$channelId`), so
+ * an artifact opened from it opens in the panel beside it, as it does in the app
+ * (lib/artifacts/artifact-links.ts). Any other address draws nothing more.
+ */
+const authed = createRoute({ getParentRoute: () => rootRoute, id: "_authed" });
+const app = createRoute({ getParentRoute: () => authed, id: "_app" });
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
+    authed.addChildren([
+      app.addChildren([
+        createRoute({
+          getParentRoute: () => app,
+          path: "channel/$channelId",
+          validateSearch: (search: Record<string, unknown>) => search,
+          component: () => null,
+        }),
+      ]),
+    ]),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "$",

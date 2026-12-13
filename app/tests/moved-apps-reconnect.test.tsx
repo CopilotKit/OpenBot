@@ -18,7 +18,9 @@ import {
   CreateCredentialBody,
   CreateCredentialResponse,
 } from "@/lib/api/generated/credentials/credentials.zod";
+import { ListAssistantImportsResponse } from "@/lib/api/generated/imports/imports.zod";
 import type {
+  AssistantImport,
   Import,
   PersonalAiConnection,
   ReconnectApp,
@@ -34,13 +36,18 @@ import {
 } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, appBody } from "./apps-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
 import {
   MEMBERS_PATH,
   membersResponse,
   organizationMember,
 } from "./organizations-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -317,6 +324,55 @@ function finishedMove(
   } as Import;
 }
 
+/**
+ * A finished import from ChatGPT, as listAssistantImports answers it, with the apps the server
+ * listed to connect again: by OpenBot's own id where it added the app (`composio-gmail`), by the
+ * directory's slug where the person may not add it (`slack`), each saying where it came from.
+ */
+function finishedChatGptImport(reconnect: ReconnectApp[]): AssistantImport {
+  return {
+    id: "aim_4b7c1d2e3f405162",
+    status: "imported",
+    source: "chatgpt",
+    sourceName: "ChatGPT",
+    fileName: "chatgpt-export.zip",
+    sizeBytes: 48_213_337,
+    partBytes: 33_554_432,
+    partCount: 2,
+    maxFileBytes: 10_737_418_240,
+    receivedParts: [1, 2],
+    createdAt: "2026-12-08T09:00:00Z",
+    startedAt: "2026-12-08T09:01:10Z",
+    finishedAt: "2026-12-08T09:02:41Z",
+    reconnect: reconnect.map((app) => ({ ...app, importedFrom: "ChatGPT" })),
+  };
+}
+const IMPORTED_GMAIL: ReconnectApp = {
+  appId: "composio-gmail",
+  appName: "Gmail",
+  iconUrl: GMAIL_ICON,
+};
+const IMPORTED_NOTION: ReconnectApp = {
+  appId: "composio-notion",
+  appName: "Notion",
+};
+const IMPORTED_SLACK: ReconnectApp = { appId: "slack", appName: "Slack" };
+/** Where the walk's Grok Bot export said Example Books was, which nothing answered at. */
+const BOOKS_ADDRESS = "https://mcp.example.com/mcp";
+/** The server's own sentence for an address nothing answered at (`probeRemoteServer`). */
+const BOOKS_UNREACHABLE =
+  "Couldn't reach mcp.example.com. Check the address and try again.";
+/**
+ * An app the import named by its address and couldn't add, because nothing answered there: listed
+ * under the id adding it gives it, with the address, and why.
+ */
+const IMPORTED_BOOKS: ReconnectApp = {
+  appId: "example-books",
+  appName: "Example Books",
+  address: BOOKS_ADDRESS,
+  reason: BOOKS_UNREACHABLE,
+};
+
 const NOT_FOUND = {
   type: "https://open.bot/errors/not-found",
   title: "Not found.",
@@ -352,6 +408,8 @@ const GOOD_KEY = "sk-ant-api03-good";
 class FakeServer {
   /** The person's moves, or null on an OpenBot that takes none. */
   imports: Import[] | null;
+  /** Their imports from other assistants (ChatGPT, Claude, Grok Bot), which every OpenBot takes. */
+  assistantImports: AssistantImport[] = [];
   connected = new Set<string>();
   dismissed: string[] = [];
   /** Every preferences change the app sent, as its body was checked. */
@@ -392,6 +450,8 @@ class FakeServer {
   lockedDown = true;
   /** Holds the directory's answers until released: the seconds a real directory search takes. */
   directoryHeld: Promise<void> | null = null;
+  /** Addresses nothing answers at: adding a server there is refused as OpenBot refuses it. */
+  unreachable = new Set<string>();
 
   constructor(
     imports: Import[] | null,
@@ -456,6 +516,14 @@ class FakeServer {
         }),
       };
     }
+    if (path === `${ORGANIZATION}/assistant-imports` && method === "GET")
+      return {
+        status: 200,
+        json: ListAssistantImportsResponse.parse({
+          items: this.assistantImports,
+          nextCursor: null,
+        }),
+      };
     if (path === `${ME}/connections` && method === "GET")
       return {
         status: 200,
@@ -562,6 +630,18 @@ class FakeServer {
       if (sent.from === "address") {
         const title = String(sent.title);
         this.added.push(`address:${title}`);
+        // Nothing answers there: refused in the words and shape OpenBot's add by address gives.
+        if (this.unreachable.has(String(sent.url)))
+          return {
+            status: 400,
+            json: {
+              type: "https://open.bot/errors/validation-error",
+              title: "The request is invalid.",
+              status: 400,
+              detail: `Couldn't reach ${new URL(String(sent.url)).host}. Check the address and try again.`,
+              code: "VALIDATION_ERROR",
+            },
+          };
         const server = {
           id: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
           title,
@@ -805,7 +885,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(
@@ -823,7 +903,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // Nothing leaves for another site: a vendor's page is an empty one.
   await page.context().route(
     (url) => url.origin !== ORIGIN && url.protocol.startsWith("http"),
@@ -833,7 +913,7 @@ async function open(
     const where = new URL(route.request().url()).pathname;
     if (where === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -862,7 +942,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
 }
@@ -961,7 +1041,8 @@ async function reconnectThrough(
   await page.waitForURL(`${ORIGIN}/reconnect`);
 }
 
-describe.skipIf(!asked)("apps to reconnect after a move", () => {
+describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
+  endWaitsAfterAll();
   for (const engine of engines)
     test(`the person works through the list and is taken home when done, in ${engine}`, async () => {
       const server = new FakeServer([finishedMove([GMAIL, CALENDAR])]);
@@ -972,7 +1053,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           name: "Apps to reconnect",
         });
         await bar.waitFor();
-        expect(await bar.textContent()).toContain(
+        await expectSettled(() => bar.textContent()).toContain(
           "2 apps from your move still need reconnecting.",
         );
         await shoot(page, "home-bar", engine, "light", WIDE);
@@ -980,7 +1061,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await heading(page, "Reconnect your apps");
         expect(path(page)).toBe("/reconnect");
         await row(page, "googlecalendar").waitFor();
-        expect(await row(page, "gmail").textContent()).toContain(
+        await expectSettled(() => row(page, "gmail").textContent()).toContain(
           "sam@example.com · Used by Inbox and Research",
         );
         for (const app of ["gmail", "googlecalendar"])
@@ -988,7 +1069,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
             .getByRole("button", { name: "Reconnect" })
             .waitFor();
         // No bar over the list that already says it.
-        expect(await bar.count()).toBe(0);
+        await expectSettled(() => bar.count()).toBe(0);
         expect(await measured(page)).toEqual(FINE);
 
         // Gmail: its page, with the way back to the list, and its sign-in started by the same press.
@@ -1018,10 +1099,8 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.goto(`${ORIGIN}/connections?connected=composio-gmail`);
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "gmail").getByText("Reconnected").waitFor();
-        expect(
-          await row(page, "gmail")
-            .getByRole("button", { name: "Reconnect" })
-            .count(),
+        await expectSettled(() =>
+          row(page, "gmail").getByRole("button", { name: "Reconnect" }).count(),
         ).toBe(0);
         await row(page, "googlecalendar")
           .getByRole("button", { name: "Reconnect" })
@@ -1048,8 +1127,8 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL(`${ORIGIN}/`);
         // Nothing left to say anywhere.
         await page.waitForTimeout(500);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("complementary", { name: "Apps to reconnect" })
             .count(),
         ).toBe(0);
@@ -1153,10 +1232,8 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           await shoot(page, "member-waits", engine, "light", PHONE);
           await page.setViewportSize(WIDE);
         }
-        expect(
-          await row(page, "slack")
-            .getByRole("button", { name: "Reconnect" })
-            .count(),
+        await expectSettled(() =>
+          row(page, "slack").getByRole("button", { name: "Reconnect" }).count(),
         ).toBe(0);
         // Opened straight from OpenBot Desktop: back to the list, never a page that isn't there.
         await page.goto(`${ORIGIN}/reconnect/slack`);
@@ -1172,13 +1249,13 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         ]);
         await page.reload();
         await row(page, "gmail").waitFor();
-        expect(await row(page, "googlecalendar").count()).toBe(0);
+        await expectSettled(() => row(page, "googlecalendar").count()).toBe(0);
 
         // Connections says it in one row, and it leads back to the list.
         await page.goto(`${ORIGIN}/connections`);
         const notice = page.locator("[data-moved-apps-notice]");
         await notice.waitFor();
-        expect(await notice.textContent()).toContain(
+        await expectSettled(() => notice.textContent()).toContain(
           "2 apps from your move still need reconnecting",
         );
         // A sign-in that failed: nothing connected, so the person stays where the failure is said.
@@ -1214,30 +1291,30 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         // OpenBot Cloud's reason, and beside it who the admins are, owner first.
         const withAdmins = `${NOT_ALLOWED} Your admins are Priya Raman (priya@example.com) and Ines Duarte (ines@example.com).`;
         await row(page, "team-wiki").getByText(withAdmins).waitFor();
-        expect(
-          await row(page, "team-wiki")
+        await expectSettled(() =>
+          row(page, "team-wiki")
             .locator("[data-moved-app-reason]")
             .textContent(),
         ).toBe(withAdmins);
         // The reason says what to do, so the admin line isn't said twice.
-        expect(
-          await row(page, "team-wiki")
+        await expectSettled(() =>
+          row(page, "team-wiki")
             .getByText(/An admin has to turn/)
             .count(),
         ).toBe(0);
         // Its other line is still there.
-        expect(await row(page, "team-wiki").textContent()).toContain(
-          "Used by Research",
-        );
+        await expectSettled(() =>
+          row(page, "team-wiki").textContent(),
+        ).toContain("Used by Research");
         // The rest as before.
         await row(page, "slack").getByText(SLACK_WAITS).waitFor();
-        expect(
-          await row(page, "gmail").locator("[data-moved-app-reason]").count(),
+        await expectSettled(() =>
+          row(page, "gmail").locator("[data-moved-app-reason]").count(),
         ).toBe(0);
         // The app that came across connected is nowhere on the list.
-        expect(await row(page, "fireflies").count()).toBe(0);
-        expect(
-          await page
+        await expectSettled(() => row(page, "fireflies").count()).toBe(0);
+        await expectSettled(() =>
+          page
             .getByText(
               "These apps were connected in OpenBot on your computer. Connect each one again here.",
             )
@@ -1276,7 +1353,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL((url) => url.pathname === "/connections/new");
         const name = page.getByLabel("Name");
         await name.waitFor();
-        expect(await name.inputValue()).toBe("S4 Orders");
+        await expectSettled(() => name.inputValue()).toBe("S4 Orders");
         await page
           .getByText(
             "S4 Orders was added by its address in OpenBot on your computer. Add it here with the same address, and its key if it needs one.",
@@ -1308,8 +1385,8 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
             "An admin has to turn S4 Orders on before you can connect it: Priya Raman (priya@example.com) or Ines Duarte (ines@example.com).",
           )
           .waitFor();
-        expect(
-          await row(asMember, "s4-orders")
+        await expectSettled(() =>
+          row(asMember, "s4-orders")
             .getByRole("button", { name: "Reconnect" })
             .count(),
         ).toBe(0);
@@ -1359,7 +1436,9 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         await row(page, "exa").getByText("Reconnected").waitFor();
         expect(server.added).toEqual(["catalogue:gdrive", "catalogue:exa"]);
         expect(server.credentials).toEqual([credentialId(1)]);
-        expect(await page.getByText(/Couldn't turn/).count()).toBe(0);
+        await expectSettled(() => page.getByText(/Couldn't turn/).count()).toBe(
+          0,
+        );
       } finally {
         await page.close();
       }
@@ -1398,7 +1477,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           name: "Apps to reconnect",
         });
         await bar.waitFor();
-        expect(await bar.textContent()).toContain(
+        await expectSettled(() => bar.textContent()).toContain(
           "2 apps from your move still need reconnecting.",
         );
       } finally {
@@ -1453,9 +1532,9 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           .waitFor();
         expect(server.added).toEqual(["directory:slack", "directory:linear"]);
         // An admin adds it themselves, so is never told who the admins are.
-        expect(await page.getByText(/northwind|example\.com\)/).count()).toBe(
-          0,
-        );
+        await expectSettled(() =>
+          page.getByText(/northwind|example\.com\)/).count(),
+        ).toBe(0);
         expect(server.membersAsks).toBe(0);
         await shoot(page, "admin-refused", engine, "light", WIDE);
       } finally {
@@ -1552,7 +1631,7 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
           .click();
         await form.getByLabel("API key").waitFor();
         expect(path(page)).toBe("/connections/composio-posthog");
-        expect(await page.getByRole("alert").count()).toBe(0);
+        await expectSettled(() => page.getByRole("alert").count()).toBe(0);
         await form.getByLabel("API key").fill(GOOD_KEY);
         await form.getByLabel("API key").press("Enter");
         await page.waitForURL(`${ORIGIN}/reconnect`);
@@ -1719,17 +1798,21 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         await page.locator('[data-testid="account-composio-gmail"]').waitFor();
         await page.waitForTimeout(500);
-        expect(await page.locator("[data-moved-apps-notice]").count()).toBe(0);
-        expect(await page.getByRole("alert").allTextContents()).toEqual([]);
+        await expectSettled(() =>
+          page.locator("[data-moved-apps-notice]").count(),
+        ).toBe(0);
+        await expectSettled(() =>
+          page.getByRole("alert").allTextContents(),
+        ).toEqual([]);
         await page.goto(`${ORIGIN}/reconnect`);
         await page.waitForURL(`${ORIGIN}/`);
         await page.waitForTimeout(500);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("complementary", { name: "Apps to reconnect" })
             .count(),
         ).toBe(0);
-        expect(await page.getByRole("alert").count()).toBe(0);
+        await expectSettled(() => page.getByRole("alert").count()).toBe(0);
       } finally {
         await page.close();
       }
@@ -1759,16 +1842,177 @@ describe.skipIf(!asked)("apps to reconnect after a move", () => {
         expect(
           server.failed.filter((line) => line.endsWith("/imports")),
         ).toEqual([]);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .getByRole("complementary", { name: "Apps to reconnect" })
             .count(),
         ).toBe(0);
-        expect(await page.locator("[data-moved-apps-notice]").count()).toBe(0);
+        await expectSettled(() =>
+          page.locator("[data-moved-apps-notice]").count(),
+        ).toBe(0);
       } finally {
         await page.close();
       }
     }, 60_000);
+
+  /*
+   * An import from ChatGPT lists the apps the person had connected there on the same list, on any
+   * OpenBot (this one isn't OpenBot Cloud and takes no moves): each row says "From ChatGPT", the
+   * page says where they were connected, and one press on a row starts that app's sign-in.
+   */
+  for (const engine of engines)
+    test(`apps an import from ChatGPT listed are on the list, from ChatGPT, one press each, in ${engine}`, async () => {
+      const server = new FakeServer(null, "member", false);
+      server.assistantImports = [
+        finishedChatGptImport([
+          IMPORTED_GMAIL,
+          IMPORTED_NOTION,
+          IMPORTED_SLACK,
+        ]),
+      ];
+      const page = await open("/", server, engine);
+      try {
+        const bar = page.getByRole("complementary", {
+          name: "Apps to reconnect",
+        });
+        await bar.waitFor();
+        await expectSettled(() => bar.textContent()).toContain(
+          "3 apps still need reconnecting.",
+        );
+        await bar.getByRole("button", { name: "Reconnect" }).click();
+        await heading(page, "Reconnect your apps");
+        await page
+          .getByText(
+            "These apps were connected in ChatGPT. Connect each one again here.",
+          )
+          .waitFor();
+        for (const app of ["composio-gmail", "composio-notion"]) {
+          await expectSettled(() => row(page, app).textContent()).toContain(
+            "From ChatGPT",
+          );
+          await row(page, app)
+            .getByRole("button", { name: "Reconnect" })
+            .waitFor();
+        }
+        // Slack, which only an admin can turn on here, says so and who to ask.
+        await row(page, "slack").getByText(SLACK_WAITS).waitFor();
+        await expectSettled(() => row(page, "slack").textContent()).toContain(
+          "From ChatGPT",
+        );
+        // Never asked for moves: this OpenBot takes none.
+        expect(server.importAsks).toBe(0);
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(window);
+            await still(page);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(page, "imported-list", engine, theme, window);
+          }
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize(WIDE);
+
+        // One press: Gmail's page, its sign-in started, and back on the list, connected.
+        await reconnectThrough(
+          page,
+          server,
+          "composio-gmail",
+          "composio-gmail",
+        );
+        await row(page, "composio-gmail").getByText("Reconnected").waitFor();
+        await row(page, "composio-notion")
+          .getByRole("button", { name: "Reconnect" })
+          .waitFor();
+        expect(server.added).toEqual([]);
+        await shoot(page, "imported-list-one-done", engine, "light", WIDE);
+
+        // Connections says it in one row.
+        await page.goto(`${ORIGIN}/connections`);
+        const notice = page.locator("[data-moved-apps-notice]");
+        await notice.waitFor();
+        await expectSettled(() => notice.textContent()).toContain(
+          "2 apps still need reconnecting",
+        );
+        await expectSettled(() => notice.textContent()).toContain(
+          "They were connected in ChatGPT.",
+        );
+        await shoot(page, "imported-connections", engine, "light", WIDE);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+  for (const engine of engines)
+    test(`an imported app nothing answers at is on the list, says so plainly when Reconnect can't reach it, and connects once it answers, in ${engine}`, async () => {
+      /*
+       * The end-to-end walk's Grok Bot export named Example Books at an address nothing answered
+       * at. It is listed like every imported app, as Claude Code and Cursor keep a server that
+       * failed to connect listed to reconnect or remove: Reconnect adds it at its address, a server
+       * still out of reach is said on its row with Try again and Dismiss, and once it answers the
+       * same press adds it and it is done.
+       */
+      const server = new FakeServer(null, "admin", false);
+      server.unreachable.add(BOOKS_ADDRESS);
+      server.assistantImports = [
+        finishedChatGptImport([IMPORTED_BOOKS, IMPORTED_GMAIL]),
+      ];
+      const page = await open("/reconnect", server, engine);
+      try {
+        const books = row(page, "example-books");
+        await books.waitFor();
+        await expectSettled(() => books.textContent()).toContain(
+          "From ChatGPT",
+        );
+        // Why it couldn't be added at the import, on its row before anything is pressed.
+        await books.getByText(BOOKS_UNREACHABLE).waitFor();
+        await shoot(page, "imported-unreachable", engine, "light", WIDE);
+
+        // Reconnect: added at its address, and still nothing answers there.
+        await books.getByRole("button", { name: "Reconnect" }).click();
+        await page.waitForURL(`${ORIGIN}/reconnect?notAdded=example-books`);
+        await books.getByText(BOOKS_UNREACHABLE).waitFor();
+        await books.getByRole("button", { name: "Try again" }).waitFor();
+        await books
+          .getByRole("button", { name: "Dismiss Example Books" })
+          .waitFor();
+        // Never the generic sentence, never a form to type its address into.
+        await expectSettled(() => books.textContent()).not.toContain(
+          "Couldn't turn Example Books on here",
+        );
+        expect(server.added).toEqual(["address:Example Books"]);
+        for (const theme of ["light", "dark"] as const)
+          for (const window of [WIDE, PHONE]) {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(window);
+            await still(page);
+            expect(await measured(page)).toEqual(FINE);
+            await shoot(
+              page,
+              "imported-unreachable-refused",
+              engine,
+              theme,
+              window,
+            );
+          }
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize(WIDE);
+
+        // It answers again: Try again adds it there, and it is done, marked on the list.
+        server.unreachable.clear();
+        await books.getByRole("button", { name: "Try again" }).click();
+        await books.getByText("Reconnected").waitFor();
+        expect(server.added).toEqual([
+          "address:Example Books",
+          "address:Example Books",
+        ]);
+        expect(
+          server.apps.servers?.find((app) => app.id === "example-books"),
+        ).toMatchObject({ url: BOOKS_ADDRESS, title: "Example Books" });
+        await shoot(page, "imported-unreachable-done", engine, "light", WIDE);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)

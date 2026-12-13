@@ -9,6 +9,7 @@ export const STATES = [
   "done",
   "failed",
   "stopped",
+  "stopped_short",
 ] as const;
 export type CardState = (typeof STATES)[number];
 
@@ -20,6 +21,7 @@ export const TITLES: Record<CardState | "away", string> = {
   done: "Order heirloom tomato seeds from Fernhill Garden Supply",
   failed: "Compare quotes from the three caterers",
   stopped: "Draft the EU customer refunds guide",
+  stopped_short: "Walk the stockroom door round",
   away: "Book a table for twelve in Capitol Hill next Friday",
 };
 
@@ -31,6 +33,12 @@ export const RESULTS: Record<CardState | "away", string> = {
   done: "Your order is confirmed: FH-2041, arriving Thursday.",
   failed: "Two of the three caterers answered; the third site did not load.",
   stopped: "The guide covers refunds in France and Germany so far.",
+  /*
+   * OpenBot stopped it (the run guard): the server reports a line that didn't finish, with the same
+   * sentence the task's `failure` carries.
+   */
+  stopped_short:
+    "OpenBot stopped this run because the Bot's last steps kept turning up nothing new. Open its conversation and reply with what to try differently.",
   away: "Booked at Nue for 7 PM: confirmation NUE-5521.",
 };
 
@@ -56,14 +64,21 @@ export function apiTask(id: CardState | "away") {
       done: "ready_for_review",
       failed: "failed",
       stopped: "failed",
+      stopped_short: "stopped",
     }[state],
+    stopReason: state === "stopped_short" ? "no_progress" : null,
     failure:
       state === "failed"
         ? "the caterers' site didn't answer"
         : state === "stopped"
           ? "you stopped it"
-          : null,
-    failedAt: state === "failed" || state === "stopped" ? NOW : null,
+          : state === "stopped_short"
+            ? RESULTS.stopped_short
+            : null,
+    failedAt:
+      state === "failed" || state === "stopped" || state === "stopped_short"
+        ? NOW
+        : null,
     stoppedAt: state === "stopped" ? NOW : null,
     workingSince: state === "working" ? NOW : null,
     tryingAgainAt: null,

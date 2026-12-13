@@ -289,7 +289,9 @@ describe("a Bot's saved copies", () => {
       .getAllByText(/November|Before restore/)
       .map((title) => title.textContent ?? "");
     // The daily copy reads as its date; the one saved before a restore says so first.
-    expect(titles[0]).toMatch(/^Saturday, November 21|^Saturday, 21 November/);
+    expect(titles[0]).toMatch(
+      /^Saturday,\sNovember\s21|^Saturday,\s21\sNovember/,
+    );
     expect(titles[1]).toMatch(/^Before restore, Friday/);
     expect(titles[2]).toMatch(/^Thursday/);
     const restoreButtons = section.getAllByRole("button", { name: "Restore" });

@@ -1,0 +1,38 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 87,
+    "start_column": null,
+    "end_line": 87,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 86,
+    "start_column": null,
+    "end_line": 86,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "A required check reported failure",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 85,
+    "start_column": null,
+    "end_line": 85,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Stopped the run: API spec failed at \"Run sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab\". Its log shows why; the jobs it stopped are marked cancelled.",
+    "raw_details": ""
+  }
+]

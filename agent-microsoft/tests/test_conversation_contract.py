@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
+    check_prompt_cache_key,
     anthropic_environment,
     check_pass_refresh,
     check_run_keys,
@@ -98,3 +99,6 @@ def test_a_pass_that_runs_out_part_way_is_renewed_once(monkeypatch, wire):
         return importlib.reload(main).app
 
     check_pass_refresh(app_for, wire, token=TOKEN)
+    if wire == "openai":
+        # Every OpenAI call keyed by its thread, for OpenAI's prompt cache.
+        check_prompt_cache_key(app_for, token=TOKEN)

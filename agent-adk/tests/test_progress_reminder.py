@@ -125,11 +125,12 @@ def provider():
         state["requests"].append(body)
         return _openai(body, state["script"](len(state["requests"]) - 1))
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -137,6 +138,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", state
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 def _events(text):

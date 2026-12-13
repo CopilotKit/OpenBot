@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { failureSaid } from "@/lib/load-failure";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
   createGithubBindingMutationOptions,
   githubBindingsQueryOptions,
@@ -54,6 +55,7 @@ import { queryClient } from "@/query-client";
  */
 export function GithubSources() {
   const bindings = useQuery(githubBindingsQueryOptions());
+  const publicAddress = usePublicAppAddress();
   const remove = useMutation(removeGithubBindingMutationOptions(queryClient));
   const [adding, setAdding] = useState(false);
   const error = bindings.error ?? remove.error;
@@ -95,10 +97,11 @@ export function GithubSources() {
               {index > 0 ? <Separator /> : null}
               <RepositoryRow
                 // The server's whole address for it, on the address it gives programs; a
-                // server from before `webhookUrl` is reached where the app is open.
+                // server from before `webhookUrl` is reached on its own web address, never
+                // OpenBot Desktop's on this computer.
                 address={
                   binding.webhookUrl ??
-                  `${window.location.origin}${binding.webhookPath}`
+                  addressForOutside(binding.webhookPath, publicAddress)
                 }
                 onRemove={() => remove.mutate(binding.id)}
                 removing={remove.isPending}

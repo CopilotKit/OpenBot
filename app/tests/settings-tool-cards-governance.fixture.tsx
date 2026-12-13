@@ -18,7 +18,6 @@ import { NetworkSection } from "@/components/admin/controls/computer-sections";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { TeamApprovalSettings } from "@/components/approvals/team-settings";
 import { ActivityRow } from "@/components/bot-profile/activity";
-import { ReportListPage } from "@/components/bug-reports/report-list-page";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
   PageRows,
@@ -332,7 +331,6 @@ const router = createRouter({
       admin("/what-if", WhatIfScreen),
       admin("/audit", component(AuditRoute)),
       admin("/computers", ComputersNetworkScreen),
-      admin("/bug-reports", () => <ReportListPage scope="organization" />),
     ]),
     appRoute.addChildren([
       app("/conversation/$scene", Conversation),

@@ -1,13 +1,26 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { windowServerKeepsSurfaces } from "../../tests/support/macos-webkit";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * A conversation with a Bot starts from the Bots panel, by pressing the Bot.
@@ -30,7 +43,8 @@ import { test } from "./renderer-crash";
  * With OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, in a desktop window with Chief of
  * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png. With
  * OPENBOT_APP_VIDEOS=<dir> it records the panel opening, switching and closing Bots, light and dark,
- * as bots-panel-<engine>-<theme>.webm.
+ * as bots-panel-<engine>-<theme>.webm; in Chromium alone on a Mac outside CI, where a WebKit video
+ * can crash WindowServer (tests/support/macos-webkit.ts).
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -209,7 +223,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on the Bots page, its panel beside it; in a narrow window, the sheet opened. */
 async function open(
@@ -236,7 +250,7 @@ async function open(
     ...(video ? { recordVideo: { dir: video, size: viewport } } : {}),
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const at = url.pathname;
@@ -247,7 +261,7 @@ async function open(
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, at.split("/").pop() ?? "");
+    const font = join(inter, at.split("/").pop() ?? "");
     if (at.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (at.startsWith("/api/")) {
@@ -318,7 +332,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           agent: "",
         });
         const under = chief.locator('[data-slot="bot-row"] ~ div a');
-        expect({ engine, rows: await under.allTextContents() }).toEqual({
+        await expectSettled(async () => ({
+          engine,
+          rows: await under.allTextContents(),
+        })).toEqual({
           engine,
           rows: [
             "New conversation",
@@ -331,8 +348,8 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         });
         await still(page);
         const [rowBox, conversationBox] = await Promise.all([
-          fresh.boundingBox(),
-          chief.locator('[data-slot="bot-conversation-row"]').boundingBox(),
+          steadyBox(fresh),
+          steadyBox(chief.locator('[data-slot="bot-conversation-row"]')),
         ]);
         expect({
           engine,
@@ -342,11 +359,11 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
 
         await fresh.click();
         await page.locator('[data-page="/"]').waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           ...(await where(page)),
           selected: await fresh.getAttribute("data-status"),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/",
           agent: "chief-of-staff",
@@ -376,7 +393,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
 
         // Pressed again, open, anywhere on its row but the gear: it closes, and the page stays.
         const row = chief.locator('[data-slot="bot-row"]');
-        const box = await row.boundingBox();
+        const box = await steadyBox(row);
         await page.mouse.click(
           (box?.x ?? 0) + (box?.width ?? 0) - 4,
           (box?.y ?? 0) + (box?.height ?? 0) / 2,
@@ -384,13 +401,13 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await chief
           .getByText("Weekly priorities")
           .waitFor({ state: "detached" });
-        expect({
+        await expectSettled(async () => ({
           engine,
           ...(await where(page)),
           open: await botLink(page, "Chief of Staff").getAttribute(
             "aria-expanded",
           ),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/channel/c-1",
           agent: "",
@@ -444,7 +461,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           await chief.getByText("Weekly priorities").waitFor();
           await still(page);
           const full = Math.round(
-            (await chief.locator('[data-slot="bot-row"] + div').boundingBox())
+            (await steadyBox(chief.locator('[data-slot="bot-row"] + div')))
               ?.height ?? 0,
           );
           await botLink(page, "Chief of Staff").click();
@@ -499,7 +516,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       const page = await open(browser);
       try {
         const gears = panel(page).getByRole("link", { name: / settings$/ });
-        expect({ engine, closed: await gears.count() }).toEqual({
+        await expectSettled(async () => ({
+          engine,
+          closed: await gears.count(),
+        })).toEqual({
           engine,
           closed: 0,
         });
@@ -512,11 +532,11 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await still(page);
         const caret = chief.locator('[data-slot="bot-caret"]');
         const [nameBox, gearBox, caretBox] = await Promise.all([
-          botLink(page, "Chief of Staff").boundingBox(),
-          gear.boundingBox(),
-          caret.boundingBox(),
+          steadyBox(botLink(page, "Chief of Staff")),
+          steadyBox(gear),
+          steadyBox(caret),
         ]);
-        expect({
+        await expectSettled(async () => ({
           engine,
           gears: await gears.count(),
           between:
@@ -526,7 +546,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           sameSize:
             gearBox?.width === caretBox?.width &&
             gearBox?.height === caretBox?.height,
-        }).toEqual({
+        })).toEqual({
           engine,
           gears: 1,
           between: true,
@@ -577,7 +597,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             .evaluate((element) => getComputedStyle(element).rotate);
         const boxes = await Promise.all(
           ["Chief of Staff", "General Assistant", "Knowledge"].map((name) =>
-            caret(name).boundingBox(),
+            steadyBox(caret(name)),
           ),
         );
         expect({
@@ -613,12 +633,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await botItem(page, "General Assistant")
           .getByText("No conversations with this Bot yet.", { exact: true })
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           open: await botLink(page, "General Assistant").getAttribute(
             "aria-expanded",
           ),
-        }).toEqual({ engine, open: "true" });
+        })).toEqual({ engine, open: "true" });
       } finally {
         await page.close();
       }
@@ -634,12 +654,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await botItem(page, "Chief of Staff")
           .getByText("Weekly priorities")
           .waitFor();
-        expect({
+        await expectSettled(async () => ({
           engine,
           pluses: await panel(page)
             .locator('[data-slot="bot-row"] a[href^="/channel/new"]')
             .count(),
-        }).toEqual({ engine, pluses: 0 });
+        })).toEqual({ engine, pluses: 0 });
       } finally {
         await page.close();
       }
@@ -658,12 +678,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         const chief = botItem(page, "Chief of Staff");
         await chief.getByText("Weekly priorities").waitFor();
         await still(page);
-        const line = await chief
-          .locator('[data-slot="bot-conversations"]')
-          .boundingBox();
-        const orb = await botItem(page, "General Assistant")
-          .locator(".bot-orb")
-          .boundingBox();
+        const line = await steadyBox(
+          chief.locator('[data-slot="bot-conversations"]'),
+        );
+        const orb = await steadyBox(
+          botItem(page, "General Assistant").locator(".bot-orb"),
+        );
         const gap = (orb?.y ?? 0) - ((line?.y ?? 0) + (line?.height ?? 0));
         expect({ engine, clear: gap >= 12 }).toEqual({ engine, clear: true });
       } finally {
@@ -689,7 +709,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           .waitFor({ state: "detached" });
         // The gear fades out with the Bot it was on.
         await still(page);
-        expect({
+        await expectSettled(async () => ({
           engine,
           page: (await where(page)).page,
           linksInSentence: await general.locator("p a").count(),
@@ -698,7 +718,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             .evaluateAll((links) =>
               links.map((link) => link.getAttribute("aria-label")),
             ),
-        }).toEqual({
+        })).toEqual({
           engine,
           page: "/bots",
           linksInSentence: 0,
@@ -734,12 +754,77 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
+  /*
+   * Found while checking imports (12 Dec): with a Bot open in the panel, narrowing the window to the
+   * sheet and widening it again closed the Bot. A narrow window draws the panels in the sheet
+   * instead, which made them anew and dropped what they held. What the panels hold (the open Bot,
+   * the searches) is kept above the sidebar now (lib/kept-state.tsx), as React's own guide keeps state
+   * a component loses when it moves in the tree.
+   */
+  test("the open Bot and the search stay as they were through a narrow window and back", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        const chief = botItem(page, "Chief of Staff");
+        await botLink(page, "Chief of Staff").click();
+        await chief.getByText("Weekly priorities").waitFor();
+        const search = panel(page).getByRole("searchbox", {
+          name: "Search Bots",
+        });
+        await search.fill("chief");
+        await expectSettled(async () => ({
+          engine,
+          others: await botItem(page, "Knowledge").count(),
+        })).toEqual({ engine, others: 0 });
+
+        // Narrowed: the sidebar is a sheet, shut until the person opens it.
+        await page.setViewportSize({ width: 400, height: 820 });
+        await page
+          .locator('[data-slot="sidebar"][data-mobile="true"]')
+          .waitFor({ state: "detached" });
+        await page
+          .getByRole("button", { name: "Show sidebar" })
+          .filter({ visible: true })
+          .first()
+          .click();
+        await chief.getByText("Weekly priorities").waitFor();
+        await page.keyboard.press("Escape");
+        await page
+          .locator('[data-slot="sidebar"][data-mobile="true"]')
+          .waitFor({ state: "detached" });
+
+        // Wide again: the panel beside the page, as it was left.
+        await page.setViewportSize({ width: 1000, height: 640 });
+        await chief.getByText("Weekly priorities").waitFor();
+        await expectSettled(async () => ({
+          engine,
+          open: await botLink(page, "Chief of Staff").getAttribute(
+            "aria-expanded",
+          ),
+          search: await panel(page)
+            .getByRole("searchbox", { name: "Search Bots" })
+            .inputValue(),
+          others: await botItem(page, "Knowledge").count(),
+        })).toEqual({ engine, open: "true", search: "chief", others: 0 });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   test.skipIf(!videos)(
     "videos of the Bots panel opening, switching and closing Bots, light and dark",
     async () => {
       if (!videos) return;
       mkdirSync(videos, { recursive: true });
       for (const [engine, browser] of engines) {
+        // A WebKit video on a Mac outside CI can crash WindowServer (tests/support/macos-webkit.ts).
+        if (engine === "webkit" && windowServerKeepsSurfaces()) {
+          console.warn(
+            "No WebKit videos on a Mac outside CI: WindowServer keeps every frame WebKit films.",
+          );
+          continue;
+        }
         // Once without a camera first: the first page a browser opens is slow to answer a press.
         await (await open(browser)).close();
         for (const theme of ["light", "dark"] as const) {
@@ -747,7 +832,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           const pause = (ms: number) => page.waitForTimeout(ms);
           /** The pointer to a Bot, and a press there, as a person would. */
           const press = async (target: Locator) => {
-            const box = await target.boundingBox();
+            const box = await steadyBox(target);
             if (!box) throw new Error("nothing to press");
             await page.mouse.move(box.x + 60, box.y + box.height / 2, {
               steps: 12,
