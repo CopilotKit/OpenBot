@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import cases from "../fixtures/model-call-routes.json";
+import makers from "../fixtures/model-makers.json";
 import refusals from "../fixtures/model-refusals.json";
 import {
   CONTEXT_ROOM,
@@ -15,17 +16,73 @@ import {
   MODEL_CALL_ROUTES,
   ROUTE_IDS,
   familyOf,
+  makerOf,
   marksApply,
+  maxCacheableTokens,
   minCacheableTokens,
   modelFamily,
   priceCliff,
   refusalInAnswer,
   refusalInError,
   routeFor,
+  sameMaker,
   samplingTaken,
   samplingToDrop,
+  type ReadShape,
+  type RouteId,
+  usageCounts,
+  usagePolicy,
   withoutCarriedReasoning,
 } from "../model-call-policy";
+
+/*
+ * THE TOKENS A CALL USED, IN EVERY PROVIDER'S OWN FIELDS (fixtures/model-call-routes.json, `usage`,
+ * which the Python reader is held to as well). FOUND ON OPENBOT CLOUD, 11 DEC 2026: Gemini leaves its
+ * cached count out when it read nothing, and those calls were kept as "not reported", so the cache
+ * share saw only hits: 89.6% on the calls that reported against a true 59.6%.
+ */
+describe("the tokens a call used, read by its route's own rules", () => {
+  test.each(cases.usage.map((one) => [one.name, one] as const))(
+    "%s",
+    (_name, one) => {
+      const read = usageCounts(
+        MODEL_CALL_ROUTES[one.route as RouteId],
+        one.usage,
+        {
+          ...("shape" in one ? { shape: one.shape as ReadShape } : {}),
+          ...("model" in one ? { model: one.model as string } : {}),
+        },
+      );
+      expect({
+        input_tokens: read.inputTokens ?? null,
+        output_tokens: read.outputTokens ?? null,
+        cache_read_input_tokens: read.cacheReadInputTokens ?? null,
+        cache_write_input_tokens: read.cacheWriteInputTokens ?? null,
+        reasoning_tokens: read.reasoningTokens ?? null,
+      }).toEqual(one.expect);
+    },
+  );
+
+  test("every route says where its counts are and what a missing cache read means", () => {
+    for (const id of ROUTE_IDS) {
+      const usage = MODEL_CALL_ROUTES[id].usage;
+      expect(usage.sources.length).toBeGreaterThan(0);
+      expect(["zero", "unknown"]).toContain(usage.absent_cache_read);
+    }
+    // Only an address no row names may be a server that never counts.
+    expect(
+      ROUTE_IDS.filter(
+        (id) => MODEL_CALL_ROUTES[id].usage.absent_cache_read === "unknown",
+      ),
+    ).toEqual(["openai-compatible"]);
+    // A family that reads apart is merged over its route's rule.
+    const bedrock = MODEL_CALL_ROUTES["bedrock-other"];
+    expect(usagePolicy(bedrock, "openai.gpt-6.1-sol").absent_cache_read).toBe(
+      "unknown",
+    );
+    expect(usagePolicy(bedrock, "amazon.nova-pro-v1:0")).toBe(bedrock.usage);
+  });
+});
 
 /*
  * A MODEL THAT DECLINED, IN EVERY PROVIDER'S WORDS (fixtures/model-refusals.json, which the Python
@@ -135,6 +192,7 @@ type Case = {
   model?: string;
   route: string;
   min_cacheable_tokens?: number;
+  max_cacheable_tokens?: number | null;
   price_cliff_tokens?: number;
   marks_apply?: boolean;
   family_cache?: string;
@@ -154,6 +212,10 @@ describe("the route a real call takes", () => {
       expect(route.id).toBe(c.route as (typeof ROUTE_IDS)[number]);
       if (c.min_cacheable_tokens !== undefined)
         expect(minCacheableTokens(route, c.model)).toBe(c.min_cacheable_tokens);
+      if (c.max_cacheable_tokens !== undefined)
+        expect(maxCacheableTokens(route, c.model) ?? null).toBe(
+          c.max_cacheable_tokens,
+        );
       if (c.price_cliff_tokens !== undefined)
         expect(priceCliff(route, c.model)?.above_input_tokens).toBe(
           c.price_cliff_tokens,
@@ -176,14 +238,15 @@ describe("what every route says, once its extends are merged", () => {
     expect(plan.wire).toBe("openai.responses");
     expect(plan.cache.key_field).toBe("prompt_cache_key");
     expect(plan.reasoning).toEqual(api.reasoning);
-    // Its own: the headers the plan routes its cache by, and no hosted tool search.
+    // Its own: the headers the plan routes its cache by. Its tools are the API's, hosted tool
+    // search included (checked by hand on a ChatGPT plan, 12 Dec 2026).
     expect(plan.cache.session_headers).toEqual([
       "session-id",
       "thread-id",
       "x-client-request-id",
     ]);
-    expect(plan.tools.on_demand).toBe("additional_tools_item");
-    expect(plan.tools.defer_field).toBeNull();
+    expect(plan.tools).toEqual(api.tools);
+    expect(plan.tools.search_tool).toBe("tool_search");
     // An explicit null replaces: no speed tier on a plan.
     expect(plan.speed_tier).toBeNull();
   });
@@ -213,6 +276,16 @@ describe("what every route says, once its extends are merged", () => {
     );
     expect(bedrock.betas_accepted?.["files-api-2025-04-14"]).toBeUndefined();
     expect(anthropic.betas_accepted).toBeUndefined();
+  });
+
+  test("a hint the gateway sends comes from the row: no row names a field it never sends", () => {
+    for (const id of ROUTE_IDS) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      for (const field of cache.never_send ?? []) {
+        expect([id, cache.key_field]).not.toEqual([id, field]);
+        expect([id, cache.session_body_field]).not.toEqual([id, field]);
+      }
+    }
   });
 
   test("Gemini on generateContent loads found tools through a call, with no explicit cache", () => {
@@ -247,12 +320,21 @@ describe("what every route says, once its extends are merged", () => {
       "openai-compatible",
       "compat-claude",
       "compat-gemini",
+      "azure-openai",
+      "openrouter",
+      "openrouter-claude",
+      "openrouter-gemini",
+      "deepseek",
+      "groq",
     ] as const)
       expect(MODEL_CALL_ROUTES[id].tools.off_step).toBe("keep_and_refuse");
   });
 
-  test("the ChatGPT plan takes WebSocket continuation, checked live", () => {
-    expect(MODEL_CALL_ROUTES["chatgpt-plan"].continuation?.verified).toBe(true);
+  test("the ChatGPT plan takes WebSocket continuation, checked live, one response per connection as Codex sends it", () => {
+    const continuation = MODEL_CALL_ROUTES["chatgpt-plan"].continuation;
+    expect(continuation?.verified).toBe(true);
+    // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
+    expect(continuation?.max_in_flight).toBe(1);
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
@@ -262,8 +344,156 @@ describe("what every route says, once its extends are merged", () => {
       expect(cache.marks).not.toBeNull();
       expect(cache.marks?.max).toBeGreaterThan(0);
       expect(cache.marks?.max).toBeLessThanOrEqual(4);
-      expect(cache.marks?.places.length).toBe(cache.marks?.max);
+      expect(cache.marks?.places.length).toBeGreaterThan(0);
+      expect(cache.marks?.places.length).toBeLessThanOrEqual(
+        cache.marks?.max ?? 0,
+      );
     }
+  });
+
+  /*
+   * EACH PROVIDER'S OWN ROW, BY ITS OWN PUBLISHED RULES (read 2026-12-12). Before these rows Azure,
+   * OpenRouter, DeepSeek and Groq fell to the generic OpenAI-compatible row: OpenRouter never got its
+   * body `session_id` (first in its routing order), DeepSeek and Groq were sent a key and headers
+   * they don't read, and Azure's "never send breakpoint fields before GPT-5.6" was written nowhere.
+   */
+  test("OpenRouter routes by one value three ways, on every family it serves", () => {
+    for (const id of [
+      "openrouter",
+      "openrouter-claude",
+      "openrouter-gemini",
+    ] as const) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      expect([id, cache.session_body_field]).toEqual([id, "session_id"]);
+      expect([id, cache.session_headers]).toEqual([id, ["x-session-id"]]);
+      expect([id, cache.key_field]).toEqual([id, "prompt_cache_key"]);
+      expect([id, cache.key_refusable]).toEqual([id, false]);
+    }
+  });
+
+  test("Claude behind OpenRouter keeps Claude's four marks, Gemini its one at the moving end", () => {
+    const claude = MODEL_CALL_ROUTES["openrouter-claude"].cache.marks;
+    const compat = MODEL_CALL_ROUTES["compat-claude"].cache.marks;
+    expect(claude?.places).toEqual([
+      "tools",
+      "system",
+      "previous_step",
+      "moving_end",
+    ]);
+    expect(claude?.max).toBe(4);
+    expect({ ...claude, automatic_top_level: false }).toEqual({ ...compat });
+    expect(MODEL_CALL_ROUTES["openrouter-claude"].context.room_rule).toBe(
+      "claude_code",
+    );
+    const gemini = MODEL_CALL_ROUTES["openrouter-gemini"].cache.marks;
+    expect(gemini).toEqual(MODEL_CALL_ROUTES["compat-gemini"].cache.marks);
+    expect(gemini?.places).toEqual(["moving_end"]);
+    expect(MODEL_CALL_ROUTES.openrouter.cache.marks).toBeNull();
+  });
+
+  test("Azure caches by itself and is never sent the breakpoint fields its older models refuse", () => {
+    const azure = MODEL_CALL_ROUTES["azure-openai"];
+    expect(azure.cache.mode).toBe("automatic");
+    expect(azure.cache.marks).toBeNull();
+    expect(azure.cache.key_field).toBe("prompt_cache_key");
+    expect(azure.cache.never_send).toEqual([
+      "prompt_cache_options",
+      "prompt_cache_breakpoint",
+    ]);
+    expect(minCacheableTokens(azure, "gpt-5.5")).toBe(1024);
+  });
+
+  test("DeepSeek and Groq are sent no key and no header: neither reads one", () => {
+    for (const id of ["deepseek", "groq"] as const) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      expect([id, cache.key_field]).toEqual([id, null]);
+      expect([id, cache.session_headers]).toEqual([id, []]);
+      expect([id, cache.session_body_field ?? null]).toEqual([id, null]);
+    }
+    expect(MODEL_CALL_ROUTES.groq.cache.fixed_per_conversation).toEqual([
+      "tools",
+      "tool_choice",
+      "images",
+    ]);
+  });
+
+  test("a minimum a provider doesn't publish is unknown, not zero: xAI, DeepSeek, Groq", () => {
+    for (const id of ["xai-api", "deepseek", "groq", "openrouter"] as const)
+      expect(MODEL_CALL_ROUTES[id].cache.min_cacheable_tokens).toEqual([
+        { model: ".*", tokens: null, verified: false },
+      ]);
+  });
+
+  test("Nova's marks go on the instructions and the turns, never the tools, and never past 20,000 tokens", () => {
+    const other = MODEL_CALL_ROUTES["bedrock-other"];
+    expect(other.cache.marks?.places).not.toContain("tools");
+    expect(maxCacheableTokens(other, "us.amazon.nova-2-lite-v1:0")).toBe(20000);
+    expect(other.cache.long_lifetime_seconds).toBeNull();
+  });
+
+  test("Gemini 4 leaves its last 2,050 tokens uncached, holds its generation config fixed, and writes cost more from 12 Jan 2027", () => {
+    const gemini = MODEL_CALL_ROUTES["gemini-api"];
+    const tail = (model: string) =>
+      gemini.cache.uncached_tail_tokens?.find((rule) =>
+        new RegExp(rule.model).test(model),
+      )?.tokens;
+    expect(tail("gemini-4-neon")).toBe(2050);
+    expect(tail("gemini-3.8-flash")).toBe(2200);
+    expect(gemini.cache.fixed_per_conversation).toEqual(
+      expect.arrayContaining([
+        "thinking_level",
+        "generation_config",
+        "response_format",
+      ]),
+    );
+    expect(gemini.cache_charges).toEqual([
+      {
+        model: "(^|[./:])gemini-4-",
+        from: "2027-01-12",
+        write_multiplier: 1.25,
+        min_lifetime_seconds: 300,
+      },
+    ]);
+  });
+
+  test("every row added for these providers says how its usage reads, in the shared shape", () => {
+    for (const id of [
+      "azure-openai",
+      "openrouter",
+      "openrouter-claude",
+      "openrouter-gemini",
+      "deepseek",
+      "groq",
+    ] as const) {
+      const usage = (
+        MODEL_CALL_ROUTES[id] as unknown as { usage?: Record<string, unknown> }
+      ).usage;
+      expect([id, Object.keys(usage ?? {}).sort()]).toEqual([
+        id,
+        [
+          "absent_cache_read",
+          "cache_read",
+          "cache_write",
+          "input",
+          "input_includes_cached",
+          "reports_cache",
+          "shape",
+          "sources",
+        ],
+      ]);
+      expect(usage?.shape).toBe("openai_chat");
+      expect(usage?.absent_cache_read).toBe("zero");
+    }
+    expect(
+      (
+        MODEL_CALL_ROUTES.deepseek as unknown as {
+          usage: { cache_read: string[] };
+        }
+      ).usage.cache_read,
+    ).toEqual([
+      "prompt_tokens_details.cached_tokens",
+      "prompt_cache_hit_tokens",
+    ]);
   });
 
   test("Anthropic's four marks are the tools, the system prompt, the step before and the moving end", () => {
@@ -318,6 +548,26 @@ describe("the model family behind an address", () => {
     expect(familyOf("")).toBeUndefined();
     expect(familyOf(undefined)).toBeUndefined();
   });
+});
+
+/*
+ * REASONING ACROSS A MODEL SWITCH (fixtures/model-makers.json, which the Python twin is held to as
+ * well): never to another maker, always within one, by the maker and never the wire.
+ */
+describe("whose reasoning a run on another model is sent", () => {
+  test("each model id, however it is served, names its maker", () => {
+    for (const [model, maker] of Object.entries(makers.makers))
+      expect([model, makerOf(model)]).toEqual([model, maker]);
+    expect(makerOf("")).toBeUndefined();
+    expect(makerOf(undefined)).toBeUndefined();
+  });
+
+  test.each(makers.switches.map((one) => [one.why, one] as const))(
+    "%s",
+    (_why, one) => {
+      expect(sameMaker(one.from, one.to)).toBe(one.sent);
+    },
+  );
 });
 
 /*
@@ -466,6 +716,118 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     expect(code).not.toBe(0);
     expect(said).toContain(
       "routes.openai-api.refusals.errors[0].retry must list",
+    );
+  });
+
+  test("a window that is no number of tokens, or cites nothing", () => {
+    type Windows = { windows: { models: Record<string, unknown>[] } };
+    const tokens = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) first.tokens = 922.5;
+    });
+    expect(tokens.code).not.toBe(0);
+    expect(tokens.said).toContain(
+      "windows.models[0].tokens must be a whole number of tokens",
+    );
+    const source = loadWith((file) => {
+      const first = (file as unknown as Windows).windows.models[0];
+      if (first) delete first.source;
+    });
+    expect(source.code).not.toBe(0);
+    expect(source.said).toContain("windows.models[0].source must be said");
+  });
+
+  test("a usage section that reads nothing, or a missing count nobody can read", () => {
+    type Usage = { usage?: Record<string, unknown> };
+    const missing = loadWith((file) => {
+      delete (row(file, "gemini-api") as Usage).usage;
+    });
+    expect(missing.code).not.toBe(0);
+    expect(missing.said).toContain(
+      "routes.gemini-api.usage must say where the provider counts",
+    );
+    const rule = loadWith((file) => {
+      const usage = (row(file, "compat-gemini") as Usage).usage;
+      if (usage) usage.absent_cache_read = "maybe";
+    });
+    expect(rule.code).not.toBe(0);
+    expect(rule.said).toContain(
+      "routes.compat-gemini.usage.absent_cache_read must be one of zero, unknown",
+    );
+    const path = loadWith((file) => {
+      const usage = (row(file, "openai-compatible") as Usage).usage;
+      if (usage) usage.cache_read = ["prompt_tokens_details[0]"];
+    });
+    expect(path.code).not.toBe(0);
+    expect(path.said).toContain(
+      "routes.openai-compatible.usage.cache_read[0] must be a dotted path",
+    );
+    const family = loadWith((file) => {
+      const families = (
+        row(file, "bedrock-other") as unknown as {
+          model_families: { usage?: unknown }[];
+        }
+      ).model_families;
+      const first = families[0];
+      if (first) first.usage = { shape: "gemini" };
+    });
+    expect(family.code).not.toBe(0);
+    expect(family.said).toContain(
+      "routes.bedrock-other.model_families[0].usage.shape is not something a family may read apart",
+    );
+  });
+
+  test("a minimum left unknown that doesn't say it isn't verified", () => {
+    const { code, said } = loadWith((file) => {
+      (
+        row(file, "xai-api").cache as unknown as {
+          min_cacheable_tokens: Record<string, unknown>[];
+        }
+      ).min_cacheable_tokens = [{ model: ".*", tokens: null }];
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.xai-api.cache.min_cacheable_tokens[0].tokens is null, so it must say verified false",
+    );
+  });
+
+  test("a body session field on a row that sends no key", () => {
+    const { code, said } = loadWith((file) => {
+      const cache = row(file, "deepseek").cache as unknown as Record<
+        string,
+        unknown
+      >;
+      cache.session_body_field = "session_id";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.deepseek.cache.session_body_field carries the key's value",
+    );
+  });
+
+  test("a shared address that is neither true nor false", () => {
+    const { code, said } = loadWith((file) => {
+      (
+        row(file, "openrouter") as unknown as Record<string, unknown>
+      ).shared_address = "yes";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.openrouter.shared_address must be true or false",
+    );
+  });
+
+  test("a dated cache charge with no date", () => {
+    const { code, said } = loadWith((file) => {
+      const gemini = row(file, "gemini-api") as unknown as {
+        cache_charges: Record<string, unknown>[];
+      };
+      const first = gemini.cache_charges[0];
+      if (first) first.from = "January";
+    });
+    expect(code).not.toBe(0);
+    expect(said).toContain(
+      "routes.gemini-api.cache_charges[0].from must be a date",
     );
   });
 

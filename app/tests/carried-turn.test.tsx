@@ -325,10 +325,15 @@ beforeAll(() => {
             )
           : NativeResponse.json({ stopped: true });
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+      const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
+      if (thread) {
         // As slow as every other answer of a slow server, and read as it stands when it answers.
         await after(slowAnswers(), request.signal);
-        return NativeResponse.json({ messages: stored });
+        // Only the conversation's own thread is kept here. A subagent's thread is its own, as the
+        // store keeps it, never the conversation's messages again: none is kept, so none is found.
+        return decodeURIComponent(thread[1] ?? "") === channel.threadId
+          ? NativeResponse.json({ messages: stored })
+          : NativeResponse.json({ error: "Not found" }, { status: 404 });
       }
       // Which run is going in the conversation, as a join token names it.
       const ran = url.pathname.match(

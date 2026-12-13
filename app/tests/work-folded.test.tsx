@@ -177,7 +177,7 @@ function lineOf(fold: HTMLDetailsElement): string {
   return summary.textContent ?? "";
 }
 
-test("regular chat folds finished app calls with what was said on the way, and keeps the answer outside", async () => {
+test("regular chat folds finished app calls, and keeps every word the Bot said outside, in order", async () => {
   const [ask, ...steps] = conversation([
     {
       id: "notion-1",
@@ -232,25 +232,29 @@ test("regular chat folds finished app calls with what was said on the way, and k
   const fold = view.container.querySelector<HTMLDetailsElement>(
     '[data-slot="worked-for"] details',
   );
-  expect(fold?.open).toBe(false);
+  // The line the person opened while the turn ran, left as they left it, now saying what was done.
+  expect(fold).toBe(line);
   // After the one app's name, so in lower case: "Notion  worked through 2 steps".
   expect(fold?.querySelector("summary")?.textContent).toContain(
     "Notionworked through 2 steps",
   );
   expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
-  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
+  if (!fold?.open)
+    fireEvent.click(fold?.querySelector("summary") as HTMLElement);
   const completedSteps = view.getByRole("list", { name: "Tool steps" });
   expect(completedSteps.textContent).toContain("Search pages");
   expect(completedSteps.textContent).toContain("Get page");
-  // Said before the steps, it folds with them once the turn is over, in order; the answer stays out.
-  expect(
-    (await view.findByText("Here are the figures.")).closest(
-      '[data-slot="worked-for"]',
-    ),
-  ).not.toBeNull();
-  expect(
-    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
-  ).toBeNull();
+  // What the Bot wrote stays in view, before and after the steps: only the steps fold (EA PX-01).
+  const before = await view.findByText("Here are the figures.");
+  const after = await view.findByText("The busiest day was Tuesday.");
+  for (const said of [before, after]) {
+    expect(said.closest('[data-slot="worked-for"]')).toBeNull();
+    expect(said.closest("details")).toBeNull();
+  }
+  const follows = (a: Node, b: Node) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const stepsLine = fold as HTMLDetailsElement;
+  expect(follows(before, stepsLine) && follows(stepsLine, after)).toBe(true);
 });
 
 test("a command the Bot ran is one line saying what ran, and opens to its terminal", async () => {

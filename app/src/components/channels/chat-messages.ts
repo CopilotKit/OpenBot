@@ -1,5 +1,6 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import { answeredBy } from "@openbot/shared/handoff-markers";
+import { pointedCallId } from "@openbot/shared/openbot-notes";
 import {
   isImportedMessageId,
   type NotInExport,
@@ -462,6 +463,29 @@ function isReadableMessage(message: unknown): message is Readonly<Message> {
  */
 export const SEND_BACK_ID_PREFIX = "openbot-send-back:";
 
+/**
+ * Each result the server gave as a pointer to an earlier call ("[OpenBot: … is already in this
+ * conversation … (call_id "…") …]", `pointedCallId`) replaced, in place, by the answer it points to,
+ * following a pointer to a pointer. A pointer whose call isn't in the conversation stays as it came.
+ * The backend's run guard reads a pointer as its answer the same way (`resolvePointers` in
+ * already-shown.ts).
+ */
+function resolvePointers(results: Map<string, string | undefined>): void {
+  for (const [id, text] of results) {
+    let answer = text;
+    const seen = new Set([id]);
+    for (
+      let earlier = answer === undefined ? undefined : pointedCallId(answer);
+      earlier !== undefined && !seen.has(earlier) && results.has(earlier);
+      earlier = answer === undefined ? undefined : pointedCallId(answer)
+    ) {
+      seen.add(earlier);
+      answer = results.get(earlier);
+    }
+    if (answer !== text && answer !== undefined) results.set(id, answer);
+  }
+}
+
 /** Whether a message is OpenBot's note to the Bot, not something said in the conversation. */
 export function isSendBack(message: Readonly<Message>): boolean {
   const { id } = message as { id?: unknown };
@@ -502,6 +526,8 @@ export function toVisibleChatItems(
         readBack(message.toolCallId) ?? toolResultText(message.content),
       );
   }
+  // A read the server answered with a pointer to an earlier call is drawn from that call's answer.
+  resolvePointers(results);
 
   const visible = messages.flatMap((message): VisibleChatItem[] => {
     /*

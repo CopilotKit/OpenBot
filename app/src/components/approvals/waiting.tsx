@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ShareItem } from "@/components/approvals/action-details";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import {
   IconDots,
@@ -165,7 +166,13 @@ function ApprovalDetails({
   className?: string;
 }) {
   if (shareOf(action))
-    return <ShareDetails action={action} className={className} />;
+    return (
+      <div className={cn("space-y-2", className)}>
+        {/* Which message an edit changes, by its first line, as the card in the conversation says. */}
+        <ShareItem target={action.target} />
+        <ShareDetails action={action} />
+      </div>
+    );
   /*
    * A change to OpenBot's own settings says what it changes in words, as its card in the
    * conversation does. FOUND IN THE END-TO-END TEST: a Bot adding a memory source was listed here by

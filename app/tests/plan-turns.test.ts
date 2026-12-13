@@ -182,6 +182,149 @@ describe("one plan per turn", () => {
   });
 });
 
+/*
+ * FOUND IN THE PARITY RUNS (11 Dec 2026): 16 of the main thread's model calls were a last plan tick
+ * sent on its own just before the answer. A job over on the Bot's answer is drawn done by the app, so
+ * that tick costs no model call.
+ */
+describe("a job that ended on the Bot's answer", () => {
+  test("shows every open step done, and a failed one still failed", () => {
+    const items = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["in_progress", "pending", "pending", "pending"]),
+        gmail("g1"),
+        plan("p2", ["completed", "failed", "in_progress", "pending"]),
+        gmail("g2"),
+        said("a1", "Four drafts are in Gmail; one thread had no address."),
+      ],
+      false,
+    );
+    expect(items.map((item) => item.id)).toEqual([
+      "u1",
+      "p1",
+      "g1",
+      "g2",
+      "a1",
+    ]);
+    expect(statusesOf(items[1])).toEqual([
+      "completed",
+      "failed",
+      "completed",
+      "completed",
+    ]);
+  });
+
+  test("an earlier job is drawn done once the next one starts", () => {
+    const items = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress"]),
+        said("a1", "Done."),
+        asked("u2"),
+        plan("p2", ["in_progress", "pending"]),
+        gmail("g1"),
+      ],
+      true,
+    );
+    expect(statusesOf(items[1])).toEqual(["completed", "completed"]);
+    // The job still running keeps its plan as the Bot left it.
+    expect(statusesOf(items[4])).toEqual(["in_progress", "pending"]);
+  });
+
+  /*
+   * A turn that ends asking the person waits for their reply: its job is not over, so its open steps
+   * stay open, whether the question was put on a card or in plain words.
+   */
+  test("a job waiting on the person's reply keeps the plan as the Bot left it, however it asked", () => {
+    const askedOnACard: VisibleChatItem = {
+      kind: "tool",
+      id: "ask1",
+      toolCall: {
+        id: "call-ask1",
+        type: "function",
+        function: {
+          name: "ask_person",
+          arguments: JSON.stringify({ question: "Formal or casual tone?" }),
+        },
+      },
+      result: '{"waiting":true}',
+    };
+    const onACard = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress", "pending"]),
+        gmail("g1"),
+        askedOnACard,
+      ],
+      false,
+    );
+    expect(statusesOf(onACard[1])).toEqual([
+      "completed",
+      "in_progress",
+      "pending",
+    ]);
+    for (const question of [
+      "I found 4 threads that need a reply. Should the drafts be formal or casual?",
+      "Which of the two **Acme** accounts did you mean (East or West)?",
+      'Do you want me to use the "Q4 pricing" sheet?”',
+      "Formal or casual？",
+    ]) {
+      const inWords = latestPlanPerTurn(
+        [
+          asked("u1"),
+          plan("p1", ["completed", "in_progress", "pending"]),
+          gmail("g1"),
+          said("q1", question),
+        ],
+        false,
+      );
+      expect(statusesOf(inWords[1])).toEqual([
+        "completed",
+        "in_progress",
+        "pending",
+      ]);
+    }
+    // And once the person replies and a new job starts, the old one still is not drawn done.
+    const replied = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress", "pending"]),
+        said("q1", "Should the drafts be formal or casual?"),
+        asked("u2"),
+      ],
+      false,
+    );
+    expect(statusesOf(replied[1])).toEqual([
+      "completed",
+      "in_progress",
+      "pending",
+    ]);
+  });
+
+  test("a job still running, stopped, or ended on a step keeps the plan as the Bot left it", () => {
+    const running = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress"]),
+        said("a1", "Reading the second inbox now."),
+      ],
+      true,
+    );
+    expect(statusesOf(running[1])).toEqual(["completed", "in_progress"]);
+    const endedOnStep = latestPlanPerTurn(
+      [
+        asked("u1"),
+        plan("p1", ["completed", "in_progress"]),
+        gmail("g1"),
+        asked("u2"),
+      ],
+      false,
+    );
+    expect(statusesOf(endedOnStep[1])).toEqual(["completed", "in_progress"]);
+  });
+});
+
 describe("where a job's plan starts", () => {
   test("each firing of a routine has a plan of its own", () => {
     const items = latestPlanPerTurn([
@@ -305,6 +448,7 @@ describe("a plan at the end of its turn", () => {
       "pending",
       "in_progress",
       "completed",
+      "cancelled",
     ]);
     expect(UPDATE_PLAN_TOOL_DESCRIPTION).not.toContain("failed");
   });
@@ -339,6 +483,23 @@ describe("a plan at the end of its turn", () => {
     expect(statusesOf(items[1])).toEqual([
       "completed",
       "completed",
+      "completed",
+    ]);
+  });
+
+  test("once the Bot has answered, its open steps show done and a step it cancelled stays not done", () => {
+    const items = latestPlanPerTurn(
+      [
+        asked("u1"),
+        px51("p1", ["in_progress", "pending", "pending"]),
+        px51("p2", ["completed", "cancelled", "in_progress"]),
+        said("a1", "Posted six messages; the Maersk call had no recording."),
+      ],
+      false,
+    );
+    expect(statusesOf(items[1])).toEqual([
+      "completed",
+      "cancelled",
       "completed",
     ]);
   });

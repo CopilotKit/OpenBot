@@ -11,7 +11,10 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "lib": ["ES2023", "DOM"]
+    "lib": ["ES2023", "DOM"],
+    "paths": {
+      "@copilotkit/aimock": ["./node_modules/@copilotkit/aimock"]
+    }
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

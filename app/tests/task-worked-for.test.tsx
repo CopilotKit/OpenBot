@@ -27,10 +27,11 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A task's thread reads the way dots reads one: what it was asked, one "Worked for 52s" row, and
- * what it came back with. The steps it took and what it said on the way fold into that row, which
- * opens to them; how long is the server's, from listTaskTurns. A turn the server has not listed
- * says how many steps it took.
+ * A task's thread: what it was asked, a "Worked for 52s" row for its steps, and every word the Bot
+ * wrote, in view. Only the steps fold into the row, which opens to them; how long is the server's,
+ * from listTaskTurns. A turn the server has not listed says how many steps it took. What the Bot
+ * writes is never folded away (EA PX-01, 12 Dec 2026): an answer written before a later step was
+ * folded with the steps.
  *
  * The transcript is the real one; the server is faked at the HTTP boundary only, in the API's
  * shapes, through the client generated from api/openapi.yaml.
@@ -165,7 +166,7 @@ function draw() {
 const workedFor = (container: HTMLElement) =>
   container.querySelector<HTMLElement>('[data-slot="worked-for"]');
 
-test("a finished turn folds its steps and what it said on the way into one Worked for row, timed by the server, with its answer under it", async () => {
+test("a finished turn folds its steps into one Worked for row, timed by the server, with every word the Bot wrote in view around it", async () => {
   turns = [
     {
       askId: "brief",
@@ -184,23 +185,30 @@ test("a finished turn folds its steps and what it said on the way into one Worke
   );
   const row = workedFor(view.container);
   if (!row) throw new Error("No Worked for row.");
-  // One row for the work: the line said on the way and the step are inside it, closed.
+  // One row for the work: the step is inside it, closed.
   expect(
     view.container.querySelectorAll('[data-slot="worked-for"]').length,
   ).toBe(1);
   const fold = row.querySelector("details");
   expect(fold?.open).toBe(false);
-  // The answer stands on its own, after the row.
+  // What the Bot wrote stands on its own: the line on the way before the row, the answer after it.
+  const narration = view.getByText(NARRATION);
   const answer = view.getByText(ANSWER);
-  expect(row.contains(answer)).toBe(false);
+  for (const said of [narration, answer]) {
+    expect(row.contains(said)).toBe(false);
+    expect(said.closest("details")).toBeNull();
+  }
+  expect(
+    narration.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     row.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 
-  // It opens to the steps and the line said on the way, drawn once it is opened.
+  // It opens to the steps, and none of the Bot's words.
   await userEvent.click(view.getByText("worked for 52s"));
   expect(fold?.open).toBe(true);
-  await waitFor(() => expect(fold?.textContent).toContain(NARRATION));
+  expect(fold?.textContent).not.toContain(NARRATION);
 });
 
 test("a turn the server has not listed says how many steps it took", async () => {
@@ -304,7 +312,8 @@ test("a task started by Work on it, with no message of the person's, folds its w
   const folds = foldTurnWork(items, false);
   const [work] = [...folds.at.values()];
   expect(work?.askId).toBe(turnId);
-  expect([...folds.inside]).toEqual(["picking-up", "group:call-fetch"]);
+  // Only the step folds: what the Bot wrote stays in view.
+  expect([...folds.inside]).toEqual(["group:call-fetch"]);
 });
 
 test("a card the Bot drew for the person stays out of a task's fold, whichever Bot called its tool", () => {
@@ -379,26 +388,20 @@ test("a run of steps holding one still waiting on the person stays out of the fo
     run("checkout"),
   ];
   // The turn is over (the task waits on the person): the run and its card stay where they are, and
-  // what the Bot said last reads as the turn's words, so nothing is left to fold.
+  // nothing is left to fold. What the Bot wrote is never folded.
   expect([...foldTurnWork(items, false).inside]).toEqual([]);
   // A turn the person typed into the thread can still read as running while its step waits on
   // their approval: the inbox says it waits, so the run and its card stay out all the same.
   expect([
     ...foldTurnWork(items, true, new Set(["checkout-pay"])).inside,
-  ]).toEqual(["on-it"]);
-  // While the turn still runs, the step is only working, and folds with the rest.
-  expect([...foldTurnWork(items, true).inside]).toEqual([
-    "on-it",
-    "group:checkout",
-  ]);
+  ]).toEqual([]);
+  // While the turn still runs, the step is only working, and folds.
+  expect([...foldTurnWork(items, true).inside]).toEqual(["group:checkout"]);
   // Once answered, the run is work like any other.
   const answered: TranscriptItem[] = [
     ...items.slice(0, 2),
     run("checkout", "Placed the order."),
     { kind: "text", id: "answer", role: "assistant", text: "Ordered." },
   ];
-  expect([...foldTurnWork(answered, false).inside]).toEqual([
-    "on-it",
-    "group:checkout",
-  ]);
+  expect([...foldTurnWork(answered, false).inside]).toEqual(["group:checkout"]);
 });

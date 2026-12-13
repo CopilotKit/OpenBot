@@ -387,6 +387,27 @@ export function browserCallFailed(result: unknown): boolean {
 }
 
 /**
+ * How the server answers a step that sends or saves something for people when it cites what nothing
+ * in the conversation gave it (a link, an id, a person quoted, a time in a call, an amount): the step
+ * is held once, nothing goes out, and the Bot is told which items to read back or drop. The rest of
+ * that answer is for the Bot. Declared at both ends like {@link REFUSAL_MARKER}.
+ */
+const GROUNDING_HOLD_OPENING = "Held for a check, nothing was sent or saved:";
+
+/** What a held step says, opened. Not an error: the Bot was told, and carried on. */
+export const HELD_FOR_CHECK_SENTENCE =
+  "This step was held to check what it cites against what the Bot read. Nothing was sent or saved, and the Bot carried on from here.";
+
+/**
+ * Whether a step was held for that check. Not a failure and not a refusal: nothing went wrong, and
+ * the Bot's next step carries on. The step reads as the one it was about to be ("Draft an email").
+ */
+export function heldForCheck(result: unknown): boolean {
+  if (result === undefined) return false;
+  return asText(result).trimStart().startsWith(GROUNDING_HOLD_OPENING);
+}
+
+/**
  * How a call's answer begins when its run was cut off before the result was recorded: the server
  * restarted, or the run crashed, with the step under way. The rest of that answer tells the Bot how
  * to carry on safely, and is for the Bot.

@@ -290,12 +290,27 @@ const SO_FAR: Message[] = [
       },
     ],
   },
-  // The server holds the call: its run stopped on the server's own wait (`WAITING_FOR_PERSON`).
+  /*
+   * The server holds the call: its run stopped on the server's own wait (`WAITING_FOR_PERSON`).
+   * `?state=app`: the person's HubSpot app is connected, so the server asked nobody and pointed the
+   * Bot at the app's action instead (NX-02, 11 December).
+   */
   {
     id: "held",
     role: "tool",
     toolCallId: CALL,
-    content: JSON.stringify({ waiting: true }),
+    content: JSON.stringify(
+      state === "app"
+        ? {
+            ok: false,
+            refused: true,
+            notPerformed: true,
+            connectedApp: "HubSpot",
+            reason:
+              "Not asked: HubSpot is connected, and does this without a browser sign-in.",
+          }
+        : { waiting: true },
+    ),
   },
 ];
 

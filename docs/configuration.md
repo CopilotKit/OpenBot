@@ -120,7 +120,9 @@ system messages, and every OpenBot tool it calls ends its run with the call unan
 server to answer and carry on, so it reads neither `AGENT_TOOL_TOKEN` nor `OPENBOT_TOOL_URL`. The one
 OpenBot extension it reads is the model for the run, in `forwardedProps` (`openbotModel`,
 `openbotModelRoute`, `openbotOrganization`, `openbotSendOnce`), which an agent that brings its own
-model ignores.
+model ignores. `openbotModelRoute.policy` names the provider row (in `shared/model-call-policy.json`)
+the gateway sends the run's calls on, since the gateway's address doesn't say which provider is
+behind it: on xAI's row the engine calls the Responses API, stateless, as xAI asks.
 
 ## General variables
 
@@ -406,12 +408,22 @@ and the engines all read it, so a change to how one provider works is made once.
 the provider page it was read from.
 
 One row per route: the OpenAI API, a ChatGPT plan, the Anthropic API, a Claude plan, Claude and
-other models on Amazon Bedrock, the Gemini API, xAI, and any other OpenAI-compatible address. A
+other models on Amazon Bedrock, the Gemini API, xAI, Azure OpenAI in Microsoft Foundry, OpenRouter
+(with its own rows for Claude and Gemini behind it), DeepSeek, Groq, and any other
+OpenAI-compatible address (Together, Fireworks, Mistral and servers of your own among them). A
 route is picked by the sign-in a call uses, then by its address, then, at an address no row names
 (a router, a proxy, a gateway of your own), by the family of the model behind it: Claude or Gemini
-behind OpenRouter or LiteLLM gets the cache marks those models need, and anything else is called
-the OpenAI way. The table marks which hints such an endpoint may refuse (a cache key, a cache
-mark), so a caller can drop one an endpoint refuses rather than fail a message over it.
+behind LiteLLM gets the cache marks those models need, and anything else is called the OpenAI way.
+An address a row names that serves other makers' models too (`shared_address`: Foundry, OpenRouter)
+gives a family with no row of its own there its family's row, so Claude on Foundry keeps Claude's
+marks. The table marks which hints such an endpoint may refuse (a cache key, a cache mark), so a
+caller can drop one an endpoint refuses rather than fail a message over it. A row may also name a
+body field that carries the same per-conversation value as the key (`session_body_field`,
+OpenRouter's `session_id`), fields never sent (`never_send`: Azure's models before GPT-5.6 refuse
+`prompt_cache_options` and `prompt_cache_breakpoint`), what must stay the same through a
+conversation (`fixed_per_conversation`), the most a cache mark can hold (`max_cacheable_tokens`,
+20,000 on Amazon Nova), and dated changes to what its cache costs (`cache_charges`). A minimum the
+provider doesn't publish is written `null` with `verified: false`, never 0.
 
 Each row also says how its provider says a model declined (`refusals`): in an answer (Anthropic's
 `stop_reason: "refusal"`, OpenAI's `content_filter`, Gemini's safety stops, Bedrock's guardrails) or
@@ -434,6 +446,20 @@ tomorrow is covered today, and a Claude model id it can't read is taken to refus
 leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Python) names the
 settings a request carries that its model refuses, so the caller leaves them out rather than fail
 the call. A family the table says nothing about takes all three.
+
+Each row also says how its provider counts the tokens a call used (`usage`): where the input, the
+cache's reads and the cache's writes are in the provider's own answer, whether the input count
+includes the cache (OpenAI's and Gemini's do, Anthropic's and Bedrock Converse's don't), and what a
+cache-read count left out of the answer means. `zero` means nothing was read: Gemini leaves a zero
+count out, and routers drop the details on a miss, so such a call is counted as the miss it was.
+`unknown` means the provider may not count at all (a vLLM server without its
+`--enable-prompt-tokens-details` flag), so the call stays "not reported". An answer with no usage at
+all is never read as zero. `reports_cache: false` marks a provider that can't measure what it caches,
+and the cache share reports that route as unmeasured rather than counting it as missing its target.
+`usage_shapes` holds where each answer shape keeps its counts, for an answer on a route's other API
+and for an AG-UI run's `usage` entries. `usageCounts` (`usage_counts` in Python) reads one answer's
+counts the same way everywhere, disjoint: the input neither read from nor written to a cache, the
+reads, the writes, the output and its reasoning.
 
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
@@ -1251,14 +1277,35 @@ then is a row nothing will read.
 
 | Variable                       | Meaning                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `BOT_SUBAGENTS_AT_ONCE`        | How many of one answer's subagents run at the same time. Any more wait for one to finish. Default `10`.       |
+| `BOT_SUBAGENTS_AT_ONCE`        | The most of one answer's subagents that run at the same time. Any more wait for one to finish. Default `10`.  |
 | `BOT_SUBAGENTS_PER_ANSWER`     | How many subagents one answer may start in all, the guard against a run that never stops. Default `100`.     |
+| `BOT_HELPERS_PER_TASK`         | How many helpers (copies of the asking Bot) one task may start. Default `6`.                                  |
 
-A Bot working through a long list gives out every part: the first ones run, the rest wait their turn
-and start as places free up, so no part is refused for arriving late. Past the overall number, the
-next one is refused and the Bot is told to do the rest of the work itself. `BOT_SUBAGENTS_PER_ANSWER=0`
-refuses every one. Both are refused at start-up if they are not whole numbers, and
-`BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
+A task starts at most `BOT_HELPERS_PER_TASK` helpers, all in one round, and a second round only for a
+part that says what it needs from the first round's answers. A long list of similar items is the
+Bot's own work, read in one pass, not one helper per item: past the number, the next helper is
+refused and the Bot is told to do the rest itself. Helpers that arrive while others work wait their
+turn and start as places free up. Past `BOT_SUBAGENTS_PER_ANSWER`, any subagent is refused.
+`BOT_SUBAGENTS_PER_ANSWER=0` refuses every one and `BOT_HELPERS_PER_TASK=0` every helper. All three
+are refused at start-up if they are not whole numbers, and `BOT_SUBAGENTS_AT_ONCE` must be at least
+`1`, because nothing would ever run.
+
+How many run at once also follows the AI connection's own per-minute limit, read from what the
+provider sends back with each answer (OpenAI's and Anthropic's rate-limit headers): fewer run when
+the limit is small, and after the provider answers that the account is at its limit, half as many
+run for a minute. A connection that says nothing about its limit runs up to `BOT_SUBAGENTS_AT_ONCE`.
+
+A subagent runs until it answers, as a Claude Code subagent does: there is no limit on its steps,
+its time or how much it reads. Its answer is its final message, whole: up to 50,000 characters it
+comes back as it is, and past that the Bot gets its first 2,000 characters and a handle to read the
+rest with, as with any long tool result. What stops a subagent is a runaway: 100 tool calls, 3 failed
+tool results in a row, or repeating the same steps without getting further. A part the Bot marks
+large, saying why, gets twice the tool calls. A subagent that is stopped writes one last answer with
+no tools, with what it found and what it didn't get to, and that answer is marked partial: its line
+in the conversation says which limit it reached and how many steps it took. The Bot reads what was
+left itself where the request needs it, and its reply names anything it still didn't read. This holds
+for every Bot, built-in or connected over AG-UI, because the server that runs subagents enforces it.
+Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them
