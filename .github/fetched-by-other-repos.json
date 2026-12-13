@@ -18,6 +18,16 @@
       ]
     },
     {
+      "name": "main-is-green",
+      "what": "The check that holds every pull request while main is red, except the fix labelled fixes-main-red, and the sweep that runs those checks again when main changes colour. The fetching repository names its own watched workflows (MAIN_IS_GREEN_WATCHED).",
+      "ref": "main",
+      "runs": [
+        "bun scripts/main-is-green.ts check <pull request>",
+        "bun scripts/main-is-green.ts sweep"
+      ],
+      "files": ["scripts/main-is-green.ts", "scripts/gh.ts", "scripts/gh.sh"]
+    },
+    {
       "name": "stop-run",
       "what": "The called workflow that stops a run of a pull request's head: it runs in the calling repository, with none of this repository's files on disk.",
       "ref": "a pinned commit",

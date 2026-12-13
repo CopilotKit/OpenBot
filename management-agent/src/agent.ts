@@ -38,6 +38,7 @@ import {
   readDesiredState,
   releaseManifestDigest,
   type SignedDesiredState,
+  type TrustedCommandKeys,
   type UpgradeState,
 } from "../../shared/management-contract";
 import {
@@ -46,8 +47,15 @@ import {
   type ReleaseManifest,
 } from "../../shared/release-manifest";
 import { BackupTargetRefused, confirmBackupTarget } from "./backup-target";
+import type { CertificateRenewal } from "./certificate-renewal";
 import type { ManagementClient } from "./client";
 import { AgentCluster } from "./cluster";
+import {
+  applyCommandKeys,
+  type CommandKeyState,
+  configuredKeys,
+  trustedKeys,
+} from "./command-keys";
 import { heartbeatIntervalMs, type ReadyAgent, upgradesOn } from "./config";
 import {
   ChartRefused,
@@ -171,6 +179,10 @@ export class ManagementAgent {
   private held: HeldManifest | null = null;
   /** Whether the ledger already says commands must name this install, so it is written once. */
   private boundCommands = false;
+  /** Why the trusted command keys could not be read, if they could not; logged when it changes. */
+  private keysRefusal: string | null = null;
+  /** Renews the install's client certificate before it expires (certificate-renewal.ts). */
+  renewal?: CertificateRenewal;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -265,7 +277,10 @@ export class ManagementAgent {
 
   /** One read of the state ConfigMap and the Flux objects, for a heartbeat to share. */
   private async readView(): Promise<
-    TickView & { desired: () => AcceptedDesiredState | null }
+    TickView & {
+      desired: () => AcceptedDesiredState | null;
+      commandKeys: () => CommandKeyState;
+    }
   > {
     const [snapshot, flux] = await Promise.all([
       this.store.snapshot(),
@@ -320,6 +335,9 @@ export class ManagementAgent {
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
     });
+    // Before the heartbeat, so the heartbeat already goes with a renewed certificate. Never in the
+    // heartbeat's way: the certificate it renews from is still valid.
+    await this.renewal?.renewIfDue();
     const reply = await this.client.heartbeat(
       heartbeat,
       this.held?.sha256 ?? null,
@@ -327,10 +345,17 @@ export class ManagementAgent {
       this.agent.selfUpgrade?.config.chartVersion ?? null,
     );
     // The window and the pause come from the signed desired state too; with none, nothing moves.
-    const signed = await this.signedDesired(reply.commands, view.desired);
+    const keys = await this.trusted(view.commandKeys);
+    const { signed, keys: after } = await this.signedDesired(
+      reply.commands,
+      view.desired,
+      keys,
+      view.commandKeys,
+    );
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
-    const handled = await this.handleCommands(reply.commands);
+    // A key the desired state staged or revoked counts for the commands in the same reply.
+    const handled = await this.handleCommands(reply.commands, after);
     // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
     await this.reconcile(signed, handled ? undefined : view);
   }
@@ -342,11 +367,13 @@ export class ManagementAgent {
   private async signedDesired(
     commands: unknown[],
     last: () => AcceptedDesiredState | null,
-  ): Promise<SignedDesiredState | null> {
+    keys: TrustedCommandKeys,
+    keyState: () => CommandKeyState,
+  ): Promise<{ signed: SignedDesiredState | null; keys: TrustedCommandKeys }> {
     let reason: string;
     try {
       const reading = await readDesiredState(commands, {
-        publicKey: this.config.commandPublicKey,
+        keys,
         installId: this.config.installId,
         last: last(),
         held: this.held,
@@ -373,7 +400,16 @@ export class ManagementAgent {
         // The service's cut-over: from here on, a command must name this install.
         if (reading.signed.boundCommands) await this.keepBoundCommands();
         this.refusal = null;
-        return reading.signed;
+        // Keys are staged and revoked only by a desired state that names the key that signed it.
+        const after =
+          reading.signed.commandKeys && reading.signed.keyId
+            ? await this.keepCommandKeys(
+                reading.signed.commandKeys,
+                reading.signed.keyId,
+                keyState,
+              )
+            : null;
+        return { signed: reading.signed, keys: after ?? keys };
       }
       reason = reading.reason;
     } catch (error) {
@@ -382,7 +418,51 @@ export class ManagementAgent {
     }
     if (reason !== this.refusal) this.log("desired state refused", { reason });
     this.refusal = reason;
-    return null;
+    return { signed: null, keys };
+  }
+
+  /**
+   * The command keys the agent trusts now (command-keys.ts). When they cannot be read (a
+   * command-keys.json that does not parse, or a configured key under another id), none: a revoked
+   * key must never be trusted again for want of the list that revoked it.
+   */
+  private async trusted(
+    keyState: () => CommandKeyState,
+  ): Promise<TrustedCommandKeys> {
+    try {
+      const keys = await trustedKeys(this.config, keyState());
+      this.keysRefusal = null;
+      return keys;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (reason !== this.keysRefusal)
+        this.log("command keys could not be read: nothing signed is trusted", {
+          reason,
+        });
+      this.keysRefusal = reason;
+      return { keys: new Map(), acceptUnkeyed: false };
+    }
+  }
+
+  /**
+   * Keeps the keys a signed desired state staged and the ids it revoked; the trusted keys after
+   * that, or null when nothing changed.
+   */
+  private async keepCommandKeys(
+    published: NonNullable<SignedDesiredState["commandKeys"]>,
+    signedBy: string,
+    keyState: () => CommandKeyState,
+  ): Promise<TrustedCommandKeys | null> {
+    const { state, changes } = await applyCommandKeys(
+      keyState(),
+      published,
+      signedBy,
+      await configuredKeys(this.config),
+    );
+    if (changes.length === 0) return null;
+    await this.store.updateCommandKeys(() => state);
+    for (const change of changes) this.log("command key", { change });
+    return this.trusted(() => state);
   }
 
   /** Runs forever: a heartbeat every interval (a minute unless the config says otherwise) with up
@@ -1232,7 +1312,7 @@ export class ManagementAgent {
    * their command expires (commands.json), and after that the command's expiry refuses it, so no
    * command runs twice in its lifetime however many come after it.
    */
-  async handleCommands(commands: unknown[]) {
+  async handleCommands(commands: unknown[], keys?: TrustedCommandKeys) {
     if (
       !commands.some(
         (value) =>
@@ -1256,7 +1336,8 @@ export class ManagementAgent {
     }
     // The signed desired state rides among the commands; it is not one to run.
     const { accepted, ignored } = await readCommands(commands, {
-      publicKey: this.config.commandPublicKey,
+      keys:
+        keys ?? (await this.trusted((await this.store.snapshot()).commandKeys)),
       installId: this.config.installId,
       requireInstall: ledger.boundCommands,
       now: this.clock(),

@@ -12,6 +12,8 @@
  *                 twice however many come after it; and whether commands must name this install
  *                 (`boundCommands`). A key of its own, so an agent from before it, which reads
  *                 state.json strictly, still reads state.json.
+ *   command-keys.json  the command keys the service staged, and the ids it revoked
+ *                 (command-keys.ts). Removing it trusts only the chart's keys again.
  *
  * A journal in any phase other than `accepted` or `failed` means a promotion stopped after it may
  * have changed the database. Nothing more is upgraded until a person has recovered and removed
@@ -26,6 +28,7 @@ import {
   type AcceptedDesiredState,
   COMMAND_CLOCK_SKEW_SECONDS,
 } from "../../shared/management-contract";
+import { CommandKeyState, EMPTY_KEY_STATE } from "./command-keys";
 import { CONFIG_MAP, type Kube } from "./kube";
 
 /**
@@ -50,6 +53,12 @@ export const EMPTY_LEDGER: CommandLedger = {
   boundCommands: false,
   handled: [],
 };
+
+function parseKeyState(value: string | undefined): CommandKeyState {
+  return value
+    ? CommandKeyState.parse(JSON.parse(value))
+    : structuredClone(EMPTY_KEY_STATE);
+}
 
 function parseLedger(value: string | undefined): CommandLedger {
   return value
@@ -165,6 +174,8 @@ export class StateStore {
     state: AgentState;
     journal: PromotionJournal | null;
     desired: () => AcceptedDesiredState | null;
+    /** Throws, when used, on a command-keys.json that does not parse: nothing is trusted then. */
+    commandKeys: () => CommandKeyState;
   }> {
     const data = await this.data();
     return {
@@ -175,6 +186,7 @@ export class StateStore {
         ? (JSON.parse(data["journal.json"]) as PromotionJournal)
         : null,
       desired: () => parseDesired(data["desired.json"]),
+      commandKeys: () => parseKeyState(data["command-keys.json"]),
     };
   }
 
@@ -207,6 +219,27 @@ export class StateStore {
         });
       else await this.write({ "commands.json": value });
       return ledger;
+    });
+  }
+
+  /** Read-modify-write of command-keys.json, one at a time; a merge patch of this one key. */
+  updateCommandKeys(change: (state: CommandKeyState) => CommandKeyState) {
+    return this.serialized(async () => {
+      const map = await this.kube.get<{ data?: Record<string, string> }>(
+        this.namespace,
+        CONFIG_MAP,
+        this.name,
+      );
+      const next = CommandKeyState.parse(
+        change(parseKeyState(map?.data?.["command-keys.json"])),
+      );
+      const value = `${JSON.stringify(next, null, 2)}\n`;
+      if (map)
+        await this.kube.patch(this.namespace, CONFIG_MAP, this.name, {
+          data: { "command-keys.json": value },
+        });
+      else await this.write({ "command-keys.json": value });
+      return next;
     });
   }
 
