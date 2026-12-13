@@ -1260,7 +1260,6 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    */
   test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("two to four subagents");
     expect(said).toContain("never start one to check, verify or redo work");
     expect(said).toContain(
       "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
@@ -1285,9 +1284,6 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    */
   test("subagents: few, short and once: at most six, never one per row, a short brief, the answer cut, large only with a reason", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain(
-      "when the person is waiting, doing the work yourself is usually faster",
-    );
     expect(said).toContain("a task has at most six");
     expect(said).toContain("is never one subagent per item");
     expect(said).toContain("in one pass");
@@ -1298,6 +1294,27 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Nothing invites a whole long list out to subagents any more.
     expect(said).not.toContain("however long the list");
     expect(said).not.toContain("not a reason to stop partway");
+  });
+
+  /*
+   * Candidate 4 (12 Dec 2026): helpers on three of five report tasks, 817 s the person waited on them;
+   * Claude.ai used none. Claude Code's rule (code.claude.com/docs/en/sub-agents): the main
+   * conversation when latency matters, a subagent for verbose, self-contained work that returns a
+   * summary. Nothing may invite splitting a job the person waits on into parts.
+   */
+  test("subagents: while the person waits the work stays in the main thread, Claude Code's rule", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain(
+      "while the person is waiting on your answer, do the work here yourself",
+    );
+    expect(said).toContain(
+      "a subagent is for verbose, self-contained work while nobody waits on the answer",
+    );
+    expect(said).toContain("never by handing it to a subagent");
+    // The invitations to split a job into parts are gone.
+    expect(said).not.toContain("two to four subagents");
+    expect(said).not.toContain("independent parts");
+    expect(said).not.toContain("usually faster");
   });
 
   /*
