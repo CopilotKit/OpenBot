@@ -86,6 +86,11 @@ import {
   routePolicy,
 } from "../../shared/model-call-policy.ts";
 import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
+import {
+  CLEAR_THINKING,
+  keptThinking,
+  withKeptThinkingEdits,
+} from "../../shared/thinking-edit.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
 /**
@@ -812,8 +817,47 @@ export function withContextEditing(
   if (!clearing) return model;
   routes.set(model, route);
   triggers.set(model, trigger);
-  model.contextManagement = clearing.contextManagement as never;
-  model.betas = [...(model.betas ?? []), clearing.beta];
+  model.contextManagement = {
+    edits: [...thinkingEditsOf(model), ...clearing.contextManagement.edits],
+  } as never;
+  model.betas = withBeta(model.betas, clearing.beta);
+  return model;
+}
+
+/** The `clear_thinking` edits a model already sends ({@link withKeptThinking}), kept first. */
+function thinkingEditsOf(model: ChatAnthropic): unknown[] {
+  const edits = (model.contextManagement as { edits?: unknown[] } | undefined)
+    ?.edits;
+  return (edits ?? []).filter(
+    (edit) =>
+      !!edit &&
+      typeof edit === "object" &&
+      (edit as { type?: unknown }).type === CLEAR_THINKING,
+  );
+}
+
+function withBeta(betas: readonly string[] | undefined, beta: string) {
+  return betas?.includes(beta) ? [...betas] : [...(betas ?? []), beta];
+}
+
+/**
+ * A Claude model that sends Claude Code's one context edit on every request, `clear_thinking_20251015`
+ * keep "all", identical step to step, so every earlier thought is kept whatever the model's own
+ * default (shared/thinking-edit.ts), unless its address has refused context editing. Only where the
+ * route's row offers Anthropic's context editing and the model thinks.
+ */
+export function withKeptThinking(
+  model: ChatAnthropic,
+  route: RoutePolicy = anthropicRoute(model),
+): ChatAnthropic {
+  if (editingRefused.has(addressOf(model))) return model;
+  const kept = keptThinking(route, model.thinking);
+  if (!kept) return model;
+  model.contextManagement = withKeptThinkingEdits(
+    model.contextManagement,
+    kept.edits,
+  ) as never;
+  model.betas = withBeta(model.betas, kept.beta);
   return model;
 }
 
@@ -836,17 +880,28 @@ export function keepLatestStep(
   model: BaseChatModel,
   messages: readonly BaseMessage[],
 ): void {
-  if (!(model instanceof ChatAnthropic) || !model.contextManagement) return;
+  if (!(model instanceof ChatAnthropic) || !clearsOnServer(model)) return;
   const clearing = anthropicClearing(
     routes.get(model) ?? anthropicRoute(model),
     triggers.get(model) ?? CLEAR_TRIGGER_TOKENS,
     latestStepResults(messages),
   );
-  if (clearing) model.contextManagement = clearing.contextManagement as never;
+  if (clearing)
+    model.contextManagement = {
+      edits: [...thinkingEditsOf(model), ...clearing.contextManagement.edits],
+    } as never;
 }
 
-/** Whether this model's provider clears old tool results itself. */
+/** Whether this model's provider clears old tool results itself: an edit besides `clear_thinking`. */
 export function clearsOnServer(model: BaseChatModel): boolean {
+  if (!(model instanceof ChatAnthropic) || !model.contextManagement)
+    return false;
+  const edits = (model.contextManagement as { edits?: unknown[] }).edits ?? [];
+  return edits.length > thinkingEditsOf(model).length;
+}
+
+/** Whether this model sends Anthropic any context edit, so a refusal of it can name one. */
+export function sendsContextEditing(model: BaseChatModel): boolean {
   return model instanceof ChatAnthropic && !!model.contextManagement;
 }
 

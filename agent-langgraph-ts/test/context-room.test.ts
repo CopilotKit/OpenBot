@@ -35,6 +35,7 @@ import {
   types,
   withEngine,
 } from "./helpers.ts";
+import { assertKeepsAllThinking } from "./kept-thinking.ts";
 
 const RESULTS = 60;
 const RESULT_CHARS = 8_000;
@@ -175,8 +176,10 @@ const blocks = (message: Block): Block[] =>
  */
 function afterAnthropicEditing(request: Recorded): Record<string, unknown> {
   const body = request.body;
-  const edit = (body.context_management as typeof CONTEXT_EDITING | undefined)
-    ?.edits?.[0];
+  // The tool-result clearing among the edits; `clear_thinking` keep "all" clears nothing.
+  const edit = (
+    body.context_management as typeof CONTEXT_EDITING | undefined
+  )?.edits?.find((each) => each.type === "clear_tool_uses_20250919");
   const beta = String(request.headers["anthropic-beta"] ?? "");
   if (!edit || !beta.includes(CONTEXT_EDITING_BETA)) return body;
   if (fakeTokens(body) <= edit.trigger.value) return body;
@@ -433,9 +436,9 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
 /*
  * Every Claude route keeps Claude Code's rule (`room_rules.claude_code`): nothing cleared mid-run
  * below its compaction point (here the 133,000 window less 33,000), and Anthropic is never asked to
- * clear, so no request carries context editing or its beta.
+ * clear. The one context edit every request carries is Claude Code's: every earlier thought kept.
  */
-test("Claude: no request carries context editing, and below Claude Code's compaction point the whole history goes, uncleared", async () => {
+test("Claude: no request asks Anthropic to clear, each carries only Claude Code's kept-thinking edit, and below Claude Code's compaction point the whole history goes, uncleared", async () => {
   const provider = await fakeProvider(
     behindWindow(128_000, ANTHROPIC_TOO_LONG, lookupOnce),
   );
@@ -449,12 +452,7 @@ test("Claude: no request carries context editing, and below Claude Code's compac
     assert.equal(provider.requests.length, 2, "no request was refused");
     for (const request of provider.requests) {
       assert.equal(request.path, "/v1/messages");
-      assert.equal(request.body.context_management, undefined);
-      assert.ok(
-        !String(request.headers["anthropic-beta"] ?? "").includes(
-          CONTEXT_EDITING_BETA,
-        ),
-      );
+      assertKeepsAllThinking(request);
       const { whole, notes } = shape(request.body);
       assert.equal(whole.length, below, "the whole history, uncleared");
       assert.equal(notes.length, 0);
@@ -535,7 +533,7 @@ test("Claude: past the hard cap with nothing compacting, the room clears before 
     for (const request of provider.requests) {
       assert.ok(fakeTokens(afterAnthropicEditing(request)) <= 128_000);
       // Anthropic is never asked to clear: the room alone made the room.
-      assert.equal(request.body.context_management, undefined);
+      assertKeepsAllThinking(request);
       const sent = sentResults(request.body);
       // The oldest helpers' answers made the room, as notes that say how to read them back.
       assert.match(
@@ -592,7 +590,7 @@ test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_
     // Claude Code's rule: compaction at 367,000 on a 1M window, so about 190,000 goes whole, and
     // Anthropic is never asked to clear.
     for (const request of claude.requests) {
-      assert.equal(request.body.context_management, undefined);
+      assertKeepsAllThinking(request);
       const { whole, notes } = shape(request.body);
       assert.equal(whole.length, RESULTS, "the whole history, uncleared");
       assert.equal(notes.length, 0);
@@ -603,10 +601,12 @@ test("A model with a 1M window: cleared from the most a run sends (MOST_TRIGGER_
 });
 
 /*
- * Claude Code's rule sends no context editing on a Claude route, so a proxy that refuses it never
- * refuses a request; past the hard cap the room clears here, by the same rule as on any provider.
+ * Claude Code's rule asks Anthropic to clear nothing on a Claude route; its one edit keeps every
+ * earlier thought. A proxy that refuses context editing refuses that edit once: the request is asked
+ * again without it, the address is remembered for the process, and every later request goes without
+ * it from the start. Past the hard cap the room clears here, by the same rule as on any provider.
  */
-test("Claude behind a proxy that refuses context editing: never sent it, never refused, and past the hard cap cleared here", async () => {
+test("Claude behind a proxy that refuses context editing: refused once, asked again without it, never sent it again, and past the hard cap cleared here", async () => {
   const provider = await fakeProvider(
     behindWindow(
       128_000,
@@ -626,8 +626,10 @@ test("Claude behind a proxy that refuses context editing: never sent it, never r
       const second = await run(base, { ...input, runId: "run-2" });
       assert.equal(runEnd(second.events).type, "RUN_FINISHED");
     });
-    assert.equal(provider.requests.length, 2, "never refused");
-    for (const request of provider.requests) {
+    // The first request carried the edit and was refused; the two answered ever after carry none.
+    assert.equal(provider.requests.length, 3, "refused once");
+    assertKeepsAllThinking(provider.requests[0]!);
+    for (const request of provider.requests.slice(1)) {
       assert.equal(request.body.context_management, undefined);
       assert.ok(
         !String(request.headers["anthropic-beta"] ?? "").includes(

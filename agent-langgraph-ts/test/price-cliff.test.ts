@@ -34,6 +34,7 @@ import {
 } from "../src/models.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, withEngine } from "./helpers.ts";
+import { assertKeepsAllThinking } from "./kept-thinking.ts";
 
 const GROK = "grok-4.3";
 const HAIKU = "claude-haiku-5-5";
@@ -129,7 +130,7 @@ test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run 
     }
 
   // And on the wire, for a Haiku 5.5 run routed through the gateway: Anthropic is never asked to
-  // clear, by Claude Code's rule.
+  // clear, by Claude Code's rule; its one edit keeps every earlier thought.
   const provider = await fakeProvider(always({ text: "Done." }));
   try {
     await withEngine(
@@ -151,11 +152,7 @@ test("a Grok run clears a step below its price cliff and a Claude Haiku 5.5 run 
         ),
     );
     assert.equal(provider.requests.length, 1);
-    const { body, headers } = provider.requests[0]!;
-    assert.equal(body.context_management, undefined);
-    assert.ok(
-      !String(headers["anthropic-beta"] ?? "").includes("context-management"),
-    );
+    assertKeepsAllThinking(provider.requests[0]!);
   } finally {
     await provider.close();
   }

@@ -56,7 +56,11 @@ import {
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
-import { anthropicRoute, withContextEditing } from "./context-room.ts";
+import {
+  anthropicRoute,
+  withContextEditing,
+  withKeptThinking,
+} from "./context-room.ts";
 import { deferringFetch } from "./deferred-tools.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
@@ -564,10 +568,21 @@ function anthropicModel(
   const bound = route.reasoning.history_before_must_be_unchanged
     ? withThinkingBinding
     : (claude: ChatAnthropic) => claude;
+  // Every earlier thought kept, Claude Code's one edit on every request, whether or not Anthropic
+  // clears anything (context-room.ts `withKeptThinking`).
+  const thinkingKept = (claude: ChatAnthropic) =>
+    withKeptThinking(
+      claude,
+      anthropicRoute(
+        claude,
+        run.route?.via === "claude-plan" ? "claude" : undefined,
+      ),
+    );
   return onRoute(
     withPromptCache(
       editing(
-        bound(
+        thinkingKept(
+          bound(
           withProgressUpdates(
             new ChatAnthropic({
               model,
@@ -587,6 +602,7 @@ function anthropicModel(
                 : {}),
             }),
           ),
+        ),
         ),
       ),
     ),

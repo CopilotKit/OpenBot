@@ -25,6 +25,7 @@ import {
 } from "../src/models.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, withEngine } from "./helpers.ts";
+import { assertKeepsAllThinking } from "./kept-thinking.ts";
 
 const GATEWAY = "http://openbot.internal:3000/api/model-provider";
 
@@ -152,12 +153,8 @@ test("Anthropic is never told to clear a Claude Sonnet 5.5 run, which compacts a
         ),
     );
     assert.equal(provider.requests.length, 1);
-    // Claude Code's rule: nothing cleared mid-run, so no context editing and no beta for it.
-    const { body, headers } = provider.requests[0]!;
-    assert.equal(body.context_management, undefined);
-    assert.ok(
-      !String(headers["anthropic-beta"] ?? "").includes("context-management"),
-    );
+    // Claude Code's rule: nothing cleared mid-run; its one edit keeps every earlier thought.
+    assertKeepsAllThinking(provider.requests[0]!);
     // Compacted at Claude Code's point for the model instead.
     assert.equal(
       runRoomRule(
