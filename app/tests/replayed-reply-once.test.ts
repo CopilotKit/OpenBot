@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
@@ -100,6 +101,7 @@ beforeAll(() => {
     },
     websocket: {
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, event, payload] = JSON.parse(
           String(message),
         ) as Frame;

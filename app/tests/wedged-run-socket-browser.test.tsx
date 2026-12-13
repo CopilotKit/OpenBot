@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -459,6 +460,7 @@ beforeAll(async () => {
       message(socket, message) {
         // A wedged forward passes nothing either way, heartbeats included.
         if (socket.data.wedged) return;
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name, payload] = JSON.parse(
           String(message),
         ) as Frame;
