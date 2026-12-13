@@ -223,7 +223,77 @@ export type RoutePolicy = {
   readonly model_families?: PerModel<ModelFamily>;
   /** How the provider says its model declined, in an answer or as an error (`refusalIn`). */
   readonly refusals?: RouteRefusals;
+  /** Where the provider counts the tokens a call used, and what a missing cache count means. */
+  readonly usage: UsagePolicy;
   readonly sources: readonly string[];
+};
+
+/** The answer shapes a route's `usage` names: the provider's own, on the route's wire. */
+export const USAGE_SHAPES = [
+  "anthropic",
+  "openai_chat",
+  "openai_responses",
+  "gemini",
+  "converse",
+] as const;
+export type UsageShape = (typeof USAGE_SHAPES)[number];
+
+/** Every shape `usage_shapes` describes: each route's, and AG-UI's own `TokenUsage` entry. */
+export const READ_SHAPES = [...USAGE_SHAPES, "agui"] as const;
+export type ReadShape = (typeof READ_SHAPES)[number];
+
+/**
+ * What a cache-read count the provider left out of a usage block means:
+ * - `zero`: nothing was read. The provider drops a zero (Gemini's JSON drops every zero count) or a
+ *   router drops the details on a miss, so the call is a miss and is counted as one.
+ * - `unknown`: the provider may not count at all (vLLM without its flag), so it stays unreported.
+ * An answer with no usage block at all, or one whose block carries no input count (a stream's
+ * output-only delta), is never read as zero, whatever the row says.
+ */
+export const ABSENT_CACHE_READS = ["zero", "unknown"] as const;
+export type AbsentCacheRead = (typeof ABSENT_CACHE_READS)[number];
+
+/**
+ * A route's `usage` section. Paths are dotted, relative to the usage object the provider sends, and
+ * tried in order: the first that holds a count wins.
+ */
+export type UsagePolicy = {
+  readonly shape: UsageShape;
+  readonly input: string;
+  /** Whether the input count includes the cache's reads and writes (OpenAI, Gemini) or not (Anthropic, Converse). */
+  readonly input_includes_cached: boolean;
+  readonly cache_read: readonly string[];
+  readonly cache_write: readonly string[];
+  readonly absent_cache_read: AbsentCacheRead;
+  /** False where the provider can't measure what it caches: its share is reported unmeasured. */
+  readonly reports_cache: boolean;
+  readonly sources: readonly string[];
+};
+
+/** Where one answer shape keeps its counts (`usage_shapes` in the file). */
+export type UsageShapePaths = {
+  readonly input: string;
+  readonly input_includes_cached: boolean;
+  readonly cache_read: readonly string[];
+  readonly cache_write: readonly string[];
+  /** Added together: the whole output (Gemini counts thoughts apart from the answer). */
+  readonly output_parts: readonly string[];
+  /** The part of the output that was reasoning, where the shape counts it. */
+  readonly reasoning: string | null;
+  readonly sources: readonly string[];
+};
+
+/**
+ * One call's counts, disjoint as Anthropic counts them (and as OpenBot stores them): `inputTokens`
+ * is the input neither read from nor written to a cache; `reasoningTokens` is part of
+ * `outputTokens`. A count nobody reported is absent, never 0.
+ */
+export type UsageCounts = {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheWriteInputTokens?: number;
+  reasoningTokens?: number;
 };
 
 /**
@@ -281,6 +351,10 @@ export type ModelFamily = {
   readonly tool_choice: readonly string[];
   /** Probed against the provider ("live"), or read from its docs only ("docs"). */
   readonly checked: "live" | "docs";
+  /** Where this family's usage reads apart from the route's (`usageCounts`), merged over it. */
+  readonly usage?: Partial<
+    Pick<UsagePolicy, "absent_cache_read" | "reports_cache">
+  >;
 };
 
 export const ROUTE_IDS = [
@@ -530,6 +604,89 @@ function requireRefusals(value: Json, where: string): void {
     fail(`${where}.refusals.sources must be a list.`);
 }
 
+/** A dotted path into a usage object: `prompt_tokens_details.cached_tokens`. */
+const USAGE_PATH = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
+
+function requireUsagePath(value: unknown, where: string): void {
+  if (typeof value !== "string" || !USAGE_PATH.test(value))
+    fail(`${where} must be a dotted path into the usage object.`);
+}
+
+function requireUsagePaths(value: unknown, where: string): void {
+  if (!Array.isArray(value)) fail(`${where} must be a list of paths.`);
+  for (const [index, path] of value.entries())
+    requireUsagePath(path, `${where}[${index}]`);
+}
+
+function requireSources(value: unknown, where: string): void {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((one) => typeof one === "string" && one)
+  )
+    fail(`${where} must say where each fact was read.`);
+}
+
+/** The rule for a missing cache count and whether the cache is measured, where either is given. */
+function requireUsageRule(value: JsonObject, where: string): void {
+  if (value.absent_cache_read !== undefined)
+    requireOneOf(value, "absent_cache_read", where, ABSENT_CACHE_READS);
+  if (
+    value.reports_cache !== undefined &&
+    typeof value.reports_cache !== "boolean"
+  )
+    fail(`${where}.reports_cache must be true or false.`);
+}
+
+/** A route's `usage` section, its `extends` merged in. */
+function requireUsage(value: Json | undefined, where: string): void {
+  const at = `${where}.usage`;
+  if (!isObject(value))
+    fail(`${at} must say where the provider counts the tokens a call used.`);
+  requireOneOf(value, "shape", at, USAGE_SHAPES);
+  requireUsagePath(value.input, `${at}.input`);
+  if (typeof value.input_includes_cached !== "boolean")
+    fail(`${at}.input_includes_cached must be true or false.`);
+  requireUsagePaths(value.cache_read, `${at}.cache_read`);
+  requireUsagePaths(value.cache_write, `${at}.cache_write`);
+  requireOneOf(value, "absent_cache_read", at, ABSENT_CACHE_READS);
+  if (typeof value.reports_cache !== "boolean")
+    fail(`${at}.reports_cache must be true or false.`);
+  requireSources(value.sources, `${at}.sources`);
+}
+
+/** `usage_shapes`: where each answer shape keeps its counts, every shape described. */
+function readUsageShapes(
+  raw: Json | undefined,
+): Readonly<Record<ReadShape, UsageShapePaths>> {
+  if (!isObject(raw)) fail("usage_shapes must be an object.");
+  for (const name of Object.keys(raw))
+    if (
+      !name.startsWith("_") &&
+      !(READ_SHAPES as readonly string[]).includes(name)
+    )
+      fail(`usage_shapes has a ${name} shape this module has never heard of.`);
+  const shapes = {} as Record<ReadShape, UsageShapePaths>;
+  for (const name of READ_SHAPES) {
+    const where = `usage_shapes.${name}`;
+    const shape = raw[name];
+    if (!isObject(shape)) fail(`${where} is missing.`);
+    requireUsagePath(shape.input, `${where}.input`);
+    if (typeof shape.input_includes_cached !== "boolean")
+      fail(`${where}.input_includes_cached must be true or false.`);
+    requireUsagePaths(shape.cache_read, `${where}.cache_read`);
+    requireUsagePaths(shape.cache_write, `${where}.cache_write`);
+    requireUsagePaths(shape.output_parts, `${where}.output_parts`);
+    if (!Array.isArray(shape.output_parts) || shape.output_parts.length === 0)
+      fail(`${where}.output_parts must name where the output is counted.`);
+    if (shape.reasoning !== null)
+      requireUsagePath(shape.reasoning, `${where}.reasoning`);
+    requireSources(shape.sources, `${where}.sources`);
+    shapes[name] = shape as unknown as UsageShapePaths;
+  }
+  return shapes;
+}
+
 /** Every row as the callers read it: its `extends` chain merged in, then checked. */
 function readPolicy(): {
   routes: Record<RouteId, RoutePolicy>;
@@ -537,6 +694,7 @@ function readPolicy(): {
   room: ContextRoom;
   windows: readonly ModelWindow[];
   roomRules: Map<string, NamedRoomRule>;
+  usageShapes: Readonly<Record<ReadShape, UsageShapePaths>>;
 } {
   const file = policyJson as unknown as JsonObject;
   const rawRoutes = file.routes;
@@ -609,8 +767,22 @@ function readPolicy(): {
       );
     requirePerModel(row, "cache.min_cacheable_tokens", where);
     requirePerModel(row, "price_cliffs", where);
-    if (row.model_families !== undefined)
+    if (row.model_families !== undefined) {
       requirePerModel(row, "model_families", where);
+      (row.model_families as Json[]).forEach((family, index) => {
+        const usage = (family as JsonObject).usage;
+        if (usage === undefined) return;
+        const at = `${where}.model_families[${index}].usage`;
+        if (!isObject(usage)) fail(`${at} must be an object.`);
+        for (const key of Object.keys(usage))
+          if (key !== "absent_cache_read" && key !== "reports_cache")
+            fail(
+              `${at}.${key} is not something a family may read apart: absent_cache_read or reports_cache.`,
+            );
+        requireUsageRule(usage, at);
+      });
+    }
+    requireUsage(row.usage, where);
     const hosts = row.hosts;
     if (!Array.isArray(hosts)) fail(`${where}.hosts must be a list.`);
     for (const [index, host] of hosts.entries())
@@ -692,6 +864,7 @@ function readPolicy(): {
     room: room as unknown as ContextRoom,
     windows,
     roomRules,
+    usageShapes: readUsageShapes(file.usage_shapes),
   };
 }
 
@@ -786,7 +959,12 @@ const {
   room: ROOM,
   windows: WINDOWS,
   roomRules: ROOM_RULES,
+  usageShapes: USAGE_SHAPE_PATHS,
 } = readPolicy();
+
+/** Where each answer shape keeps its counts (`usage_shapes`). */
+export const MODEL_USAGE_SHAPES: Readonly<Record<ReadShape, UsageShapePaths>> =
+  USAGE_SHAPE_PATHS;
 
 /** Every rule a route may keep a long run's history by, by name. */
 export const MODEL_ROOM_RULES: ReadonlyMap<string, NamedRoomRule> = ROOM_RULES;
@@ -1083,6 +1261,121 @@ export function marksApply(
   if (!marks) return false;
   if (!marks.only_models) return true;
   return new RegExp(marks.only_models).test(model?.trim().toLowerCase() ?? "");
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * THE TOKENS A CALL USED, READ BY THE ROUTE'S OWN RULES
+ *
+ * Every provider counts a call's tokens in its own fields, and three of them leave a cache-read count
+ * out when it is zero: Gemini always (its JSON drops zeros), routers on a miss. Read as "not
+ * reported", those misses vanished from the cache share: OpenBot Cloud's Gemini share read 89.6% on
+ * the calls that reported against a true 59.6%. The leaders read a missing count as 0 where a usage
+ * block came (the AI SDK's Google, Bedrock, Anthropic, OpenAI and xAI providers; OpenAI's Agents
+ * SDK). Each route says it here (`absent_cache_read`), with the paths it counts in, so every reader
+ * (the model gateway, AG-UI run reports, every engine) reads every provider the same way.
+ * --------------------------------------------------------------------------------------------- */
+
+/** A count only where it is one: a whole number, not negative. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function countAt(usage: JsonObject, path: string): number | undefined {
+  let value: unknown = usage;
+  for (const part of path.split(".")) {
+    if (!isObject(value) || !Object.hasOwn(value, part)) return undefined;
+    value = value[part];
+  }
+  return countOf(value);
+}
+
+function firstCount(
+  usage: JsonObject,
+  paths: readonly string[],
+): number | undefined {
+  for (const path of paths) {
+    const found = countAt(usage, path);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A route's usage rules for one model: the route's `usage`, with the family's own over it where the
+ * route serves many vendors' models (Bedrock) and the family reads apart.
+ */
+export function usagePolicy(
+  route: Pick<RoutePolicy, "usage" | "model_families">,
+  model?: string | undefined,
+): UsagePolicy {
+  const family = route.model_families
+    ? firstFor(route.model_families, model)
+    : undefined;
+  return family?.usage ? { ...route.usage, ...family.usage } : route.usage;
+}
+
+export type UsageQuestion = {
+  /**
+   * The shape the usage object came in, where it is not the route's own: the route's other API
+   * (Chat Completions on OpenAI's own address), the model gateway's own translation into Chat
+   * Completions, or an AG-UI `TokenUsage` entry (`agui`). Read by `usage_shapes`, with the route's
+   * own rule for a missing cache count.
+   */
+  readonly shape?: ReadShape;
+  /** The model the call went to, where the route reads some families apart. */
+  readonly model?: string | undefined;
+};
+
+/**
+ * ONE CALL'S COUNTS, DISJOINT, from the usage object the provider sent on this route: the input
+ * neither read from nor written to a cache, the cache's reads and writes, the output, and the part
+ * of it that was reasoning. A cache read the provider left out is 0 only where the route says so
+ * (`absent_cache_read: zero`) and the usage object carries its input count; anything else left out
+ * is absent, never 0. No usage object, no counts.
+ */
+export function usageCounts(
+  route: Pick<RoutePolicy, "usage" | "model_families">,
+  usage: unknown,
+  question: UsageQuestion = {},
+): UsageCounts {
+  if (!isObject(usage)) return {};
+  const rule = usagePolicy(route, question.model);
+  const shape = question.shape ?? rule.shape;
+  const standard = USAGE_SHAPE_PATHS[shape];
+  const paths = shape === rule.shape ? rule : standard;
+  const total = countAt(usage, paths.input);
+  const write = firstCount(usage, paths.cache_write);
+  let read = firstCount(usage, paths.cache_read);
+  if (
+    read === undefined &&
+    total !== undefined &&
+    rule.absent_cache_read === "zero"
+  )
+    read = 0;
+  let input = total;
+  if (total !== undefined && paths.input_includes_cached) {
+    // Where the parts are more than the whole, the producer already counted them apart.
+    const rest = total - (read ?? 0) - (write ?? 0);
+    input = rest >= 0 ? rest : total;
+  }
+  const parts = standard.output_parts
+    .map((path) => countAt(usage, path))
+    .filter((part): part is number => part !== undefined);
+  const output = parts.length
+    ? parts.reduce((sum, part) => sum + part, 0)
+    : undefined;
+  const reasoning = standard.reasoning
+    ? countAt(usage, standard.reasoning)
+    : undefined;
+  const counts: UsageCounts = {};
+  if (input !== undefined) counts.inputTokens = input;
+  if (output !== undefined) counts.outputTokens = output;
+  if (read !== undefined) counts.cacheReadInputTokens = read;
+  if (write !== undefined) counts.cacheWriteInputTokens = write;
+  if (reasoning !== undefined) counts.reasoningTokens = reasoning;
+  return counts;
 }
 
 /* ------------------------------------------------------------------------------------------------

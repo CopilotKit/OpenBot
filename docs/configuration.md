@@ -437,6 +437,20 @@ leaving a setting out costs nothing. `samplingToDrop` (`sampling_to_drop` in Pyt
 settings a request carries that its model refuses, so the caller leaves them out rather than fail
 the call. A family the table says nothing about takes all three.
 
+Each row also says how its provider counts the tokens a call used (`usage`): where the input, the
+cache's reads and the cache's writes are in the provider's own answer, whether the input count
+includes the cache (OpenAI's and Gemini's do, Anthropic's and Bedrock Converse's don't), and what a
+cache-read count left out of the answer means. `zero` means nothing was read: Gemini leaves a zero
+count out, and routers drop the details on a miss, so such a call is counted as the miss it was.
+`unknown` means the provider may not count at all (a vLLM server without its
+`--enable-prompt-tokens-details` flag), so the call stays "not reported". An answer with no usage at
+all is never read as zero. `reports_cache: false` marks a provider that can't measure what it caches,
+and the cache share reports that route as unmeasured rather than counting it as missing its target.
+`usage_shapes` holds where each answer shape keeps its counts, for an answer on a route's other API
+and for an AG-UI run's `usage` entries. `usageCounts` (`usage_counts` in Python) reads one answer's
+counts the same way everywhere, disjoint: the input neither read from nor written to a cache, the
+reads, the writes, the output and its reasoning.
+
 TypeScript reads it through `shared/model-call-policy.ts` (`routeFor`), Python through
 `shared/model_call_policy.py` (`route_for`), and any other language straight as JSON; both readers
 are held to the same real addresses in `shared/fixtures/model-call-routes.json`, and to the same

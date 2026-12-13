@@ -63,6 +63,19 @@ ROUTE_IDS: tuple[str, ...] = (
 )
 # Where anything no row names goes: the OpenAI way.
 DEFAULT_ROUTE = "openai-compatible"
+# The answer shapes a route's `usage` names (`USAGE_SHAPES`), every shape `usage_shapes` describes
+# (`READ_SHAPES`: those and AG-UI's own `TokenUsage`), and what a cache-read count left out of a usage
+# block means (`ABSENT_CACHE_READS`). Why, in model-call-policy.ts.
+USAGE_SHAPES: tuple[str, ...] = (
+    "anthropic",
+    "openai_chat",
+    "openai_responses",
+    "gemini",
+    "converse",
+)
+READ_SHAPES: tuple[str, ...] = (*USAGE_SHAPES, "agui")
+ABSENT_CACHE_READS: tuple[str, ...] = ("zero", "unknown")
+_USAGE_PATH = re.compile(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$")
 
 _REQUIRED = (
     "label",
@@ -141,8 +154,102 @@ def _require_per_model(row: dict[str, Any], path: str, where: str) -> None:
         _require_pattern(rule.get("model"), f"{where}.{path}[{index}].model")
 
 
+def _require_usage_path(value: Any, where: str) -> None:
+    if not isinstance(value, str) or not _USAGE_PATH.match(value):
+        raise _fail(f"{where} must be a dotted path into the usage object.")
+
+
+def _require_usage_paths(value: Any, where: str) -> None:
+    if not isinstance(value, list):
+        raise _fail(f"{where} must be a list of paths.")
+    for index, path in enumerate(value):
+        _require_usage_path(path, f"{where}[{index}]")
+
+
+def _require_sources(value: Any, where: str) -> None:
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(one, str) and one for one in value)
+    ):
+        raise _fail(f"{where} must say where each fact was read.")
+
+
+def _require_usage_rule(value: dict[str, Any], where: str) -> None:
+    if "absent_cache_read" in value:
+        _require_one_of(value, "absent_cache_read", where, ABSENT_CACHE_READS)
+    if "reports_cache" in value and not isinstance(value["reports_cache"], bool):
+        raise _fail(f"{where}.reports_cache must be true or false.")
+
+
+def _require_usage(value: Any, where: str) -> None:
+    """A route's `usage` section, its `extends` merged in."""
+    at = f"{where}.usage"
+    if not isinstance(value, dict):
+        raise _fail(f"{at} must say where the provider counts the tokens a call used.")
+    _require_one_of(value, "shape", at, USAGE_SHAPES)
+    _require_usage_path(value.get("input"), f"{at}.input")
+    if not isinstance(value.get("input_includes_cached"), bool):
+        raise _fail(f"{at}.input_includes_cached must be true or false.")
+    _require_usage_paths(value.get("cache_read"), f"{at}.cache_read")
+    _require_usage_paths(value.get("cache_write"), f"{at}.cache_write")
+    _require_one_of(value, "absent_cache_read", at, ABSENT_CACHE_READS)
+    if not isinstance(value.get("reports_cache"), bool):
+        raise _fail(f"{at}.reports_cache must be true or false.")
+    _require_sources(value.get("sources"), f"{at}.sources")
+
+
+def _require_family_usage(row: dict[str, Any], where: str) -> None:
+    for index, family in enumerate(row.get("model_families") or []):
+        usage = family.get("usage", _MISSING)
+        if usage is _MISSING:
+            continue
+        at = f"{where}.model_families[{index}].usage"
+        if not isinstance(usage, dict):
+            raise _fail(f"{at} must be an object.")
+        for key in usage:
+            if key not in ("absent_cache_read", "reports_cache"):
+                raise _fail(
+                    f"{at}.{key} is not something a family may read apart: "
+                    "absent_cache_read or reports_cache."
+                )
+        _require_usage_rule(usage, at)
+
+
+def _load_usage_shapes(raw: Any) -> dict[str, dict[str, Any]]:
+    """`usage_shapes`: where each answer shape keeps its counts, every shape described."""
+    if not isinstance(raw, dict):
+        raise _fail("usage_shapes must be an object.")
+    for name in raw:
+        if not name.startswith("_") and name not in READ_SHAPES:
+            raise _fail(f"usage_shapes has a {name} shape this module has never heard of.")
+    shapes: dict[str, dict[str, Any]] = {}
+    for name in READ_SHAPES:
+        where = f"usage_shapes.{name}"
+        shape = raw.get(name)
+        if not isinstance(shape, dict):
+            raise _fail(f"{where} is missing.")
+        _require_usage_path(shape.get("input"), f"{where}.input")
+        if not isinstance(shape.get("input_includes_cached"), bool):
+            raise _fail(f"{where}.input_includes_cached must be true or false.")
+        _require_usage_paths(shape.get("cache_read"), f"{where}.cache_read")
+        _require_usage_paths(shape.get("cache_write"), f"{where}.cache_write")
+        _require_usage_paths(shape.get("output_parts"), f"{where}.output_parts")
+        if not shape["output_parts"]:
+            raise _fail(f"{where}.output_parts must name where the output is counted.")
+        if shape.get("reasoning") is not None:
+            _require_usage_path(shape.get("reasoning"), f"{where}.reasoning")
+        _require_sources(shape.get("sources"), f"{where}.sources")
+        shapes[name] = shape
+    return shapes
+
+
 def _load() -> tuple[
-    dict[str, dict[str, Any]], list[tuple[str, re.Pattern[str]]], dict[str, Any]
+    dict[str, dict[str, Any]],
+    list[tuple[str, re.Pattern[str]]],
+    dict[str, Any],
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
 ]:
     path = Path(__file__).resolve().with_name("model-call-policy.json")
     if not path.is_file():
@@ -215,6 +322,8 @@ def _load() -> tuple[
         _require_per_model(row, "price_cliffs", where)
         if "model_families" in row:
             _require_per_model(row, "model_families", where)
+            _require_family_usage(row, where)
+        _require_usage(row.get("usage"), where)
         hosts = row.get("hosts")
         if not isinstance(hosts, list):
             raise _fail(f"{where}.hosts must be a list.")
@@ -286,13 +395,13 @@ def _load() -> tuple[
             raise _fail(f"{where}.verified must be true or false.")
         windows.append(entry)
 
-    return routes, families, room, windows
+    return routes, families, room, windows, _load_usage_shapes(policy.get("usage_shapes"))
 
 
 # The fewest and the most tokens a window in the table may name (`WINDOW_TOKENS_RANGE`).
 _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
-MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS = _load()
+MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS, MODEL_USAGE_SHAPES = _load()
 
 # The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
 # that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
@@ -601,6 +710,97 @@ def marks_apply(route: dict[str, Any], model: str | None) -> bool:
     if not only:
         return True
     return bool(re.search(only, (model or "").strip().lower()))
+
+
+# THE TOKENS A CALL USED, READ BY THE ROUTE'S OWN RULES: the twin of `usagePolicy` and `usageCounts`
+# in model-call-policy.ts, held to the same cases (fixtures/model-call-routes.json, `usage`). Why a
+# missing cache count is read as the route says is written there.
+
+
+def _count_of(value: Any) -> int | None:
+    """A count only where it is one: a whole number, not negative (7.0 is 7, as JavaScript reads it)."""
+    if isinstance(value, float) and value.is_integer() and abs(value) <= 2**53 - 1:
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 2**53 - 1:
+        return None
+    return value
+
+
+def _count_at(usage: dict[str, Any], path: str) -> int | None:
+    value: Any = usage
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return _count_of(value)
+
+
+def _first_count(usage: dict[str, Any], paths: list[str]) -> int | None:
+    for path in paths:
+        found = _count_at(usage, path)
+        if found is not None:
+            return found
+    return None
+
+
+def usage_policy(route: dict[str, Any], model: str | None = None) -> dict[str, Any]:
+    """A route's usage rules for one model: the route's, with its family's own over it."""
+    families = route.get("model_families")
+    family = _first_for(families, model) if families else None
+    if family and isinstance(family.get("usage"), dict):
+        return {**route["usage"], **family["usage"]}
+    return route["usage"]
+
+
+def usage_counts(
+    route: dict[str, Any],
+    usage: Any,
+    shape: str | None = None,
+    model: str | None = None,
+) -> dict[str, int | None]:
+    """One call's counts, disjoint, from the usage object the provider sent on this route.
+
+    `input_tokens` is the input neither read from nor written to a cache; a count nobody reported is
+    None, never 0. A cache read left out is 0 only where the route says so and the usage object
+    carries its input count. `shape` names the shape the object came in where it is not the route's
+    own (its other API, a translation, an AG-UI `TokenUsage` entry: "agui").
+    """
+    counts: dict[str, int | None] = {
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_input_tokens": None,
+        "cache_write_input_tokens": None,
+        "reasoning_tokens": None,
+    }
+    if not isinstance(usage, dict):
+        return counts
+    rule = usage_policy(route, model)
+    read_shape = shape or rule["shape"]
+    standard = MODEL_USAGE_SHAPES[read_shape]
+    paths = rule if read_shape == rule["shape"] else standard
+    total = _count_at(usage, paths["input"])
+    write = _first_count(usage, paths["cache_write"])
+    read = _first_count(usage, paths["cache_read"])
+    if read is None and total is not None and rule["absent_cache_read"] == "zero":
+        read = 0
+    uncached = total
+    if total is not None and paths["input_includes_cached"]:
+        # Where the parts are more than the whole, the producer already counted them apart.
+        rest = total - (read or 0) - (write or 0)
+        uncached = rest if rest >= 0 else total
+    parts = [
+        part
+        for part in (_count_at(usage, path) for path in standard["output_parts"])
+        if part is not None
+    ]
+    counts["input_tokens"] = uncached
+    counts["output_tokens"] = sum(parts) if parts else None
+    counts["cache_read_input_tokens"] = read
+    counts["cache_write_input_tokens"] = write
+    counts["reasoning_tokens"] = (
+        _count_at(usage, standard["reasoning"]) if standard["reasoning"] else None
+    )
+    return counts
 
 
 # THE SAMPLING SETTINGS A MODEL TAKES: the twin of `samplingTaken` and `samplingToDrop` in

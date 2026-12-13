@@ -27,8 +27,61 @@ import {
   sameMaker,
   samplingTaken,
   samplingToDrop,
+  type ReadShape,
+  type RouteId,
+  usageCounts,
+  usagePolicy,
   withoutCarriedReasoning,
 } from "../model-call-policy";
+
+/*
+ * THE TOKENS A CALL USED, IN EVERY PROVIDER'S OWN FIELDS (fixtures/model-call-routes.json, `usage`,
+ * which the Python reader is held to as well). FOUND ON OPENBOT CLOUD, 11 DEC 2026: Gemini leaves its
+ * cached count out when it read nothing, and those calls were kept as "not reported", so the cache
+ * share saw only hits: 89.6% on the calls that reported against a true 59.6%.
+ */
+describe("the tokens a call used, read by its route's own rules", () => {
+  test.each(cases.usage.map((one) => [one.name, one] as const))(
+    "%s",
+    (_name, one) => {
+      const read = usageCounts(
+        MODEL_CALL_ROUTES[one.route as RouteId],
+        one.usage,
+        {
+          ...("shape" in one ? { shape: one.shape as ReadShape } : {}),
+          ...("model" in one ? { model: one.model as string } : {}),
+        },
+      );
+      expect({
+        input_tokens: read.inputTokens ?? null,
+        output_tokens: read.outputTokens ?? null,
+        cache_read_input_tokens: read.cacheReadInputTokens ?? null,
+        cache_write_input_tokens: read.cacheWriteInputTokens ?? null,
+        reasoning_tokens: read.reasoningTokens ?? null,
+      }).toEqual(one.expect);
+    },
+  );
+
+  test("every route says where its counts are and what a missing cache read means", () => {
+    for (const id of ROUTE_IDS) {
+      const usage = MODEL_CALL_ROUTES[id].usage;
+      expect(usage.sources.length).toBeGreaterThan(0);
+      expect(["zero", "unknown"]).toContain(usage.absent_cache_read);
+    }
+    // Only an address no row names may be a server that never counts.
+    expect(
+      ROUTE_IDS.filter(
+        (id) => MODEL_CALL_ROUTES[id].usage.absent_cache_read === "unknown",
+      ),
+    ).toEqual(["openai-compatible"]);
+    // A family that reads apart is merged over its route's rule.
+    const bedrock = MODEL_CALL_ROUTES["bedrock-other"];
+    expect(usagePolicy(bedrock, "openai.gpt-6.1-sol").absent_cache_read).toBe(
+      "unknown",
+    );
+    expect(usagePolicy(bedrock, "amazon.nova-pro-v1:0")).toBe(bedrock.usage);
+  });
+});
 
 /*
  * A MODEL THAT DECLINED, IN EVERY PROVIDER'S WORDS (fixtures/model-refusals.json, which the Python
@@ -511,6 +564,46 @@ describe("a wrong file stops the process at startup with the key it got wrong", 
     });
     expect(source.code).not.toBe(0);
     expect(source.said).toContain("windows.models[0].source must be said");
+  });
+
+  test("a usage section that reads nothing, or a missing count nobody can read", () => {
+    type Usage = { usage?: Record<string, unknown> };
+    const missing = loadWith((file) => {
+      delete (row(file, "gemini-api") as Usage).usage;
+    });
+    expect(missing.code).not.toBe(0);
+    expect(missing.said).toContain(
+      "routes.gemini-api.usage must say where the provider counts",
+    );
+    const rule = loadWith((file) => {
+      const usage = (row(file, "compat-gemini") as Usage).usage;
+      if (usage) usage.absent_cache_read = "maybe";
+    });
+    expect(rule.code).not.toBe(0);
+    expect(rule.said).toContain(
+      "routes.compat-gemini.usage.absent_cache_read must be one of zero, unknown",
+    );
+    const path = loadWith((file) => {
+      const usage = (row(file, "openai-compatible") as Usage).usage;
+      if (usage) usage.cache_read = ["prompt_tokens_details[0]"];
+    });
+    expect(path.code).not.toBe(0);
+    expect(path.said).toContain(
+      "routes.openai-compatible.usage.cache_read[0] must be a dotted path",
+    );
+    const family = loadWith((file) => {
+      const families = (
+        row(file, "bedrock-other") as unknown as {
+          model_families: { usage?: unknown }[];
+        }
+      ).model_families;
+      const first = families[0];
+      if (first) first.usage = { shape: "gemini" };
+    });
+    expect(family.code).not.toBe(0);
+    expect(family.said).toContain(
+      "routes.bedrock-other.model_families[0].usage.shape is not something a family may read apart",
+    );
   });
 
   test("a host pattern that is not one", () => {

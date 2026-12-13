@@ -36,6 +36,8 @@ from model_call_policy import (
     table_window,
     sampling_taken,
     sampling_to_drop,
+    usage_counts,
+    usage_policy,
 )
 
 REFUSALS = json.loads(
@@ -92,6 +94,32 @@ _ROUTES_FIXTURE = json.loads(
 )
 CASES = _ROUTES_FIXTURE["cases"]
 SAMPLING_CASES = _ROUTES_FIXTURE["sampling"]
+USAGE_CASES = _ROUTES_FIXTURE["usage"]
+
+
+@pytest.mark.parametrize("case", USAGE_CASES, ids=[case["name"] for case in USAGE_CASES])
+def test_the_tokens_a_call_used_read_by_its_routes_own_rules(case):
+    """The same usage objects the TypeScript reader is held to: Gemini's cached count left out on a
+    miss is 0, not "not reported", so the cache share sees the miss."""
+    read = usage_counts(
+        MODEL_CALL_ROUTES[case["route"]],
+        case["usage"],
+        shape=case.get("shape"),
+        model=case.get("model"),
+    )
+    assert read == case["expect"]
+
+
+def test_every_route_says_what_a_missing_cache_read_means():
+    unknown = [
+        route_id
+        for route_id, route in MODEL_CALL_ROUTES.items()
+        if route["usage"]["absent_cache_read"] == "unknown"
+    ]
+    assert unknown == ["openai-compatible"]
+    bedrock = MODEL_CALL_ROUTES["bedrock-other"]
+    assert usage_policy(bedrock, "openai.gpt-6.1-sol")["absent_cache_read"] == "unknown"
+    assert usage_policy(bedrock, "amazon.nova-pro-v1:0") is bedrock["usage"]
 
 
 @pytest.mark.parametrize("case", SAMPLING_CASES, ids=[case["name"] for case in SAMPLING_CASES])
@@ -275,6 +303,28 @@ def test_the_file_as_it_is_loads(tmp_path):
             ),
             "sampling.routes.chatgpt-pro names no route",
         ),
+        (
+            lambda p: p["routes"]["gemini-api"].pop("usage"),
+            "routes.gemini-api.usage must say where the provider counts",
+        ),
+        (
+            lambda p: p["routes"]["compat-gemini"]["usage"].update(
+                {"absent_cache_read": "maybe"}
+            ),
+            "routes.compat-gemini.usage.absent_cache_read must be one of zero, unknown",
+        ),
+        (
+            lambda p: p["routes"]["openai-compatible"]["usage"].update(
+                {"cache_read": ["prompt_tokens_details[0]"]}
+            ),
+            "routes.openai-compatible.usage.cache_read[0] must be a dotted path",
+        ),
+        (
+            lambda p: p["routes"]["bedrock-other"]["model_families"][0].update(
+                {"usage": {"shape": "gemini"}}
+            ),
+            "routes.bedrock-other.model_families[0].usage.shape is not something a family may read apart",
+        ),
     ],
     ids=[
         "unknown route",
@@ -288,6 +338,10 @@ def test_the_file_as_it_is_loads(tmp_path):
         "sampling for no family",
         "api version not a date",
         "sampling route unknown",
+        "usage missing",
+        "usage rule unknown",
+        "usage path not a path",
+        "family reads a shape apart",
     ],
 )
 def test_a_wrong_file_stops_the_process_with_the_key_it_got_wrong(
