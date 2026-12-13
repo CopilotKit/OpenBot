@@ -296,6 +296,14 @@ describe.skipIf(!asked)(
               await accountRow(page)
                 .getByRole("button", { name: "Disconnect" })
                 .click();
+              // Disconnect asks first; its confirm lays out in the column too.
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              await style(page);
+              await shoot(page, "fireflies-asks", name);
+              expect(await sideways(page)).toBe(false);
+              expect(await events(page)).toEqual([]);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await accountRow(page)
                 .getByRole("button", { name: /^Connect/ })
                 .waitFor({ timeout: 15_000 });
@@ -331,6 +339,11 @@ describe.skipIf(!asked)(
               });
               await disconnect.waitFor({ timeout: 15_000 });
               await disconnect.click();
+              const asked = page.getByRole("dialog");
+              await asked.getByRole("button", { name: "Disconnect" }).waitFor();
+              // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+              await style(page);
+              await asked.getByRole("button", { name: "Disconnect" }).click();
               await page
                 .getByText("To remove OpenBot from it too", { exact: false })
                 .waitFor({ timeout: 15_000 });
