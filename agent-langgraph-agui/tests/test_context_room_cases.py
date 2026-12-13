@@ -96,6 +96,7 @@ def as_typescript(rule):
                 "window": rule.window,
                 "keepRecent": rule.keep_recent,
                 "hardCap": rule.hard_cap,
+                "refusalTrigger": rule.refusal_trigger,
             }
             if rule.kind == "compact"
             else {}
