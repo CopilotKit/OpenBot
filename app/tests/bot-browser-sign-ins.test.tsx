@@ -180,6 +180,10 @@ test("Sign out signs the Bot out of that site, the row goes, and a toast says so
     name: "Sign out of app-na2.hubspot.com",
   });
   fireEvent.click(hubspot);
+  // Sign out asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(writes).toHaveLength(0);
+  fireEvent.click(within(asked).getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(row(view, HUBSPOT.site)).toBeNull());
   expect(writes).toHaveLength(1);
   expect(writes[0].body).toEqual({ site: HUBSPOT.site });
@@ -189,7 +193,7 @@ test("Sign out signs the Bot out of that site, the row goes, and a toast says so
   await view.findByText("Signed out of app-na2.hubspot.com");
 });
 
-test("a refused Sign out is said on its own row, and the site stays", async () => {
+test("a refused Sign out is said in the dialog that asked, then on its own row, and the site stays", async () => {
   const REFUSED = "This Bot's computer isn't answering. Try again in a moment.";
   serving([HUBSPOT, NOTION], { refuse: REFUSED });
   const view = open();
@@ -198,14 +202,25 @@ test("a refused Sign out is said on its own row, and the site stays", async () =
       name: "Sign out of app-na2.hubspot.com",
     }),
   );
-  const said = await within(row(view, HUBSPOT.site) as HTMLElement).findByRole(
+  const asked = await view.findByRole("dialog");
+  fireEvent.click(within(asked).getByRole("button", { name: "Sign out" }));
+  // Said in the dialog, where the person is looking, and the dialog stays open.
+  const said = await within(asked).findByRole("alert");
+  expect(said.textContent).toBe(REFUSED);
+  expect(view.getByRole("dialog")).toBe(asked);
+  expect(row(view, HUBSPOT.site)).not.toBeNull();
+  // Once they cancel, it's said on the refused site's row, and on no other.
+  fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  const onRow = await within(row(view, HUBSPOT.site) as HTMLElement).findByRole(
     "alert",
   );
-  expect(said.textContent).toBe(REFUSED);
+  expect(onRow.textContent).toBe(REFUSED);
   expect(
     within(row(view, NOTION.site) as HTMLElement).queryByRole("alert"),
   ).toBeNull();
   expect(row(view, HUBSPOT.site)).not.toBeNull();
+  expect(writes).toHaveLength(1);
 });
 
 test("with no sites, it says how one gets here", async () => {
