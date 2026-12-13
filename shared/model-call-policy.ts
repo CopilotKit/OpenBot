@@ -96,8 +96,9 @@ export type CachePolicy = {
    */
   readonly session_body_field?: string | null;
   /**
-   * Request fields never sent on this route, whoever would add them: Azure's models before GPT-5.6
-   * answer 400 to `prompt_cache_options` and `prompt_cache_breakpoint`.
+   * Request fields OpenBot never adds on this route: Azure's models before GPT-5.6 answer 400 to
+   * `prompt_cache_options` and `prompt_cache_breakpoint`. A caller's own request is passed on as it
+   * came, as a gateway must (code.claude.com/docs/en/llm-gateway: forward cache fields unchanged).
    */
   readonly never_send?: readonly string[];
   readonly marks: CacheMarks | null;
