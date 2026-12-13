@@ -93,12 +93,6 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.",
       ),
-    agentCoreBots: zod
-      .boolean()
-      .optional()
-      .describe(
-        "Whether people can connect AWS AgentCore Runtimes with their own sign-in. Offer the choice and call the AgentCore operations only when true. Absent from older servers.",
-      ),
     partialBotChanges: zod
       .boolean()
       .optional()
