@@ -126,10 +126,10 @@ export function FirstTaskStep({ finish }: StepProps) {
    */
   const root = React.useRef<HTMLDivElement>(null);
   const whoRef = React.useRef<HTMLDivElement>(null);
+  const whoColumn = React.useRef<HTMLDivElement>(null);
   const greetingRef = React.useRef<HTMLDivElement>(null);
   const who = usePlaced();
   const greeting = usePlaced();
-  const botId = bot?.id;
   React.useLayoutEffect(() => {
     if (phase !== 0) return;
     const place = () => {
@@ -152,14 +152,20 @@ export function FirstTaskStep({ finish }: StepProps) {
     place();
     /*
      * Placed again whenever the screen or either piece changes size while they wait: a window
-     * resized, a web font that arrives and widens the words, a Bot that arrives and makes it a pair.
+     * resized, a web font that arrives and widens the words, a Bot that arrives and makes it a
+     * pair (its column, empty until then, grows).
      */
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(place);
-    for (const element of [root.current, whoRef.current, greetingRef.current])
+    for (const element of [
+      root.current,
+      whoColumn.current,
+      whoRef.current,
+      greetingRef.current,
+    ])
       if (element) observer.observe(element);
     return () => observer.disconnect();
-  }, [phase, botId, who, greeting]);
+  }, [phase, who, greeting]);
 
   const [said, setSaid] = React.useState(false);
   React.useEffect(() => {
@@ -219,7 +225,7 @@ export function FirstTaskStep({ finish }: StepProps) {
       ref={root}
     >
       <DesktopDragStrip />
-      <div className={transcriptColumn}>
+      <div className={transcriptColumn} ref={whoColumn}>
         {bot ? (
           <motion.div
             animate={{ opacity: 1 }}
