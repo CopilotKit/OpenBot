@@ -477,12 +477,15 @@ describe.skipIf(!asked)("a first message the backend refuses", () => {
               const signInAgain = stopped.getByRole("link", {
                 name: "Sign in again",
               });
+              const back = `returnTo=${encodeURIComponent(`/channel/${CONVERSATION}`)}`;
               if (kind === "access-removed") {
-                await expect(signInAgain.isVisible()).resolves.toBe(true);
-                expect(await signInAgain.getAttribute("href")).toContain(
-                  `returnTo=${encodeURIComponent(`/channel/${CONVERSATION}`)}`,
-                );
-              } else expect(await signInAgain.count()).toBe(0);
+                await expectSettled(() => signInAgain.isVisible()).toBe(true);
+                await expectSettled(
+                  async () =>
+                    (await signInAgain.getAttribute("href"))?.includes(back) ??
+                    false,
+                ).toBe(true);
+              } else await expectSettled(() => signInAgain.count()).toBe(0);
               if (kind !== "no-answer") {
                 expect(runs).toBe(1);
                 await expectSettled(() =>
