@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { engineWaitMs } from "./CopilotKitAccount";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
 import {
@@ -1904,19 +1905,41 @@ function AcceptTerms({
 }) {
   const [terms, setTerms] = useState<LocalTerms | null>(null);
   const [failed, setFailed] = useState(false);
+  /** How many times the agreement was asked again while the engine was not answering. */
+  const [askedAgain, setAskedAgain] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again on each wait's end.
   useEffect(() => {
     let current = true;
-    const started = localEvalTerms();
+    let again: ReturnType<typeof setTimeout> | null = null;
+    // A renewal is for a backend already installed: the CLI is asked, never first setup's check
+    // of the engine's room, which read an installed Mac's disk as too small (`window_terms`).
+    const started = localEvalTerms(renewal);
     started.terms.then(
-      (read) => current && setTerms(read),
+      (read) => {
+        if (!current) return;
+        // An engine that is not answering yet is waited for, as the Account step waits, never
+        // said as an agreement that could not be shown.
+        if (read.status === "engine-not-ready") {
+          again = setTimeout(
+            () => current && setAskedAgain((asked) => asked + 1),
+            engineWaitMs(askedAgain),
+          );
+          return;
+        }
+        setTerms(read);
+      },
       () => current && setFailed(true),
     );
     return () => {
       current = false;
+      if (again) clearTimeout(again);
       cancelLocalEval(started.attempt).catch(() => {});
     };
-  }, []);
+  }, [askedAgain]);
 
+  // The CopilotKit sign-in ended between the renewal and the agreement: sign in, then renew.
+  if (renewal && terms?.status === "signed-out")
+    return <SignInToCopilotKit onSignedIn={onRetry} renewal />;
   if (failed || (terms && terms.status !== "required"))
     return (
       <div className="local-needs">

@@ -2415,6 +2415,79 @@ test("Accept and renew with the sign-in ended signs in by itself, then renews wi
   ]);
 });
 
+/**
+ * Two Macs on 1.2.22, 14 Dec: the licence ended, renewal asked for the agreement, and the card said
+ * "The license agreement could not be shown" with Try again forever. The shell had measured the
+ * Mac's free disk (27 GB, then 40.7 GB once the person cleared space) against first setup's 40 GiB,
+ * though the backend was installed, and the CLI was never asked. `local_eval_terms` answers here as
+ * the shell does (`window_terms`): first setup's room check unless the window asks for a renewal.
+ * A shell still bringing the engine up answers that it is not ready, which the card waits out.
+ */
+test("an ended licence on a Mac short of first setup's room shows the agreement, and renews", async () => {
+  const ended = report({ readiness: "stopped", licence: "expired" });
+  const macShortOfDisk = {
+    status: "engine-too-small",
+    podman: true,
+    cpu: false,
+    memory: false,
+    disk: true,
+    diskGb: "26.4",
+    freeOnDrive: true,
+    mac: true,
+  };
+  let engineAnswers = false;
+  const terms = (args: unknown) => {
+    if (!(args as { renewal?: boolean }).renewal) return macShortOfDisk;
+    if (!engineAnswers) {
+      engineAnswers = true;
+      return { status: "engine-not-ready" };
+    }
+    return requiredTerms;
+  };
+  const queued = answers({
+    run_local_eval: [ended],
+    renew_local_eval: [blockedOnTerms],
+    cancel_local_eval: [null],
+  });
+  invokeHandler = async (command, args) =>
+    command === "local_eval_terms" ? terms(args) : queued(command, args);
+  const started: Startable[] = [];
+  const screen = view({
+    stack: "local-abc123",
+    connected: true,
+    onStart: async (startable) => {
+      started.push(startable);
+      return "started";
+    },
+  });
+  // The engine not answering at first is waited out, never a dead end.
+  const accept = await screen.findByRole(
+    "button",
+    { name: "Accept and renew" },
+    { timeout: 10_000 },
+  );
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(
+    invokeCalls.filter((call) => call.command === "local_eval_terms").length,
+  ).toBe(2);
+
+  const renewed = answers({
+    renew_local_eval: [report({ stack: report().stack })],
+    run_local_eval: [
+      ended,
+      report({ readiness: "stopped", licence: "valid" }),
+      report({ outcome: "completed" }),
+      ready,
+    ],
+    cancel_local_eval: [null],
+  });
+  invokeHandler = async (command, args) =>
+    command === "local_eval_terms" ? terms(args) : renewed(command, args);
+  await userEvent.click(accept);
+  await waitFor(() => expect(started).toEqual([startableUrls]));
+  expect(renewals()).toEqual([null, requiredTerms.version]);
+}, 20_000);
+
 test("an ended licence that could not be renewed says so, and Retry renews again", async () => {
   invokeHandler = answers({
     run_local_eval: [report({ readiness: "stopped", licence: "expired" })],

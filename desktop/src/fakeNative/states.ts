@@ -184,7 +184,10 @@ function createStates(where: Where): States {
   // A relaunch whose evaluation licence ended, its backend stopped, as on a dogfooding Mac 30 days
   // after setup. CopilotKit asks for the agreement again, so the renewal OpenBot asks for on its
   // own is refused until the person accepts it in the window.
-  const licenceEnded = where.hash === "#licence-ended";
+  // `-short-disk`: on a Mac with less free disk than first setup needs (27 GB against 40 GiB), as
+  // two Macs on 1.2.22 had. The shell checks that room only for first setup (`window_terms`).
+  const licenceShortDisk = where.hash === "#licence-ended-short-disk";
+  const licenceEnded = where.hash === "#licence-ended" || licenceShortDisk;
   let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
@@ -736,6 +739,17 @@ function createStates(where: Where): States {
         return true;
       case "local_eval_terms":
         if (pausing) return { status: "engine-not-ready" };
+        if (licenceShortDisk && args?.renewal !== true)
+          return {
+            status: "engine-too-small",
+            podman: true,
+            cpu: false,
+            memory: false,
+            disk: true,
+            diskGb: "26.4",
+            freeOnDrive: true,
+            mac: true,
+          };
         return {
           status: "required",
           accepted: !licence,
