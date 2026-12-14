@@ -25,6 +25,7 @@ import {
 } from "./attachment-view";
 import { CopyDiffButton, DiffBody, DiffCounts, DiffFrame } from "./diff-view";
 import { FileTypeIcon } from "./file-icon";
+import { FileViewer } from "./file-viewer";
 
 /**
  * The largest text file read to be drawn as a diff in place. A diff a Bot sends to show a change is a
@@ -140,8 +141,9 @@ export function AttachedDiffButton({
  *
  * Drawn from the tool call's answer alone, so a reopened conversation draws the same card, and read
  * from the conversation's own attachment address, so every member of the conversation can open it
- * and nobody else can. The server serves it with the type it found in the bytes; only a picture
- * opens in the page, everything else downloads.
+ * and nobody else can. The server serves it with the type it found in the bytes, and only a picture
+ * opens in the page from that address; View opens any file in the app's own viewer (`FileViewer`),
+ * beside a Download that is still the share sheet on an iPhone.
  *
  * The person's own files draw as tiles in a row under their message. This is one file in the Bot's
  * answer, so it is one card the width of the column (up to a comfortable reading width), with the
@@ -180,9 +182,10 @@ export function SentFileCard({
       aria-label={`File from the Bot: ${file.name}`}
       /*
        * A diff takes the column's width, as a code block does: its lines are code, and at a reading
-       * width they would scroll sideways sooner than they need to.
+       * width they would scroll sideways sooner than they need to. Any other file is a reading width
+       * wide enough for its name beside View and Download.
        */
-      className={`${compact ? "" : "my-2 "}flex w-full ${shown ? "" : "max-w-sm "}flex-col overflow-hidden rounded-xl border border-border bg-muted/40`}
+      className={`${compact ? "" : "my-2 "}flex w-full ${shown ? "" : "max-w-md "}flex-col overflow-hidden rounded-xl border border-border bg-muted/40`}
     >
       {picture && !compact ? (
         <AttachmentLightbox filename={file.name} url={address}>
@@ -242,7 +245,26 @@ export function SentFileCard({
             ) : null}
           </span>
         </span>
-        {shown ? <CopyDiffButton outlined text={shown.text} /> : null}
+        {shown ? (
+          <CopyDiffButton outlined text={shown.text} />
+        ) : (
+          /* View opens the file over the conversation, with its Download (`FileViewer`). A diff
+             drawn in place is already in view. */
+          <FileViewer
+            file={file}
+            trigger={
+              <Button
+                aria-label={`View ${file.name}`}
+                size="sm"
+                variant="outline"
+              />
+            }
+          >
+            <IconEye data-icon="inline-start" />
+            {/* On a phone each button is its icon, so the file's name and size keep the room. */}
+            <span className="max-sm:sr-only">View</span>
+          </FileViewer>
+        )}
         <Button
           aria-label={`Download ${file.name}`}
           nativeButton={false}
@@ -251,8 +273,7 @@ export function SentFileCard({
           variant="outline"
         >
           <IconDownload data-icon="inline-start" />
-          {/* In a list on a phone the button is its icon, so the file's name and size keep the room. */}
-          <span className={compact ? "max-sm:sr-only" : undefined}>
+          <span className={compact || !shown ? "max-sm:sr-only" : undefined}>
             Download
           </span>
         </Button>
