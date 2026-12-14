@@ -22,7 +22,7 @@ export function PageSignOut({ className }: { className?: string }) {
   if (!offered) return null;
   return (
     <Button
-      className={cn("absolute top-2 right-3 z-20", className)}
+      className={cn("absolute top-3 right-3 z-20", className)}
       data-onboarding-sign-out=""
       disabled={signOut.pending}
       onClick={signOut.run}
