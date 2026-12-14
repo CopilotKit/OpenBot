@@ -573,6 +573,8 @@ function settingsAsk(
           create_organization: "make a new organization",
         }[String(asked)] ?? "change which organizations you're in"
       );
+    case "create_my_windows_computer":
+      return "create your Windows computer";
     case "manage_chief_of_staff":
       return (
         {

@@ -542,6 +542,167 @@ test("an unknown state reads as not ready", async () => {
   expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
 });
 
+/** The person's own Windows computer, none yet, where they may (or may not) have OpenBot create one. */
+function noneYet(canCreate: boolean | undefined) {
+  return http.get(
+    "*/api/v2/organizations/:organizationId/windows-computer",
+    () =>
+      HttpResponse.json({
+        ...getGetWindowsComputerResponseMock(),
+        available: false,
+        connected: false,
+        enrolled: false,
+        unavailableReason: "not_enrolled",
+        control: null,
+        machine: null,
+        ...(canCreate === undefined ? {} : { canCreate }),
+      }),
+  );
+}
+
+const CREATE = "Create my Windows computer";
+
+test("a person who may create their own Windows computer is offered it beside Make a code", async () => {
+  server.use(noneYet(true));
+  const view = draw();
+  expect(await view.findByRole("button", { name: CREATE })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Make a code" })).toBeTruthy();
+});
+
+test("nobody else is offered Create: not where the server says no, nor where it doesn't say", async () => {
+  for (const canCreate of [false, undefined]) {
+    server.use(noneYet(canCreate));
+    const view = draw();
+    expect(
+      await view.findByRole("button", { name: "Make a code" }),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+    cleanup();
+    queryClient.clear();
+  }
+  // Nor while OpenBot is already creating one.
+  server.use(managed("creating"));
+  const view = draw();
+  await view.findByText(
+    "OpenBot is creating your Windows computer. This takes a few minutes.",
+  );
+  expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+});
+
+test("Create asks OpenBot once, with an Idempotency-Key, and the page then shows the computer starting", async () => {
+  const keys: string[] = [];
+  let created = false;
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json(
+        created
+          ? {
+              ...getGetWindowsComputerResponseMock(),
+              available: false,
+              connected: false,
+              enrolled: false,
+              unavailableReason: "starting",
+              control: null,
+              canCreate: false,
+              machine: { provider: "azure", state: "creating", error: null },
+            }
+          : {
+              ...getGetWindowsComputerResponseMock(),
+              available: false,
+              connected: false,
+              enrolled: false,
+              unavailableReason: "not_enrolled",
+              control: null,
+              machine: null,
+              canCreate: true,
+            },
+      ),
+    ),
+    http.post(
+      "*/api/v2/organizations/:organizationId/windows-computer/machine",
+      ({ request }) => {
+        keys.push(request.headers.get("idempotency-key") ?? "");
+        created = true;
+        return HttpResponse.json(
+          {
+            personId: "dana",
+            provider: "azure",
+            state: "creating",
+            stateSince: "2026-12-13T09:00:00.000Z",
+            error: null,
+            createdAt: "2026-12-13T09:00:00.000Z",
+            createdBy: "dana",
+          },
+          { status: 202 },
+        );
+      },
+    ),
+  );
+  const view = draw();
+  fireEvent.click(await view.findByRole("button", { name: CREATE }));
+  expect(
+    await view.findByRole("progressbar", {
+      name: "Starting your Windows computer",
+    }),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: CREATE })).toBeNull();
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+});
+
+test("a refused Create says the server's own words", async () => {
+  const detail =
+    "Your organization has reached its limit of Windows computers. Ask an admin to remove one first.";
+  server.use(
+    noneYet(true),
+    http.post(
+      "*/api/v2/organizations/:organizationId/windows-computer/machine",
+      () =>
+        HttpResponse.json(
+          {
+            type: "https://open.bot/errors/windows-computer-limit",
+            title: "Refused",
+            status: 409,
+            detail,
+            code: "WINDOWS_COMPUTER_LIMIT",
+          },
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        ),
+    ),
+  );
+  const view = draw();
+  fireEvent.click(await view.findByRole("button", { name: CREATE }));
+  expect((await view.findByRole("alert")).textContent).toBe(detail);
+  expect(view.getByRole("button", { name: CREATE })).toBeTruthy();
+});
+
+test("a Windows computer OpenBot couldn't create can be created again by a person who may", async () => {
+  server.use(
+    http.get("*/api/v2/organizations/:organizationId/windows-computer", () =>
+      HttpResponse.json({
+        ...getGetWindowsComputerResponseMock(),
+        available: false,
+        connected: false,
+        enrolled: false,
+        unavailableReason: "not_enrolled",
+        control: null,
+        canCreate: true,
+        machine: {
+          provider: "azure",
+          state: "failed",
+          error: "Quota exceeded",
+        },
+      }),
+    ),
+  );
+  const view = draw();
+  expect(await view.findByRole("button", { name: CREATE })).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Make a code" })).toBeNull();
+});
+
 /** The conversation panel's view of the Windows computer (computer-panel.tsx), held by `holder`. */
 function drawPanel(holder: "bot" | "human") {
   const computer = {

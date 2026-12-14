@@ -1,5 +1,5 @@
 import { formatTime } from "@openbot/shared/time-text";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { IconDeviceDesktop, IconPlugConnected } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
@@ -8,19 +8,30 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { failureSaid } from "@/lib/load-failure";
-import { createWindowsComputerEnrollmentCodeMutationOptions } from "@/lib/windows-computer/mutations";
+import {
+  createMyWindowsComputerMutationOptions,
+  createWindowsComputerEnrollmentCodeMutationOptions,
+} from "@/lib/windows-computer/mutations";
 import type { WindowsComputer } from "@/lib/windows-computer/queries";
 
 /** What the page says when no Windows computer is connected, in the person's words. */
-export function connectWords(computer: Pick<WindowsComputer, "enrolled">): {
+export function connectWords(
+  computer: Pick<WindowsComputer, "enrolled" | "canCreate">,
+): {
   title: string;
   description: string;
 } {
-  return computer.enrolled
+  if (computer.enrolled)
+    return {
+      title: "Your Windows computer isn't connected",
+      description:
+        "It connects to OpenBot by itself whenever it's on and you're signed in to it. If it was set up again, connect it with a new code.",
+    };
+  return computer.canCreate === true
     ? {
-        title: "Your Windows computer isn't connected",
+        title: "Set up your Windows computer",
         description:
-          "It connects to OpenBot by itself whenever it's on and you're signed in to it. If it was set up again, connect it with a new code.",
+          "Create one and OpenBot sets it up for you. To use a Windows computer you already have, make a code here and give it to OpenBot on that computer.",
       }
     : {
         title: "Connect your Windows computer",
@@ -35,6 +46,7 @@ export function connectWords(computer: Pick<WindowsComputer, "enrolled">): {
  */
 export function managedWords(
   machine: NonNullable<WindowsComputer["machine"]>,
+  canCreate = false,
 ): { title: string; description: string } {
   const title = "Your Windows computer";
   switch (machine.state) {
@@ -47,8 +59,9 @@ export function managedWords(
     case "failed":
       return {
         title,
-        description:
-          "OpenBot couldn't create your Windows computer. Ask an admin to try again or remove it.",
+        description: canCreate
+          ? "OpenBot couldn't create your Windows computer. Create it again, or ask an admin to remove it."
+          : "OpenBot couldn't create your Windows computer. Ask an admin to try again or remove it.",
       };
     case "removing":
       return {
@@ -75,6 +88,37 @@ function until(expiresAt: string): string {
 }
 
 /**
+ * Create my Windows computer (`createMyWindowsComputer`): offered only where the server says the person may
+ * (`canCreate`), which is never from a server older than it. Once the server takes it (202), the page reads the
+ * computer again and shows it starting; a refusal says the server's own words under the buttons.
+ */
+function CreateMine({
+  create,
+  primary,
+}: {
+  create: ReturnType<typeof useCreateMine>;
+  primary: boolean;
+}) {
+  return (
+    <Button
+      disabled={create.isPending}
+      onClick={() => create.mutate()}
+      type="button"
+      variant={primary ? "default" : "outline"}
+    >
+      {create.isPending
+        ? "Creating your Windows computer…"
+        : "Create my Windows computer"}
+    </Button>
+  );
+}
+
+function useCreateMine() {
+  const queryClient = useQueryClient();
+  return useMutation(createMyWindowsComputerMutationOptions(queryClient));
+}
+
+/**
  * Connecting a Windows computer (`createWindowsComputerEnrollmentCode`): a one-time code, shown once, that OpenBot's
  * program on the Windows computer exchanges for its own credential. Shown where the Windows computer would be, while
  * none is connected; the page reads the computer again every few seconds and shows it once it connects.
@@ -82,9 +126,13 @@ function until(expiresAt: string): string {
 export function ConnectWindowsComputer({
   computer,
 }: {
-  computer: Pick<WindowsComputer, "enrolled" | "machine">;
+  computer: Pick<WindowsComputer, "enrolled" | "machine" | "canCreate">;
 }) {
-  const managed = computer.machine ? managedWords(computer.machine) : null;
+  const canCreate = computer.canCreate === true;
+  const create = useCreateMine();
+  const managed = computer.machine
+    ? managedWords(computer.machine, canCreate)
+    : null;
   const make = useMutation(
     createWindowsComputerEnrollmentCodeMutationOptions(),
   );
@@ -94,7 +142,24 @@ export function ConnectWindowsComputer({
 
   if (managed)
     return (
-      <PageEmpty icon={IconDeviceDesktop} title={managed.title}>
+      <PageEmpty
+        icon={IconDeviceDesktop}
+        title={managed.title}
+        {...(canCreate
+          ? {
+              action: (
+                <div className="flex flex-col items-center gap-3">
+                  <CreateMine create={create} primary />
+                  {create.error ? (
+                    <p className="text-destructive text-sm" role="alert">
+                      {failureSaid(create.error)}
+                    </p>
+                  ) : null}
+                </div>
+              ),
+            }
+          : {})}
+      >
         {managed.description}
       </PageEmpty>
     );
@@ -130,23 +195,31 @@ export function ConnectWindowsComputer({
               </FieldDescription>
             </Field>
           ) : null}
-          <Button
-            disabled={make.isPending}
-            onClick={() => {
-              setCopied(null);
-              make.mutate();
-            }}
-            variant={code ? "outline" : "default"}
-          >
-            {make.isPending
-              ? "Making a code…"
-              : code
-                ? "Make a new code"
-                : "Make a code"}
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {canCreate ? <CreateMine create={create} primary={!code} /> : null}
+            <Button
+              disabled={make.isPending}
+              onClick={() => {
+                setCopied(null);
+                make.mutate();
+              }}
+              variant={code || canCreate ? "outline" : "default"}
+            >
+              {make.isPending
+                ? "Making a code…"
+                : code
+                  ? "Make a new code"
+                  : "Make a code"}
+            </Button>
+          </div>
           {make.error ? (
             <p className="text-destructive text-sm" role="alert">
               {failureSaid(make.error)}
+            </p>
+          ) : null}
+          {create.error ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(create.error)}
             </p>
           ) : null}
         </div>

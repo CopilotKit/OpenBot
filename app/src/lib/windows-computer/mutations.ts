@@ -7,6 +7,7 @@ import type {
   WindowsComputerRecordingStop,
 } from "@/lib/api/generated/model";
 import {
+  createMyWindowsComputer,
   createWindowsComputerEnrollmentCode,
   releaseWindowsComputerControl,
   startWindowsComputerRecording,
@@ -137,5 +138,30 @@ export function wakeWindowsComputerMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't wake your Windows computer. Try again." },
       ),
     onSuccess: (woken) => answered(queryClient, () => woken),
+  });
+}
+
+/**
+ * Have OpenBot make the person's own Windows computer, where the organization lets people make their own (`canCreate`).
+ * The server answers 202 with it being created; the page reads the computer again and shows it starting. A refusal is
+ * said in the server's words.
+ */
+export function createMyWindowsComputerMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (): Promise<void> => {
+      await createMyWindowsComputer(
+        organizationId(),
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't create your Windows computer. Try again." },
+      );
+    },
+    onSuccess: async () => {
+      await queryClient.cancelQueries({
+        queryKey: windowsComputerKeys.current,
+      });
+      await invalidateWindowsComputer(queryClient);
+    },
   });
 }
