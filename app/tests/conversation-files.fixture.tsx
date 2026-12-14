@@ -20,6 +20,7 @@ import {
 } from "@/lib/channels/queries";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { BotOffers } from "@/lib/copilot/bot-offer";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
@@ -73,6 +74,8 @@ const rootRoute = createRootRoute({
       <SidebarInset className="min-h-0 overflow-hidden">
         <ActiveBotProvider>
           <BotOffers />
+          {/* The computer's tools, as the app's provider registers them: a Bot's sent file is their card. */}
+          <ComputerTools />
           <Outlet />
         </ActiveBotProvider>
       </SidebarInset>

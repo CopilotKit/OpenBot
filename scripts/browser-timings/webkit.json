@@ -94,7 +94,7 @@
     "app/tests/conversation-access-ended.test.tsx": 24500,
     "app/tests/conversation-allowances-layout.test.tsx": 11635,
     "app/tests/conversation-banners-layout.test.tsx": 54744,
-    "app/tests/conversation-files-browser.test.tsx": 36000,
+    "app/tests/conversation-files-browser.test.tsx": 64000,
     "app/tests/conversation-kept-browser.test.tsx": 57615,
     "app/tests/conversation-reopen-end.test.tsx": 82052,
     "app/tests/conversation-reply-toolbar-layout.test.tsx": 13042,

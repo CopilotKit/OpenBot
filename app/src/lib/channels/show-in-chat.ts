@@ -91,26 +91,33 @@ export function findChatPlace(
   return null;
 }
 
-/**
- * How long what Show in chat landed on stays marked (`[data-shown-in-chat]` in styles.css, whose
- * fade ends with it).
- */
-export const SHOWN_IN_CHAT_MS = 3_000;
+/** How long the mark takes to fade once the person moves on (`[data-shown-in-chat="leaving"]`). */
+export const SHOWN_IN_CHAT_LEAVE_MS = 300;
 
-/** The one element marked now, and when its mark is taken away. One at a time, as a jump is. */
-let marked: { element: HTMLElement; timer: number } | null = null;
+/** What the person does that says they have seen it and moved on: a press, a key, a scroll of theirs. */
+const MOVED_ON = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
+/** The one element marked now, and how its mark is let go. One at a time, as a jump is. */
+let marked: { element: HTMLElement; release: () => void } | null = null;
+
+/** Take the mark off at once: another place is being marked. */
 function unmark(): void {
   if (!marked) return;
-  window.clearTimeout(marked.timer);
+  marked.release();
   marked.element.removeAttribute("data-shown-in-chat");
   marked = null;
 }
 
 /**
- * Scroll `viewport` so `element` is in the middle of it, and mark the element for a moment. Instant,
- * never smooth: the transcript holds the reader's place as rows go in above, and a smooth scroll
- * would fight it (`goToTurn` in chat-transcript.tsx). Marking one takes the mark off the last.
+ * Scroll `viewport` so `element` is in the middle of it, and mark the element. Instant, never
+ * smooth: the transcript holds the reader's place as rows go in above, and a smooth scroll would
+ * fight it (`goToTurn` in chat-transcript.tsx).
+ *
+ * THE MARK STAYS UNTIL THE PERSON MOVES ON, then fades, as a linked message stays marked in Slack
+ * and a linked comment in GitLab. It used to fade by itself after three seconds: on a phone the sheet
+ * was still closing over the conversation for part of that, and anybody looking at the list rather
+ * than the chat missed it altogether. Found on the real server (14 Dec): the transcript was taken to
+ * the file, and nothing on it showed which. Marking one takes the mark off the last.
  */
 export function landOn(viewport: HTMLElement, element: HTMLElement): void {
   const view = viewport.getBoundingClientRect();
@@ -120,8 +127,22 @@ export function landOn(viewport: HTMLElement, element: HTMLElement): void {
   // Read once between, so the same element shown again fades in again rather than carrying on.
   void element.offsetWidth;
   element.setAttribute("data-shown-in-chat", "");
-  const timer = window.setTimeout(() => {
-    if (marked?.element === element) unmark();
-  }, SHOWN_IN_CHAT_MS);
-  marked = { element, timer };
+  let leaving: number | undefined;
+  const movedOn = () => {
+    if (marked?.element !== element || leaving !== undefined) return;
+    for (const kind of MOVED_ON)
+      window.removeEventListener(kind, movedOn, { capture: true });
+    element.setAttribute("data-shown-in-chat", "leaving");
+    leaving = window.setTimeout(() => {
+      if (marked?.element === element) unmark();
+    }, SHOWN_IN_CHAT_LEAVE_MS);
+  };
+  const release = () => {
+    for (const kind of MOVED_ON)
+      window.removeEventListener(kind, movedOn, { capture: true });
+    if (leaving !== undefined) window.clearTimeout(leaving);
+  };
+  for (const kind of MOVED_ON)
+    window.addEventListener(kind, movedOn, { capture: true, passive: true });
+  marked = { element, release };
 }

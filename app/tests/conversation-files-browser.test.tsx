@@ -77,8 +77,9 @@ const BOT = {
   visibility: "private" as const,
 };
 
-const NOTES = "q3-notes.md";
-const NOTES_TEXT = "# Q3 notes\n\n- Raise the Team plan to $24\n- Keep Free\n";
+const NOTES = "venue-notes.txt";
+const NOTES_TEXT =
+  "Venue notes\nLisbon, 40 seats. Raise the Team plan to $24.\n";
 const REPORT = "q3-report.csv";
 const REPORT_TEXT = "Plan,Price\nFree,0\nTeam,24\n";
 const LINK = "https://example.com/news/q3-pricing";
@@ -209,7 +210,7 @@ const PAGE: ConversationFilePage = {
       file: {
         attachmentId: "att_notes",
         name: NOTES,
-        mimeType: "text/markdown",
+        mimeType: "text/plain",
         sizeBytes: NOTES_TEXT.length,
         producer: "person",
         url: `${ORGANIZATION}/attachments/att_notes`,
@@ -262,7 +263,7 @@ function thread(withCard: boolean): unknown[] {
           source: {
             type: "url",
             value: "/api/attachments/att_notes",
-            mimeType: "text/markdown",
+            mimeType: "text/plain",
           },
           metadata: {
             attachmentId: "att_notes",
@@ -276,6 +277,37 @@ function thread(withCard: boolean): unknown[] {
       id: "m-reply-notes",
       role: "assistant",
       content: `Thanks. The [Q3 pricing announcement](${LINK}) says the same.`,
+    },
+    // The Bot sends its budget from its computer: drawn as its sent-file card.
+    {
+      id: "m-send-report",
+      role: "assistant",
+      content: "Here's the budget.",
+      toolCalls: [
+        {
+          id: "call-send-report",
+          type: "function",
+          function: {
+            name: "computer_send_file",
+            arguments: JSON.stringify({ path: `reports/${REPORT}` }),
+          },
+        },
+      ],
+    },
+    {
+      id: "m-send-report-result",
+      role: "tool",
+      toolCallId: "call-send-report",
+      content: JSON.stringify({
+        ok: true,
+        file: {
+          attachmentId: "att_report",
+          name: REPORT,
+          mimeType: "text/csv",
+          sizeBytes: REPORT_TEXT.length,
+          url: "/api/attachments/att_report",
+        },
+      }),
     },
     ...talk,
     ...(withCard
@@ -328,7 +360,7 @@ const json = (body: unknown, status = 200) =>
   });
 
 const SERVED: Record<string, { type: string; name: string; body: string }> = {
-  att_notes: { type: "text/markdown", name: NOTES, body: NOTES_TEXT },
+  att_notes: { type: "text/plain", name: NOTES, body: NOTES_TEXT },
   att_report: { type: "text/csv", name: REPORT, body: REPORT_TEXT },
 };
 
@@ -559,13 +591,15 @@ async function opened(
   theme: "light" | "dark",
   window: { width: number; height: number },
   search = "",
+  /** As a person's browser is by default, with motion, or with less motion asked for. */
+  motion: "reduce" | "no-preference" = "reduce",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
-    reducedMotion: "reduce",
+    reducedMotion: motion,
   });
   page.on("pageerror", (error) => console.error(error));
   await page.goto(
@@ -608,6 +642,48 @@ function markPainted(target: Locator): Promise<boolean> {
       Number(over.opacity) > 0.5
     );
   });
+}
+
+/**
+ * What is painted on the screen over `target` and a few pixels around it, as RGBA bytes, read from a
+ * screenshot as a person sees it (not from styles, which say what should be drawn, not what was).
+ */
+async function paintedAround(page: Page, target: Locator): Promise<number[]> {
+  const box = await target.boundingBox();
+  const view = page.viewportSize();
+  if (!box || !view) throw new Error("not on the screen");
+  const x = Math.max(0, Math.floor(box.x - 8));
+  const y = Math.max(0, Math.floor(box.y - 8));
+  const clip = {
+    x,
+    y,
+    width: Math.min(view.width, Math.ceil(box.x + box.width + 8)) - x,
+    height: Math.min(view.height, Math.ceil(box.y + box.height + 8)) - y,
+  };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) return [];
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(0, 0, canvas.width, canvas.height).data];
+  }, png);
+}
+
+/** How far apart two paintings of one place are: the mean difference of a colour channel, 0 to 255. */
+function paintedDifference(marked: number[], unmarked: number[]): number {
+  if (marked.length === 0 || marked.length !== unmarked.length)
+    return Number.NaN;
+  let total = 0;
+  for (let index = 0; index < marked.length; index++)
+    if (index % 4 !== 3)
+      total += Math.abs((marked[index] ?? 0) - (unmarked[index] ?? 0));
+  return total / ((marked.length / 4) * 3);
 }
 
 /** A screenshot taken at once, while a mark that goes in a moment is still showing. */
@@ -812,6 +888,98 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
               said.getAttribute("data-shown-in-chat"),
             ).toBe("");
             await expectSettled(() => inView(said)).toBe(true);
+          } finally {
+            await page.close();
+          }
+        }, 120_000);
+      }
+
+  /*
+   * SHOW IN CHAT MARKS WHAT IT LANDS ON SO A PERSON SEES IT, with motion as a browser has it by
+   * default, the page left to settle first as a person's eye would. Found on the real server (14 Dec):
+   * the transcript was taken to the file and the mark's attribute was set, but by the time the page
+   * was still the mark had faded by itself, and nothing on the screen said where Show in chat had
+   * gone. Held to what is painted: the same place on the screen, marked and then once the person
+   * moves on, must differ. Through the three kinds of place it lands on: a person's file tile, a Bot's
+   * sent-file card and a Bot's message.
+   */
+  for (const engine of engines)
+    for (const [width, window] of [
+      [390, PHONE],
+      [1440, WIDE],
+    ] as const)
+      for (const theme of ["light", "dark"] as const) {
+        const phone = width === 390;
+        test(`Show in chat's mark is painted on a person's file, a Bot's file and a Bot's message until the person moves on, in ${engine}, ${theme}, ${width}`, async () => {
+          offered = true;
+          listed = PAGE;
+          withCard = false;
+          const page = await opened(engine, theme, window, "", "no-preference");
+          try {
+            const places = [
+              {
+                step: "file",
+                section: /Uploads/,
+                show: `Show ${NOTES} in chat`,
+                target: page.locator('li[data-attachment-id="att_notes"]'),
+              },
+              {
+                step: "bot-file",
+                section: /Made in this chat/,
+                show: `Show ${REPORT} in chat`,
+                target: page.locator('figure[data-attachment-id="att_report"]'),
+              },
+              {
+                step: "message",
+                section: /Links/,
+                show: "Show Q3 pricing announcement in chat",
+                target: page.locator('[data-message-id="m-reply-notes"]'),
+              },
+            ];
+            for (const place of places) {
+              const list = listIn(page, phone);
+              const section = list.getByRole("region", {
+                name: place.section,
+              });
+              // at once: whether the list is open now decides whether to open it.
+              if ((await section.count()) === 0)
+                await page
+                  .getByRole("button", { name: "Files and links" })
+                  .click();
+              const show = section.getByRole("button", { name: place.show });
+              await show.waitFor({ timeout: 15_000 });
+              // Styled for the list now it is open, so its buttons are where a person presses them.
+              await style(page);
+              await still(page);
+              await show.click();
+              if (phone)
+                await page
+                  .locator('[data-slot="sheet-content"]')
+                  .waitFor({ state: "detached" });
+              await expectSettled(() =>
+                place.target.getAttribute("data-shown-in-chat"),
+              ).toBe("");
+              await style(page);
+              await still(page);
+              await expectSettled(() => inView(place.target)).toBe(true);
+              // Only this place is marked.
+              await expectSettled(() =>
+                page.locator("[data-shown-in-chat]").count(),
+              ).toBe(1);
+              const marked = await paintedAround(page, place.target);
+              await shootNow(
+                page,
+                `files-mark-${place.step}-${engine}-${theme}-${width}`,
+              );
+              // The person moves on (a key), and the mark goes.
+              await page.keyboard.press("Shift");
+              await expectSettled(() =>
+                page.locator("[data-shown-in-chat]").count(),
+              ).toBe(0);
+              await still(page);
+              const unmarked = await paintedAround(page, place.target);
+              expect(paintedDifference(marked, unmarked)).toBeGreaterThan(3);
+            }
           } finally {
             await page.close();
           }
