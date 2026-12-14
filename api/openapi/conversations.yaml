@@ -1318,6 +1318,77 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/files:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: listConversationFiles
+      summary: List a conversation's files, artifacts and links
+      description: >-
+        Return one page of what the conversation holds besides its words,
+        newest first, as the conversation's Files and links panel lists it:
+        the files people attached to their messages and the files Bots sent
+        (kind file), the artifacts Bots made in it (kind artifact), and the
+        web addresses said in its messages, by the person or a Bot (kind
+        link), each address once, as of when it was first said. Only what the
+        caller can read in the conversation's transcript: in a group
+        conversation everything said there, in any other conversation the
+        caller's own exchanges with its Bots; an artifact only when the caller
+        may open it. A file still held for a message not yet sent is not
+        listed. Read from what the server keeps about the conversation, never
+        from its whole transcript, so it is as quick for a long conversation as
+        for a short one. A link said before the server kept links (a server
+        older than conversationFiles) is not listed. kind narrows the page to
+        those kinds. A missing cursor starts at the newest page and nextCursor
+        null ends the list. A cursor belongs to the kinds that made it.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: kind
+          in: query
+          description: Only items of these kinds. Every kind when absent.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              $ref: '#/components/schemas/ConversationFileKind'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the conversation's files, artifacts and links.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationFilePage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ConversationFilePageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachments:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -4119,6 +4190,149 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    ConversationFileKind:
+      type: string
+      description: >-
+        What one of a conversation's items is. file: a file a person attached
+        or a Bot sent. artifact: an artifact a Bot made in the conversation.
+        link: a web address said in one of its messages.
+      enum: [file, artifact, link]
+    ConversationFileKindAnswer:
+      type: string
+      description: >-
+        What one of a conversation's items is, as the server answers it (see
+        ConversationFileKind). A later OpenBot may add a kind; skip one you
+        don't know.
+      x-extensible-enum: [file, artifact, link]
+    ConversationFileProducer:
+      type: string
+      description: >-
+        Who put a file in the conversation. person: a person attached it to
+        their message. bot: a Bot sent it. A later OpenBot may add one; show
+        one you don't know as a file in the conversation.
+      x-extensible-enum: [person, bot]
+    ConversationFileItem:
+      type: object
+      description: >-
+        One file, artifact or link of a conversation. kind says which, and
+        the object of that name says what it is: file for a file, artifact for
+        an artifact, link for a link.
+      required: [id, kind, title, createdAt, messageId, botId]
+      properties:
+        id:
+          type: string
+          description: >-
+            The item's id, unique among the conversation's items: the
+            attachment's id for a file, the artifact's id for an artifact, the
+            link's own id for a link.
+        kind:
+          $ref: '#/components/schemas/ConversationFileKindAnswer'
+        title:
+          type: string
+          description: >-
+            What to call it in a list: the file's name, the artifact's title,
+            or a link's words as its message said them ([words](address)), or
+            the address itself where the message gave only the address.
+        createdAt:
+          type: string
+          format: date-time
+          description: >-
+            When it appeared in the conversation: the message a file was sent
+            with, the artifact made, or the link first said.
+        messageId:
+          type: [string, 'null']
+          description: >-
+            The message it appeared in, as listConversationMessages names it,
+            so a client can show it in the transcript. Null where the server
+            doesn't know the message: a client then finds the item in the
+            transcript by its own id (a file's attachment, an artifact's card),
+            or offers only to open it.
+        botId:
+          type: [string, 'null']
+          description: >-
+            The Bot whose exchange it belongs to: the Bot that sent the file,
+            made the artifact or said the link, or that the person was talking
+            to. Null where no one Bot is (a group conversation's person's
+            message).
+        file:
+          $ref: '#/components/schemas/ConversationFileOfFile'
+        artifact:
+          $ref: '#/components/schemas/ConversationFileOfArtifact'
+        link:
+          $ref: '#/components/schemas/ConversationFileOfLink'
+    ConversationFileOfFile:
+      type: object
+      description: A file a person attached or a Bot sent.
+      required: [attachmentId, name, mimeType, sizeBytes, producer, url]
+      properties:
+        attachmentId:
+          type: string
+          description: The attachment's id (getAttachment).
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The type OpenBot recognised it as.
+        sizeBytes:
+          type: integer
+          minimum: 0
+        producer:
+          $ref: '#/components/schemas/ConversationFileProducer'
+        url:
+          type: string
+          description: >-
+            Where the file is read, on this server (getAttachment), the same
+            address the transcript's own tile or card uses.
+    ConversationFileOfArtifact:
+      type: object
+      description: An artifact a Bot made in the conversation.
+      required: [artifactId, kind, title]
+      properties:
+        artifactId:
+          type: string
+          description: The artifact's id (getArtifact).
+        kind:
+          $ref: './artifacts.yaml#/components/schemas/ArtifactKindAnswer'
+        title:
+          type: string
+          description: The artifact's title as it stands now.
+    ConversationFileOfLink:
+      type: object
+      description: A web address said in the conversation's messages.
+      required: [url, host, count, lastSeenAt]
+      properties:
+        url:
+          type: string
+          maxLength: 4096
+          description: The address, as it was said (http or https only).
+        host:
+          type: string
+          description: The address's host, without a leading www.
+        count:
+          type: integer
+          minimum: 1
+          description: How many messages said it.
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: When a message last said it.
+    ConversationFilePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ConversationFileItem'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     SendConversationMessageRequest:
       type: object
       required:
@@ -5301,6 +5515,45 @@ components:
             detail: This Bot uses GPT-4.1, which your team's models don't include. Ask an admin to change your team's models.
             model: openai/gpt-4.1
             createdAt: '2026-11-23T16:20:05.000Z'
+        nextCursor: null
+    ConversationFilePageLast:
+      summary: A conversation with a link, an artifact and an attached file.
+      value:
+        items:
+          - id: 4b7e2c91-0d3a-4f6e-9a12-7c5e8b3f1d20
+            kind: link
+            title: Q3 pricing announcement
+            createdAt: '2026-12-14T16:22:40.000Z'
+            messageId: msg_9c3d
+            botId: research-assistant
+            link:
+              url: https://example.com/news/q3-pricing
+              host: example.com
+              count: 2
+              lastSeenAt: '2026-12-14T16:31:02.000Z'
+          - id: 2d9f0a6b-5e1c-4c8b-b7a3-1f6e0c2d9a84
+            kind: artifact
+            title: Q3 plan
+            createdAt: '2026-12-14T16:21:10.000Z'
+            messageId: null
+            botId: research-assistant
+            artifact:
+              artifactId: 2d9f0a6b-5e1c-4c8b-b7a3-1f6e0c2d9a84
+              kind: document
+              title: Q3 plan
+          - id: 8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
+            kind: file
+            title: q3-notes.pdf
+            createdAt: '2026-12-14T16:20:05.000Z'
+            messageId: msg_8a2f
+            botId: research-assistant
+            file:
+              attachmentId: 8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
+              name: q3-notes.pdf
+              mimeType: application/pdf
+              sizeBytes: 48213
+              producer: person
+              url: /api/v2/organizations/org_example/attachments/8e1a3c5d-7b2f-4a90-8c6e-0d4f2b1a9e37
         nextCursor: null
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
