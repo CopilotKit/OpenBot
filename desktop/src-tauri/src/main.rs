@@ -14338,6 +14338,7 @@ fn watch_connections<R: tauri::Runtime>(
         let mut next_ask_after = WATCH_EVERY;
 
         loop {
+            // jittered: each ask's wait is drawn by desktop_connection::Watch's long_poll Pace.
             std::thread::sleep(next_ask_after);
             next_ask_after = WATCH_EVERY;
             let shell = app.state::<Shell>();

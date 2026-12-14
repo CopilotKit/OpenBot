@@ -542,6 +542,7 @@ impl Updates for OnThisMachine<'_> {
             if Instant::now() >= until || (self.cancelled)() {
                 return Err(why);
             }
+            // exact-wait: polls this machine's own container engine.
             std::thread::sleep(Duration::from_secs(1));
         }
     }

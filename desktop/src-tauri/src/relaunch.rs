@@ -105,6 +105,7 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(20);
         while !done() {
             assert!(Instant::now() < until, "timed out waiting for {what}");
+            // exact-wait: a test polls its own scratch folder files.
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -155,6 +156,7 @@ mod tests {
                 .spawn()
                 .unwrap();
             let mut helper = open_once_exited(running.id(), &bundle, &args, &opener).unwrap();
+            // exact-wait: a test gives its own helper process time.
             std::thread::sleep(Duration::from_millis(600));
             assert!(!record.exists(), "nothing opens while the old OpenBot runs");
             running.kill().unwrap();
@@ -267,6 +269,7 @@ mod tests {
                 "the second instance never started: {:?}",
                 lines()
             );
+            // exact-wait: a test polls its own test app's log.
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(helper.wait().unwrap().success());
