@@ -1704,8 +1704,10 @@ jobs:
           echo "run=$run_id" >> "$GITHUB_OUTPUT"
           echo "The server's check for $CANDIDATE is run $run_id."
           while :; do
-            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts).
+            # A look a minute: each is a request of the token's hour (scripts/api-polls.ts). And up to
+            # half a minute more at random, so the pull requests waiting on one server do not ask together.
             sleep 60
+            sleep "$((RANDOM % 31))"
             # retried: this loop reads the run again a minute later
             state="$(bash scripts/gh.sh api "repos/$SERVER_REPOSITORY/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')" \
               || { echo "Could not read the run; trying again."; continue; }

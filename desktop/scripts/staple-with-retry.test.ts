@@ -176,7 +176,7 @@ test("validating tries a dropped CloudKit connection again, and passes once it h
   expect(result.out).toContain("The validate action worked!");
 });
 
-test("stapling tries a dropped CloudKit connection again, waiting longer each time", () => {
+test("stapling tries a dropped CloudKit connection again, each wait drawn from the top half of a doubling ceiling", () => {
   const result = run(
     "staple",
     image,
@@ -185,8 +185,15 @@ test("stapling tries a dropped CloudKit connection again, waiting longer each ti
   );
   expect(result.code).toBe(0);
   expect(result.calls).toEqual(Array(3).fill(`stapler staple ${image}`));
-  expect(result.out).toContain("trying again in 1s");
-  expect(result.out).toContain("trying again in 2s");
+  const waits = [...result.out.matchAll(/trying again in (\d+)s/g)].map(
+    (match) => Number(match[1]),
+  );
+  expect(waits).toHaveLength(2);
+  // A ceiling of 1 s, then 2 s: half of each, at least, and never more than all of it.
+  expect(waits[0]).toBeGreaterThanOrEqual(0);
+  expect(waits[0]).toBeLessThanOrEqual(1);
+  expect(waits[1]).toBeGreaterThanOrEqual(1);
+  expect(waits[1]).toBeLessThanOrEqual(2);
 });
 
 test("a connection that keeps dropping fails after the last attempt, with stapler's code", () => {

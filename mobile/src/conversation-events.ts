@@ -20,6 +20,7 @@
  * Everything it reaches the app and the phone through is handed to it ({@link EventsDeps}); ./live-updates.ts hands it
  * the real ones. It imports nothing from the phone, so it can be tested without one.
  */
+import { fullJitter } from "./shared-copy/retry-wait";
 
 /** A conversation's activity, as much of it as the app reads. */
 export type ConversationActivity = {
@@ -79,6 +80,8 @@ export type EventsDeps = {
   onInFront(listener: (inFront: boolean) => void): () => void;
   /** Waits, as setTimeout does. Handed in so a test can run the waits at once. */
   later?(run: () => void, ms: number): () => void;
+  /** A draw in [0, 1) for each wait before opening again (`fullJitter`). Math.random unless a test hands its own. */
+  random?(): number;
   /**
    * The conversations on screen now (./on-screen.ts), and word when they change: told to the server on the socket
    * (`conversationView`). Absent, the app says nothing, and the server counts it as watching every conversation.
@@ -111,7 +114,10 @@ export const EVENTS_PATH = "/conversation-events";
  */
 export const CAPABILITIES = "data-changed";
 
-/** How long to wait before opening a dropped socket again, growing to the last. */
+/**
+ * The longest to wait before opening a dropped socket again, growing to the last. Each wait is drawn at random up to
+ * it (`fullJitter`): a deploy drops every phone's socket at once, and they mustn't all come back at once.
+ */
 export const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000];
 
 /** One message off the socket, as the app reads it, or nothing for one it doesn't know. */
@@ -239,7 +245,10 @@ export function watchEvents(
       toldUnavailable = true;
       handlers.onUnavailable();
     }
-    const ms = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)];
+    const ms = fullJitter(
+      RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] ?? 0,
+      (deps.random ?? Math.random)(),
+    );
     tries += 1;
     cancelRetry = wait(() => {
       cancelRetry = undefined;

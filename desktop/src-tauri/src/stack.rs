@@ -2111,6 +2111,7 @@ fn up_retrying(
                     "[compose up] the engine cannot see a folder it mounts yet; trying again in {}s",
                     wait.as_secs()
                 );
+                // exact-wait: waits for this machine's engine to see folders.
                 std::thread::sleep(*wait);
             }
             answer => return answer,
@@ -3119,6 +3120,7 @@ where
         if remaining.is_zero() {
             return Err(unresolved());
         }
+        // exact-wait: polls a host process on this machine stopping.
         std::thread::sleep(remaining.min(std::time::Duration::from_millis(25)));
     }
 }
@@ -3177,6 +3179,7 @@ fn wait_for_verified_unix_exit(
         if remaining.is_zero() {
             return Ok(false);
         }
+        // exact-wait: polls a host process on this machine exiting.
         std::thread::sleep(remaining.min(std::time::Duration::from_millis(25)));
     }
 }
@@ -5205,6 +5208,7 @@ pub fn wait_for_ports_to_clear(ports: &[u16], patience: std::time::Duration) {
         if ports.iter().all(|port| !something_answers(*port)) {
             return;
         }
+        // exact-wait: waits for this machine's loopback ports to free.
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
@@ -5418,6 +5422,7 @@ pub fn wait_until_healthy_saying(
             }
         }
 
+        // exact-wait: polls this machine's own OpenBot health ports.
         std::thread::sleep(std::time::Duration::from_millis(750));
     }
 

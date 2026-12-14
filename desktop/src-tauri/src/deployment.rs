@@ -709,8 +709,9 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// is given up.
 const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The waits before each attempt after the first, doubling: six attempts in all. A server that
-/// never answers is given up after 6 x 30 s of silence and 62 s of waiting, a little over four
+/// The steps of the waits before each attempt after the first, doubling: six attempts in all. Each
+/// wait is drawn at random from the upper half of its step (`backoff::jittered`). A server that
+/// never answers is given up after 6 x 30 s of silence and 31 to 62 s of waiting, about four
 /// minutes. On 2026-11-08 the download that worked came 3 minutes 38 seconds after the first
 /// attempt; these attempts reach past that.
 const RETRY_DELAYS: [std::time::Duration; 5] = [
@@ -736,12 +737,15 @@ fn get_with(
             Err(Failed::ForGood(error)) => return Err(error),
             Err(Failed::ForNow(error)) => match delays.get(attempts - 1) {
                 Some(delay) => {
+                    // Drawn from the upper half of the step, so every computer that lost the
+                    // server in the same outage does not ask again at the same moment.
+                    let delay = crate::backoff::jittered(*delay);
                     log::warn!(
                         "[download] attempt {attempts} of {}: {error}; trying again in {}",
                         delays.len() + 1,
-                        said(*delay)
+                        said(delay)
                     );
-                    std::thread::sleep(*delay);
+                    std::thread::sleep(delay);
                     attempts += 1;
                 }
                 None if attempts == 1 => return Err(error),
@@ -1676,12 +1680,12 @@ mod tests {
             header[124..135].copy_from_slice(size.as_bytes());
             header[136..147].copy_from_slice(b"00000000000"); // mtime
             header[156] = b'0'; // a regular file
-            header[257..263].copy_from_slice(b"ustar ");
+            header[257..263].copy_from_slice(b"ustar\0");
             header[263..265].copy_from_slice(b"00");
             // The checksum is computed with its own field read as spaces.
             header[148..156].copy_from_slice(b"        ");
             let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
-            let checksum = format!("{sum:06o}  ");
+            let checksum = format!("{sum:06o}\0 ");
             header[148..156].copy_from_slice(checksum.as_bytes());
 
             tar.extend_from_slice(&header);

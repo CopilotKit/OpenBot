@@ -846,6 +846,7 @@ impl Inner {
             if left.is_zero() {
                 return;
             }
+            // jittered: `wait` comes from long_poll::Pace, drawn by its Backoff.
             thread::sleep(left.min(step));
         }
     }
@@ -1020,6 +1021,7 @@ impl Inner {
         let step = self.config.poll_interval.max(Duration::from_millis(10));
         let stopped = async {
             while !self.is_stopped() {
+                // exact-wait: watches this app's own Stop flag.
                 tokio::time::sleep(step).await;
             }
         };
@@ -1848,6 +1850,7 @@ impl Inner {
                     "Host operation timed out and was stopped.".into(),
                 ));
             }
+            // exact-wait: polls its own host command child exiting.
             thread::sleep(Duration::from_millis(100));
         }
         let ran_for = started.elapsed();

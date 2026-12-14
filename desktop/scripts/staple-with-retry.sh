@@ -8,7 +8,7 @@
 # accepted the app as notarized. Each time stapler printed NSURLErrorDomain -1005 ("The network
 # connection was lost") and exited 68, its code for not reaching CloudKit. So 68 is tried again
 # after a pause that doubles, as Apple's QA1941 says a dropped idempotent request can be, and as
-# Chromium's notarize.py does for stapler.
+# Chromium's notarize.py does for stapler; each pause is drawn at random from the top half of it.
 #
 # Any other failure is Apple's answer and fails at once with stapler's own code: 65 for a file with
 # no ticket (an ad-hoc build, an image never notarized), 66 for a file that is not there.
@@ -46,8 +46,11 @@ for attempt in $(seq 1 "$attempts"); do
     exit "$status"
   fi
   if [ "$attempt" -lt "$attempts" ]; then
-    echo "$doing lost the connection to Apple (attempt $attempt of $attempts); trying again in ${delay}s." >&2
-    sleep "$delay"
+    # Equal jitter: between half the doubling ceiling and all of it, at random, so the builds one
+    # dropped connection failed together do not ask Apple again together.
+    pause=$((delay / 2 + RANDOM % (delay - delay / 2 + 1)))
+    echo "$doing lost the connection to Apple (attempt $attempt of $attempts); trying again in ${pause}s." >&2
+    sleep "$pause"
     delay=$((delay * 2))
   fi
 done
