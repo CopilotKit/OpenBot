@@ -209,8 +209,11 @@ export function stepIssues(lines: readonly StepLine[]): string | undefined {
   return issues === 1 ? "1 issue" : `${issues} issues`;
 }
 
-/** A tool call a Bot made: its name, and its arguments as the run sent them (JSON). */
-export type KnownCall = { name: string; args: string };
+/**
+ * A tool call a Bot made: its name, its arguments as the run sent them (JSON), and what it answered once a live run
+ * carried the answer, so a live step that is over says how it ended, as one read back does.
+ */
+export type KnownCall = { name: string; args: string; answer?: string };
 
 /**
  * The tool calls a conversation's runs made, by each id the conversation's messages may read a step back by: the
@@ -263,7 +266,11 @@ const answerKey = (answer: string) => `answer:${answer.trim()}`;
 
 const same = (a: KnownCall | null, b: KnownCall | null) =>
   a === b ||
-  (a !== null && b !== null && a.name === b.name && a.args === b.args);
+  (a !== null &&
+    b !== null &&
+    a.name === b.name &&
+    a.args === b.args &&
+    a.answer === b.answer);
 
 /**
  * `held`, with the calls of `runs` added: each one whose arguments are whole, or all there will be once its run
@@ -281,7 +288,13 @@ export function knownCalls(held: KnownCalls, runs: LiveRuns): KnownCalls {
   for (const run of runs)
     for (const tool of run.tools) {
       if (!tool.done && !run.ended) continue;
-      const call = { name: tool.name, args: tool.args };
+      const call: KnownCall = {
+        name: tool.name,
+        args: tool.args,
+        ...(tool.answered && tool.result !== undefined
+          ? { answer: tool.result }
+          : {}),
+      };
       put(tool.id, call);
       if (tool.resultId) put(tool.resultId, call);
       const answer = tool.result?.trim();
@@ -328,17 +341,19 @@ export function stepLines(
     if (message.role === "tool") {
       const call = callOf(message, known);
       if (call && isDrawn(call.name)) return;
-      // A live step already says what it did in these words. A step read back holds only the tool's answer, which
-      // says whether it happened.
+      // A live step's text is its words; whether it happened is in its call's answer, which the run carried. A step
+      // read back holds only the tool's answer, which says it.
       const live = liveStep(message);
+      const answer = live
+        ? live === "over"
+          ? call?.answer
+          : undefined
+        : message.text;
       said.push({
         step: call ?? (live && message.text ? message.text : USED_A_TOOL),
-        ...(live
+        ...(answer === undefined
           ? {}
-          : {
-              outcome: stepOutcome(message.text, call?.name),
-              answer: message.text,
-            }),
+          : { outcome: stepOutcome(answer, call?.name), answer }),
       });
       return;
     }
