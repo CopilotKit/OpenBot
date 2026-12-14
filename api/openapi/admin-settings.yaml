@@ -2096,6 +2096,15 @@ components:
             older OpenBot, sendConversationMessage sends the text alone and
             the files stay where they are, so an app that sends messages with
             it doesn't offer attaching files.
+        conversationFiles:
+          type: boolean
+          description: >-
+            Whether listConversationFiles answers: one list of a conversation's
+            files (what people attached and what Bots sent), the artifacts made
+            in it, the links said in it and the websites its Bots read.
+            Absent or false, as from an older
+            OpenBot, an app doesn't offer the conversation's Files and links
+            panel.
         api:
           type: array
           description: >-

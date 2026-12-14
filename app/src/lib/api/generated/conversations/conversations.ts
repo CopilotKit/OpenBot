@@ -40,6 +40,7 @@ import type {
   ConversationActivity,
   ConversationBusy,
   ConversationConflictResponse,
+  ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
   ConversationMessagePage,
@@ -64,6 +65,7 @@ import type {
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
+  ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
   ListConversationsParams,
@@ -3210,6 +3212,279 @@ export function useListRefusedTurns<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getListRefusedTurnsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListConversationFilesUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files`;
+};
+
+/**
+ * Return one page of what the conversation holds besides its words, newest first, as the conversation's Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said, and the websites a Bot read with a web search or fetch tool (kind source), one per site with the pages read there, recorded as each tool answered. Only what the caller can read in the conversation's transcript: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said, or a site read, before the server kept them (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.
+ * @summary List a conversation's files, artifacts and links
+ */
+export const listConversationFiles = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationFilePage> => {
+  return apiRequest<ConversationFilePage>(
+    getListConversationFilesUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationFilesQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/files`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationFilesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationFilesQueryKey(organizationId, conversationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationFiles>>
+  > = ({ signal }) =>
+    listConversationFiles(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationFiles>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationFilesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationFiles>>
+>;
+export type ListConversationFilesQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationFilesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List a conversation's files, artifacts and links
+ */
+
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationFilesQueryOptions(
     organizationId,
     conversationId,
     params,
