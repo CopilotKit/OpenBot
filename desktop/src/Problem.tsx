@@ -29,6 +29,8 @@ export type Problem = {
    * offers Repair (`repair_database`), which backs the data up and rebuilds the database from it.
    */
   repair_database?: boolean | null;
+  /** With `repair_database`: the crashes point at the container engine running out of memory. */
+  out_of_memory?: boolean | null;
   /**
    * Which thing went wrong while connecting to an OpenBot that runs elsewhere. The window reads it
    * only to choose what to offer next (`ConnectToOpenBot`); the sentence is still `said`.
@@ -187,12 +189,34 @@ export const REPAIR_SAID =
   "Repair backs up your data to a file on this computer, rebuilds OpenBot's database from that backup, and starts OpenBot again. Your backup file stays in your OpenBot folder, and nothing is deleted.";
 
 /**
+ * A database that keeps crashing, on a screen of its own: the heading says so, one line under it
+ * says what Repair does, and Repair is the one action. Memory, when the crashes point at it, is
+ * read from the problem's marker (`out_of_memory`), never from its sentence.
+ */
+export const DATABASE_CRASHING_HEADING = "OpenBot's database keeps crashing";
+export function databaseCrashingSaid(problem: Problem): string {
+  const repair =
+    "Repair backs up your data to a file, rebuilds the database from it, and keeps the backup.";
+  return problem.out_of_memory
+    ? // The setup screens' words for Docker or Podman (`tests/plain-setup-words.test.ts`).
+      `The software OpenBot runs on doesn't have enough memory. ${repair}`
+    : repair;
+}
+
+/**
  * Repair, for a database that keeps crashing (`repair_database` on the problem): the native side
  * stops OpenBot, backs the data up into a file of its own, rebuilds the database from it and
  * checks it again. Once repaired, `onRepaired` starts OpenBot again (the card's Retry, which
- * runs the update that was held back); without one, the card says to start it.
+ * runs the update that was held back); without one, the card says to start it. `explained`:
+ * whether it says what Repair does itself. A screen that says so under its heading passes false.
  */
-function RepairDatabase({ onRepaired }: { onRepaired?: () => void }) {
+export function RepairDatabase({
+  onRepaired,
+  explained = true,
+}: {
+  onRepaired?: () => void;
+  explained?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{
     text: string;
@@ -201,7 +225,7 @@ function RepairDatabase({ onRepaired }: { onRepaired?: () => void }) {
   const repaired = outcome !== null && !outcome.failed;
   return (
     <div className="repair-database">
-      {!repaired && <p>{REPAIR_SAID}</p>}
+      {!repaired && explained && <p>{REPAIR_SAID}</p>}
       {!repaired && (
         <div className="row">
           <button

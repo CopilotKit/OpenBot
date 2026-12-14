@@ -3047,6 +3047,129 @@ describe.concurrent.skipIf(!asked)(
 );
 
 /*
+ * A Start that stopped on the returning screen and says why, drawn as the window draws it. Each said
+ * its reason twice: a row with its own Retry and the logs, then a card with the logs again, under
+ * "ready to reopen". A database that keeps crashing (`#database-crashing`) is a screen of its own,
+ * Repair its one action, and repairing runs the update. Any other failure (`#start-failed`) is one
+ * card with one Retry. Each with the logs once, and no Failed row on the page.
+ * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
+ */
+describe.concurrent.skipIf(!asked)(
+  "a Start that stopped on the returning screen",
+  () => {
+    endWaitsAfterAll();
+    const cases = [
+      {
+        hash: "#database-crashing",
+        expected: {
+          repairDatabase: 1,
+          retries: 0,
+          repairInstallation: 0,
+          alerts: 0,
+          copyLogs: 1,
+          saveToAFile: 1,
+          failedRowsOnPage: 0,
+          actionInView: true,
+        },
+        action: "Repair database",
+      },
+      {
+        hash: "#start-failed",
+        expected: {
+          repairDatabase: 0,
+          retries: 1,
+          repairInstallation: 1,
+          alerts: 1,
+          copyLogs: 1,
+          saveToAFile: 1,
+          failedRowsOnPage: 0,
+          actionInView: true,
+        },
+        action: "Retry",
+      },
+    ];
+    for (const { hash, expected, action } of cases)
+      for (const colorScheme of ["light", "dark"] as const)
+        test(`says why once, with one action and the logs once (${hash.slice(1)}, ${colorScheme})`, async () => {
+          const page = await browser.newPage({
+            viewport: { width: 1000, height: 800 },
+            colorScheme,
+          });
+          try {
+            await open(page, hash);
+            await page
+              .getByRole("button", { name: action, exact: true })
+              .waitFor();
+            await page.waitForTimeout(600);
+            const shots = process.env.OPENBOT_APP_SHOTS;
+            if (shots)
+              await page.screenshot({
+                path: `${shots}/stopped-${hash.slice(1)}-${colorScheme}-${process.env.OPENBOT_APP_ENGINE ?? "chromium"}.png`,
+              });
+            const seen = await page.evaluate((action) => {
+              const named = (label: string) =>
+                [...document.querySelectorAll("main button")].filter(
+                  (button) => button.textContent === label,
+                );
+              const bottom =
+                named(action)[0]?.getBoundingClientRect().bottom ?? 900;
+              return {
+                repairDatabase: named("Repair database").length,
+                retries: named("Retry").length,
+                repairInstallation: named("Repair installation").length,
+                alerts: document.querySelectorAll("main [role=alert]").length,
+                copyLogs: named("Copy logs").length,
+                saveToAFile: named("Save to a file").length,
+                failedRowsOnPage: document.querySelectorAll(
+                  "main > .sheet .step-status.bad",
+                ).length,
+                actionInView: bottom <= 800,
+              };
+            }, action);
+            expect(seen).toEqual(expected);
+            // The sidebar's title and the page's heading say one thing: both name the failure.
+            const titles = await page.evaluate(() => ({
+              rail: document.querySelector(".rail-title")?.textContent,
+              heading: document.querySelector("main h1")?.textContent,
+            }));
+            expect(titles.rail).not.toBe("OpenBot is stopped");
+            expect(titles.heading).not.toBe("OpenBot is stopped");
+            if (hash === "#database-crashing") {
+              // Repaired, it starts again, which runs the update it held back.
+              await page
+                .getByRole("button", { name: "Repair database", exact: true })
+                .click();
+              const updates = () =>
+                page.evaluate(() =>
+                  (
+                    globalThis as unknown as { __fake: { calls: string[] } }
+                  ).__fake.calls.filter((call) =>
+                    ["repair_database", "upgrade_and_start"].includes(call),
+                  ),
+                );
+              let calls = await updates();
+              for (let i = 0; i < 100 && calls.length < 3; i++) {
+                await page.waitForTimeout(100);
+                calls = await updates();
+              }
+              expect(
+                calls.filter((call) =>
+                  ["repair_database", "upgrade_and_start"].includes(call),
+                ),
+              ).toEqual([
+                "upgrade_and_start",
+                "repair_database",
+                "upgrade_and_start",
+              ]);
+            }
+          } finally {
+            await page.close();
+          }
+        }, 40_000);
+  },
+);
+
+/*
  * An image list something outside OpenBot deleted. Start used to say "This version of OpenBot does
  * not include the Bot you picked. Go back and choose another, or update OpenBot.", and every Retry
  * failed the same way. Start says it is an unfinished install now, so the window runs Install by

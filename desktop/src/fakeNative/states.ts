@@ -133,6 +133,8 @@ function createStates(where: Where): States {
   // sends it): the update refuses to move over it and offers Repair, which then succeeds.
   const databaseCrashing = where.hash === "#database-crashing";
   let databaseRepaired = false;
+  // A relaunch whose Start fails, for any reason that is not room or the database: a port taken.
+  const startFails = where.hash === "#start-failed";
   const backEndShort = where.hash === "#backend-short";
   // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
   // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
@@ -190,6 +192,7 @@ function createStates(where: Where): States {
     updatingRelaunch ||
     updateShort ||
     databaseCrashing ||
+    startFails ||
     backEndShort ||
     localTooOld ||
     runningTooOld ||
@@ -537,7 +540,8 @@ function createStates(where: Where): States {
           !runningTooOld &&
           !launcherAhead &&
           !imageListGone &&
-          !googleSignInEnded
+          !googleSignInEnded &&
+          !startFails
           ? { from: "1.0.0", to: "1.0.1" }
           : null;
       case "repair_database":
@@ -550,6 +554,7 @@ function createStates(where: Where): States {
             detail:
               "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
             repair_database: true,
+            out_of_memory: true,
           };
         if (updateShort)
           throw {
@@ -803,6 +808,11 @@ function createStates(where: Where): States {
       // Running, when the window is about to find it needs a newer app. Refused, when the release
       // laid out needs a newer launcher contract than this app speaks.
       case "start_stack":
+        if (startFails)
+          throw {
+            said: "Something else on this computer is using a port OpenBot needs. Close it, or restart the computer, and try again.",
+            detail: "Bind for 0.0.0.0:3010 failed: port is already allocated",
+          } satisfies Problem;
         if (imageListGone)
           throw {
             said: "Finish installing OpenBot's local software before signing in or starting. Return to Install and try again.",

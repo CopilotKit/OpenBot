@@ -48,6 +48,11 @@ pub struct Problem {
     /// offers Repair (the `repair_database` command), which backs the data up and rebuilds from it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub repair_database: bool,
+    /// With `repair_database`: what crashes it points at memory (`database_health::Cause::memory`),
+    /// so the window says the container engine is running out of memory beside Repair. Read by the
+    /// window as a marker, never from the sentence.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_memory: bool,
     /// Which failure this is, for the commands that connect to an OpenBot that runs elsewhere, so
     /// the window can choose what to offer next. See `connected::Kind`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,6 +97,7 @@ impl Problem {
             leftover: None,
             restart_windows: false,
             repair_database: false,
+            out_of_memory: false,
             kind: None,
             room: None,
         }
@@ -108,6 +114,7 @@ impl Problem {
             leftover: None,
             restart_windows: false,
             repair_database: false,
+            out_of_memory: false,
             kind: None,
             room: None,
         }

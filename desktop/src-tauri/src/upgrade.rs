@@ -411,6 +411,7 @@ pub fn unhealthy_problem(health: &crate::database_health::Health) -> Problem {
         ),
     );
     problem.repair_database = true;
+    problem.out_of_memory = health.cause.memory();
     problem
 }
 
@@ -1060,6 +1061,15 @@ mod tests {
             assert_eq!(health.cause, cause);
             assert!(problem.repair_database, "Repair is offered");
             assert_eq!(problem.said.contains("memory"), cause.memory(), "{cause:?}");
+            // The window reads memory from the marker, never from the sentence.
+            assert_eq!(problem.out_of_memory, cause.memory(), "{cause:?}");
+            let shown = serde_json::to_value(&problem).unwrap();
+            assert_eq!(shown["repair_database"], true);
+            assert_eq!(
+                shown.get("out_of_memory").is_some(),
+                cause.memory(),
+                "{shown}"
+            );
             assert!(!problem.said.contains('\u{2014}'), "{}", problem.said);
             // Nothing stopped, was backed up, set aside or downloaded.
             assert!(steps.ran.is_empty(), "{:?}", steps.ran);
