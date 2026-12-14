@@ -6,7 +6,7 @@
  * Why: a browser refuses a page its storage when the person blocks site data, and some in-app
  * browsers have none, so reading the property throws or gives null. 1.2.22's ThemeProvider read
  * `window.localStorage` while OpenBot Cloud's sign-in page was first drawn, and the whole page fell
- * to "Something went wrong": PostHog has it from 1.2.8 to 1.2.22 in Chrome, Safari, Firefox and
+ * to "This page couldn't be shown": PostHog has it from 1.2.8 to 1.2.22 in Chrome, Safari, Firefox and
  * OpenBot Desktop, always before sign-in. Through `localStore()` and `sessionStore()` a refused
  * storage is memory, and the app works.
  *

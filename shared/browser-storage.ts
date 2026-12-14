@@ -8,7 +8,7 @@
  * extensions), and in some in-app browsers. It refuses by throwing as the property is read
  * (Chrome: "Failed to read the 'localStorage' property from 'Window': Access is denied for this
  * document"; Firefox and Safari: "The operation is insecure"), or by giving `null` (some WebKit web
- * views). OpenBot Cloud's sign-in page fell to "Something went wrong" on every such browser from
+ * views). OpenBot Cloud's sign-in page fell to "This page couldn't be shown" on every such browser from
  * 1.2.8 to 1.2.22: the theme read `window.localStorage` while the page was first drawn.
  *
  * Here a refused storage is a `Storage` held in memory for as long as the page is open, so the app
