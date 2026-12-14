@@ -4,8 +4,17 @@ import { dirname, join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { ListConversationFilesResponse } from "@/lib/api/generated/conversations/conversations.zod";
+import {
+  getGetArtifactContentResponseMock,
+  getGetArtifactResponseMock,
+} from "@/lib/api/generated/artifacts/artifacts.msw";
+import {
+  GetArtifactContentResponse,
+  GetArtifactResponse,
+  ListArtifactVersionsResponse,
+} from "@/lib/api/generated/artifacts/artifacts.zod";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { ListConversationFilesResponse } from "@/lib/api/generated/conversations/conversations.zod";
 import type { ConversationFilePage } from "@/lib/api/generated/model";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
@@ -76,6 +85,39 @@ const LINK = "https://example.com/news/q3-pricing";
 const PAGE_ONE = "https://example.org/reports/q3-market";
 const PAGE_TWO = "https://example.org/blog/pricing-trends";
 const ARTIFACT = "Sp4Lw8Kc2Vn6Qx1Rt9Mb3H";
+
+/** The Bot's artifact, as getArtifact and getArtifactContent answer it, checked against the spec. */
+const ARTIFACT_RECORD = asTheSpec(GetArtifactResponse, {
+  artifact: {
+    ...getGetArtifactResponseMock().artifact,
+    id: ARTIFACT,
+    title: "Q3 plan",
+    source: { conversationId: "pricing-conversation", turnId: "run_q3" },
+  },
+});
+const ARTIFACT_CONTENT = asTheSpec(GetArtifactContentResponse, {
+  ...getGetArtifactContentResponseMock(),
+  artifactId: ARTIFACT,
+  content: {
+    markdown:
+      "# Q3 pricing plan\n\nRaise the Team plan to $24 a seat, keep Free as it is, and move every renewal to the new price at its next invoice.\n\n## Why now\n\nThe market report puts the Team plan $4 under its peers.",
+  },
+});
+
+/** Its one version, as listArtifactVersions answers it. */
+const ARTIFACT_VERSIONS = asTheSpec(ListArtifactVersionsResponse, {
+  versions: [ARTIFACT_CONTENT.version],
+  nextCursor: null,
+});
+
+/** An answer the spec allows exactly: parsed by its schema, and nothing added or dropped. */
+function asTheSpec<T>(
+  schema: { parse: (value: unknown) => unknown },
+  body: T,
+): T {
+  expect(schema.parse(body) as unknown).toEqual(body);
+  return body;
+}
 
 /** The conversation's items, newest first, as the spec's example lists them. */
 const PAGE: ConversationFilePage = {
@@ -308,6 +350,16 @@ async function answer(request: Request): Promise<Response | undefined> {
   }
   if (path === `${ORGANIZATION}/conversations/${CONVERSATION}/files`)
     return json(asTheSpecSays(listed));
+  if (path === `${ORGANIZATION}/artifacts/${ARTIFACT}`)
+    return json(ARTIFACT_RECORD);
+  if (
+    path === `${ORGANIZATION}/artifacts/${ARTIFACT}/content` ||
+    path ===
+      `${ORGANIZATION}/artifacts/${ARTIFACT}/versions/${ARTIFACT_CONTENT.version.number}`
+  )
+    return json(ARTIFACT_CONTENT);
+  if (path === `${ORGANIZATION}/artifacts/${ARTIFACT}/versions`)
+    return json(ARTIFACT_VERSIONS);
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (path === BOT_PATH) return json({ bot: BOT });
@@ -597,6 +649,19 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
             await expectSettled(() =>
               made.getByRole("button", { name: /Q3 plan/ }).count(),
             ).toBeGreaterThan(0);
+            /*
+             * The newest artifact leads with a glimpse of the artifact itself, as Claude's Outputs
+             * card does: its document's own heading, drawn by the viewer's components, not the
+             * kind's placeholder. The glimpse is hidden from screen readers (the row under it is
+             * the control), so it is found by its slot.
+             */
+            const glimpse = made.locator(
+              '[data-slot="files-lead-artifact"] [data-slot="artifact-glimpse"]',
+            );
+            await glimpse
+              .locator("h1", { hasText: "Q3 pricing plan" })
+              .waitFor({ timeout: 15_000 });
+            await expectSettled(() => glimpse.locator("svg").count()).toBe(0);
             await expectSettled(() =>
               made.getByRole("button", { name: startsWith(REPORT) }).count(),
             ).toBe(1);
@@ -707,6 +772,10 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
           await expectSettled(() =>
             new URL(page.url()).searchParams.get("files"),
           ).toBe(null);
+          // The artifact itself, in the pane beside the conversation.
+          await pane
+            .getByRole("heading", { name: "Q3 pricing plan" })
+            .waitFor({ timeout: 15_000 });
           // Over the artifact, the list is a popover from its button.
           await page.getByRole("button", { name: "Files and links" }).click();
           const dropped = page.getByRole("dialog", { name: "Files and links" });
