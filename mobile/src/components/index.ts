@@ -18,6 +18,7 @@ export {
   type ComposerModels,
   type ComposerStop,
 } from "./composer";
+export { ConversationGone } from "./conversation-gone";
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
 export { Icon } from "./icon";
