@@ -191,6 +191,34 @@ export const getListConversationFilesResponseMock =
   (): ConversationFilePage => ({
     items: [
       {
+        id: "7a3c9e15-2b8d-4f60-a1c4-9e0b5d7f2c68",
+        kind: "source",
+        title: "example.org",
+        createdAt: "2026-12-14T16:23:15.000Z",
+        messageId: "msg_9c3d",
+        botId: "research-assistant",
+        source: {
+          host: "example.org",
+          pageCount: 2,
+          pages: [
+            {
+              url: "https://example.org/reports/q3-market",
+              title: "Q3 market report",
+              via: "fetch",
+              readAt: "2026-12-14T16:23:15.000Z",
+              messageId: "msg_9c3d",
+            },
+            {
+              url: "https://example.org/blog/pricing-trends",
+              title: "Pricing trends",
+              via: "search",
+              readAt: "2026-12-14T16:22:58.000Z",
+              messageId: "msg_9c3d",
+            },
+          ],
+        },
+      },
+      {
         id: "4b7e2c91-0d3a-4f6e-9a12-7c5e8b3f1d20",
         kind: "link",
         title: "Q3 pricing announcement",

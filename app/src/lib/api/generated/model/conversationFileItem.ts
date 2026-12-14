@@ -5,17 +5,18 @@ import type { ConversationFileKindAnswer } from "./conversationFileKindAnswer";
 import type { ConversationFileOfArtifact } from "./conversationFileOfArtifact";
 import type { ConversationFileOfFile } from "./conversationFileOfFile";
 import type { ConversationFileOfLink } from "./conversationFileOfLink";
+import type { ConversationFileOfSource } from "./conversationFileOfSource";
 
 /**
- * One file, artifact or link of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link.
+ * One file, artifact, link or source of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link, source for a website a Bot read.
  */
 export interface ConversationFileItem {
-  /** The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link. */
+  /** The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link, the site's own id for a source. */
   id: string;
   kind: ConversationFileKindAnswer;
-  /** What to call it in a list: the file's name, the artifact's title, or a link's words as its message said them ([words](address)), or the address itself where the message gave only the address. */
+  /** What to call it in a list: the file's name, the artifact's title, a link's words as its message said them ([words](address)), or the address itself where the message gave only the address, or a source's site (its host). */
   title: string;
-  /** When it appeared in the conversation: the message a file was sent with, the artifact made, or the link first said. */
+  /** When it appeared in the conversation: the message a file was sent with, the artifact made, the link first said, or the newest page a Bot read on a source's site (so a site read again comes back to the top). */
   createdAt: string;
   /**
    * The message it appeared in, as listConversationMessages names it, so a client can show it in the transcript. Null where the server doesn't know the message: a client then finds the item in the transcript by its own id (a file's attachment, an artifact's card), or offers only to open it.
@@ -30,4 +31,5 @@ export interface ConversationFileItem {
   file?: ConversationFileOfFile;
   artifact?: ConversationFileOfArtifact;
   link?: ConversationFileOfLink;
+  source?: ConversationFileOfSource;
 }

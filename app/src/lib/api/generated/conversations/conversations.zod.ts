@@ -1648,7 +1648,7 @@ export const ListRefusedTurnsResponse = zod.object({
 });
 
 /**
- * Return one page of what the conversation holds besides its words, newest first, as the conversation's Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), and the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said. Only what the caller can read in the conversation's transcript: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said before the server kept links (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.
+ * Return one page of what the conversation holds besides its words, newest first, as the conversation's Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said, and the websites a Bot read with a web search or fetch tool (kind source), one per site with the pages read there, recorded as each tool answered. Only what the caller can read in the conversation's transcript: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said, or a site read, before the server kept them (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.
  * @summary List a conversation's files, artifacts and links
  */
 
@@ -1683,9 +1683,9 @@ export const ListConversationFilesQueryParams = zod.object({
   kind: zod
     .array(
       zod
-        .enum(["file", "artifact", "link"])
+        .enum(["file", "artifact", "link", "source"])
         .describe(
-          "What one of a conversation's items is. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in the conversation. link: a web address said in one of its messages.",
+          "What one of a conversation's items is. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in the conversation. link: a web address said in one of its messages. source: a website a Bot read in the conversation with a web search or fetch tool, one per site, with the pages it read there.",
         ),
     )
     .max(listConversationFilesQueryKindMax)
@@ -1712,6 +1712,10 @@ export const listConversationFilesResponseItemsItemFileSizeBytesMin = 0;
 
 export const listConversationFilesResponseItemsItemLinkUrlMax = 4096;
 
+export const listConversationFilesResponseItemsItemSourcePagesItemUrlMax = 4096;
+
+export const listConversationFilesResponseItemsItemSourcePagesMax = 20;
+
 export const listConversationFilesResponseNextCursorMax = 4096;
 
 export const listConversationFilesResponseNextCursorRegExp = new RegExp(
@@ -1726,7 +1730,7 @@ export const ListConversationFilesResponse = zod.object({
           id: zod
             .string()
             .describe(
-              "The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link.",
+              "The item's id, unique among the conversation's items: the attachment's id for a file, the artifact's id for an artifact, the link's own id for a link, the site's own id for a source.",
             ),
           kind: zod
             .string()
@@ -1736,12 +1740,12 @@ export const ListConversationFilesResponse = zod.object({
           title: zod
             .string()
             .describe(
-              "What to call it in a list: the file's name, the artifact's title, or a link's words as its message said them ([words](address)), or the address itself where the message gave only the address.",
+              "What to call it in a list: the file's name, the artifact's title, a link's words as its message said them ([words](address)), or the address itself where the message gave only the address, or a source's site (its host).",
             ),
           createdAt: zod.iso
             .datetime({ offset: true })
             .describe(
-              "When it appeared in the conversation: the message a file was sent with, the artifact made, or the link first said.",
+              "When it appeared in the conversation: the message a file was sent with, the artifact made, the link first said, or the newest page a Bot read on a source's site (so a site read again comes back to the top).",
             ),
           messageId: zod
             .string()
@@ -1812,9 +1816,60 @@ export const ListConversationFilesResponse = zod.object({
             })
             .optional()
             .describe("A web address said in the conversation's messages."),
+          source: zod
+            .object({
+              host: zod
+                .string()
+                .describe("The site's host, without a leading www."),
+              pageCount: zod
+                .int()
+                .min(1)
+                .describe("How many of the site's pages the Bot read."),
+              pages: zod
+                .array(
+                  zod
+                    .object({
+                      url: zod
+                        .string()
+                        .max(
+                          listConversationFilesResponseItemsItemSourcePagesItemUrlMax,
+                        )
+                        .describe("The page's address (http or https only)."),
+                      title: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The page's title, as the search or fetch answered it, when it did.",
+                        ),
+                      via: zod
+                        .string()
+                        .describe(
+                          "How a Bot came to a page. search: a web search answered with it. fetch: the Bot read the page itself. A later OpenBot may add one; show one you don't know as a page read.",
+                        ),
+                      readAt: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When the Bot read it."),
+                      messageId: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The Bot's message the search or fetch belonged to, when known, so a client can show it in the transcript.",
+                        ),
+                    })
+                    .describe("One page a Bot read."),
+                )
+                .max(listConversationFilesResponseItemsItemSourcePagesMax)
+                .describe(
+                  "The site's pages the Bot read, newest first, at most 20 (pageCount says how many in all).",
+                ),
+            })
+            .optional()
+            .describe(
+              "A website a Bot read in the conversation, with a web search or fetch tool (any provider's: web_search, web_fetch and the rest of shared/research.ts), recorded as the tool answered, the way Claude's \"Used in this session\" lists the sites it searched.",
+            ),
         })
         .describe(
-          "One file, artifact or link of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link.",
+          "One file, artifact, link or source of a conversation. kind says which, and the object of that name says what it is: file for a file, artifact for an artifact, link for a link, source for a website a Bot read.",
         ),
     )
     .describe("Newest first."),

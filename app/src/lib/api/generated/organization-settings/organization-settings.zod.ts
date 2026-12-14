@@ -326,7 +326,7 @@ export const GetDeploymentResponse = zod
       .boolean()
       .optional()
       .describe(
-        "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it and the links said in it. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
+        "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))

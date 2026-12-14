@@ -3,7 +3,7 @@
  */
 
 /**
- * What one of a conversation's items is. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in the conversation. link: a web address said in one of its messages.
+ * What one of a conversation's items is. file: a file a person attached or a Bot sent. artifact: an artifact a Bot made in the conversation. link: a web address said in one of its messages. source: a website a Bot read in the conversation with a web search or fetch tool, one per site, with the pages it read there.
  */
 export type ConversationFileKind =
   (typeof ConversationFileKind)[keyof typeof ConversationFileKind];
@@ -12,4 +12,5 @@ export const ConversationFileKind = {
   file: "file",
   artifact: "artifact",
   link: "link",
+  source: "source",
 } as const;
