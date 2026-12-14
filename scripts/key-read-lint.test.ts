@@ -10,49 +10,29 @@
  * 1.1.2 to 1.2.18. The fix (#3531) reads the key through `pressedKey`; this keeps the next listener
  * from reading it the old way.
  *
- * Each case lints a real file under app/src with the repository's own biome.json and Biome, as CI
- * does. The plugin only runs on the apps' sources, so the file has to be there; it is removed after.
+ * Each case lints a file at a path under app/src with the repository's own biome.json and Biome, as
+ * CI does, in a copy of that set-up outside the repository (./lint-probe.ts), so no test that reads
+ * the sources ever meets the probe.
  */
 // ci-reads: biome.json, biome-plugins/**, package.json
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { biomeLint } from "./biome-lint";
+import { lintProbes } from "./lint-probe";
 
 setDefaultTimeout(15_000);
 
-const root = join(import.meta.dir, "..");
-const written: string[] = [];
-afterEach(() => {
-  for (const path of written.splice(0)) rmSync(path, { force: true });
-});
+const probes = lintProbes();
+afterAll(() => probes.remove());
+let written = 0;
 
-/** A file in the web app's sources, where the shortcut listeners live. */
+/** A file at a path in the web app's sources, where the shortcut listeners live. */
 function appSource(source: string) {
-  const path = join(
-    root,
-    "app",
-    "src",
-    "lib",
-    "hotkeys",
-    `lint-probe-${process.pid}-${written.length}.ts`,
-  );
-  writeFileSync(path, source);
-  written.push(path);
-  return path;
+  written += 1;
+  return probes.write(`app/src/lib/hotkeys/lint-probe-${written}.ts`, source);
 }
 
-/** Lint `path` as `bun run lint` does, Biome's own output kept out of the test log. */
-function lint(path: string) {
-  const run = Bun.spawnSync(
-    ["bunx", "biome", "lint", "--error-on-warnings", path],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  return {
-    code: run.exitCode,
-    output: run.stdout.toString() + run.stderr.toString(),
-  };
-}
+const lint = probes.lint;
+const root = probes.root;
 
 describe("an event's key is read through pressedKey, never called on directly", () => {
   test("the key reader 1.2.18 shipped fails lint, at the call that threw", () => {
