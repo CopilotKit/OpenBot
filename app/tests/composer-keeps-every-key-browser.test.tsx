@@ -28,7 +28,12 @@ import { test } from "./renderer-crash";
  * again happens: nothing (Home and a conversation, idle), the Bot's answer streaming in, the send
  * just made, a kept draft being put back as the conversation opens, a group's Bot answering, and
  * Home's box locked to a Bot. Each case checks the words read exactly as typed, the caret is where
- * the last key left it, and the box was never drawn again from older words under the keys.
+ * the last key left it, the box was never drawn again from older words under the keys, and nothing
+ * put the caret back by script while the keys went in.
+ *
+ * And a message written over several lines with a person's pauses, at a computer's width and a
+ * phone's: Atai's second report, the caret jumping up a line after a second's pause even with the
+ * Bot idle, on OpenBot Desktop and his phone (see the second `describe`).
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/composer-keeps-every-key-browser.test.tsx
  *
@@ -537,15 +542,23 @@ function keptDraft(conversationId: string, words: string) {
   };
 }
 
+/** A phone: its width, and a finger for a pointer, so the box takes Return as a new line. */
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+} as const;
+
 async function open(
   engine: string,
   path: string,
   draft?: { key: string; value: string },
+  phone = false,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
-    viewport: { width: 1280, height: 860 },
+    ...(phone ? PHONE : { viewport: { width: 1280, height: 860 } }),
     colorScheme: THEME,
   });
   page.on("pageerror", (error) => console.error(error));
@@ -569,6 +582,60 @@ const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
  */
 async function watchRedraws(page: Page) {
   await box(page).evaluate((element) => {
+    /*
+     * And every time something in the page put the caret or the selection in the box itself, by
+     * script. A person's keys move the caret in the browser and never come through here. The
+     * system's own text services (Apple's inline predictions, iOS autocorrect and predictive text, a
+     * phone keyboard's suggestions) keep their place against the text node before the caret, and a
+     * page that sets the selection or swaps that node under them makes the next word land
+     * somewhere else: WebKit bug 265674, and WebKit's own notes on inline predictions. So while
+     * somebody types, nothing should, as a ProseMirror or Lexical editor doesn't.
+     */
+    const placed = { count: 0 };
+    const inBox = (node: Node | null | undefined) =>
+      Boolean(node && element.contains(node));
+    const selection = Selection.prototype;
+    const addRange = selection.addRange;
+    selection.addRange = function (range: Range) {
+      if (inBox(range.startContainer)) placed.count += 1;
+      return addRange.call(this, range);
+    };
+    const setBaseAndExtent = selection.setBaseAndExtent;
+    selection.setBaseAndExtent = function (
+      ...args: Parameters<Selection["setBaseAndExtent"]>
+    ) {
+      if (inBox(args[0])) placed.count += 1;
+      return setBaseAndExtent.apply(this, args);
+    };
+    const collapse = selection.collapse;
+    selection.collapse = function (...args: Parameters<Selection["collapse"]>) {
+      if (inBox(args[0])) placed.count += 1;
+      return collapse.apply(this, args);
+    };
+    (window as unknown as { caretPlaced: typeof placed }).caretPlaced = placed;
+    /*
+     * The box emptied and drawn again from the words it was given (prompt-area takes every child
+     * out, then puts the words back): with the words it held before, and after. A line break
+     * typed in the box takes out the box's own end-of-line marker, which the `redraws` below
+     * count; this counts only the box written from outside.
+     */
+    const wiped: string[] = [];
+    const removeChild = element.removeChild.bind(element);
+    let held: string | null = null;
+    element.removeChild = <T extends Node>(child: T): T => {
+      held ??= element.textContent ?? "";
+      const removed = removeChild(child);
+      if (element.childNodes.length === 0 && held) {
+        const was = held;
+        queueMicrotask(() => wiped.push(`${was} => ${element.textContent}`));
+      }
+      if (element.childNodes.length === 0) held = null;
+      queueMicrotask(() => {
+        held = null;
+      });
+      return removed;
+    };
+    (window as unknown as { wiped: string[] }).wiped = wiped;
     const redraws: string[] = [];
     new MutationObserver((records) => {
       if (
@@ -602,10 +669,17 @@ function read(page: Page) {
       before.setEnd(range.startContainer, range.startOffset);
       caret = before.toString().length;
     }
+    const watched = window as unknown as {
+      redraws: string[];
+      wiped: string[];
+      caretPlaced: { count: number };
+    };
     return {
       text: element.textContent ?? "",
       caret,
-      redraws: (window as unknown as { redraws: string[] }).redraws,
+      redraws: watched.redraws,
+      wiped: watched.wiped,
+      caretPlaced: watched.caretPlaced.count,
     };
   });
 }
@@ -619,12 +693,16 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}-${THEME}.png`) });
 }
 
-/** The words typed, the caret after the last of them, and the box never drawn under the keys. */
+/**
+ * The words typed, the caret after the last of them, and the box never drawn under the keys nor
+ * its caret put back by script.
+ */
 async function expectTypedAsTyped(page: Page, expected: string) {
   const shown = await read(page);
   expect(shown.text).toBe(expected);
   expect(shown.caret).toBe(expected.length);
   expect(shown.redraws).toEqual([]);
+  expect(shown.caretPlaced).toBe(0);
 }
 
 type Case = {
@@ -746,3 +824,121 @@ describe.skipIf(!asked)("Every key typed in the message box", () => {
         }
       }, 90_000);
 });
+
+/**
+ * A message written over several lines, with the pauses a person takes to think, on a quiet
+ * screen: Atai's second report, "sometimes while you type, the cursor jumps up 1 line, which
+ * garbles your writing... even while the bot is not running... usually in the middle of typing
+ * when taking a second or so break", on OpenBot Desktop and his phone. A second's pause is when
+ * the system offers its next word (Apple's inline predictions, a phone keyboard's suggestions),
+ * and those keep their place against the text before the caret. So after every run of keys and
+ * every pause: the words read as typed, the caret is after the last of them, the box was never
+ * drawn again from outside, and nothing put the caret back by script. Only a line break, which
+ * the box makes itself, places the caret.
+ */
+const PAUSE_MS = 1_200;
+/** What is typed, a line at a time, with a pause after the runs marked `true`. */
+const LINES: (readonly [string, boolean])[][] = [
+  [
+    ["Can you look over the plan for Friday", true],
+    [" before the call", false],
+  ],
+  [
+    ["Keep it short", true],
+    [" and warm", true],
+  ],
+  [["Thanks", true]],
+];
+
+const PAUSED_CASES: { name: string; path: string; phone: boolean }[] = [
+  {
+    name: "a conversation, at a computer",
+    path: "/channel/existing",
+    phone: false,
+  },
+  {
+    name: "a conversation, on a phone",
+    path: "/channel/existing",
+    phone: true,
+  },
+  { name: "Home, on a phone", path: "/", phone: true },
+  {
+    name: "a group, at a computer",
+    path: "/group/existing-group",
+    phone: false,
+  },
+];
+
+describe.skipIf(!asked)(
+  "A message written over several lines, with pauses",
+  () => {
+    for (const engine of engines)
+      for (const one of PAUSED_CASES)
+        test(`${one.name}: keeps every word where it was typed, in ${engine}`, async () => {
+          reset();
+          const page = await open(engine, one.path, undefined, one.phone);
+          try {
+            if (one.path !== "/")
+              await page.getByText(EARLIER_ANSWER).first().waitFor();
+            await still(page);
+            await box(page).click();
+            // On the phone the box is typed on a touch keyboard, where Return starts a new line.
+            expect(
+              await page.evaluate(
+                () =>
+                  matchMedia("(pointer: coarse)").matches &&
+                  !matchMedia("(any-pointer: fine)").matches,
+              ),
+            ).toBe(one.phone);
+            await watchRedraws(page);
+            let typed = "";
+            const check = async (when: string, placedBefore: number) => {
+              const shown = await read(page);
+              const words = typed.replaceAll("\n", "");
+              expect({ when, text: shown.text, caret: shown.caret }).toEqual({
+                when,
+                text: words,
+                caret: words.length,
+              });
+              expect({ when, wiped: shown.wiped }).toEqual({ when, wiped: [] });
+              expect({ when, caretPlaced: shown.caretPlaced }).toEqual({
+                when,
+                caretPlaced: placedBefore,
+              });
+              return shown.caretPlaced;
+            };
+            let placed = 0;
+            for (const [index, line] of LINES.entries()) {
+              if (index > 0) {
+                await page.keyboard.press(one.phone ? "Enter" : "Shift+Enter");
+                typed += "\n";
+                // The line break is the box's own, and it places the caret on the new line.
+                placed = (await read(page)).caretPlaced;
+              }
+              for (const [words, pauseAfter] of line) {
+                await page.keyboard.type(words, { delay: DELAY });
+                typed += words;
+                placed = await check(`after typing "${words}"`, placed);
+                if (pauseAfter) {
+                  await pause(PAUSE_MS);
+                  placed = await check(
+                    `after the pause after "${words}"`,
+                    placed,
+                  );
+                }
+              }
+            }
+            expect(
+              await box(page).evaluate((element) =>
+                (element as HTMLElement).innerText.trimEnd(),
+              ),
+            ).toBe(typed);
+            const slug = one.name.toLowerCase().replaceAll(/[^a-z]+/g, "-");
+            await shoot(page, `composer-paused-${slug}-${engine}`);
+          } finally {
+            streamsEnd = true;
+            await page.close();
+          }
+        }, 90_000);
+  },
+);
