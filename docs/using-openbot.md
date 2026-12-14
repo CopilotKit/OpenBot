@@ -7,7 +7,8 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 ## Home
 
 Press OpenBot's orb at the top of the sidebar, or press **New conversation** (Shift+N; in OpenBot
-Desktop, ⌘⇧O on a Mac or Ctrl+Shift+O on Windows too). Home greets you and holds the message box.
+Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu bar).
+Home greets you and holds the message box.
 Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
 yourself.
 
@@ -396,12 +397,16 @@ minutes.
 
   | Shortcut | Keys |
   | --- | --- |
-  | New conversation | Shift+N. In OpenBot Desktop, also ⌘⇧O or Ctrl+Shift+O. |
+  | New conversation | Shift+N. In OpenBot Desktop, also ⌘N or Ctrl+N, and ⌘⇧O or Ctrl+Shift+O. A browser keeps ⌘N and Ctrl+N for a new browser window. |
   | Command palette | ⌘K or Ctrl+K. Open a page, a Bot or a conversation by typing its name. |
   | Open Settings | ⌘, or Ctrl+, in OpenBot Desktop. |
   | Go back, go forward | ⌘[ and ⌘], or Alt+← and Alt+→, in OpenBot Desktop. |
   | Show or hide the sidebar | ⌘B or Ctrl+B. |
   | Keyboard shortcuts | ⌘/ or Ctrl+/. |
+
+  On a Mac, OpenBot Desktop's menu bar has them too, as other Mac apps do: **File → New
+  Conversation** (⌘N) and **Close Window** (⌘W), **OpenBot → Settings…** (⌘,) and **Hide** (⌘H),
+  and **Window → Minimize** (⌘M).
 
 - **Settings and Admin.** The menu under your name lists **Settings** once, for an admin too. An
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
