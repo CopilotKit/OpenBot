@@ -43,8 +43,9 @@ describe("each real-browser job's files, found in this tree", () => {
   test("are every job's own, none run twice, and as many as the written lists held", () => {
     // On 11 December, before the lists were found rather than written: 49 in Chromium (one more,
     // composer-keeps-draft, ran in both lists), 250 in both engines, the memory soak on its own,
-    // 3 for the desktop window.
-    expect(lists["app-browser"].length).toBeGreaterThanOrEqual(49);
+    // 3 for the desktop window. Then 47 in Chromium: the new onboarding (14 December) took out the
+    // old wizard's orb-room, reels and window-buttons files with the screens they tested.
+    expect(lists["app-browser"].length).toBeGreaterThanOrEqual(47);
     expect(lists["app-browser-webkit"].length).toBeGreaterThanOrEqual(250);
     expect(lists["app-browser-soak"]).toEqual(
       Object.keys(LONG_BY_DESIGN).sort(),
