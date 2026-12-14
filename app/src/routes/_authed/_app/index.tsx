@@ -487,6 +487,8 @@ function RouteComponent() {
                 // Pressing a Bot in the Bots panel opens this box for it to write to: the caret is in
                 // it, after the Bot's chip, as a conversation's box has it when the conversation opens.
                 autoFocus={lockedBot !== undefined}
+                // Typing anywhere on Home writes here, as on ChatGPT's home.
+                takesPageTyping
                 commands={skillCommands}
                 // As wide as a conversation's box (`transcriptColumn`), so it keeps its width once sent.
                 className="w-full max-w-3xl"

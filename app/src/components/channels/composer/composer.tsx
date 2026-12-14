@@ -48,6 +48,7 @@ import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
+import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
@@ -427,6 +428,11 @@ export type ComposerProps = {
    * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
    */
   oneLine?: boolean;
+  /**
+   * True makes this the box a key typed anywhere on the page writes in, when the caret is in nothing
+   * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
+   */
+  takesPageTyping?: boolean;
 };
 
 /**
@@ -550,6 +556,7 @@ export function Composer({
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
   draftKey,
+  takesPageTyping = false,
 }: ComposerProps) {
   const startsConversation =
     !channelId && (holdsFilesUntilSent || startsConversationAsked);
@@ -2455,6 +2462,24 @@ export function Composer({
     if (at === null) editor.setCursorToEnd();
     else editor.setCursorPosition(at);
   }, []);
+  /*
+   * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
+   * The caret goes where the person left it in the box, or after the words when it was never there,
+   * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
+   * written in: turned off, or hidden behind a recording.
+   */
+  useTypeToFocus(
+    takesPageTyping && !disabled && !dictation.busy,
+    (character) => {
+      const editor = promptAreaRef.current;
+      if (!editor) return false;
+      const placed = editor.getSelection() !== null;
+      editor.focus();
+      if (!placed) editor.setCursorToEnd();
+      if (!writeAtCaret(character)) editor.appendText(character);
+      return true;
+    },
+  );
   const placeholder =
     dictation.live.state.phase === "listening"
       ? "Listening…"
