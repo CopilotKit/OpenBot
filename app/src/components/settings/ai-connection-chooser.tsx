@@ -1647,10 +1647,15 @@ export function ChooseConnection({
       ) : null}
     </>
   );
+  /*
+   * One height for a provider's ways in during onboarding: the plan sign-in (its three steps, the
+   * workspace line and the code) is the tallest, so the API key's form keeps that height and the
+   * card doesn't jump between them. Raise it with the sign-in's words.
+   */
   const panelContent =
     onboarding && provider ? (
       <div
-        className={login ? "flex min-h-136 flex-col" : "flex min-h-80 flex-col"}
+        className={login ? "flex min-h-148 flex-col" : "flex min-h-80 flex-col"}
       >
         {panel}
       </div>

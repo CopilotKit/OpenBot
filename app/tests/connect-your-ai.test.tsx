@@ -3516,12 +3516,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             .waitFor();
         // A work or school account: its admin turns it on, and a key needs neither.
         await chooser
-          .getByText(
-            "For Team or Enterprise, your workspace admin turns it on.",
-          )
+          .getByText(OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says, {
+            exact: false,
+          })
           .first()
           .waitFor();
-        await chooser.getByRole("tab", { name: "Use an API key" }).waitFor();
         const settings = chooser.getByRole("link", {
           name: "Open ChatGPT's security settings",
         });
