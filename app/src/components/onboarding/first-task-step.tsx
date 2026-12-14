@@ -9,29 +9,29 @@ import {
 } from "motion/react";
 import * as React from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { Composer, toAgentOptions } from "@/components/channels/composer";
+import { ModelPicker } from "@/components/channels/composer/model-picker";
 import {
   ComposerColumn,
   transcriptColumn,
 } from "@/components/channels/conversation-columns";
-import { IconArrowUp } from "@/components/icons";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { DecisionCard } from "@/components/decisions/decision-card";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Item } from "@/components/ui/item";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { failureOf } from "@/lib/load-failure";
+import { type Failure, failureOf } from "@/lib/load-failure";
+import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import { usePickedBotModel } from "@/lib/models/run-model";
 import { firstTaskSuggestions } from "@/lib/onboarding/first-task";
 import {
   type Box,
   middlePlaces,
   type Place,
+  WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
-import { brandMark } from "./brand-marks";
 import { DesktopDragStrip, Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
@@ -137,7 +137,8 @@ export function FirstTaskStep({ finish }: StepProps) {
   const who = usePlaced();
   const greeting = usePlaced();
   React.useLayoutEffect(() => {
-    if (phase !== 0) return;
+    // Placed once the Bots list has answered, so the Bot, if there is one, is in the pair.
+    if (phase !== 0 || !answered) return;
     const place = () => {
       const stage = root.current;
       const said = greetingRef.current;
@@ -151,6 +152,7 @@ export function FirstTaskStep({ finish }: StepProps) {
         },
         who: whoRef.current ? boxIn(whoRef.current, stage) : null,
         greeting: boxIn(said, stage),
+        whoScale: WHO_SCALE,
       });
       if (places.who) put(who, places.who);
       put(greeting, places.greeting);
@@ -171,7 +173,7 @@ export function FirstTaskStep({ finish }: StepProps) {
     ])
       if (element) observer.observe(element);
     return () => observer.disconnect();
-  }, [phase, who, greeting]);
+  }, [phase, answered, who, greeting]);
 
   const [said, setSaid] = React.useState(false);
   React.useEffect(() => {
@@ -203,10 +205,9 @@ export function FirstTaskStep({ finish }: StepProps) {
     generativeUi: deployment.data?.generativeUi !== false,
   });
 
-  const [typed, setTyped] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const going = React.useRef(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<Failure | null>(null);
   const go = (text: string) => {
     const words = text.trim();
     if (going.current || words === "") return;
@@ -218,24 +219,35 @@ export function FirstTaskStep({ finish }: StepProps) {
     ).catch((thrown: unknown) => {
       going.current = false;
       setBusy(false);
-      setError(
-        failureOf(thrown, "Couldn't finish setting up. Try again.").message,
-      );
+      setError(failureOf(thrown, "Couldn't finish setting up. Try again."));
     });
   };
 
+  const models = useQuery(modelCatalogueQueryOptions());
+  const starter = bot ? toAgentOptions([bot])[0] : undefined;
+  const model = usePickedBotModel(models.data, agents.data, bot);
+
   return (
     <div
-      className="relative flex h-dvh flex-col pt-10"
+      // The dev server's preview bar lies over the top: room for it, so the header shows.
+      className="relative flex h-dvh flex-col in-data-[onboarding-preview]:pt-10"
       data-first-task-phase={phase}
       ref={root}
     >
       <DesktopDragStrip />
-      <div className={transcriptColumn} ref={whoColumn}>
+      {/*
+       * THE CONVERSATION'S HEADER: the Bot's orb and name, small, at its left, as a conversation
+       * draws them (`routes/_authed/_app/channel/$channelId.tsx`). Clear of the Mac window's buttons
+       * under OpenBot Desktop's overlay title bar.
+       */}
+      <div
+        className="flex min-h-12 items-center border-border border-b px-3 py-2 in-data-[desktop-titlebar=overlay]:ps-20"
+        ref={whoColumn}
+      >
         {bot ? (
           <motion.div
             animate={{ opacity: answered ? 1 : 0 }}
-            className="flex w-fit max-w-full items-center gap-5 pt-4 pb-2"
+            className="flex min-w-0 items-center gap-1.5"
             data-first-task-who=""
             initial={reduce ? false : { opacity: 0 }}
             ref={whoRef}
@@ -246,11 +258,9 @@ export function FirstTaskStep({ finish }: StepProps) {
               className="grid shrink-0 place-items-center"
               data-first-task-orb=""
             >
-              <BotOrb name={bot.name} seed={bot.avatarSeed} size={96} />
+              <BotOrb name={bot.name} seed={bot.avatarSeed} size={22} />
             </span>
-            <span className="min-w-0 font-bold text-3xl tracking-tight">
-              {bot.name}
-            </span>
+            <span className="min-w-0 text-sm tracking-tight">{bot.name}</span>
           </motion.div>
         ) : null}
       </div>
@@ -262,12 +272,16 @@ export function FirstTaskStep({ finish }: StepProps) {
         )}
       >
         <div
-          className={cn(transcriptColumn, "flex flex-col items-start gap-4")}
+          className={cn(
+            transcriptColumn,
+            "flex flex-col items-start gap-4 pt-6",
+          )}
         >
+          {/* The Bot's words, as a conversation draws a Bot's reply: plain text, no bubble. */}
           <Part shown={answered}>
             <motion.div
               animate={{ opacity: answered ? 1 : 0 }}
-              className="w-fit max-w-full rounded-xl bg-muted px-4 py-3"
+              className="w-fit max-w-full"
               data-first-task-greeting=""
               initial={reduce ? false : { opacity: 0 }}
               ref={greetingRef}
@@ -287,77 +301,83 @@ export function FirstTaskStep({ finish }: StepProps) {
               />
             </motion.div>
           </Part>
+          {/* The suggestions, as the card a Bot asks a question with. */}
           <Part shown={phase >= 2}>
             <Reveal
-              className="w-full max-w-sm"
+              className="w-full"
               onShown={() => setPhase((at) => (at < 3 ? 3 : at))}
             >
-              <Card className="flex flex-col gap-0.5 p-1.5" data-first-task="">
-                {suggestions.map((task) => (
-                  <Item
-                    className="text-left"
-                    key={task.text}
-                    render={
-                      <button
-                        disabled={busy}
-                        onClick={() => go(task.text)}
-                        type="button"
-                      />
-                    }
-                    size="sm"
-                    variant="default"
-                  >
-                    {task.app ? (
-                      <span className="flex size-5 shrink-0 items-center justify-center [&_img]:size-5">
-                        <PluginLogo
-                          logo={brandMark({ key: task.app })}
-                          name={task.app}
-                        />
-                      </span>
-                    ) : null}
-                    {/* Its own box, so long words wrap beside the mark rather than under it. */}
-                    <span className="min-w-0 flex-1">{task.text}</span>
-                  </Item>
-                ))}
-              </Card>
+              <div data-first-task="">
+                <DecisionCard
+                  caption="Or type something else below."
+                  error={error}
+                  onSubmit={(value) => go(value)}
+                  options={suggestions.map((task) => ({
+                    value: task.text,
+                    label: task.text,
+                  }))}
+                  submitting={busy}
+                  title="Pick your first task"
+                />
+              </div>
             </Reveal>
           </Part>
         </div>
       </div>
+      {/* The conversation's own message box, for this Bot. */}
       <ComposerColumn>
         <Part shown={phase >= 3}>
           <Reveal>
-            <form
-              className="flex items-center gap-2"
-              data-first-task-box=""
-              onSubmit={(event) => {
-                event.preventDefault();
-                go(typed);
-              }}
-            >
-              <Input
-                aria-label="Type something else"
-                disabled={busy}
-                onChange={(event) => setTyped(event.currentTarget.value)}
+            <div data-first-task-box="">
+              <Composer
+                agents={starter ? [starter] : []}
+                className="relative mt-auto w-full"
+                // The conversation's own box, as `conversation-view.tsx` draws it.
+                compact
+                disabled={busy || !starter}
+                modelPicker={
+                  <>
+                    {/*
+                     * The Bot this goes to, where a conversation's box has its Bot switcher (which
+                     * needs a conversation to switch). And the Bot's own model: a pick here would not
+                     * reach the conversation, so both show and wait for the conversation.
+                     */}
+                    {bot ? (
+                      <Button
+                        className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+                        disabled
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                      >
+                        <span className="flex shrink-0">
+                          <BotOrb
+                            name={bot.name}
+                            seed={bot.avatarSeed}
+                            size={16}
+                          />
+                        </span>
+                        <span className="min-w-0 max-w-32 truncate text-left">
+                          {bot.name}
+                        </span>
+                      </Button>
+                    ) : null}
+                    <ModelPicker
+                      catalogue={models.data}
+                      defaultModel={model.defaultModel}
+                      defaultPick={model.defaultPick}
+                      disabled
+                      onChange={model.choose}
+                      value={model.value}
+                    />
+                  </>
+                }
+                onSubmit={(draft) => go(draft.text)}
                 placeholder="Type something else"
-                value={typed}
               />
-              <Button
-                aria-label="Send"
-                disabled={busy || typed.trim() === ""}
-                size="icon"
-                type="submit"
-              >
-                <IconArrowUp />
-              </Button>
-            </form>
+            </div>
           </Reveal>
         </Part>
-        {error ? (
-          <p className="mt-2 text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
       </ComposerColumn>
     </div>
   );

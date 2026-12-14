@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -48,6 +49,14 @@ export function PreviewBar({
   onStep: (step: StepId) => void;
   onLeave: () => void;
 }) {
+  // While it lies over the top of the page, a screen drawn to the top makes room for it.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.onboardingPreview = "";
+    return () => {
+      delete root.dataset.onboardingPreview;
+    };
+  }, []);
   const stepItems = Object.fromEntries(
     steps.map((id) => [id, STEP_NAMES[id]]),
   ) as Record<StepId, string>;
