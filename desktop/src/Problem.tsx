@@ -198,7 +198,8 @@ export function databaseCrashingSaid(problem: Problem): string {
   const repair =
     "Repair backs up your data to a file, rebuilds the database from it, and keeps the backup.";
   return problem.out_of_memory
-    ? `Your computer's container engine is running out of memory. ${repair}`
+    ? // The setup screens' words for Docker or Podman (`tests/plain-setup-words.test.ts`).
+      `The software OpenBot runs on doesn't have enough memory. ${repair}`
     : repair;
 }
 
