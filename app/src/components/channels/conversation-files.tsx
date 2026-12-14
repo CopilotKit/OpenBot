@@ -499,7 +499,6 @@ function SourcePageRow({
 }) {
   const href = openableUrl(page.url);
   if (href === null) return null;
-  const title = page.title || page.url;
   let path = page.url;
   try {
     const parsed = new URL(page.url);
@@ -507,6 +506,8 @@ function SourcePageRow({
   } catch {
     // The address as the server kept it.
   }
+  // A page the search or fetch gave no title goes by its address on the site, said once.
+  const title = page.title || path;
   return (
     <div className="flex items-center gap-1" data-slot="files-row">
       <a
@@ -518,7 +519,9 @@ function SourcePageRow({
         <span className="truncate text-sm" title={title}>
           {title}
         </span>
-        <span className="truncate text-muted-foreground text-xs">{path}</span>
+        {page.title ? (
+          <span className="truncate text-muted-foreground text-xs">{path}</span>
+        ) : null}
       </a>
       {page.messageId && actions.showInChat ? (
         <ShowInChat
