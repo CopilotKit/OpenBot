@@ -5,6 +5,7 @@ import {
   UseAgentUpdate,
   useCopilotKit,
 } from "@copilotkit/react-core/v2";
+import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -414,13 +415,17 @@ export function historyIsLoading({
 export const VOICE_WAIT_MS = 1500;
 
 /**
- * How long a failed read of what's new waits before each try again: doubling from a second, three
- * times, as TanStack Query retries a failed query by default (1 s, 2 s, 4 s). Only then is the
- * failure said, with Try again.
+ * The longest a failed read of what's new waits before each try again: doubling from a second, three
+ * times, as TanStack Query retries a failed query by default (1 s, 2 s, 4 s). Each wait is drawn at
+ * random up to its ceiling (`fullJitter`), so every tab that failed in the same outage doesn't read
+ * again in the same second. Only then is the failure said, with Try again.
  */
 export const NEWS_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 
-/** How long a read that answered without the line the list announced waits to ask again, twice. */
+/**
+ * The longest a read that answered without the line the list announced waits to ask again, twice:
+ * at least half of it, the rest at random (`equalJitter`), so the store has its beat to catch up.
+ */
 const LAG_RETRY_DELAYS_MS = [750, 1_500] as const;
 
 /** Whether `VOICE_WAIT_MS` has passed since `waiting` became true. Reset whenever it is false. */
@@ -1983,7 +1988,7 @@ export function ChannelChat({
               const wait = NEWS_RETRY_DELAYS_MS[failures];
               failures += 1;
               if (wait !== undefined) {
-                delayMs = wait;
+                delayMs = fullJitter(wait);
                 continue;
               }
               // Every try failed: said over the view, with Try again, and asked again on reconnect.
@@ -2003,7 +2008,7 @@ export function ChannelChat({
               unanswered.current = true;
             }
             if (stored.noAnswer || lastTry) return;
-            delayMs = LAG_RETRY_DELAYS_MS[lagTry] ?? 0;
+            delayMs = equalJitter(LAG_RETRY_DELAYS_MS[lagTry] ?? 0);
             lagTry += 1;
             continue;
           }
@@ -2032,7 +2037,7 @@ export function ChannelChat({
           if (!news || holdsLine(news)) return;
           // The store can be a beat behind the list: asked again, a little later, twice.
           if (lagTry >= LAG_RETRY_DELAYS_MS.length) return;
-          delayMs = LAG_RETRY_DELAYS_MS[lagTry] ?? 0;
+          delayMs = equalJitter(LAG_RETRY_DELAYS_MS[lagTry] ?? 0);
           lagTry += 1;
         }
       };
@@ -2565,7 +2570,10 @@ export function ChannelChat({
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
           continue;
         }
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        // Spread at random under the doubling wait, so every tab that answered doesn't ask at once.
+        await new Promise((resolve) =>
+          setTimeout(resolve, equalJitter(waitMs)),
+        );
         waitMs = Math.min(waitMs * 2, CARRY_ON_LOOK_CAP_MS);
       }
     })();
@@ -2755,7 +2763,8 @@ export function ChannelChat({
          * Asked again soon and less often the longer none is, as the carry-on after an approval is,
          * or at once when the roster changes.
          */
-        await nextRosterChange(waitMs);
+        // Spread at random under the doubling wait, so every open tab doesn't ask at once.
+        await nextRosterChange(equalJitter(waitMs));
         waitMs = Math.min(waitMs * 2, CARRY_ON_LOOK_CAP_MS);
       }
       // The turn is over: what the server wrote is read, its answer among it.

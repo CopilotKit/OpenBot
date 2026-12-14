@@ -32,6 +32,8 @@
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
+ *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
@@ -55,6 +57,7 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "outside-steps.ts",
+  "retry-wait.ts",
 ] as const;
 
 /** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
