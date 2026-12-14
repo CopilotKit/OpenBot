@@ -1,3 +1,5 @@
+import { fullJitter } from "@openbot/shared/retry-wait";
+
 /** Small transport lifecycle shared by the live viewer and deterministic reconnect tests. */
 
 /** How every frame the computer sends starts: `JSON.stringify({ type: "frame", ... })`. */
@@ -48,7 +50,13 @@ type Options = {
   connectTimeoutMs?: number;
   /** The clock each attempt's deadline runs on, apart from the retries' `schedule`. A test hands its own. */
   deadline?: (run: () => void, delay: number) => () => void;
+  /** A draw in [0, 1) for each retry's wait (`fullJitter`), Math.random unless a test hands its own. */
+  random?: () => number;
 };
+/**
+ * The longest each retry waits, in turn. Each wait is drawn at random up to its ceiling (`fullJitter`): a deploy
+ * drops every open screen at once, and they mustn't all come back in the same second.
+ */
 const BACKOFF = [500, 1000, 2000, 4000, 8000];
 /**
  * How long one attempt to connect may take to open.
@@ -122,7 +130,10 @@ export function connectScreen(options: Options) {
         return;
       }
       options.onReconnecting?.(true);
-      cancelTimer = schedule(connect, delay);
+      cancelTimer = schedule(
+        connect,
+        fullJitter(delay, (options.random ?? Math.random)()),
+      );
     };
     // Not opened by its deadline: given up as a drop, so the backoff runs and the next attempt is made.
     cancelDeadline?.();

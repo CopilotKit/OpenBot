@@ -232,6 +232,7 @@ impl Listener {
                     Err(error) => Some(Err(error)),
                 });
             match accepted {
+                // exact-wait: polls this app's own loopback listeners for the browser.
                 None => std::thread::sleep(POLL),
                 Some(Err(error)) => return Err(Ended::Failed(error.to_string())),
                 Some(Ok(stream)) => match self.receive(stream, state) {
