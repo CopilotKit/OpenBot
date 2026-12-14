@@ -14,6 +14,9 @@ import type { ConversationMessage } from "./api/generated/model";
 import { isDrawn } from "./gallery/drawn";
 import { type LiveRuns, liveStep, liveStepCall, stepWords } from "./live-run";
 import {
+  desktopStepEnding,
+  ownToolAttempt,
+  ownToolFailedLabel,
   readToolName,
   researchRoleOfToolName,
   withoutOpenBotNotes,
@@ -63,7 +66,17 @@ export function appOfTool(name: string): string | undefined {
  * How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx, and
  * `SubtaskStatus` for a subtask OpenBot didn't start, "not-started": never a block, and never an issue).
  */
-export type StepOutcome = "refused" | "failed" | "not-started";
+export type StepOutcome =
+  | "refused"
+  | "failed"
+  | "not-started"
+  // A Windows step waiting for its computer to start, and one whose outcome nobody knows (shared/desktop-step.ts):
+  // the web app's "not done yet" and "interrupted". Neither is an issue.
+  | "not-yet"
+  | "interrupted";
+
+/** What a Windows step waiting for its computer says beside it, as the web app's (`STILL_STARTING_DETAIL`). */
+const STILL_STARTING = "The computer is still starting.";
 
 /** What a refused call's answer starts with (`REFUSAL_MARKER`). */
 const REFUSED = "Refused.";
@@ -98,9 +111,17 @@ function answerOf(text: string): string {
  * Whether a step's answer says it didn't happen, read as the web app reads it: a refusal or a step the person declined
  * (`refusalOf`), or a call that broke (`toolResultFailed`, app/src/lib/plugins/tool-result.ts).
  */
-export function stepOutcome(text: string | undefined): StepOutcome | undefined {
+export function stepOutcome(
+  text: string | undefined,
+  /** The tool the step called, when known: a Windows step's answer is read by its own rule. */
+  name?: string,
+): StepOutcome | undefined {
   if (!text) return undefined;
   const said = answerOf(text);
+  const desktop = name ? desktopStepEnding(name, said) : null;
+  if (desktop === "failed") return "failed";
+  if (desktop === "starting") return "not-yet";
+  if (desktop === "unknown") return "interrupted";
   const notStarted = NOT_STARTED.exec(said);
   if (notStarted && notStarted[1] !== "blocked") return "not-started";
   if (said.startsWith(REFUSED) || said === DECLINED_BY_PERSON) return "refused";
@@ -135,9 +156,14 @@ function drewNothing(answer: string): boolean {
 function withOutcome(
   line: StepLine,
   outcome: StepOutcome | undefined,
-  attempted: string,
+  /**
+   * Its words for a step that didn't happen: what was tried ("Open program"), what it says when it didn't work
+   * ("Didn't open program"), and what it was doing ("Opening program"), as the web app's line says them.
+   */
+  words: { attempted: string; failed?: string; running?: string },
   answer: string,
 ): StepLine {
+  const { attempted } = words;
   if (!outcome) return line;
   const said = answerOf(answer);
   const notStarted = NOT_STARTED.exec(said);
@@ -158,8 +184,16 @@ function withOutcome(
         ? `Blocked: ${attempted}`
         : outcome === "not-started"
           ? `Not started: ${attempted}`
-          : `${line.label}, didn't work`,
-    ...(reason ? { reason } : {}),
+          : outcome === "not-yet"
+            ? `${attempted}, not done yet`
+            : outcome === "interrupted"
+              ? `${words.running ?? line.label}, interrupted`
+              : (words.failed ?? `${line.label}, didn't work`),
+    ...(reason
+      ? { reason }
+      : outcome === "not-yet"
+        ? { reason: STILL_STARTING }
+        : {}),
   };
 }
 
@@ -169,7 +203,7 @@ function withOutcome(
  */
 export function stepIssues(lines: readonly StepLine[]): string | undefined {
   const issues = lines.filter(
-    (line) => line.outcome && line.outcome !== "not-started",
+    (line) => line.outcome === "refused" || line.outcome === "failed",
   ).length;
   if (!issues) return undefined;
   return issues === 1 ? "1 issue" : `${issues} issues`;
@@ -301,7 +335,10 @@ export function stepLines(
         step: call ?? (live && message.text ? message.text : USED_A_TOOL),
         ...(live
           ? {}
-          : { outcome: stepOutcome(message.text), answer: message.text }),
+          : {
+              outcome: stepOutcome(message.text, call?.name),
+              answer: message.text,
+            }),
       });
       return;
     }
@@ -319,13 +356,20 @@ export function stepLines(
       ? withOutcome(
           { label: step, kind: "tool" },
           outcome,
-          "Use a tool",
+          { attempted: "Use a tool" },
           answer,
         )
       : withOutcome(
           stepLine(step, alone),
           outcome,
-          readToolName(step.name).label,
+          {
+            attempted:
+              ownToolAttempt(step.name) ?? readToolName(step.name).label,
+            ...(ownToolFailedLabel(step.name)
+              ? { failed: ownToolFailedLabel(step.name) ?? undefined }
+              : {}),
+            running: readToolName(step.name, true).label,
+          },
           answer,
         ),
   );

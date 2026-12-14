@@ -262,6 +262,7 @@ fn wait(flow: &Flow, duration: Duration) -> Result<(), String> {
     let end = Instant::now() + duration;
     while Instant::now() < end {
         check(flow)?;
+        // jittered: slices the caller's wait; finish_flow's device poll draws it at random.
         std::thread::sleep(
             Duration::from_millis(100).min(end.saturating_duration_since(Instant::now())),
         );
@@ -644,7 +645,10 @@ fn finish_flow(flow: &Flow, pending: Pending) -> Result<(), String> {
                 if Instant::now() >= expires {
                     return Err("Grok sign-in expired. Try signing in again.".into());
                 }
-                wait(flow, Duration::from_secs(interval))?;
+                // Never sooner than the interval xAI gave (RFC 8628 §3.5), and up to half as long
+                // again at random, so sign-ins started together do not poll it in step.
+                let every = Duration::from_secs(interval);
+                wait(flow, every.mul_f64(1.0 + 0.5 * rand::random::<f64>()))?;
                 let response = http()?
                     .post("https://auth.x.ai/oauth2/token")
                     .form(&[

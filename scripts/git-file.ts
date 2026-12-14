@@ -51,12 +51,14 @@ function refspec(ref: string): string {
 /**
  * Makes each tag or commit readable: those the checkout already has cost nothing; the rest come in
  * one fetch, shallow where the checkout is shallow (so a full clone stays full), tried up to five
- * times. Throws when a ref still cannot be read.
+ * times, each after a random wait up to 2, 4, 8 and 16 seconds (full jitter), so the jobs a GitHub
+ * blip failed together don't fetch again together. Throws when a ref still cannot be read.
  */
 export function fetchRefs(
   refs: string[],
   git: GitRun = gitIn(ROOT),
   wait: (seconds: number) => void = (seconds) => Bun.sleepSync(seconds * 1000),
+  random: () => number = Math.random,
 ): void {
   const missing = [...new Set(refs)].filter((ref) => !has(git, ref));
   if (missing.length === 0) return;
@@ -79,7 +81,7 @@ export function fetchRefs(
       console.error(
         `git ${args.join(" ")} failed (try ${attempt} of ${tries}): ${last}`,
       );
-      wait(2 ** attempt);
+      wait(2 ** attempt * random());
     }
   }
   const still = missing.filter((ref) => !has(git, ref));

@@ -407,6 +407,7 @@ wait_for_openbot() {
         exit 1
       fi
     fi
+    # exact-wait: polls this machine's own OpenBot port.
     sleep 1
   done
   red "  $name never answered as OpenBot on port $port"
@@ -420,6 +421,7 @@ wait_for() {
   for _ in $(seq 1 "$tries"); do
     # not a download: a readiness probe of this machine's server, polled in a loop, which is its retry
     curl -fsS --max-time 3 "$url" >/dev/null 2>&1 && { green "  $name ready"; return 0; }
+    # exact-wait: polls a server this machine runs.
     sleep 1
   done
   red "  $name never became ready at $url"
@@ -779,6 +781,7 @@ has_table() {
 for table in agent_profiles agent_preferences; do
   for _ in $(seq 1 30); do
     if has_table "$table"; then continue 2; fi
+    # exact-wait: polls this machine's own Postgres container.
     sleep 2
   done
   red "  $table is missing. The server applies its migrations when it starts, and this one did not."

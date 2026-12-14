@@ -111,6 +111,7 @@ export function useRunUnheard(
   useEffect(() => {
     if (since === null) return;
     const dropped = realtimeSocketOf(agent);
+    // exact-wait: reads this page's own socket object in memory, never the server
     const look = setInterval(() => {
       const now = realtimeSocketOf(agent);
       if (now && now !== dropped && now.isConnected()) setSince(null);

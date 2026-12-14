@@ -239,6 +239,26 @@ and nothing is refused.
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
 
+## View or download a file in a conversation
+
+A file a Bot sends you, and a file you attach, sits in the conversation as a card with its name,
+kind and size, and two buttons: **View** (the eye) and **Download**.
+
+- **View** opens the file over the conversation: the whole screen on a phone, a large window on a
+  computer. Its name, its **Download** and **Close** are along the top. Close it with Close, Escape
+  or a click outside it.
+  - A PDF shows its pages (the first 50 of a longer one).
+  - A picture shows full size.
+  - A CSV or TSV shows as a table (its first 500 rows).
+  - A Markdown file shows formatted, and code, text, JSON or an HTML page's source shows as code.
+  - A Word, Excel or PowerPoint file, and anything else a browser can't show, says there's no
+    preview: download it to open it in another app. So does a PDF over 30 MB or a text file over
+    1 MB.
+- **Download** saves the file under its own name. On an iPhone or iPad it opens the share sheet
+  instead, where you can save it to Files, open it in another app, AirDrop it or send it.
+
+An artifact opens in the panel beside the conversation, with its own download.
+
 ## Open the canvas again
 
 When a Bot draws in the canvas, the conversation's header gets a canvas button beside the

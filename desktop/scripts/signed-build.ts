@@ -40,6 +40,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { isPrerelease } from "../../scripts/release-version";
+import { fullJitter } from "../../shared/retry-wait";
 import { plan as helperPlan } from "./onepassword-helper";
 
 export type Platform = "darwin" | "win32";
@@ -115,20 +116,28 @@ const GH_TRANSIENT =
 /**
  * A gh command, tried again the way scripts/gh.sh tries it: a Windows signing runner may have no
  * bash to run the script with. A 5xx, a rate limit or a dropped connection is tried again, 4 times in
- * all, 5, 10 and 20 seconds apart, a rate limit at least 60; anything else fails at once.
+ * all, after a random wait up to 5, 10 and 20 seconds (full jitter); a rate limit waits at least 60,
+ * plus up to a tenth more at random. Anything else fails at once. Every release job asks GitHub at
+ * once, so a fixed beat would bring them all back together.
  */
 function runGh(
   run: Runner,
   cmd: string[],
   cwd: string,
   wait = (seconds: number) => Bun.sleepSync(seconds * 1000),
+  random: () => number = Math.random,
 ): string {
   for (let attempt = 1, delay = 5; ; attempt++, delay *= 2) {
     const result = run(cmd, cwd);
     if (result.code === 0) return result.stdout;
     if (attempt >= 4 || !GH_TRANSIENT.test(result.stderr))
       throw new Error(`${cmd.join(" ")} failed: ${result.stderr.trim()}`);
-    wait(/rate limit/i.test(result.stderr) ? Math.max(delay, 60) : delay);
+    const least = Math.max(delay, 60);
+    wait(
+      /rate limit/i.test(result.stderr)
+        ? least + fullJitter(least / 10, random())
+        : fullJitter(delay, random()),
+    );
   }
 }
 
@@ -188,6 +197,8 @@ export function planSignedBuild(options: {
   log?: (line: string) => void;
   /** Waits between tries of a gh call, in seconds. Default: sleeps. */
   wait?: (seconds: number) => void;
+  /** A draw in [0, 1) for each of those waits (`runGh`). Default: Math.random. */
+  random?: () => number;
 }): Plan {
   const { desktop, platform, arch, overlay, repository, workDir, run } =
     options;
@@ -244,6 +255,7 @@ export function planSignedBuild(options: {
       ],
       desktop,
       options.wait,
+      options.random,
     );
     const manifestPath = join(workDir, "container-images.json");
     const manifest = readJson(manifestPath);
