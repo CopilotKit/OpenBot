@@ -110,6 +110,7 @@ import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
   HELD_FOR_CHECK_SENTENCE,
   heldForCheck,
@@ -692,7 +693,10 @@ function readDetails(
    * the steps it took there. It says it was interrupted (`subtaskDetails`).
    */
   if (
-    cutOffStep(step.result) &&
+    (cutOffStep(step.result) ||
+      // A Windows step whose link closed after it may have been delivered: nobody knows either.
+      desktopStepEnding(step.toolCall.function.name, step.result) ===
+        "unknown") &&
     step.toolCall.function.name !== SUBAGENT_TOOL
   ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
@@ -793,13 +797,17 @@ function readDetails(
   const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // A Windows step that didn't happen, or waits for its computer to start (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, step.result);
   // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
   const shownBody =
     body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed: !refused && (unoffered || toolResultFailed(step.result)),
+    failed:
+      !refused &&
+      (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
@@ -856,10 +864,16 @@ function readDetails(
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
       label:
-        (refused || (outcome.failed && ownToolFailedLabel(name))
-          ? ownToolAttempt(name)
-          : null) ?? readToolName(name, outcome.pending).label,
-      ...(folderSubject ? { detail: folderSubject } : {}),
+        desktop === "starting" && ownToolAttempt(name)
+          ? `${ownToolAttempt(name)}, not done yet`
+          : ((refused || (outcome.failed && ownToolFailedLabel(name))
+              ? ownToolAttempt(name)
+              : null) ?? readToolName(name, outcome.pending).label),
+      ...(folderSubject
+        ? { detail: folderSubject }
+        : desktop === "starting"
+          ? { detail: STILL_STARTING_DETAIL }
+          : {}),
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };

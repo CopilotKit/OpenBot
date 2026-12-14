@@ -175,6 +175,98 @@ function call(id: string, name: string, args: unknown) {
   };
 }
 
+/*
+ * A finished turn whose Bot read OpenBot's guide for itself and then did the job: the guide is its
+ * own reference, folded with its steps, and only its answer stands in view.
+ *
+ * Found in dogfooding (14 Dec 2026, P2), from the reporter's screenshot: asked "Create a daily routine
+ * to produce this report at 5:15 every day.", a Bot asked how_do_i, which answered "Choose how often
+ * your Chief of Staff looks" with seven steps and "Open Chief of Staff settings", then made the routine
+ * with Routines' tools ("Routines worked through 2 steps") and said so. The guide's card stood in view
+ * above that line, "Here's how to do it yourself", for a job the Bot had just done. The guide's
+ * answer is the server's as it was sent, cut short.
+ */
+
+export const ROUTINE_ASK =
+  "Create a daily routine to produce this report at 5:15 every day.";
+export const FOLLOWED_GUIDE = "Choose how often your Chief of Staff looks";
+export const FOLLOWED_GUIDE_LINK = "Open Chief of Staff settings";
+export const ROUTINE_ANSWER_LEAD =
+  "I set up a routine that runs every day at 5:15 AM Pacific";
+export const ROUTINE_ANSWER = `${ROUTINE_ANSWER_LEAD} and posts the morning Promises digest into this conversation. The first run is tomorrow, Tue Dec 15.`;
+
+const FOLLOWED = answered({
+  answers: [
+    {
+      task: FOLLOWED_GUIDE,
+      screen: {
+        topic: "chief_of_staff_settings",
+        title: "Chief of Staff settings",
+        path: "/chief-of-staff/settings",
+      },
+      open: [],
+      steps: [
+        "Open **Chief of Staff** in the main menu.",
+        "Press **Settings**.",
+        "Choose **How often it looks**: every hour, every 4 hours, twice a day or once a day. It saves at once.",
+      ],
+      tool: "manage_chief_of_staff",
+      doneBy: "tool",
+    },
+  ],
+});
+
+export const ROUTINE_TURN: Message[] = [
+  { id: "ask", role: "user", content: ROUTINE_ASK },
+  {
+    id: "bot-1",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      call("guide-3", "mcp__openbot-settings__how_do_i", {
+        task: ROUTINE_ASK,
+      }),
+    ],
+  },
+  {
+    id: "result-guide-3",
+    role: "tool",
+    toolCallId: "guide-3",
+    content: FOLLOWED,
+  },
+  {
+    id: "bot-2",
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      call("routines-1", "mcp__routines__list_routines", {}),
+      call("routines-2", "mcp__routines__create_routine", {
+        instruction: "Post the latest morning Promises digest here in full.",
+        cron: "15 5 * * *",
+        timezone: "America/Los_Angeles",
+      }),
+    ],
+  },
+  {
+    id: "result-routines-1",
+    role: "tool",
+    toolCallId: "routines-1",
+    content: JSON.stringify({ routines: [] }),
+  },
+  {
+    id: "result-routines-2",
+    role: "tool",
+    toolCallId: "routines-2",
+    content: JSON.stringify({
+      id: "routine_1",
+      cron: "15 5 * * *",
+      timezone: "America/Los_Angeles",
+      nextRunAt: "2026-12-15T13:15:00.000Z",
+    }),
+  },
+  { id: "bot-3", role: "assistant", content: ROUTINE_ANSWER },
+];
+
 export const LOOKUPS_TURN: Message[] = [
   { id: "ask", role: "user", content: LOOKUPS_ASK },
   {

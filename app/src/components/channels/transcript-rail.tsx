@@ -57,6 +57,11 @@ export const RAIL_FROM_TURNS = 3;
  * Only where the margin is wide enough to hold it clear of the messages (`@4xl` of the scroller,
  * 896px: the transcript's 768px `max-w-3xl` column, and 64px either side for the marks and a gap
  * after them), and only once there are `RAIL_FROM_TURNS` turns to move between.
+ *
+ * IN THE RIGHT MARGIN, BESIDE THE SCROLLBAR, where ChatGPT draws its own marks for a long chat's
+ * prompts (its community's reports of the rail on the right, Aug 2026). In the left margin, against
+ * the list of conversations, three short dashes read as a stray mark beside whatever turn sat at
+ * the middle of the view (staging key loop, 14 Dec 2026). Clear of the scroller's thin scrollbar.
  */
 export const TranscriptRail = memo(function TranscriptRail({
   turns,
@@ -78,7 +83,7 @@ export const TranscriptRail = memo(function TranscriptRail({
   return (
     <nav
       aria-label="Turns"
-      className="pointer-events-none absolute inset-y-0 left-2 z-10 hidden items-center @4xl:flex"
+      className="pointer-events-none absolute inset-y-0 right-4 z-10 hidden items-center @4xl:flex"
     >
       <ol
         className="pointer-events-auto flex max-h-[min(60vh,32rem)] flex-col overflow-y-auto py-2 [scrollbar-width:none]"
@@ -112,7 +117,7 @@ const RailMark = memo(function RailMark({
       <TooltipPrimitive.Trigger
         aria-current={current ? "true" : undefined}
         aria-label={turn.prompt}
-        className="group flex h-3 w-8 cursor-pointer items-center rounded-sm px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex h-3 w-8 cursor-pointer items-center justify-end rounded-sm px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         data-slot="rail-mark"
         data-turn={turn.id}
         delay={0}
@@ -121,7 +126,7 @@ const RailMark = memo(function RailMark({
         <span
           className={cn(
             // Grown with `scale`, not `width`, so running a pointer down the rail lays nothing out.
-            "h-0.5 w-4 origin-left rounded-full transition-[scale,background-color] duration-150 motion-reduce:transition-none",
+            "h-0.5 w-4 origin-right rounded-full transition-[scale,background-color] duration-150 motion-reduce:transition-none",
             current
               ? "bg-foreground"
               : "scale-x-[0.625] bg-muted-foreground/40 group-hover:scale-x-100 group-hover:bg-muted-foreground group-focus-visible:scale-x-100",
@@ -132,7 +137,7 @@ const RailMark = memo(function RailMark({
         <TooltipPrimitive.Positioner
           align="center"
           className="isolate z-50"
-          side="right"
+          side="left"
           sideOffset={8}
         >
           <TooltipPrimitive.Popup
