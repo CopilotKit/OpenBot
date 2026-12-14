@@ -143,6 +143,7 @@
     "app/tests/new-conversation-bot-default-browser.test.tsx": 27980,
     "app/tests/new-conversation-from-anywhere.test.tsx": 121,
     "app/tests/new-conversation-picked-model.test.tsx": 20114,
+    "app/tests/new-organization-switch-browser.test.tsx": 72000,
     "app/tests/offer-model-choice-card-layout.test.tsx": 8528,
     "app/tests/offline-conversation-layout.test.tsx": 10219,
     "app/tests/older-safari-build.test.ts": 15477,

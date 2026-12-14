@@ -90,6 +90,7 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
+import { useCatchUp } from "@/lib/channels/catch-up";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
@@ -2143,6 +2144,19 @@ export function ChannelChat({
     historyShare,
     mergeRead,
   ]);
+
+  /*
+   * WHAT WAS SAID WHILE THIS PAGE HEARD NOTHING. Everything above learns of news from the live
+   * socket, through the conversation list's row. A socket can go quiet without closing (a laptop
+   * asleep, a network that changed, a server replaced under a long-open tab), and a row can be off
+   * the pages the list holds: the page then never heard, and a conversation left open since Friday
+   * still showed Friday's morning brief on Monday while its header, read on its own, was current
+   * (found in dogfooding, 14 Dec 2026). So the conversation also asks its own read when it was last
+   * spoken in, on the moments every client of a live service checks for what it missed: when the
+   * page is seen again, on reconnect, and now and then while it is on screen (`catch-up.ts`). Said
+   * later than what this page last knew, the history is read for what's new.
+   */
+  useCatchUp(channel.id, () => pullHistoryRef.current?.());
 
   /*
    * A RUN OF A TURN GOING ON IN A CHAT THAT CLOSED, JOINED HERE AS IT STARTS. The join above carries a run only if one
