@@ -44,14 +44,18 @@ type Json = Record<string, unknown>;
 const nameOf = (sent: Json) =>
   (sent.name ?? (sent.function as Json | undefined)?.name) as string;
 
-test("the engine declares that it loads waiting tools, behind the run's own token", async () => {
+test("the engine declares that it loads waiting tools and turns its own tools off, behind the run's own token", async () => {
   await withEngine({}, async (base) => {
     const declared = await fetch(`${base}/capabilities`, {
       headers: { "x-openbot-agent-token": TOKEN },
     });
     assert.equal(declared.status, 200);
     assert.deepEqual(await declared.json(), {
-      custom: { "openbot.deferredTools": { version: 1 } },
+      custom: {
+        "openbot.deferredTools": { version: 1 },
+        // So a step marked off keeps its tools (tools-off.test.ts turns them off).
+        "openbot.toolsOff": { version: 1 },
+      },
     });
     const stranger = await fetch(`${base}/capabilities`);
     assert.equal(stranger.status, 401);

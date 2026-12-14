@@ -25,11 +25,21 @@ export const DEFERRED_TOOLS_VERSION = 1;
 /** The reserved context entry OpenBot names a run's waiting tools in. */
 export const DEFERRED_TOOLS_CONTEXT = "OpenBot deferred tools";
 
+/**
+ * That this engine turns its own tools off on a step its caller marks so (`openbotToolsOff`,
+ * `toolsOffFor` in step-tools.ts): OpenBot then sends that step with the tool list the step before
+ * had, so the provider's cache holds, where a Bot that declares nothing is sent it with no tools
+ * (docs/agent-frameworks.md). Any Bot a person connects may declare the same.
+ */
+export const TOOLS_OFF_CAPABILITY = "openbot.toolsOff";
+export const TOOLS_OFF_VERSION = 1;
+
 /** What this engine declares at `GET /capabilities` (AG-UI `AgentCapabilities`). */
 export function engineCapabilities(): { custom: Record<string, unknown> } {
   return {
     custom: {
       [DEFERRED_TOOLS_CAPABILITY]: { version: DEFERRED_TOOLS_VERSION },
+      [TOOLS_OFF_CAPABILITY]: { version: TOOLS_OFF_VERSION },
     },
   };
 }
