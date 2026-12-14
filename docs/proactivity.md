@@ -120,8 +120,10 @@ Its page has three tabs:
 - **Tasks**: one list of everything that needs your attention, most urgent first, with the same
   count as the main menu: questions to answer, actions to allow, tasks to read and what your Bots
   found. What can't wait is marked **Now** and is the only thing pushed to you; the rest waits for
-  your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss;
-  a task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
+  your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss.
+  Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
+  saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
+  task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
   working on, with what each is waiting on, then what is done, folded under **Show**.
 - **Made**: what it and its Bots finished for you, newest first. Each opens where it lives.
 
