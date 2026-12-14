@@ -77,6 +77,7 @@ import {
   Composer,
   cn,
   DecisionCard,
+  EmptyState,
   Icon,
   KeyboardBar,
   Message,
@@ -115,6 +116,7 @@ import {
   IconChevronRight,
   IconClock,
   IconCornerDownRight,
+  IconMessages,
   IconPlug,
   IconRadar,
   IconTool,
@@ -139,6 +141,7 @@ import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
+import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
 import { KINDS, queries } from "../src/queries";
@@ -494,6 +497,12 @@ export function Conversation({
     Boolean(session && channelId),
   );
   const conversation = channels.data?.conversation;
+  // Not found where the person works: looked for in their other organizations, and opened there, or said to be gone.
+  const lost = useLostConversation(
+    channelId ?? "",
+    Boolean(channels.error) && !conversation,
+    channels.refresh,
+  );
   const bots = useLoad(queries.bots(), Boolean(session));
   // The Bot the next message goes to is always one in this conversation: opening another conversation on this screen
   // (a link, a notification) picks again rather than keep the last one's Bot.
@@ -1207,6 +1216,35 @@ export function Conversation({
     />
   ) : null;
   if (!session && !isPending) return <Redirect href="/" />;
+  if (lost === "gone")
+    return (
+      <Screen>
+        {inPane ? null : (
+          <Stack.Screen options={{ title: "", headerShown: false }} />
+        )}
+        <View className="flex-1" style={{ paddingTop: headerHeight }}>
+          <EmptyState
+            icon={IconMessages}
+            title="This conversation was deleted"
+            description="It isn't in any of your organizations any more."
+            action={
+              inPane ? undefined : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() =>
+                    router.canGoBack() ? router.back() : router.replace("/")
+                  }
+                >
+                  Go back
+                </Button>
+              )
+            }
+          />
+        </View>
+        <HidingHeader shown={hiding.shown} back={!inPane} />
+      </Screen>
+    );
   sendAsPerson.current = (said) => void send(said);
 
   /** Sends what is in the box, or `given` as the person (an app card carrying the task on), leaving the box alone. */

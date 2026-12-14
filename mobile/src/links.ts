@@ -93,3 +93,16 @@ export function notificationDestination(
   const data = value as Record<string, unknown>;
   return destinationOf(data.link) ?? destinationOf(data.url);
 }
+
+/**
+ * The organization a notification is from, when the server said (`organizationId`, beside `url` and `link`): a phone
+ * registered in several organizations hears from each, and what a notification opens is in its own one. An OpenBot
+ * from before says nothing, and the app finds the conversation itself (./where-it-lives.ts).
+ */
+export function notificationOrganization(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const id = (value as Record<string, unknown>).organizationId;
+  return typeof id === "string" && id.length > 0 && id.length <= ID_MAX
+    ? id
+    : null;
+}
