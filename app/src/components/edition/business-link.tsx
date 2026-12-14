@@ -1,9 +1,10 @@
-import { IconX } from "@/components/icons";
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trademark } from "@/components/edition/brand-name";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
@@ -17,7 +18,7 @@ const DISMISSED = "openbot:business-link-dismissed";
 
 function readDismissed(): boolean {
   try {
-    return sessionStorage.getItem(DISMISSED) === "1";
+    return sessionStore().getItem(DISMISSED) === "1";
   } catch {
     // Storage refused (a locked-down browser): show it, and closing still works until a reload.
     return false;
@@ -57,7 +58,7 @@ export function BusinessLink() {
         className="text-muted-foreground"
         onClick={() => {
           try {
-            sessionStorage.setItem(DISMISSED, "1");
+            sessionStore().setItem(DISMISSED, "1");
           } catch {
             // Closed for this page only.
           }

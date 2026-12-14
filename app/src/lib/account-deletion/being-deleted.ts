@@ -9,6 +9,8 @@
  * Imports nothing of the app but the embed settings (and, only when embedded and asked, the signed-out
  * page), so the query client can call it.
  */
+
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { embedConfig } from "@/lib/embed/config";
 
@@ -150,7 +152,7 @@ export const resumeDeps = {
   now: () => Date.now(),
   storage: (): Storage | null => {
     try {
-      return window.sessionStorage;
+      return sessionStore();
     } catch {
       return null;
     }

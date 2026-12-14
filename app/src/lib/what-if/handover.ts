@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { WhatIfAction, WhatIfLabels } from "@openbot/shared/what-if";
 
 /**
@@ -55,7 +56,7 @@ function keptUnder(handle: string | undefined): Kept | undefined {
 export const handoverDeps = {
   storage: (): Storage | null => {
     try {
-      return window.sessionStorage;
+      return sessionStore();
     } catch {
       return null;
     }
