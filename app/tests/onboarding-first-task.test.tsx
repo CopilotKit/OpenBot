@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BRAND_MARK } from "@/components/onboarding/brand-marks";
 import {
   firstTaskSuggestions,
   useFirstTaskHandOff,
@@ -113,6 +114,74 @@ test("the starter Bot's own name and the greeting", async () => {
   await view.findByText("Personal Assistant");
   await view.findByLabelText("Welcome! Let's create your first task");
   await view.findByPlaceholderText("Type something else");
+});
+
+const phaseOf = (view: OnboardingView) =>
+  view.container
+    .querySelector("[data-first-task-phase]")
+    ?.getAttribute("data-first-task-phase");
+
+test("with reduce motion the whole conversation is there on the first frame", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task");
+  await view.findByText("General Assistant");
+  expect(phaseOf(view)).toBe("3");
+  const box = view.container.querySelector("[data-first-task-box]");
+  expect(box).not.toBeNull();
+  expect(box?.closest("[inert]")).toBeNull();
+  expect(
+    view.container.querySelector("[data-first-task]")?.closest("[inert]"),
+  ).toBeNull();
+});
+
+test("the suggestions are one card, and a suggestion for a connected app starts with its mark", async () => {
+  serveOnboarding("cloud-member", { connected: ["composio-gmail"] });
+  const view = openOnboarding("/onboarding?step=task");
+  const row = await view.findByRole("button", { name: "Triage my inbox" });
+  expect(row.closest("[data-first-task]")?.getAttribute("data-slot")).toBe(
+    "card",
+  );
+  expect(row.querySelector("img")?.getAttribute("src")).toBe(BRAND_MARK.gmail);
+  const general = view.getAllByRole("button", {
+    name: /Make a checklist|Write an email|Help me plan|Research the latest/,
+  });
+  expect(general.length).toBeGreaterThan(0);
+  for (const row of general) expect(row.querySelector("img")).toBeNull();
+});
+
+test("with motion, the suggestions and the box are on the page from the start and can't be reached before their turn", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task", { motion: true });
+  await view.findByText("General Assistant");
+  const box = view.container.querySelector("[data-first-task-box]");
+  expect(box).not.toBeNull();
+  expect(box?.closest("[inert]")).not.toBeNull();
+  const suggestions = view.container.querySelector("[data-first-task]");
+  expect(suggestions).not.toBeNull();
+  expect(suggestions?.closest("[inert]")).not.toBeNull();
+});
+
+test("the Bot and the greeting sit in the conversation's column, the box in the composer's", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task");
+  await view.findByText("General Assistant");
+  const found = (selector: string) => {
+    const element = view.container.querySelector(selector);
+    if (!element) throw new Error(`no ${selector}`);
+    return element;
+  };
+  expect(found("[data-first-task-who]").closest(".max-w-3xl")).not.toBeNull();
+  expect(
+    found("[data-first-task-greeting]").closest(".max-w-3xl"),
+  ).not.toBeNull();
+  expect(
+    found("[data-first-task-box]").closest("[data-slot=composer-column]"),
+  ).not.toBeNull();
+  // The orb at the conversation's own size, 96px, as a conversation introduces its Bot.
+  expect(
+    (found("[data-first-task-orb]").firstElementChild as HTMLElement | null)
+      ?.style.width,
+  ).toBe("96px");
 });
 
 test("a suggestion finishes onboarding once and hands its words to home", async () => {

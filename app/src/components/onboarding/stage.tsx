@@ -21,18 +21,25 @@ import {
 export function Stage({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh w-full overflow-y-auto px-4 py-10 sm:px-6">
-      {/*
-       * OpenBot Desktop on macOS draws its title bar over the page and marks this strip as where a
-       * press moves the window (`OVERLAY_TITLE_BAR_PAGE` in desktop/src-tauri/src/main.rs). Empty,
-       * and drawn only under that title bar, so it never covers anything to press.
-       */}
-      <div
-        aria-hidden
-        className="fixed inset-x-0 top-0 z-10 hidden h-10 in-data-[desktop-titlebar=overlay]:block"
-        data-desktop-drag=""
-      />
+      <DesktopDragStrip />
       <div className="mx-auto my-auto w-full max-w-lg">{children}</div>
     </div>
+  );
+}
+
+/**
+ * OpenBot Desktop on macOS draws its title bar over the page and marks this strip as where a press
+ * moves the window (`OVERLAY_TITLE_BAR_PAGE` in desktop/src-tauri/src/main.rs). Empty, and drawn
+ * only under that title bar, so it never covers anything to press. Every onboarding screen has
+ * one: `Stage` draws it, and a screen drawn without a stage (the first task) draws its own.
+ */
+export function DesktopDragStrip() {
+  return (
+    <div
+      aria-hidden
+      className="fixed inset-x-0 top-0 z-10 hidden h-10 in-data-[desktop-titlebar=overlay]:block"
+      data-desktop-drag=""
+    />
   );
 }
 
