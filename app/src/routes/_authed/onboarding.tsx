@@ -362,11 +362,16 @@ function OnboardingSteps({
    */
   const reduced = useReducedMotionConfig() === true;
   const [leaving, setLeaving] = React.useState(false);
-  const finish = async (then: () => void) => {
+  const finish = async (
+    then: () => void,
+    { fade = true }: { fade?: boolean } = {},
+  ) => {
     if (!finished) await complete.mutateAsync(undefined);
-    setLeaving(true);
-    // A timer, not the animation's end: navigation must also happen in a background tab.
-    await new Promise((resolve) => setTimeout(resolve, reduced ? 0 : 300));
+    if (fade) {
+      setLeaving(true);
+      // A timer, not the animation's end: navigation must also happen in a background tab.
+      await new Promise((resolve) => setTimeout(resolve, reduced ? 0 : 300));
+    }
     then();
   };
   const out = () =>

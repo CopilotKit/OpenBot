@@ -16,6 +16,7 @@ import {
   transcriptColumn,
 } from "@/components/channels/conversation-columns";
 import { DecisionCard } from "@/components/decisions/decision-card";
+import { FrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
@@ -31,8 +32,9 @@ import {
   WHO_SCALE,
 } from "@/lib/onboarding/first-task-move";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
+import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
-import { DesktopDragStrip, Part, Reveal, SETTLE_EASE } from "./stage";
+import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
 
@@ -46,6 +48,8 @@ const WORDS_AFTER_S = GREETING_AFTER_S + 0.3;
 const HOLD_MS = 900;
 /** How long the travel to the conversation's places takes. */
 const MOVE_S = 0.8;
+/** How long the app's frame takes to come up around the pair as they travel. */
+const FRAME_IN_S = 0.7;
 
 /**
  * Where the step is: 0 the Bot and the greeting in the middle, 1 travelling to their places, 2 the
@@ -72,6 +76,19 @@ function put(piece: Placed, place: Place) {
   piece.x.set(place.x);
   piece.y.set(place.y);
   piece.scale.set(place.scale);
+}
+
+/** Where an element sits on the page, by layout alone: no transform counts. */
+function pageOffset(element: HTMLElement): { left: number; top: number } {
+  let left = 0;
+  let top = 0;
+  let at: HTMLElement | null = element;
+  while (at) {
+    left += at.offsetLeft;
+    top += at.offsetTop;
+    at = at.offsetParent as HTMLElement | null;
+  }
+  return { left, top };
 }
 
 /** Where an element sits in `root`, by layout alone: its own transform and its ancestors' don't count. */
@@ -122,6 +139,8 @@ export function FirstTaskStep({ finish }: StepProps) {
   const navigate = useNavigate();
 
   const [phase, setPhase] = React.useState<Phase>(reduce ? 3 : 0);
+  /** The app's frame around the conversation shows from the move on. */
+  const framed = phase >= 1;
 
   /*
    * THE MOVE: A PLACE AND ONE SCALE, NEVER A STRETCH. The Bot and the greeting are laid out in
@@ -143,12 +162,17 @@ export function FirstTaskStep({ finish }: StepProps) {
       const stage = root.current;
       const said = greetingRef.current;
       if (!stage || !said) return;
+      /*
+       * THE MIDDLE OF THE SCREEN, NOT OF THE PAGE'S PANEL: the app's frame around it is still
+       * unseen, so the pair is centered on what the person sees.
+       */
+      const page = pageOffset(stage);
       const places = middlePlaces({
         stage: {
-          left: 0,
-          top: 0,
-          width: stage.clientWidth,
-          height: stage.clientHeight,
+          left: -page.left,
+          top: -page.top,
+          width: window.innerWidth,
+          height: window.innerHeight,
         },
         who: whoRef.current ? boxIn(whoRef.current, stage) : null,
         greeting: boxIn(said, stage),
@@ -216,6 +240,8 @@ export function FirstTaskStep({ finish }: StepProps) {
     setError(null);
     finish(
       () => void navigate({ to: "/", state: { firstTask: words } as never }),
+      // Already drawn as the app: the app takes its place, with no fade to an empty page.
+      { fade: false },
     ).catch((thrown: unknown) => {
       going.current = false;
       setBusy(false);
@@ -228,160 +254,184 @@ export function FirstTaskStep({ finish }: StepProps) {
   const model = usePickedBotModel(models.data, agents.data, bot);
 
   return (
-    <div
-      // The dev server's preview bar lies over the top: room for it, so the header shows.
-      className="relative flex h-dvh flex-col in-data-[onboarding-preview]:pt-10"
-      data-first-task-phase={phase}
-      ref={root}
+    /*
+     * INSIDE THE APP'S FRAME, AS A PLACEHOLDER: the strip and the Conversations panel as the app
+     * draws them while it loads (`FrameSkeleton`), unseen while the Bot and the greeting play in the
+     * middle, and fading in as they travel to their places. When the first task is sent the real
+     * frame takes the placeholder's place, so only its rows fill in.
+     *
+     * The dev server's preview bar lies over the top: room for it.
+     */
+    <FrameSkeleton
+      busy={false}
+      className="in-data-[onboarding-preview]:pt-10"
+      insetClassName="overflow-visible"
+      section={CONVERSATIONS}
     >
-      <DesktopDragStrip />
-      {/*
-       * THE CONVERSATION'S HEADER: the Bot's orb and name, small, at its left, as a conversation
-       * draws them (`routes/_authed/_app/channel/$channelId.tsx`). Clear of the Mac window's buttons
-       * under OpenBot Desktop's overlay title bar.
-       */}
       <div
-        className="flex min-h-12 items-center border-border border-b px-3 py-2 in-data-[desktop-titlebar=overlay]:ps-20"
-        ref={whoColumn}
+        className="relative flex h-full min-h-0 flex-col"
+        data-first-task-phase={phase}
+        ref={root}
       >
-        {bot ? (
-          <motion.div
-            animate={{ opacity: answered ? 1 : 0 }}
-            className="flex min-w-0 items-center gap-1.5"
-            data-first-task-who=""
-            initial={reduce ? false : { opacity: 0 }}
-            ref={whoRef}
-            style={{ ...who, transformOrigin: "0 0" }}
-            transition={{ duration: WHO_IN_S, ease: "easeOut" }}
-          >
-            <span
-              className="grid shrink-0 place-items-center"
-              data-first-task-orb=""
-            >
-              <BotOrb name={bot.name} seed={bot.avatarSeed} size={22} />
-            </span>
-            <span className="min-w-0 text-sm tracking-tight">{bot.name}</span>
-          </motion.div>
-        ) : null}
-      </div>
-      {/* Not a scroll box while the greeting travels through it: it would scroll, or cut it. */}
-      <div
-        className={cn(
-          "min-h-0 flex-1",
-          phase >= 2 ? "overflow-y-auto" : "overflow-visible",
-        )}
-      >
+        {/*
+         * THE FRAME UNSEEN UNTIL THE MOVE: a sheet of the page's own background over the whole
+         * screen, under the Bot and the greeting, which fades away as they travel, so the app's
+         * frame (and the panel's edge) come up around them rather than being there from the start.
+         */}
+        <motion.div
+          animate={{ opacity: framed ? 0 : 1 }}
+          aria-hidden
+          className="pointer-events-none fixed inset-0 z-10 bg-background"
+          initial={false}
+          transition={{ duration: reduce ? 0 : FRAME_IN_S, ease: "easeOut" }}
+        />
+        {/*
+         * THE CONVERSATION'S HEADER: the Bot's orb and name, small, at its left, as a conversation
+         * draws them (`routes/_authed/_app/channel/$channelId.tsx`).
+         */}
         <div
-          className={cn(
-            transcriptColumn,
-            "flex flex-col items-start gap-4 pt-6",
-          )}
+          className="flex min-h-12 items-center border-border border-b px-3 py-2"
+          ref={whoColumn}
         >
-          {/* The Bot's words, as a conversation draws a Bot's reply: plain text, no bubble. */}
-          <Part shown={answered}>
+          {bot ? (
             <motion.div
               animate={{ opacity: answered ? 1 : 0 }}
-              className="w-fit max-w-full"
-              data-first-task-greeting=""
+              className="relative z-20 flex min-w-0 items-center gap-1.5"
+              data-first-task-who=""
               initial={reduce ? false : { opacity: 0 }}
-              ref={greetingRef}
-              style={{ ...greeting, transformOrigin: "0 0" }}
-              transition={{
-                duration: WHO_IN_S,
-                ease: "easeOut",
-                delay: GREETING_AFTER_S,
-              }}
+              ref={whoRef}
+              style={{ ...who, transformOrigin: "0 0" }}
+              transition={{ duration: WHO_IN_S, ease: "easeOut" }}
             >
-              <TextEffect
-                as="h1"
-                className="font-normal text-base"
-                delay={reduce ? 0 : WORDS_AFTER_S}
-                onDone={() => setSaid(true)}
-                text={GREETING}
-              />
+              <span
+                className="grid shrink-0 place-items-center"
+                data-first-task-orb=""
+              >
+                <BotOrb name={bot.name} seed={bot.avatarSeed} size={22} />
+              </span>
+              <span className="min-w-0 text-sm tracking-tight">{bot.name}</span>
             </motion.div>
-          </Part>
-          {/* The suggestions, as the card a Bot asks a question with. */}
-          <Part shown={phase >= 2}>
-            <Reveal
-              className="w-full"
-              onShown={() => setPhase((at) => (at < 3 ? 3 : at))}
-            >
-              <div data-first-task="">
-                <DecisionCard
-                  caption="Or describe a new task below."
-                  // As wide as the conversation's column, as the message box under it is.
-                  className="my-0 max-w-none"
-                  error={error}
-                  onSubmit={(value) => go(value)}
-                  options={suggestions.map((task) => ({
-                    value: task.text,
-                    label: task.text,
-                  }))}
-                  submitLabel="Continue"
-                  submitting={busy}
-                  title="Pick your first task"
+          ) : null}
+        </div>
+        {/* Not a scroll box while the greeting travels through it: it would scroll, or cut it. */}
+        <div
+          className={cn(
+            "min-h-0 flex-1",
+            phase >= 2 ? "overflow-y-auto" : "overflow-visible",
+          )}
+        >
+          <div
+            className={cn(
+              transcriptColumn,
+              "flex flex-col items-start gap-4 pt-6",
+            )}
+          >
+            {/* The Bot's words, as a conversation draws a Bot's reply: plain text, no bubble. */}
+            <Part shown={answered}>
+              <motion.div
+                animate={{ opacity: answered ? 1 : 0 }}
+                className="relative z-20 w-fit max-w-full"
+                data-first-task-greeting=""
+                initial={reduce ? false : { opacity: 0 }}
+                ref={greetingRef}
+                style={{ ...greeting, transformOrigin: "0 0" }}
+                transition={{
+                  duration: WHO_IN_S,
+                  ease: "easeOut",
+                  delay: GREETING_AFTER_S,
+                }}
+              >
+                <TextEffect
+                  as="h1"
+                  className="font-normal text-base"
+                  delay={reduce ? 0 : WORDS_AFTER_S}
+                  onDone={() => setSaid(true)}
+                  text={GREETING}
+                />
+              </motion.div>
+            </Part>
+            {/* The suggestions, as the card a Bot asks a question with. */}
+            <Part shown={phase >= 2}>
+              <Reveal
+                className="w-full"
+                onShown={() => setPhase((at) => (at < 3 ? 3 : at))}
+              >
+                <div data-first-task="">
+                  <DecisionCard
+                    caption="Or describe a new task below."
+                    // As wide as the conversation's column, as the message box under it is.
+                    className="my-0 max-w-none"
+                    error={error}
+                    onSubmit={(value) => go(value)}
+                    options={suggestions.map((task) => ({
+                      value: task.text,
+                      label: task.text,
+                    }))}
+                    submitLabel="Continue"
+                    submitting={busy}
+                    title="Pick your first task"
+                  />
+                </div>
+              </Reveal>
+            </Part>
+          </div>
+        </div>
+        {/* The conversation's own message box, for this Bot. */}
+        <ComposerColumn>
+          <Part shown={phase >= 3}>
+            <Reveal>
+              <div data-first-task-box="">
+                <Composer
+                  agents={starter ? [starter] : []}
+                  className="relative mt-auto w-full"
+                  // The conversation's own box, as `conversation-view.tsx` draws it.
+                  compact
+                  disabled={busy || !starter}
+                  modelPicker={
+                    <>
+                      {/*
+                       * The Bot this goes to, where a conversation's box has its Bot switcher (which
+                       * needs a conversation to switch). And the Bot's own model: a pick here would not
+                       * reach the conversation, so both show and wait for the conversation.
+                       */}
+                      {bot ? (
+                        <Button
+                          className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
+                          disabled
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <span className="flex shrink-0">
+                            <BotOrb
+                              name={bot.name}
+                              seed={bot.avatarSeed}
+                              size={16}
+                            />
+                          </span>
+                          <span className="min-w-0 max-w-32 truncate text-left">
+                            {bot.name}
+                          </span>
+                        </Button>
+                      ) : null}
+                      <ModelPicker
+                        catalogue={models.data}
+                        defaultModel={model.defaultModel}
+                        defaultPick={model.defaultPick}
+                        disabled
+                        onChange={model.choose}
+                        value={model.value}
+                      />
+                    </>
+                  }
+                  onSubmit={(draft) => go(draft.text)}
+                  placeholder="Describe a new task"
                 />
               </div>
             </Reveal>
           </Part>
-        </div>
+        </ComposerColumn>
       </div>
-      {/* The conversation's own message box, for this Bot. */}
-      <ComposerColumn>
-        <Part shown={phase >= 3}>
-          <Reveal>
-            <div data-first-task-box="">
-              <Composer
-                agents={starter ? [starter] : []}
-                className="relative mt-auto w-full"
-                // The conversation's own box, as `conversation-view.tsx` draws it.
-                compact
-                disabled={busy || !starter}
-                modelPicker={
-                  <>
-                    {/*
-                     * The Bot this goes to, where a conversation's box has its Bot switcher (which
-                     * needs a conversation to switch). And the Bot's own model: a pick here would not
-                     * reach the conversation, so both show and wait for the conversation.
-                     */}
-                    {bot ? (
-                      <Button
-                        className="h-8 min-w-0 shrink gap-1 px-2 font-normal text-muted-foreground"
-                        disabled
-                        size="sm"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <span className="flex shrink-0">
-                          <BotOrb
-                            name={bot.name}
-                            seed={bot.avatarSeed}
-                            size={16}
-                          />
-                        </span>
-                        <span className="min-w-0 max-w-32 truncate text-left">
-                          {bot.name}
-                        </span>
-                      </Button>
-                    ) : null}
-                    <ModelPicker
-                      catalogue={models.data}
-                      defaultModel={model.defaultModel}
-                      defaultPick={model.defaultPick}
-                      disabled
-                      onChange={model.choose}
-                      value={model.value}
-                    />
-                  </>
-                }
-                onSubmit={(draft) => go(draft.text)}
-                placeholder="Describe a new task"
-              />
-            </div>
-          </Reveal>
-        </Part>
-      </ComposerColumn>
-    </div>
+    </FrameSkeleton>
   );
 }
