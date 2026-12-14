@@ -769,6 +769,7 @@ fn wait_for_export(
                 detail: format!("the export wasn't ready after {:?}", limits.export),
             });
         }
+        // exact-wait: polls this machine's own OpenBot export.
         std::thread::sleep(limits.poll);
     }
 }
@@ -1396,7 +1397,8 @@ impl Api {
     401) and every attempt (connecting, sending and reading the answer) end by it, and a 429 is
     waited out only when its wait ends before it. Credentials out of time are `Unsent`: nothing was
     sent with them. Without one, the client's own 10-minute timeout holds, and a 429 is waited out
-    up to five times, 60 seconds at most each.
+    up to five times, 60 seconds at most each: its `Retry-After` (5 s when it names none) to half as
+    long again, at random.
     */
     fn answer(
         &self,
@@ -1456,7 +1458,12 @@ impl Api {
                 continue;
             }
             if status == 429 && throttled < 5 {
-                let wait = Duration::from_secs(retry_after.unwrap_or(5).min(60));
+                // Never sooner than Cloud asked, and spread up to half as long again at random, so
+                // the computers it held back together do not all come back at the same moment.
+                let floor = Duration::from_secs(retry_after.unwrap_or(5).min(60));
+                let wait = floor
+                    .mul_f64(1.0 + 0.5 * rand::random::<f64>())
+                    .min(Duration::from_secs(60));
                 if deadline.is_none_or(|deadline| Instant::now() + wait < deadline) {
                     throttled += 1;
                     std::thread::sleep(wait);

@@ -65,7 +65,8 @@ pub(crate) const REPLAY_FOR: Duration = if cfg!(test) {
     Duration::from_secs(110)
 };
 
-/// The first wait before the refresh is sent again, doubled after each try up to `REPLAY_LONGEST`.
+/// The first step of the wait before the refresh is sent again, doubled after each try up to
+/// `REPLAY_LONGEST`; each wait is drawn from the upper half of its step (`Backoff`).
 const REPLAY_FIRST: Duration = if cfg!(test) {
     Duration::from_millis(150)
 } else {
@@ -963,10 +964,11 @@ impl Refresher {
     would have anyway: the token it gave was never received.
     */
     fn claim(self) {
-        let mut wait = REPLAY_FIRST;
+        // Every computer that lost a refresh in the same OpenBot hiccup sends it again at its own
+        // moment: each wait drawn at random from the upper half of its doubling step.
+        let mut backoff = crate::backoff::Backoff::new(REPLAY_FIRST, REPLAY_LONGEST);
         loop {
-            std::thread::sleep(wait);
-            wait = (wait * 2).min(REPLAY_LONGEST);
+            std::thread::sleep(backoff.next_wait());
             let _one_at_a_time = self.refreshing.hold(None);
             {
                 let mut live = self.live.lock().unwrap();
@@ -1290,6 +1292,7 @@ pub(crate) fn wait_for_code(
                 Callback::NotOurs => {}
             },
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                // exact-wait: polls this app's own loopback listener for the browser.
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(error) => {
