@@ -90,6 +90,11 @@ describe("when a Bot draws a component", () => {
     expect(ANSWER_SHAPES.join(" ")).toContain(
       "concrete items the person picks from to act on",
     );
+    // Details the Bot needs are a form, not questions in text (14 Dec 2026: an expense claim's dates
+    // and purpose were asked for in text).
+    expect(ANSWER_SHAPES.join(" ")).toContain(
+      "a small form with a field for each, not questions in text",
+    );
     // Not the old default, which put the burden of proof on drawing.
     expect(flat(COMPONENT_GUIDANCE)).not.toContain(
       "clearer or more useful than text",

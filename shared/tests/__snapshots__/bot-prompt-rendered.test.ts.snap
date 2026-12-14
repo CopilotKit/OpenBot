@@ -2666,7 +2666,7 @@ Draw an answer that has a shape with a component or interface from your tools, w
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
 - progress or the state of something: a status card
-- information you need from the person: a small form
+- details you need from the person, such as dates, amounts or a reason: a small form with a field for each, not questions in text
 
 Draw one piece per reply, the smallest that fits. Say what it is in a sentence, then draw it. Your words beside it are one or two sentences, the takeaway: never a list, table or figures it already shows. Put no card around a plain answer: an alert only for an alert, and two or three short items stay text. Do not draw for small talk, or when the person is only talking about what you drew. Draw only with what your tools on this turn offer. Figures you draw still follow the rules above about where figures come from.
 
@@ -3063,7 +3063,7 @@ exports[`the Bot prompt, as rendered for every combination section: export COMPO
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
 - progress or the state of something: a status card
-- information you need from the person: a small form
+- details you need from the person, such as dates, amounts or a reason: a small form with a field for each, not questions in text
 
 Draw one piece per reply, the smallest that fits. Say what it is in a sentence, then draw it. Your words beside it are one or two sentences, the takeaway: never a list, table or figures it already shows. Put no card around a plain answer: an alert only for an alert, and two or three short items stay text. Do not draw for small talk, or when the person is only talking about what you drew. Draw only with what your tools on this turn offer. Figures you draw still follow the rules above about where figures come from.
 

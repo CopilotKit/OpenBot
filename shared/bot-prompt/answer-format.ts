@@ -51,6 +51,13 @@ import { asParagraphs, promptSection } from "./format";
  * A CHOICE CARD IS HOW TO ASK, NOT WHETHER. When to ask stays the asking section's rule; this says
  * only that a question with a few possible answers is asked on a card rather than in text.
  *
+ * DETAILS YOU NEED ARE A FORM, NOT QUESTIONS IN TEXT (14 Dec 2026, real-model eval). Asked "I need
+ * to file an expense claim for my trip to Berlin last week. Help me put it together.", several models
+ * wrote "tell me the travel dates and the business purpose" in text under "information you need from
+ * the person: a small form". The line now says what such details look like (dates, amounts, a reason),
+ * a field for each, and "not questions in text", as the choice card line does for a question with a
+ * few answers (NN/g: picking and filling in beat typing when the answers have a shape).
+ *
  * ADVICE ABOUT A DECISION IS WORDS, EVEN WITH TWO OPTIONS IN IT (14 Dec 2026, real-model eval). Asked
  * "should I ask for a raise now or wait?", GPT-5.6 Terra answered in text in only 3 runs of 10 and
  * GPT-6 Luna in 4: "options to choose from" read as a cue to draw the two options. A choice card is
@@ -91,7 +98,7 @@ export const ANSWER_SHAPES: readonly string[] = [
   "a plan or events over time: a timeline or day tabs",
   "a trade-off between options: a side-by-side comparison",
   "progress or the state of something: a status card",
-  "information you need from the person: a small form",
+  "details you need from the person, such as dates, amounts or a reason: a small form with a field for each, not questions in text",
 ];
 
 const RULES_LINES = [
