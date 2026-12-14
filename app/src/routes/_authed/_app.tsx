@@ -12,6 +12,7 @@ import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
+import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
 import {
@@ -31,6 +32,8 @@ export const Route = createFileRoute("/_authed/_app")({
   component: () => (
     <UnlessOnboarding>
       <RouteComponent />
+      {/* Onboarding's first task just sent: the app fades in through its placeholder. */}
+      <FirstTaskArrival />
     </UnlessOnboarding>
   ),
 });
