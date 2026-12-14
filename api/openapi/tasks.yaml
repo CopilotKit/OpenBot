@@ -630,6 +630,16 @@ components:
             far it got, what its check found, and the id answerPausedRun takes.
             Null on every other entry. Absent from a server that predates it,
             which lists such a card with its conversation to answer it in.
+        feedback:
+          oneOf:
+            - $ref: './schedules.yaml#/components/schemas/CheckInItemFeedback'
+            - type: 'null'
+          description: >-
+            On an item, what the person said of it, Useful or Not useful (the
+            check-in item's own `feedback`, as giveCheckInItemFeedback saved
+            it), so a list shows the rating it was given. Null until they
+            said, and null on every other entry. Absent from a server that
+            predates it.
     TaskListPausedRunReason:
       type: string
       x-extensible-enum: [step_limit, cost_limit]

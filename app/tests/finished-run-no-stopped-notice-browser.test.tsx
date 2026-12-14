@@ -349,6 +349,7 @@ async function write(scene: Scene) {
         listener.floor = pieceSeq(index);
         listener.send("ag_ui_event", piece(scene, index));
       }
+    // unbounded: the stand-in Bot held until the test lets it go on; it holds no test's wait.
     while (scene.burst && scene.written === BEFORE_DROP && !scene.released)
       await sleep(10);
     await sleep(scene.burst && scene.released ? 5 : scene.pieceMs);

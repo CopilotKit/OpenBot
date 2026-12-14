@@ -12,6 +12,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { waitUntil } from "../../tests/support/wait-until";
 
 /**
  * Connecting an app from a Bot's card, and coming back to the conversation with the app connected
@@ -221,8 +222,8 @@ const VERIFIER = "/api/plugins/arcade/verify";
 
 /**
  * Waits for something the page tells the test (a confirm, an address handed over, a message sent),
- * woken by each call the page makes rather than by a clock. A page that never says it meets the
- * test's own timeout: no timer of ours races it (tests/real-clock-bounds.test.ts).
+ * woken by each call the page makes. A page that never says it fails the wait at the shared wait's
+ * deadline (tests/support/wait-until.ts), saying what it never heard, well inside the test's limit.
  */
 function listener() {
   let wake = () => {};
@@ -236,9 +237,13 @@ function listener() {
         wake = done;
       });
     },
-    /** Until `holds`, which the test names `what` for the reader: each wake is a call the page made. */
-    async until(holds: () => boolean, _what: string) {
-      while (!holds()) await next;
+    /** Until `holds`: each wake is a call the page made, and `what` is what it never said. */
+    async until(holds: () => boolean, what: string) {
+      await waitUntil(async () => {
+        if (holds()) return true;
+        await next;
+        return holds();
+      }, what);
     },
   };
 }

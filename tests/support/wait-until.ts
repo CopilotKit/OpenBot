@@ -1,22 +1,29 @@
 // tests/support/wait-until.ts
 /**
- * WAITS UNTIL SOMETHING HOLDS, WITH NO CLOCK OF ITS OWN. The one way a test in this repository waits
- * for a state it cannot await directly: a frame sent, a request seen, a line logged, a server
- * answering. Any package's tests import it from here (the web app, OpenBot Desktop, the management
- * agent, the root tests).
+ * WAITS UNTIL SOMETHING HOLDS, AND NO LONGER THAN {@link WAIT_WITHIN_MS}. The one way a test in this
+ * repository waits for a state it cannot await directly: a frame sent, a request seen, a line logged,
+ * a server answering. Any package's tests import it from here (the web app, OpenBot Desktop, the
+ * management agent, the root tests).
  *
- * WHY NO DEADLINE. On 11 Dec 2026 a test's wait gave up after 5 s of real time and threw, inside a
- * test whose own limit was also 5 s. The test timed out first; the wait's `throw` landed after the
- * test had ended, as "Unhandled error between tests", and failed a shard whose tests all passed. A
- * wait with a clock of its own races the test's limit: shorter, and a slow runner fails a test that
- * would have passed; the same or longer, and its failure lands after the test, on whatever runs
- * next. So the wait has no limit of its own. The test's own limit (bun's `timeout`,
- * `setDefaultTimeout`, `--timeout`) ends a wait that never succeeds, and says which test. That is
- * what Playwright's `expect(…).toPass()` does by default (timeout 0, read 11 Dec 2026,
- * https://playwright.dev/docs/test-assertions). Testing Library's `waitFor` and Vitest's
- * `vi.waitFor` keep a 1 s limit of their own (https://testing-library.com/docs/dom-testing-library/api-async/,
- * https://vitest.dev/api/vi.html), well under a test's 5 s: the coupling that broke here once the
- * two were set equal, and a real-clock bound a loaded runner breaks (scripts/real-clock-bounds.ts).
+ * A DEADLINE OF ITS OWN, WELL UNDER THE TEST'S. On 14 Dec 2026 a browser test's wait for a replay to
+ * end never held (main run 49401299049, app/tests/long-turn-reopen.test.tsx). With no deadline of its
+ * own it waited out the test's whole 300 s limit, then the retry waited out 300 s more, and all the
+ * run said was that the test had ended while waiting. So a wait gives up on its own, inside its test,
+ * and says what it never saw: the test fails in a minute rather than ten, its retry starts while
+ * there is time for one, and the failure names the wait. That is what the leaders' waits do, read 14
+ * Dec 2026: Playwright's `expect.poll` and web-first assertions give up after 5 s inside a test's
+ * 30 s (https://playwright.dev/docs/test-timeouts); Cypress's retried queries after 4 s
+ * (https://docs.cypress.io/app/core-concepts/retry-ability); Testing Library's `waitFor` and
+ * Vitest's `vi.waitFor` after 1 s (https://testing-library.com/docs/dom-testing-library/api-async/,
+ * https://vitest.dev/guide/recipes/wait-for). Playwright's `toPass()` alone waits on the test's
+ * limit by default. A wait that needs longer says so: `{ within: 120_000 }`.
+ *
+ * WHY IT IS GENEROUS, AND WHY IT CANNOT LAND AFTER ITS TEST. On 11 Dec 2026 a wait with a deadline of
+ * 5 s, inside a test whose limit was also 5 s, threw after the test had timed out, as "Unhandled error
+ * between tests". Two things keep that from coming back. The deadline is long (a minute: twice
+ * Playwright's own default for a wait, and four times the CI limit of most browser tests, which end
+ * such a wait first, as before), so a loaded runner that is slow, not stuck, still passes. And a wait
+ * whose test has ended never throws (below), whichever clock came first.
  *
  * WHAT HAPPENS WHEN THE TEST ENDS FIRST. bun cannot stop a test's function once its limit is up: the
  * function carries on after the test is over (bun 1.4). So the wait asks bun to tell it when its
@@ -35,17 +42,39 @@
  *
  *   const row = await waitUntil(() => rows.find((r) => r.id === id), "the row");
  *   await waitUntil(() => frames.length > 0, "a frame", { every: 10 });
+ *   await waitUntil(() => replay.over, () => `the replay over (${replay.sent} sent)`, { within: 120_000 });
  *
- * scripts/real-clock-bounds.ts (DEADLINE) fails a test or helper that waits on a deadline of its own
- * again, and tests/wait-until.test.ts proves both halves on the real runner.
+ * `what` names what never happened; as a function it is read when the wait gives up, so it can say
+ * where things stood. scripts/real-clock-bounds.ts (DEADLINE) fails a test or helper that keeps a
+ * deadline loop of its own rather than this one, and tests/wait-until.test.ts proves each half on
+ * the real runner.
  */
 import { afterAll, onTestFinished } from "bun:test";
 import { AsyncResource } from "node:async_hooks";
 
+/**
+ * How long a wait waits before it fails its test, saying what it never saw: a minute. Long enough
+ * that a loaded runner that is only slow passes; short enough that a stuck wait in a test of several
+ * minutes fails in one, with time left for its retry.
+ */
+export const WAIT_WITHIN_MS = 60_000;
+
 export type WaitOptions = {
   /** How long to sleep between checks, in ms. Testing Library's and Vitest's default: 50. */
   every?: number;
+  /** How long to wait before failing, in ms: {@link WAIT_WITHIN_MS} unless the wait says. */
+  within?: number;
 };
+
+/** A wait that gave up, inside its test: what it never saw, and for how long it looked. */
+export class WaitGaveUp extends Error {
+  override name = "WaitGaveUp";
+}
+
+/** Kept before any test can fake the timers: a wait's deadline is on the real ones. */
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const realNow = Date.now.bind(Date);
 
 /**
  * CONCURRENT TESTS. bun runs no hook of a concurrent test's own: `onTestFinished`, `afterEach` and
@@ -119,6 +148,7 @@ export async function waitUntil<T>(
   options: WaitOptions = {},
 ): Promise<Exclude<T, false | 0 | "" | null | undefined>> {
   const every = options.every ?? 50;
+  const within = options.within ?? WAIT_WITHIN_MS;
   let over = false;
   try {
     atTestEnd(() => {
@@ -128,18 +158,55 @@ export async function waitUntil<T>(
     if (error instanceof ConcurrentWithoutEnd) throw error;
     // Not inside a test or a hook (a module's top level): nothing ends this wait but its check.
   }
-  for (;;) {
-    if (over) return stopped(what);
-    let value: T;
-    try {
-      value = await check();
-    } catch (error) {
-      if (over) return stopped(what, error);
-      throw error;
+  const began = realNow();
+  /*
+   * Clock-bound on purpose: the wait's own deadline, well under its test's limit (see the top of
+   * this file). A check that never returns (a read of a page that stopped answering) is bounded too:
+   * it is raced against what is left of the deadline, so the wait still gives up on time.
+   */
+  let gaveUp: ReturnType<typeof realSetTimeout> | undefined;
+  const deadline = new Promise<typeof GAVE_UP>((resolve) => {
+    // A timer past 2^31 - 1 ms (or Infinity) fires at once: no deadline is no timer.
+    if (within <= MOST_TIMER_MS)
+      gaveUp = realSetTimeout(() => resolve(GAVE_UP), within);
+  });
+  try {
+    for (;;) {
+      if (over) return stopped(what);
+      let value: T | typeof GAVE_UP;
+      try {
+        value = await Promise.race([check(), deadline]);
+      } catch (error) {
+        if (over) return stopped(what, error);
+        throw error;
+      }
+      if (over) return stopped(what);
+      if (value === GAVE_UP)
+        throw new WaitGaveUp(giveUp(what, realNow() - began));
+      if (value) return value as Exclude<T, false | 0 | "" | null | undefined>;
+      const pause = await Promise.race([Bun.sleep(every), deadline]);
+      if (over) return stopped(what);
+      if (pause === GAVE_UP)
+        throw new WaitGaveUp(giveUp(what, realNow() - began));
     }
-    if (over) return stopped(what);
-    if (value) return value as Exclude<T, false | 0 | "" | null | undefined>;
-    await Bun.sleep(every);
+  } finally {
+    realClearTimeout(gaveUp);
+  }
+}
+
+const GAVE_UP: unique symbol = Symbol("gave up");
+const MOST_TIMER_MS = 2 ** 31 - 1;
+
+/** What a wait that gave up says: what it never saw, and how long it looked. */
+function giveUp(what: string | (() => string), ms: number): string {
+  return `waitUntil: never saw ${said(what)} within ${Math.round(ms / 1000)} s`;
+}
+
+function said(what: string | (() => string)): string {
+  try {
+    return typeof what === "function" ? what() : what;
+  } catch (cause) {
+    return `(what it waited for could not be said: ${String(cause)})`;
   }
 }
 
@@ -148,13 +215,7 @@ function stopped(
   what: string | (() => string),
   error?: unknown,
 ): Promise<never> {
-  let said: string;
-  try {
-    said = typeof what === "function" ? what() : what;
-  } catch (cause) {
-    said = `(what it waited for could not be said: ${String(cause)})`;
-  }
-  const line = `waitUntil: the test ended while waiting for ${said}${error === undefined ? "" : ` (its last check threw: ${String(error)})`}`;
+  const line = `waitUntil: the test ended while waiting for ${said(what)}${error === undefined ? "" : ` (its last check threw: ${String(error)})`}`;
   process.stderr.write(`${line}\n`);
   return new Promise<never>(() => {});
 }
