@@ -173,6 +173,7 @@ export const getListRefusedTurnsResponseMock = (): RefusedTurnPage => ({
       botId: "research-assistant",
       threadId: "thread_9k2m",
       afterMessageId: "msg_7d1e",
+      afterMessageIds: ["msg_7d1e", "msg_6b0c"],
       message: { id: "msg_8a2f", text: "Summarize the Q3 pipeline." },
       initiator: "person",
       code: "MODEL_NOT_ALLOWED",
