@@ -73,8 +73,9 @@ test("no test in the repository writes into a source folder", () => {
     { cwd: root, stdout: "pipe", stderr: "pipe" },
   );
   expect(listed.exitCode).toBe(0);
+  // This file's own cases are text the rule reads, never writes it makes.
   const files = [...new Set(listed.stdout.toString().split("\n"))].filter(
-    Boolean,
+    (file) => file && file !== "scripts/test-writes-outside-sources.test.ts",
   );
   expect(files.length).toBeGreaterThan(100);
   const found = files.flatMap((file) =>
