@@ -1549,6 +1549,33 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
             ),
+          feedback: zod
+            .union([
+              zod
+                .object({
+                  verdict: zod.string().describe("useful or not_useful."),
+                  reasons: zod
+                    .array(zod.string())
+                    .describe(
+                      "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                    ),
+                  ownWords: zod
+                    .string()
+                    .nullable()
+                    .describe("Why, in the person's own words, or null."),
+                  at: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they said it."),
+                })
+                .describe(
+                  "Whether the person found an item useful and, for Not useful, why.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -1814,6 +1841,33 @@ export const KeepTaskOpenResponse = zod
       .optional()
       .describe(
         "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+      ),
+    feedback: zod
+      .union([
+        zod
+          .object({
+            verdict: zod.string().describe("useful or not_useful."),
+            reasons: zod
+              .array(zod.string())
+              .describe(
+                "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+              ),
+            ownWords: zod
+              .string()
+              .nullable()
+              .describe("Why, in the person's own words, or null."),
+            at: zod.iso
+              .datetime({ offset: true })
+              .describe("When they said it."),
+          })
+          .describe(
+            "Whether the person found an item useful and, for Not useful, why.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -2445,6 +2499,37 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
                       ),
+                    feedback: zod
+                      .union([
+                        zod
+                          .object({
+                            verdict: zod
+                              .string()
+                              .describe("useful or not_useful."),
+                            reasons: zod
+                              .array(zod.string())
+                              .describe(
+                                "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                              ),
+                            ownWords: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                "Why, in the person's own words, or null.",
+                              ),
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When they said it."),
+                          })
+                          .describe(
+                            "Whether the person found an item useful and, for Not useful, why.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -2720,6 +2805,37 @@ export const GetMorningBriefResponse = zod
                       .optional()
                       .describe(
                         "On a card a run paused at its limit is waiting on, the run: how far it got, what its check found, and the id answerPausedRun takes. Null on every other entry. Absent from a server that predates it, which lists such a card with its conversation to answer it in.",
+                      ),
+                    feedback: zod
+                      .union([
+                        zod
+                          .object({
+                            verdict: zod
+                              .string()
+                              .describe("useful or not_useful."),
+                            reasons: zod
+                              .array(zod.string())
+                              .describe(
+                                "Why it wasn't useful, from the reasons offered. Empty for useful, or when none was picked.",
+                              ),
+                            ownWords: zod
+                              .string()
+                              .nullable()
+                              .describe(
+                                "Why, in the person's own words, or null.",
+                              ),
+                            at: zod.iso
+                              .datetime({ offset: true })
+                              .describe("When they said it."),
+                          })
+                          .describe(
+                            "Whether the person found an item useful and, for Not useful, why.",
+                          ),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        "On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it.",
                       ),
                   })
                   .describe("One entry on a person's Tasks list."),

@@ -79,8 +79,9 @@ async function shAsync(command: string, args: string[]) {
 }
 /**
  * Waits for `check` to hold, asked every 3 seconds. A check that throws (a read of the cluster that
- * failed, say) is asked again. The test's own limit (the half hour above) ends a wait that never
- * holds, and the wait says what it waited for and the check's last error.
+ * failed, say) is asked again. A wait that never holds gives up after 20 minutes, inside the test's
+ * half hour (a cluster's rollout is minutes, not the shared wait's one), and says what it waited for
+ * and the check's last error.
  */
 function until<T>(
   what: string,
@@ -97,7 +98,7 @@ function until<T>(
       }
     },
     () => `${what}${last ? ` (the last check threw: ${last})` : ""}`,
-    { every: 3_000 },
+    { every: 3_000, within: 20 * 60_000 },
   );
 }
 const canI = (...args: string[]) => {

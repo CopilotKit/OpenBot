@@ -112,13 +112,6 @@ const MOST_LEGS: Record<string, () => number> = {
       head: "c1",
       base: "b1",
     }).length * WEBKIT_SHARDS,
-  // ci.yml's component list hands the matrix .github/published-images.json, whole.
-  "ci.yml/component-dockerfiles": () =>
-    (
-      JSON.parse(
-        readFileSync(join(ROOT, ".github/published-images.json"), "utf8"),
-      ) as unknown[]
-    ).length,
   // The harnesses the lock names (shared/model-lock.json's engines), at most.
   "model-lock.yml/check": () =>
     Object.keys(
