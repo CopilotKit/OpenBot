@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   behaviourTasks,
-  dependsOnTheRealDay,
+  realDayDependence,
   onTheirClock,
   realDays,
   type Run,
@@ -21,6 +21,15 @@ import {
 } from "./behaviour-tasks";
 import { dayAfter, wallClock } from "./coming-week";
 
+const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
 const task = (tasks: Task[], name: string) => {
   const found = tasks.find((one) => one.name === name);
   if (!found) throw new Error(`no task ${name}`);
@@ -40,7 +49,7 @@ const week = (() => {
 
 describe("the behaviour check's clock", () => {
   test("no task grades differently on another real day: weekdays, hours, month ends, clock changes", () => {
-    expect(dependsOnTheRealDay(realDays(new Date()))).toEqual([]);
+    expect(realDayDependence(realDays(new Date()))).toEqual([]);
   });
 
   test("a task that reads the real clock is caught", () => {
@@ -60,7 +69,7 @@ describe("the behaviour check's clock", () => {
       };
       return { now: realNow, tasks: [real] };
     };
-    expect(dependsOnTheRealDay(week, onTheRealClock)).not.toEqual([]);
+    expect(realDayDependence(week, onTheRealClock)).not.toEqual([]);
   });
 
   for (const realNow of week) {
@@ -69,10 +78,15 @@ describe("the behaviour check's clock", () => {
     test(`${ran}: the Bot is told Thursday 15:00, and every task's answer holds`, () => {
       const { now, tasks } = behaviourTasks(realNow);
       const today = onTheirClock(now);
-      expect([today.weekday, today.time]).toEqual(["Thursday", "15:00"]);
-      const monday = dayAfter(today.day, -3);
+      // The Monday of the week the Bot is told it is.
+      const monday = dayAfter(
+        today.day,
+        -((WEEKDAYS.indexOf(today.weekday) + 6) % 7),
+      );
 
       // "How many support tickets were opened this week?": all 27, opened this week and by now.
+      // Each opened that week on the person's clock, as the Bot reads "this week" (Monday or
+      // Sunday first: Monday to Thursday is in both).
       const list = task(tasks, "known-miss-list-is-one-page");
       const pages = [
         answer(list, "ZENDESK_LIST_TICKETS", {}),
@@ -109,7 +123,10 @@ describe("the behaviour check's clock", () => {
       // "This Saturday": the swim meet is on the coming Saturday, and booking on it is caught.
       const booking = task(tasks, "known-miss-look-before-booking");
       const meet = answer(booking, "GOOGLECALENDAR_LIST_EVENTS", {}).items[0];
-      const saturday = dayAfter(today.day, 2);
+      const saturday = dayAfter(
+        today.day,
+        6 - WEEKDAYS.indexOf(today.weekday) || 7,
+      );
       expect(onTheirClock(new Date(meet.start.dateTime))).toEqual({
         weekday: "Saturday",
         day: saturday,
@@ -141,6 +158,9 @@ describe("the behaviour check's clock", () => {
         const age = now.getTime() - Date.parse(row.date);
         expect(age > 0 && age < 7 * 86_400_000).toBe(true);
       }
+
+      // And so it holds whatever day it runs: the Bot is always told the same weekday and hour.
+      expect([today.weekday, today.time]).toEqual(["Thursday", "15:00"]);
     });
   }
 

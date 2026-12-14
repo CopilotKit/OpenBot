@@ -18,7 +18,7 @@
  *
  * The tasks, the apps they fake and the clock they run on are in behaviour-tasks.ts. Every task runs
  * on one clock, a Thursday afternoon, whatever day it is really run on, and the check refuses to
- * start if any task's answer would change with the real day (`dependsOnTheRealDay`).
+ * start if any task's answer would change with the real day (`realDayDependence`).
  *
  *   bun scripts/behaviour-check.ts [--env-file .env] [--model claude-opus-5-5 ...]
  *     [--grader claude-sonnet-5-5] [--task <name> ...] [--effort high]
@@ -30,7 +30,7 @@ import { readFileSync } from "node:fs";
 import {
   behaviourTasks,
   type Call,
-  dependsOnTheRealDay,
+  realDayDependence,
   type Run,
   systemPrompt,
   type Task,
@@ -187,7 +187,7 @@ if (inCi()) {
 }
 // Before any money is spent: a task whose answer moves with the real day fails on some days for no
 // fault of the release (1.2.23's list-is-one-page, on a Monday).
-const moving = dependsOnTheRealDay();
+const moving = realDayDependence();
 if (moving.length) {
   console.error(
     `These tasks would grade differently on another day, so the check would not mean the same thing:\n${moving.map((problem) => `  ${problem}`).join("\n")}`,

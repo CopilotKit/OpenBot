@@ -20,7 +20,7 @@
  * is a time bomb of its own), in a week whose clocks don't change. The Bot is told that day, and
  * every app answers from it.
  *
- * `dependsOnTheRealDay` holds every task to that: it builds the tasks on real days across weekdays,
+ * `realDayDependence` holds every task to that: it builds the tasks on real days across weekdays,
  * hours, month and year ends and clock changes, and fails any task whose ask, apps, checks or the
  * date the Bot is told differ once read against the check's own clock. The check refuses to start on
  * a fail, and scripts/behaviour-tasks.test.ts runs it in CI, without a model.
@@ -753,7 +753,7 @@ export function realDays(from: Date): Date[] {
  * Each task whose ask, apps, checks or the day the Bot is told would differ, read against the check's
  * own clock, if the check ran on another real day. Empty when every task grades the same on any day.
  */
-export function dependsOnTheRealDay(
+export function realDayDependence(
   days: readonly Date[] = realDays(new Date()),
   build: (realNow: Date) => {
     now: Date;
