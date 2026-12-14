@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  MutationObserver,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type {
   AssignableRole,
   OrganizationInvitationResponse,
@@ -31,6 +35,7 @@ import {
   organizationKeys,
   type ReceivedInvitation,
   type SentInvitation,
+  leaveForSwitch,
   workIn,
 } from "./queries";
 
@@ -158,8 +163,29 @@ export function changeOver(queryClient: QueryClient, organizationId: string) {
 }
 
 /**
+ * Work in an organization the person has just made, by the switcher's own path
+ * ({@link switchOrganizationMutationOptions}: the server first, then home, then the app changes over),
+ * for a create that finished where no screen is waiting on it: the write a hosted sign-in renewal
+ * interrupted and sent again on the way back (lib/auth/replay-follow-ups.ts). The New organization
+ * dialog switches itself, through the same path (`useSwitchOrganization`). Nothing when the app
+ * already works there. A switch the server refuses throws its sentence.
+ */
+export async function workInMade(
+  queryClient: QueryClient,
+  organizationId: string,
+): Promise<void> {
+  if (currentOrganizationId() === organizationId) return;
+  await new MutationObserver(
+    queryClient,
+    switchOrganizationMutationOptions(queryClient, leaveForSwitch),
+  ).mutate(organizationId);
+}
+
+/**
  * Create an organization, owned by the person who asked. A refusal is the server's own sentence.
- * The person keeps working where they were: switching to the new one is the caller's next step.
+ * The server keeps the person's session where it was (the API's `createOrganization`), so switching
+ * to the new one, as the New organization dialog promises, is the caller's next step: the dialog's
+ * own, or {@link workInMade} for a create a sign-in renewal sent again.
  */
 export function createOrganizationMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
