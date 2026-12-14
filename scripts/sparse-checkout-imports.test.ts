@@ -10,10 +10,13 @@
  * bring. This reads every `sparse-checkout` in every workflow and action, so a new import anywhere
  * is caught on the pull request that adds it.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { covered, named, needs, ROOT } from "./checkout-needs";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 // biome-ignore lint/suspicious/noExplicitAny: a workflow's YAML, read for its checkout steps alone
 const parse = (text: string): any => Bun.YAML.parse(text);

@@ -4,12 +4,21 @@ import {
   answeredWords,
 } from "@openbot/shared/approval-choices";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalPhrase, isAppToolAction } from "@openbot/shared/tool-name";
+import {
+  approvalItemOf,
+  approvalPhrase,
+  isAppToolAction,
+} from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
-import { ActionDetails } from "@/components/approvals/action-details";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  ActionDetails,
+  ShareItem,
+} from "@/components/approvals/action-details";
+import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
+import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
@@ -17,6 +26,7 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -92,6 +102,8 @@ export function InlineApproval({
   const cache = useQueryClient();
   const requests = useRequestsHere();
   const reduceMotion = useReducedMotion();
+  // The call whose `left` sentence the turn's own notice says, under the turn (left-said-under-turn.ts).
+  const leftSaidUnderTurn = useContext(LeftSaidUnderTurn);
   /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
@@ -116,6 +128,29 @@ export function InlineApproval({
     ? requests.find((candidate) => candidate.action.toolCallId === toolCallId)
     : undefined;
   const pending = request?.status === "pending";
+  /*
+   * ASKED AGAIN, SO ANSWERED AGAIN. The server puts a request it could not carry out back in front of
+   * the person (the answer ran out before it was used, or what it changes moved since), and the
+   * caption says why. The answer given here was to the card as it was then, so it no longer stands:
+   * once the request has left waiting and comes back to it, the card offers its choices again.
+   * FOUND IN THE SETTINGS MCP V4 END-TO-END RUN: the card came back saying "Allowed once" with
+   * nothing to press, the Bot never replied, and "1 thing needs you" stayed until a reload.
+   */
+  const leftWaiting = useRef(false);
+  useEffect(() => {
+    if (!answered) {
+      leftWaiting.current = false;
+      return;
+    }
+    if (!pending) {
+      leftWaiting.current = true;
+      return;
+    }
+    if (leftWaiting.current) {
+      leftWaiting.current = false;
+      setAnswered(null);
+    }
+  }, [answered, pending]);
   const handOff = request?.action.policy?.behaviour === "hand_off";
   const choices: ApprovalDecision[] = !request
     ? []
@@ -136,9 +171,10 @@ export function InlineApproval({
   const change = settingsChangeOf(
     (request?.action.target as { change?: unknown } | undefined)?.change,
   );
-  // A settings tool may draw its own body for the change; the shared rows otherwise.
+  // A settings tool, or a comment a Bot would write, may draw its own body; the shared rows otherwise.
   const ownBody = request
-    ? settingsApprovalBodyFor(request.action.toolRef)
+    ? (settingsApprovalBodyFor(request.action.toolRef) ??
+      commentApprovalBodyFor(request.action.toolRef))
     : null;
   const heading = title.charAt(0).toUpperCase() + title.slice(1);
   const caption = request
@@ -190,23 +226,32 @@ export function InlineApproval({
               title={heading}
             >
               {change && ownBody ? (
-                <ownBody.Body
-                  args={
-                    (request.action.args as Record<string, unknown> | null) ??
-                    {}
-                  }
-                  change={change}
-                  tool={ownBody.tool}
-                />
+                // Waiting on the person: every part of the body words the change as one to come.
+                <ProposedChange>
+                  <ownBody.Body
+                    args={
+                      (request.action.args as Record<string, unknown> | null) ??
+                      {}
+                    }
+                    change={change}
+                    tool={ownBody.tool}
+                  />
+                </ProposedChange>
               ) : change ? (
                 <div className="flex flex-col gap-2">
                   <p className="text-sm">{change.summary}</p>
                   <SettingsChangeRows change={change} state="waiting" />
                 </div>
               ) : share?.text || share?.files.length ? (
-                <ShareText files={share.files} text={share.text} />
+                <div className="space-y-2">
+                  <ShareItem target={request.action.target} />
+                  <ShareText files={share.files} text={share.text} />
+                </div>
               ) : isAppToolAction(request.action) ? (
-                <ActionDetails args={request.action.args} />
+                <ActionDetails
+                  args={request.action.args}
+                  item={approvalItemOf(request.action.target)}
+                />
               ) : null}
             </DecisionCard>
           </motion.section>
@@ -233,9 +278,10 @@ export function InlineApproval({
       {/*
         The conversation could not be carried on after this was decided, so the step above never got
         its result and would say "Send message…" for good. What came of it is said here, from the
-        request itself, which is the one place that still knows.
+        request itself, which is the one place that still knows. Not while the turn's own notice
+        says the same sentence under the turn: once is enough.
       */}
-      {request?.left ? (
+      {request?.left && request.action.toolCallId !== leftSaidUnderTurn ? (
         <p
           className={
             request.left.done

@@ -18,6 +18,12 @@
  * merge-back/... or main-images/... (what Create release PR and Publish release open), or one a
  * maintainer labelled `release` (the release's pins in the other repositories, its policy).
  *
+ * The release PR itself (release/publish/vX.Y.Z) passes the check only once the images and release
+ * files it publishes are there (.github/workflows/release-freeze-check.yml waits for them, through
+ * scripts/release-images.ts). The sweep runs that check again, once, when it failed waiting and
+ * they have arrived since, and the PR's Desktop upgrade too, so auto-merge merges it with no one
+ * watching.
+ *
  * Usage (GH_TOKEN; GITHUB_REPOSITORY names the repository the command acts on):
  *   bun scripts/release-freeze.ts check <number>  the check, for one pull request: exits 1 when held
  *   bun scripts/release-freeze.ts on <version>    make the marker at main's tip, then sweep
@@ -35,10 +41,16 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { GH_TRANSIENT } from "./gh";
+import { rateLimitWait } from "./fetch-retry";
+import { GH, RATE_LIMITED } from "./gh";
+import { NotPublished, published } from "./release-images";
+
+// The one rule for a rate limit's wait, kept in scripts/fetch-retry.ts with the `fetch` side's.
+export { rateLimitWait };
 
 export const CHECK_NAME = "release freeze";
 export const CHECK_WORKFLOW = "release-freeze-check.yml";
+export const UPGRADE_WORKFLOW = "desktop-upgrade.yml";
 export const RELEASE_LABEL = "release";
 /** The branches the release itself opens pull requests from. */
 export const RELEASE_HEADS = ["release/", "merge-back/", "main-images/"];
@@ -132,20 +144,47 @@ export type Run = {
   status: string;
   conclusion: string | null;
   created_at: string;
+  run_attempt?: number;
 };
+
+/**
+ * The tag a stable release's own pull request releases, from its branch: release/publish/vX.Y.Z in
+ * this repository. Create release PR pins backend-images.env to that same tag
+ * (scripts/release-prepare.ts), and the check waits for the images it names before the release may
+ * merge (.github/workflows/release-freeze-check.yml).
+ */
+export function releaseTag(pull: Pull, repository: string): string | undefined {
+  if (pull.head.repo?.full_name !== repository) return undefined;
+  return /^release\/publish\/(v\d+\.\d+\.\d+)$/.exec(pull.head.ref)?.[1];
+}
+
+/**
+ * The most times the sweep runs a release PR's check, or its Desktop upgrade, again for its images
+ * having arrived: once. A run that fails again with its images there fails for a reason of its own,
+ * which a person reads.
+ */
+export const RUN_AGAIN_FOR_IMAGES = 1;
 
 /**
  * The runs of the check to start again: an open pull request's latest finished run whose result
  * is not what the check would say now (the freeze went on or off, or a label changed since).
+ *
+ * `published` holds, for each release PR of this repository, whether its images and release files
+ * are published now (scripts/release-images.ts): its check passes only then, so one that failed
+ * waiting for them runs again once they are, and not before.
  */
 export function stale(
   pulls: Pull[],
   runs: Run[],
   repository: string,
   frozenFor: string | undefined,
+  published: Map<number, boolean> = new Map(),
 ): { pull: Pull; run: Run }[] {
   const latest = new Map<string, Run>();
   for (const run of runs) {
+    // A run waiting for approval never ran (a pull request GITHUB_TOKEN opened): its check comes
+    // from the dispatch beside it.
+    if (run.conclusion === "action_required") continue;
     const seen = latest.get(run.head_sha);
     if (!seen || run.created_at > seen.created_at)
       latest.set(run.head_sha, run);
@@ -154,6 +193,18 @@ export function stale(
   for (const pull of pulls) {
     const run = latest.get(pull.head.sha);
     if (run?.status !== "completed") continue;
+    const release = published.get(pull.number);
+    if (release !== undefined) {
+      // Run again only a check that failed, once its images are there, and only once for that.
+      if (
+        run.conclusion === "failure" &&
+        release &&
+        verdict(pull, repository, frozenFor).pass &&
+        (run.run_attempt ?? 1) <= RUN_AGAIN_FOR_IMAGES
+      )
+        out.push({ pull, run });
+      continue;
+    }
     const now = verdict(pull, repository, frozenFor).pass
       ? "success"
       : "failure";
@@ -163,28 +214,20 @@ export function stale(
 }
 
 /**
- * How long to wait before calling again, when a response is a rate limit (GitHub's REST rate
- * limits, docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api, read 11
- * December 2026): `retry-after` when it is given; `x-ratelimit-reset` when the quota is spent
- * (`x-ratelimit-remaining: 0`); otherwise at least a minute, doubling on each retry. A 403 or 429
- * that is neither is not a rate limit: undefined.
+ * The release PR's Desktop upgrade to run again, once, now its images are there: its latest run at
+ * the pull request's head, when it failed on its first attempt (it waited for them, and they came
+ * later). `runs` are that workflow's runs for the head.
  */
-export function rateLimitWait(
-  status: number,
-  headers: Record<string, string>,
-  body: string,
-  attempt: number,
-  nowSeconds: number,
-): number | undefined {
-  if (status !== 403 && status !== 429) return undefined;
-  const after = Number(headers["retry-after"]);
-  if (headers["retry-after"] !== undefined && Number.isFinite(after))
-    return Math.max(after, 1);
-  if (headers["x-ratelimit-remaining"] === "0") {
-    const reset = Number(headers["x-ratelimit-reset"]);
-    if (Number.isFinite(reset)) return Math.max(reset - nowSeconds, 1);
-  }
-  if (status === 429 || /rate limit/i.test(body)) return 60 * 2 ** attempt;
+export function upgradeToRunAgain(runs: Run[]): Run | undefined {
+  const latest = [...runs].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  )[0];
+  if (
+    latest?.status === "completed" &&
+    latest.conclusion === "failure" &&
+    (latest.run_attempt ?? 1) <= RUN_AGAIN_FOR_IMAGES
+  )
+    return latest;
   return undefined;
 }
 
@@ -219,15 +262,16 @@ let waited = 0;
 function api(path: string, method = "GET", body?: unknown): unknown {
   const call = ["api", "-i", "-X", method, path];
   if (body !== undefined) call.push("--input", "-");
-  // Not through scripts/gh.sh: this loop reads GitHub's own rate-limit headers (`gh api -i`), and
-  // tries a blip again the way gh.sh does.
   for (let attempt = 0; ; attempt++) {
-    // retried: this loop, a rate limit by its headers and a blip as scripts/gh.sh
-    const run = spawnSync("gh", call, {
+    // Through scripts/gh.sh: a sweep's reserve (GH_RESERVE_PERCENT) and a blip's retry. It waits
+    // for no rate limit here (GH_RATE_LIMIT_MAX_WAIT 0): this reads `retry-after` from the headers
+    // `-i` prints, which gh.sh cannot, and waits below.
+    const run = spawnSync(GH[0] as string, [...GH.slice(1), ...call], {
       encoding: "utf8",
       input: body === undefined ? undefined : JSON.stringify(body),
       // A page of 100 open pull requests is several megabytes.
       maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, GH_RATE_LIMIT_MAX_WAIT: "0" },
     });
     // `gh api -i` prints the status line and headers, a blank line, then the body, on an error too.
     const out = run.stdout ?? "";
@@ -241,6 +285,11 @@ function api(path: string, method = "GET", body?: unknown): unknown {
     );
     if (run.status === 0) return text.trim() ? JSON.parse(text) : null;
     if (status === 404) return undefined;
+    // Not called at all: the sweep's reserve of the hour's requests is reached.
+    if (run.status === RATE_LIMITED && !status)
+      throw new RateLimited(
+        `${method} ${path}: ${(run.stderr ?? "").trim() || "the token's reserve is reached"}`,
+      );
     const headers = Object.fromEntries(
       head
         .split(/\r?\n/)
@@ -256,13 +305,8 @@ function api(path: string, method = "GET", body?: unknown): unknown {
       attempt,
       Math.floor(Date.now() / 1000),
     );
-    // A 5xx or a dropped connection: tried again GH_FIRST_DELAY (5), then 10 and 20 seconds later,
-    // as scripts/gh.sh does.
-    const wait =
-      rateLimit ??
-      (attempt < 3 && GH_TRANSIENT.test(`HTTP ${status} ${run.stderr ?? ""}`)
-        ? Number(process.env.GH_FIRST_DELAY ?? 5) * 2 ** attempt
-        : undefined);
+    // A 5xx or a dropped connection was already tried again by scripts/gh.sh.
+    const wait = rateLimit;
     if (wait === undefined)
       fail(
         `${method} ${path}: ${(run.stderr ?? "").trim() || `gh exited ${run.status}`}`,
@@ -354,14 +398,22 @@ function openPulls(): Pull[] {
   }
 }
 
-/** The check's recent runs, enough pages to reach every open pull request's head. */
+/**
+ * The check's recent runs, enough pages to reach every open pull request's head. A run dispatched
+ * by hand on a pull request's branch is listed too, and re-running it keeps its pull request's
+ * number. A
+ * check that runs on pull_request_target (its workflow file is main's, never the pull request's) is
+ * listed too: a run of that event is on the pull request's head, as a pull_request run is. Every
+ * event the check runs on is one of those, so one listing of every event reads them all: a page a
+ * request, not one per event (.github/api-budgets.json, "release-freeze sweep, nothing to change").
+ */
 function checkRuns(heads: Set<string>): Run[] {
   const runs: Run[] = [];
   const found = new Set<string>();
   for (let page = 1; page <= 10 && found.size < heads.size; page++) {
     const batch = ((
       api(
-        `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?event=pull_request&per_page=100&page=${page}`,
+        `repos/${repository}/actions/workflows/${CHECK_WORKFLOW}/runs?per_page=100&page=${page}`,
       ) as { workflow_runs?: Run[] } | undefined
     )?.workflow_runs ?? []) as Run[];
     for (const run of batch) {
@@ -373,16 +425,60 @@ function checkRuns(heads: Set<string>): Run[] {
   return runs;
 }
 
-function sweep(version: string | undefined) {
+/**
+ * Whether each of this repository's release PRs has its images and release files published now,
+ * read from the registry (no REST call). Only in the repository the releases come from.
+ */
+async function releasesPublished(pulls: Pull[]): Promise<Map<number, boolean>> {
+  const out = new Map<number, boolean>();
+  if (markerRepository !== repository) return out;
+  for (const pull of pulls) {
+    const tag = releaseTag(pull, repository);
+    if (!tag) continue;
+    try {
+      await published(tag);
+      out.set(pull.number, true);
+      console.log(`${repository}#${pull.number}: ${tag} is published.`);
+    } catch (error) {
+      out.set(pull.number, false);
+      const why = error instanceof Error ? error.message : String(error);
+      console.log(
+        error instanceof NotPublished
+          ? `${repository}#${pull.number}: ${tag} is not published yet: ${why}`
+          : `::warning::${repository}#${pull.number}: could not read whether ${tag} is published: ${why}`,
+      );
+    }
+  }
+  return out;
+}
+
+/** The release PR's Desktop upgrade, run again once its images are there (upgradeToRunAgain). */
+function upgradeAgain(pull: Pull) {
+  const runs = ((
+    api(
+      `repos/${repository}/actions/workflows/${UPGRADE_WORKFLOW}/runs?event=pull_request&head_sha=${pull.head.sha}&per_page=20`,
+    ) as { workflow_runs?: Run[] } | undefined
+  )?.workflow_runs ?? []) as Run[];
+  const run = upgradeToRunAgain(runs);
+  if (!run) return;
+  write(`repos/${repository}/actions/runs/${run.id}/rerun-failed-jobs`, "POST");
+  console.log(
+    `${repository}#${pull.number}: its Desktop upgrade failed before its images were published, so it runs again.`,
+  );
+}
+
+async function sweep(version: string | undefined) {
   const pulls = openPulls();
   const runs = checkRuns(new Set(pulls.map((pull) => pull.head.sha)));
-  const again = stale(pulls, runs, repository, version);
+  const ready = await releasesPublished(pulls);
+  const again = stale(pulls, runs, repository, version, ready);
   for (const { pull, run } of again) {
     write(`repos/${repository}/actions/runs/${run.id}/rerun`, "POST");
     console.log(
       `${repository}#${pull.number}: its check said ${run.conclusion}, so it runs again.`,
     );
   }
+  for (const pull of pulls) if (ready.get(pull.number)) upgradeAgain(pull);
   console.log(
     `${repository}: ${again.length} of ${pulls.length} open pull requests' checks run again (${version ? `frozen for ${version}` : "not frozen"}).`,
   );
@@ -421,7 +517,7 @@ if (import.meta.main) {
     fail("GITHUB_REPOSITORY is not set.");
   const [command, ...rest] = args.filter((arg) => arg !== "--dry-run");
   try {
-    main(command, rest);
+    await main(command, rest);
   } catch (error) {
     if (!(error instanceof RateLimited)) throw error;
     // GitHub's quota, not the freeze: never a held pull request. The check fails only when it has
@@ -438,7 +534,7 @@ if (import.meta.main) {
   }
 }
 
-function main(command: string | undefined, rest: string[]) {
+async function main(command: string | undefined, rest: string[]) {
   if (command === "check" && rest.length === 1) {
     // The marker first, over git: with no freeze the check passes with no REST call at all.
     const version = frozenFor();
@@ -457,10 +553,10 @@ function main(command: string | undefined, rest: string[]) {
     if (!VERSION.test(version))
       fail(`${version} is not a stable version such as v1.2.17.`);
     setMarker(version);
-    sweep(dryRun ? version : frozenFor());
+    await sweep(dryRun ? version : frozenFor());
   } else if (command === "off" && rest.length === 0) {
     clearMarkers();
-    sweep(dryRun ? undefined : frozenFor());
+    await sweep(dryRun ? undefined : frozenFor());
   } else if (command === "sync" && rest.length === 0) {
     const version = frozenFor();
     const latest = (
@@ -471,17 +567,17 @@ function main(command: string | undefined, rest: string[]) {
     if (version && lifts(version, latest) && markerRepository === repository) {
       console.log(`${latest} is Latest, so ${version}'s freeze is over.`);
       clearMarkers();
-      sweep(dryRun ? undefined : frozenFor());
+      await sweep(dryRun ? undefined : frozenFor());
     } else {
       console.log(
         version
           ? `Frozen for ${version}; ${latest ?? "no release"} is Latest.`
           : "No release is in progress.",
       );
-      sweep(version);
+      await sweep(version);
     }
   } else if (command === "sweep" && rest.length === 0) {
-    sweep(frozenFor());
+    await sweep(frozenFor());
   } else if (command === "status" && rest.length === 0) {
     const version = frozenFor();
     console.log(

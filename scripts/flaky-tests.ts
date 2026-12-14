@@ -52,7 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fetchWithRetry } from "./fetch-retry";
+import { fetchWithRetry, rateLimited } from "./fetch-retry";
 
 export const LABEL = "flaky-test";
 export const TITLE_PREFIX = "Flaky test: ";
@@ -532,6 +532,11 @@ export type Quarantine = {
   tests: Map<string, QuarantineEntry>;
   /** Why nothing could be read, when nothing could. */
   error?: string;
+  /**
+   * Why this run's read failed when the tests are the last good read's instead (a rate limit, an
+   * outage): a spent API quota never drops the quarantine.
+   */
+  stale?: string;
 };
 
 /**
@@ -573,6 +578,7 @@ export function quarantinePath(
 type QuarantineFile = {
   tests: Record<string, QuarantineEntry>;
   error?: string;
+  stale?: string;
 };
 
 /**
@@ -598,6 +604,7 @@ export function readQuarantine(
     return {
       tests: new Map(Object.entries(file.tests ?? {})),
       ...(file.error ? { error: file.error } : {}),
+      ...(file.stale ? { stale: file.stale } : {}),
     };
   } catch (error) {
     return {
@@ -642,12 +649,13 @@ export async function fetchQuarantine(
             Accept: "application/vnd.github+json",
           },
         },
-        { timeoutMs: 10_000 },
+        // A rate limit is said at once, never waited out: the job that reads this has minutes.
+        { timeoutMs: 10_000, maxRateLimitWaitMs: 0 },
       );
       if (!response.ok) {
         return {
           tests: new Map(),
-          error: `GitHub answered HTTP ${response.status}${response.headers.get("x-ratelimit-remaining") === "0" ? " (rate limit)" : ""}`,
+          error: `GitHub answered HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
         };
       }
       const issues = (await response.json()) as IssueListing[];
@@ -898,7 +906,7 @@ export function report(verdict: Verdict, quarantine: Quarantine): string {
     );
   } else {
     out.push(
-      `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues).`,
+      `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues${quarantine.stale ? `, as the last good read had them: this run's read failed, ${quarantine.stale}` : ""}).`,
     );
   }
   for (const observation of verdict.observations) {
@@ -945,31 +953,60 @@ async function runPassingThrough(
   return { exitCode: await proc.exited, stderr: chunks.join("") };
 }
 
-/** Writes the list fetchQuarantine() read to `path`, as readQuarantine() reads it. */
+/** The last good read kept at `last`, or nothing when there is none to use. */
+function lastGood(last: string | undefined): Quarantine | undefined {
+  if (!last || !existsSync(last)) return undefined;
+  try {
+    const file = JSON.parse(readFileSync(last, "utf8")) as QuarantineFile;
+    if (file.error || !file.tests) return undefined;
+    return { tests: new Map(Object.entries(file.tests)) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes the list fetchQuarantine() read to `path`, as readQuarantine() reads it. With `last` (a
+ * file the workflow keeps between runs: .github/actions/flaky-tests-list keeps it in the Actions
+ * cache, which spends none of the token's API requests), a good read is kept there too, and a read
+ * that fails (a rate limit, an outage) sets aside what the last good read did, never nothing: a
+ * spent quota must not make every known flaky test fail the run.
+ */
 export async function writeQuarantine(
   path: string,
   env: Record<string, string | undefined> = process.env,
+  last?: string,
 ): Promise<Quarantine> {
-  const quarantine = await fetchQuarantine(env);
+  let quarantine = await fetchQuarantine(env);
+  const kept = quarantine.error ? lastGood(last) : undefined;
+  if (kept) quarantine = { ...kept, stale: quarantine.error };
   const file: QuarantineFile = {
     tests: Object.fromEntries(quarantine.tests),
     ...(quarantine.error ? { error: quarantine.error } : {}),
+    ...(quarantine.stale ? { stale: quarantine.stale } : {}),
   };
   // One line: CI hands it on as a job output.
   writeFileSync(path, `${JSON.stringify(file)}\n`);
+  if (last && !quarantine.error && !quarantine.stale)
+    writeFileSync(last, `${JSON.stringify(file)}\n`);
   return quarantine;
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === "quarantine" && args[1]) {
-    // Never fails its step: a list that cannot be read sets nothing aside, with a warning.
+    // Never fails its step: a list that cannot be read sets aside the last good read's (--last), or
+    // nothing, with a warning.
+    const at = args.indexOf("--last");
+    const last = at > 0 ? args[at + 1] : undefined;
     try {
-      const quarantine = await writeQuarantine(args[1]);
+      const quarantine = await writeQuarantine(args[1], process.env, last);
       console.log(
         quarantine.error
           ? `::warning title=Tests set aside::Could not read the tests set aside (${quarantine.error}); nothing is set aside in this run, and every failure counts.`
-          : `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues the watch marked).`,
+          : quarantine.stale
+            ? `::warning title=Tests set aside::Could not read the tests set aside (${quarantine.stale}); the last good read's ${quarantine.tests.size} are set aside instead.`
+            : `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues the watch marked).`,
       );
     } catch (error) {
       writeFileSync(

@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { STAR_ON_GITHUB } from "@openbot/shared/notices";
 import type { UserPreferences } from "@openbot/shared/user-preferences";
 import type { QueryClient } from "@tanstack/react-query";
@@ -82,7 +83,7 @@ let heardReadHere = 0;
 /** When this browser last read the preferences for a heard moment. */
 function lastHeardRead(): number {
   try {
-    const kept = Number(window.localStorage.getItem(HEARD_READ_KEY));
+    const kept = Number(localStore().getItem(HEARD_READ_KEY));
     return Math.max(heardReadHere, Number.isFinite(kept) ? kept : 0);
   } catch {
     return heardReadHere;
@@ -92,7 +93,7 @@ function lastHeardRead(): number {
 function noteHeardRead(at: number) {
   heardReadHere = at;
   try {
-    window.localStorage.setItem(HEARD_READ_KEY, String(at));
+    localStore().setItem(HEARD_READ_KEY, String(at));
   } catch {
     // Kept in this tab only: the others may read once more.
   }

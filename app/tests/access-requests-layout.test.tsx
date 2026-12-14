@@ -5,6 +5,7 @@ import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An admin's Requests section in a real browser, in an organization whose apps are open and in one
@@ -227,9 +228,15 @@ describe.skipIf(!asked)("what approving gives, on an admin's Requests", () => {
                   fullPage: true,
                 });
               }
-              expect(await gmail.textContent()).toContain(SAID[apps].gmail);
-              expect(await notion.textContent()).toContain(SAID[apps].notion);
-              expect(await calendar.textContent()).toContain(NAMED);
+              await expectSettled(() => gmail.textContent()).toContain(
+                SAID[apps].gmail,
+              );
+              await expectSettled(() => notion.textContent()).toContain(
+                SAID[apps].notion,
+              );
+              await expectSettled(() => calendar.textContent()).toContain(
+                NAMED,
+              );
               for (const row of [gmail, notion, calendar])
                 expect(await fits(row)).toEqual({
                   inside: true,

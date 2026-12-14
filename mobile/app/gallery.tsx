@@ -20,6 +20,7 @@ import {
   Card,
   ChoiceList,
   Composer,
+  ConversationGone,
   ConversationRow,
   DecisionCard,
   EmptyState,
@@ -103,6 +104,47 @@ const GALLERY_MODELS = {
     { id: "luna", label: "GPT-6.2-Luna" },
   ],
 } satisfies Parameters<typeof chatModelOptions>[0];
+
+const sampleOf = (name: string, variant = "") =>
+  GALLERY_SAMPLES.find(
+    (sample) => sample.name === name && sample.toolCallId.endsWith(variant),
+  ) as (typeof GALLERY_SAMPLES)[number];
+
+/** A paused run's card in every state, under the approval card it is held to. */
+const PAUSED: {
+  component: (typeof GALLERY_SAMPLES)[number];
+  asked: "waiting" | "done";
+  answer?: Answer;
+}[] = [
+  { component: sampleOf("askApproval"), asked: "waiting" },
+  ...(["progressing", "found", "looping"] as const).map((verdict) => ({
+    component: sampleOf("openbot_run_paused", verdict),
+    asked: "waiting" as const,
+  })),
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "progressing"),
+      toolCallId: "sample-paused-kept-going",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "keep_going" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "looping"),
+      toolCallId: "sample-paused-stopped",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "stop" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "found"),
+      toolCallId: "sample-paused-not-answered",
+    },
+    asked: "done",
+  },
+];
 
 /**
  * The Bot cards' samples drawn as a conversation draws them: the activity report reads made-up figures
@@ -685,6 +727,25 @@ export default function Gallery() {
           </DrawnContext.Provider>
         </Part>
 
+        <Part only={params.only} title="Paused runs">
+          {/* A run paused at its limit, in each state, under a Bot's approval card waiting, to hold it to. */}
+          <View className="gap-3">
+            {PAUSED.map(({ component, asked, answer }) => (
+              <DrawnContext.Provider
+                key={component.toolCallId}
+                value={{
+                  ...CARDS,
+                  answers: new Map(
+                    answer ? [[component.toolCallId, answer]] : [],
+                  ),
+                }}
+              >
+                <DrawnCard component={component} asked={asked} />
+              </DrawnContext.Provider>
+            ))}
+          </View>
+        </Part>
+
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
         </Part>
@@ -739,6 +800,10 @@ export default function Gallery() {
             description="Start one with the + button."
             action={<Button size="sm">New chat</Button>}
           />
+        </Part>
+
+        <Part only={params.only} title="Deleted conversation">
+          <ConversationGone onBack={() => {}} />
         </Part>
       </ScrollScreen>
       <SearchBar

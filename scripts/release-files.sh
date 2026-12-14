@@ -13,14 +13,23 @@
 # file in it to the release being published.
 #
 # Usage: scripts/release-files.sh <tag | sha256:digest> <directory>
+#        scripts/release-files.sh --check <tag | sha256:digest>
 #   A tag is the OpenBot images' tag, such as v1.2.3. A digest fetches exactly what an earlier call
-#   verified. Prints the digest fetched, and nothing else, on stdout.
+#   verified. Prints the digest fetched, and nothing else, on stdout. --check stops once the
+#   signature verifies, fetching nothing: the release PR's check, before it may merge.
 #
-# Needs cosign, docker and jq.
+# Needs cosign, docker and jq (cosign and jq for --check).
 set -euo pipefail
 
+check=""
+if [ "${1:-}" = --check ]; then
+  check=1
+  shift
+fi
 reference="${1:?Name the OpenBot images tag, such as v1.2.3, or the sha256: digest of its release files}"
-directory="${2:?Name the folder to write the release files into}"
+if [ -z "$check" ]; then
+  directory="${2:?Name the folder to write the release files into}"
+fi
 repository="ghcr.io/copilotkit/openbot"
 key="$(cd "$(dirname "$0")/.." && pwd)/docs/cosign.pub"
 
@@ -37,6 +46,10 @@ digest="$(jq -r '.[0].critical.image["docker-manifest-digest"] // empty' <<<"$si
 if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   echo "::error::cosign named no digest for $image." >&2
   exit 1
+fi
+if [ -n "$check" ]; then
+  echo "$digest"
+  exit 0
 fi
 
 # The files are the whole image: a folder, /release, and nothing to run. A container is made from it,

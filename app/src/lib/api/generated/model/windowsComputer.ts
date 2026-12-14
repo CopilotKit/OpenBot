@@ -15,11 +15,13 @@ export interface WindowsComputer {
   connected?: boolean;
   /** True when a Windows computer was connected with an enrollment code and not disconnected since. */
   enrolled?: boolean;
-  /** Why it isn't available, when it isn't: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable or unreachable. */
+  /** Why it isn't available, when it isn't: not_enrolled, not_connected, locked, secure_desktop, driver_down, stopped, unavailable, unreachable, sleeping (it is asleep) or starting (it is waking up or still being created). */
   unavailableReason?: string;
   /** Who is using it. Null when the Windows computer did not answer. */
   control: WindowsComputerControl | null;
   recording: WindowsComputerRecording;
+  /** True when the caller may have OpenBot make their own Windows computer now (createMyWindowsComputer): the organization lets people make their own, OpenBot can make Windows computers now, and the caller has none that hasn't failed and none connected by hand. Absent from a server older than it, where an app offers no such button. */
+  canCreate?: boolean;
   /** The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own. */
   machine?: WindowsComputerMachineProperty;
 }

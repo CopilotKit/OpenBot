@@ -256,6 +256,7 @@ describe.skipIf(!asked)("maths a Bot writes", () => {
             const page = await open(engine, theme, width, surface);
             try {
               // The first formula fetches the maths plugin; the checks below say if none came.
+              // clock: a look for something that may not come, so it stops looking after this long.
               await page
                 .waitForSelector(".katex-display", { timeout: 10_000 })
                 .catch(() => {});

@@ -158,6 +158,23 @@ export const desktopKeys = {
   status: (memory: boolean) => ["desktop", "status", { memory }] as const,
   intelligence: ["desktop", "intelligence"] as const,
   appUpdate: ["desktop", "app-update"] as const,
+  licence: ["desktop", "licence"] as const,
+};
+
+/**
+ * The free license of the backend OpenBot Desktop runs on this computer, as the desktop app's last
+ * status read it (`licence` in desktop_page.rs): whether it is valid, and when it ends. Never the
+ * license itself.
+ */
+export type DesktopLicence = {
+  licence:
+    | "valid"
+    | "expired"
+    | "missing"
+    | "invalid"
+    | "organization-mismatch";
+  /** When it ends, as an ISO-8601 instant; null when the desktop app couldn't read it. */
+  expiresAt: string | null;
 };
 
 const PLUGIN = "plugin:openbot-desktop";
@@ -304,6 +321,44 @@ export function desktopAppUpdateQueryOptions() {
           ? 5_000
           : 60_000,
   });
+}
+
+/**
+ * The license banner's license. Asked only inside the Desktop window. Null before the desktop app
+ * has read it, while it is connected to an OpenBot elsewhere (which refuses the question), and from
+ * a desktop app older than the command: in each there is just no banner, and nothing is thrown. A
+ * read of the app's memory, so asking every ten minutes costs nothing; the page counts the days
+ * itself, so a page left open shows the banner the day it should.
+ */
+export function desktopLicenceQueryOptions() {
+  return queryOptions({
+    queryKey: desktopKeys.licence,
+    queryFn: async (): Promise<DesktopLicence | null> => {
+      try {
+        return (await invokeDesktop<DesktopLicence | null>("licence")) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    enabled: desktopShell() !== null,
+    retry: false,
+    refetchInterval: 10 * 60_000,
+  });
+}
+
+/**
+ * OpenBot Desktop's own version, as it says it with its update offer (`update_offer`'s `current`):
+ * what the page shows beside the person's name inside the Desktop window
+ * (components/layout/openbot-version.tsx). Undefined in a browser, and from a desktop app from
+ * before the command said it.
+ */
+export function desktopAppVersion(
+  offer: Pick<DesktopAppUpdate, "current"> | undefined,
+): string | undefined {
+  const current = offer?.current;
+  return typeof current === "string" && current.trim()
+    ? current.trim()
+    : undefined;
 }
 
 /**

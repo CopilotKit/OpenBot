@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
   IconArrowUpRight,
   IconChevronRight,
@@ -10,6 +11,7 @@ import {
   IconPuzzle,
   IconTool,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -91,6 +93,10 @@ import {
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import {
+  BROKER_SIGN_IN_FAILED,
+  useBrokerCameBackFailed,
+} from "@/lib/connections/broker-return";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
@@ -593,6 +599,7 @@ export function PluginPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     ...report,
   });
+  const [disconnectingSelf, setDisconnectingSelf] = useState(false);
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = plugins.data?.find((item) => item.id === key);
   /*
@@ -700,6 +707,8 @@ export function PluginPage({
    * `connectSelf` and `disconnectSelf` above stay: they are the `user-oauth` row's Connect and
    * Disconnect, which is a different row with nothing brokered to confirm.
    */
+  /* A broker's sign-in that came back failed: said above the row, with Connect again. */
+  const brokerFailed = useBrokerCameBackFailed();
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
     // Off the declared capability, never off the vendor's name. See the row's own field.
@@ -996,10 +1005,24 @@ export function PluginPage({
       description={entry?.summary ?? server?.summary}
       title={title}
     >
-      {error ? (
+      {/* A refused disconnect is said in the dialog that asked, while it is open. */}
+      {error && !disconnectingSelf ? (
         <p className="break-words text-destructive text-sm" role="alert">
           {failureSaid(error)}
         </p>
+      ) : null}
+
+      {brokerFailed &&
+      auth === "brokered" &&
+      !brokeredAccount.connected &&
+      brokeredAccount.kind !== "fields" ? (
+        <ConnectRefusedNotice
+          appKey={key}
+          className="mb-6"
+          onConnect={brokeredAccount.connect}
+          pending={brokeredAccount.connecting}
+          text={BROKER_SIGN_IN_FAILED}
+        />
       ) : null}
 
       {/*
@@ -1699,7 +1722,8 @@ export function PluginPage({
                           disabled={disconnectSelf.isPending}
                           onClick={() => {
                             setError(null);
-                            disconnectSelf.mutate(key);
+                            disconnectSelf.reset();
+                            setDisconnectingSelf(true);
                           }}
                           size="sm"
                           type="button"
@@ -1709,6 +1733,27 @@ export function PluginPage({
                         </Button>
                       </ItemFooter>
                     ) : null}
+                    <ConfirmDialog
+                      action="Disconnect"
+                      error={disconnectSelf.error}
+                      onConfirm={() =>
+                        disconnectSelf.mutate(key, {
+                          onSuccess: () => setDisconnectingSelf(false),
+                        })
+                      }
+                      onOpenChange={setDisconnectingSelf}
+                      open={disconnectingSelf}
+                      pending={disconnectSelf.isPending}
+                      pendingAction="Disconnecting…"
+                      title={`Disconnect your ${vendorNameOf(title)} account?`}
+                    >
+                      <p>
+                        {personal
+                          ? `Your Bots can't use your ${vendorNameOf(title)} as you anymore.`
+                          : `Bots can't use your ${vendorNameOf(title)} as you anymore.`}{" "}
+                        You can connect it again.
+                      </p>
+                    </ConfirmDialog>
                   </Item>
                 )}
               </>

@@ -25,16 +25,18 @@ const NAMES = {
     "mcp__composio-googlesheets__GOOGLESHEETS_SPREADSHEETS_VALUES_BATCH_GET_BY_DATA_FILTER",
 };
 
-test("a shortened name not yet known reads as it stands, hash and all", () => {
-  // What the report saw. Kept so the next test shows the change, not a coincidence.
+/*
+ * One test, before and after: what the app is told is never forgotten (shared/tool-name.ts), so a
+ * test of the name not yet known held only when it ran before the one that tells it.
+ */
+test("a step for a long-named action is drawn by the action's whole name, never its cut name", () => {
+  // What the report saw, while the cut name is not yet known: it reads as it stands, hash and all.
   expect(
     readToolName(
       "mcp__composio-googlesheets__GOOGLESHEETS_UPDATE_DIMENSI_82883606",
     ).label,
   ).toContain("82883606");
-});
 
-test("a step for a long-named action is drawn by the action's whole name, never its cut name", () => {
   knowShortenedToolNames(NAMES);
   for (const [shortened, whole] of Object.entries(NAMES)) {
     const drawn = readToolName(shortened);

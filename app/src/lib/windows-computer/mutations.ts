@@ -7,11 +7,13 @@ import type {
   WindowsComputerRecordingStop,
 } from "@/lib/api/generated/model";
 import {
+  createMyWindowsComputer,
   createWindowsComputerEnrollmentCode,
   releaseWindowsComputerControl,
   startWindowsComputerRecording,
   stopWindowsComputerRecording,
   takeWindowsComputerControl,
+  wakeWindowsComputer,
 } from "@/lib/api/generated/windows-computer/windows-computer";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
@@ -119,5 +121,47 @@ export function createWindowsComputerEnrollmentCodeMutationOptions() {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't make a code. Try again." },
       ),
+  });
+}
+
+/**
+ * Wake the Windows computer when it is asleep. The server answers with the computer as it is now: awake,
+ * starting (`unavailableReason: "starting"`), which the page then polls until it is ready, or, when there was
+ * nothing to wake, as it is (its `machine.state` says why).
+ */
+export function wakeWindowsComputerMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (): Promise<WindowsComputer> =>
+      wakeWindowsComputer(
+        organizationId(),
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't wake your Windows computer. Try again." },
+      ),
+    onSuccess: (woken) => answered(queryClient, () => woken),
+  });
+}
+
+/**
+ * Have OpenBot make the person's own Windows computer, where the organization lets people make their own (`canCreate`).
+ * The server answers 202 with it being created; the page reads the computer again and shows it starting. A refusal is
+ * said in the server's words.
+ */
+export function createMyWindowsComputerMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (): Promise<void> => {
+      await createMyWindowsComputer(
+        organizationId(),
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Couldn't create your Windows computer. Try again." },
+      );
+    },
+    onSuccess: async () => {
+      await queryClient.cancelQueries({
+        queryKey: windowsComputerKeys.current,
+      });
+      await invalidateWindowsComputer(queryClient);
+    },
   });
 }

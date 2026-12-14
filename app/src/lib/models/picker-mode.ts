@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { ModelPickerChoice } from "@openbot/shared/user-preferences";
 import { useCallback, useSyncExternalStore } from "react";
 
@@ -43,7 +44,7 @@ let chosenManual: ManualMode | null = null;
 function stored(): PickerMode {
   if (chosen) return chosen;
   try {
-    return readPickerMode(window.localStorage.getItem(PICKER_MODE_STORAGE_KEY));
+    return readPickerMode(localStore().getItem(PICKER_MODE_STORAGE_KEY));
   } catch {
     // Storage refused (a private window, blocked site data): the default, every time.
     return "simplified";
@@ -55,7 +56,7 @@ export function lastManualMode(): ManualMode {
   if (chosenManual) return chosenManual;
   try {
     const mode = readPickerMode(
-      window.localStorage.getItem(PICKER_MANUAL_STORAGE_KEY),
+      localStore().getItem(PICKER_MANUAL_STORAGE_KEY),
     );
     return mode === "auto" ? "simplified" : mode;
   } catch {
@@ -70,8 +71,7 @@ export function lastManualMode(): ManualMode {
 export function storedPickerChoice(): ModelPickerChoice | null {
   if (chosen) return { mode: chosen, manualMode: lastManualMode() };
   try {
-    if (window.localStorage.getItem(PICKER_MODE_STORAGE_KEY) === null)
-      return null;
+    if (localStore().getItem(PICKER_MODE_STORAGE_KEY) === null) return null;
   } catch {
     return null;
   }
@@ -81,8 +81,8 @@ export function storedPickerChoice(): ModelPickerChoice | null {
 /** Keep `mode` (and, with Auto off, it as the way last used), and redraw every picker. */
 function remember(mode: PickerMode, manualMode: ManualMode) {
   try {
-    window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, mode);
-    window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, manualMode);
+    localStore().setItem(PICKER_MODE_STORAGE_KEY, mode);
+    localStore().setItem(PICKER_MANUAL_STORAGE_KEY, manualMode);
     chosen = null;
     chosenManual = null;
   } catch {

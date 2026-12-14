@@ -148,10 +148,12 @@ test("while the picture is being made, the card is there at its shape, with the 
   expect(card.getAttribute("aria-busy")).toBe("true");
   expect(within(card).getByRole("status").textContent).toBe("Making the image");
   expect(within(card).getByText(PROMPT)).toBeTruthy();
-  // Portrait: two wide by three high, and narrowed so it never stands taller than 28rem.
+  // Portrait: two wide by three high, and narrowed so it never stands taller than 28rem (448px),
+  // in a window tall enough that 28rem fits what the chat shows (cards-fit-the-chat.test.tsx holds
+  // it to a shorter chat in a real browser).
   const box = card.querySelector('[style*="aspect-ratio"]') as HTMLElement;
   expect(box.style.aspectRatio).toBe("2 / 3");
-  expect(card.style.maxWidth).toBe("min(24rem, 18.667rem)");
+  expect(card.style.maxWidth).toBe("min(24rem, max(18rem, 298.7px))");
   // Nothing to download yet, and no picture.
   expect(within(card).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(card.querySelector("img")).toBeNull();

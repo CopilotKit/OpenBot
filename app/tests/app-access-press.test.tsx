@@ -30,6 +30,7 @@ import { BOTS_PATH, botResponse, problemResponse } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * An app given to a Bot, in a real browser, on the two screens it is given from: an admin's
@@ -422,12 +423,14 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         await drawn(page, row);
         await row.getByRole("button", { name: "Approve" }).click();
         // Out, and said so, while the server has not answered.
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await row
           .getByRole("button", { name: "Approving…" })
           .waitFor({ timeout: AT_ONCE_MS });
-        expect(await row.count()).toBe(1);
+        await expectSettled(() => row.count()).toBe(1);
         // Answered: the request leaves with every read after it still held.
         write.open();
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await row.waitFor({ state: "detached", timeout: AT_ONCE_MS });
         // And it stays gone once the inbox read the press used to wait for has landed.
         const reread = page.waitForResponse((response) =>
@@ -436,7 +439,7 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         reads.open();
         await reread;
         await still(page);
-        expect(await page.locator(gmailRow).count()).toBe(0);
+        await expectSettled(() => page.locator(gmailRow).count()).toBe(0);
         expect(state.unanswered).toEqual([]);
       } finally {
         reads.open();
@@ -456,12 +459,13 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         const row = page.locator(gmailRow);
         await drawn(page, row);
         await row.getByRole("button", { name: "Approve" }).click();
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await row
           .getByRole("alert")
           .filter({ hasText: "Connect the shared Gmail account first." })
           .waitFor({ timeout: AT_ONCE_MS });
-        expect(
-          await row.getByRole("button", { name: "Approve" }).isEnabled(),
+        await expectSettled(() =>
+          row.getByRole("button", { name: "Approve" }).isEnabled(),
         ).toBe(true);
         expect(state.unanswered).toEqual([]);
       } finally {
@@ -478,12 +482,15 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
       try {
         const toggle = page.locator(yourGmail);
         await drawn(page, toggle);
-        expect(await toggle.getAttribute("aria-checked")).toBe("false");
+        await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+          "false",
+        );
         await toggle.click();
         /*
          * Out: the switch shows the press at once, dimmed (disabled), and the row never says the Bot
          * can use the app before the server says so.
          */
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await page.waitForFunction(
           (selector) =>
             document.querySelector(selector)?.hasAttribute("disabled") ||
@@ -492,11 +499,12 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
           yourGmail,
           { timeout: AT_ONCE_MS },
         );
-        expect(
-          await page.getByText("Expenses can use your Gmail.").count(),
+        await expectSettled(() =>
+          page.getByText("Expenses can use your Gmail.").count(),
         ).toBe(0);
         // Answered: on, from the server's own answer, while the reads behind it are held.
         write.open();
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await page.waitForFunction(
           (selector) =>
             document.querySelector(selector)?.getAttribute("aria-checked") ===
@@ -504,23 +512,20 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
           yourGmail,
           { timeout: AT_ONCE_MS },
         );
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await page
           .getByText("Expenses can use your Gmail.")
           .waitFor({ timeout: AT_ONCE_MS });
         // And no flicker once the reads land: still on, and no longer waiting.
         reads.open();
-        await page.waitForFunction(
-          (selector) => {
-            const element = document.querySelector(selector);
-            return (
-              element?.getAttribute("aria-checked") === "true" &&
-              !element.hasAttribute("disabled") &&
-              element.getAttribute("aria-disabled") !== "true"
-            );
-          },
-          yourGmail,
-          { timeout: 5_000 },
-        );
+        await page.waitForFunction((selector) => {
+          const element = document.querySelector(selector);
+          return (
+            element?.getAttribute("aria-checked") === "true" &&
+            !element.hasAttribute("disabled") &&
+            element.getAttribute("aria-disabled") !== "true"
+          );
+        }, yourGmail);
         expect(state.unanswered).toEqual([]);
       } finally {
         reads.open();
@@ -540,14 +545,17 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         const toggle = page.locator(yourGmail);
         await drawn(page, toggle);
         await toggle.click();
+        // clock: the check itself: it shows within AT_ONCE_MS.
         await page
           .getByRole("alert")
           .filter({
             hasText: "An admin turned off giving apps to your own Bots.",
           })
           .waitFor({ timeout: AT_ONCE_MS });
-        expect(await toggle.getAttribute("aria-checked")).toBe("false");
-        expect(await toggle.isEnabled()).toBe(true);
+        await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+          "false",
+        );
+        await expectSettled(() => toggle.isEnabled()).toBe(true);
         expect(state.unanswered).toEqual([]);
       } finally {
         reads.open();

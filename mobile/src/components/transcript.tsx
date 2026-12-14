@@ -45,13 +45,21 @@ const KIND_ICONS: Record<StepKind, TablerIcon> = {
 
 /**
  * A step as text: what was done, and what it was done to after it, muted. A step that didn't happen says so in the web
- * app's colours, refused in red and broken in amber, with the reason in full beside it.
+ * app's colours, refused in red, broken in amber and a subtask OpenBot didn't start muted, with the reason in full
+ * beside it.
  */
 function StepText({ step, quiet }: { step: StepLine; quiet?: boolean }) {
   if (step.outcome)
     return (
       <Text
-        tone={step.outcome === "refused" ? "danger" : "warning"}
+        tone={
+          step.outcome === "refused"
+            ? "danger"
+            : step.outcome === "not-started"
+              ? // OpenBot's own limit or rule, never a block: the line's muted colour (EBNX14).
+                "muted"
+              : "warning"
+        }
         className="flex-1 text-sm leading-5"
       >
         {step.label}

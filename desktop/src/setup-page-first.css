@@ -156,7 +156,7 @@ main.with-progress-rail {
 
 /* Progress tasks use the same inset card as the other setup steps. */
 main.with-progress-rail
-> .sheet:is(.update-layout, .quit-layout, .launch-layout, .restart-layout) {
+  > .sheet:is(.update-layout, .quit-layout, .launch-layout, .restart-layout) {
   display: flex;
   flex-direction: column;
   min-height: 0;

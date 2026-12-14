@@ -181,9 +181,9 @@ export function shippedManifests(root: string): string[] {
   return files.sort();
 }
 
-if (import.meta.main) {
-  const root = process.cwd();
-  const pins = [
+/** Every pin OpenBot ships on: each manifest's, and the Intelligence CLI Desktop bundles. */
+export function shippedPins(root: string): Pin[] {
+  return [
     ...shippedManifests(root).flatMap((file) =>
       pinsOfManifest(file, readFileSync(join(root, file), "utf8")),
     ),
@@ -192,6 +192,17 @@ if (import.meta.main) {
       readFileSync(join(root, "desktop/intelligence-cli.json"), "utf8"),
     ),
   ];
+}
+
+if (import.meta.main) {
+  const root = process.cwd();
+  const pins = shippedPins(root);
+  // `--list`: the pins as JSON, for the daily check that each is current with its upstream
+  // (scripts/behind-upstream.ts), so that check reads pins the way this one does.
+  if (process.argv.includes("--list")) {
+    console.log(JSON.stringify(pins, null, 2));
+    process.exit(0);
+  }
   const { exceptions } = JSON.parse(
     readFileSync(join(root, "prerelease-pins.json"), "utf8"),
   ) as { exceptions: Exception[] };

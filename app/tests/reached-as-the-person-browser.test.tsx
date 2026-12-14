@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin's page of an app added by its address and reached as the person asking, in a real browser:
@@ -273,14 +274,14 @@ describe.skipIf(!asked)(
                 expect(sideways).toBe(false);
                 expect(await read(page)).toEqual(EXPECTED[app]);
                 // Nothing to paste: no row offers a token.
-                expect(
-                  await page.getByText("Access token", { exact: true }).count(),
+                await expectSettled(() =>
+                  page.getByText("Access token", { exact: true }).count(),
                 ).toBe(0);
                 // The other way in is not offered beside it.
                 const other =
                   app === "orders" ? "Microsoft Entra" : "auth.example.com";
-                expect(
-                  await page.getByText(other, { exact: true }).count(),
+                await expectSettled(() =>
+                  page.getByText(other, { exact: true }).count(),
                 ).toBe(0);
               } finally {
                 await page.close();

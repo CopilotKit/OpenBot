@@ -355,7 +355,7 @@ export function FirstTaskStep({ finish }: StepProps) {
             <Part shown={phase >= 2}>
               <Reveal
                 className="w-full"
-                onShown={() => setPhase((at) => (at < 3 ? 3 : at))}
+                onShown={() => setPhase((at) => Math.max(at, 3) as Phase)}
               >
                 <div data-first-task="">
                   <DecisionCard

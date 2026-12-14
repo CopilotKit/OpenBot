@@ -1,7 +1,7 @@
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   IconArrowUpRight,
@@ -9,6 +9,7 @@ import {
   IconCircleCheck,
   IconLoader2,
   IconMessageQuestion,
+  IconPlayerPause,
   IconRadar,
   IconRoute,
   IconShieldCheck,
@@ -26,6 +27,7 @@ import {
   useItemFeedback,
 } from "@/components/suggestions/item-feedback";
 import { OriginBots } from "@/components/suggestions/origin-bots";
+import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -45,7 +47,15 @@ import {
   tryTaskAgainMutationOptions,
 } from "@/lib/tasks/mutations";
 import { groupTasksList } from "@/lib/tasks-list/groups";
-import { keepTaskOpenMutationOptions } from "@/lib/tasks-list/mutations";
+import {
+  answerPausedRunMutationOptions,
+  keepTaskOpenMutationOptions,
+} from "@/lib/tasks-list/mutations";
+import {
+  lookRunning,
+  type PausedEntry,
+  pausedEntry,
+} from "@/lib/tasks-list/paused-run";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
@@ -65,8 +75,9 @@ type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
  * Read from the person's Tasks list (`listTaskListEntries`, api/openapi/tasks.yaml), which the server
  * ranks: the tab draws it in that order and never sorts it again.
  *
- * - NEEDS YOU: items a Bot raised, approvals, questions, tasks to review, answer or try again, and
- *   stalled hand-offs. Now entries first, marked Now: only those were pushed. Its count is the
+ * - NEEDS YOU: items a Bot raised, approvals, questions, cards a run is stopped on in a conversation
+ *   (a run paused at its limit among them), tasks to review, answer or try again, and stalled
+ *   hand-offs. Now entries first, marked Now: only those were pushed. Its count is the
  *   sidebar's: both count the Needs you group (`groupTasksList`).
  * - BEING HANDLED: what Bots are working on, and what each waits on.
  * - DONE: what was finished today, folded.
@@ -219,6 +230,20 @@ const WAITING_WORDS: Record<string, string> = {
   approval: "Finishing the rest, approval set aside",
 };
 
+/**
+ * What an entry that stops a Bot asks of the person, or null for one that doesn't: an approval, a
+ * question, or a card a run is stopped on in a conversation (an approval card, a choice, a form, a run
+ * paused at its limit), which asks for an approval or an answer as its `ask` says. Each is answered
+ * where it was asked, so its row is tinted as waiting and its button opens that conversation.
+ */
+function stopsOn(entry: TaskListEntry): "approval" | "answer" | null {
+  if (entry.kind === "approval") return "approval";
+  if (entry.kind === "question") return "answer";
+  if (entry.kind === "card")
+    return entry.ask === "approval" ? "approval" : "answer";
+  return null;
+}
+
 /** The icon on an entry's square, by what it is: the app's first letter for an item read in one. */
 function entryIcon(entry: TaskListEntry): ReactNode {
   switch (entry.kind) {
@@ -226,6 +251,12 @@ function entryIcon(entry: TaskListEntry): ReactNode {
       return <IconShieldCheck />;
     case "question":
       return <IconMessageQuestion />;
+    case "card":
+      return stopsOn(entry) === "approval" ? (
+        <IconShieldCheck />
+      ) : (
+        <IconMessageQuestion />
+      );
     case "task":
       return <IconChecklist />;
     case "handoff":
@@ -249,72 +280,144 @@ const settleList = () =>
 
 /**
  * One entry: its bottom line, why it is here, where it came from (the Bots, their orbs, the app) and
- * when, and the answers it takes. Approvals and questions open where they are answered; a task opens
+ * when, and the answers it takes. Approvals, questions and cards open where they are answered; a task opens
  * its conversation; an item takes Work on it, Useful / Not useful and dismiss, as everywhere a Bot's
  * find is shown. A task a Bot says looks finished asks the person, who alone marks it done.
  */
-function EntryRow({ entry }: { entry: TaskListEntry }) {
-  const holder = entry.bots[0];
-  const from = entry.bots.filter((bot) => bot.role === "origin");
-  const site = entry.link ? sourceSite(entry.link) : null;
-  const ask = ASK_WORDS[entry.ask];
-  const waiting = entry.waitingOn ? WAITING_WORDS[entry.waitingOn] : undefined;
+export function EntryRow({ entry }: { entry: TaskListEntry }) {
+  const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
+  if (paused) return <PausedEntryRow entry={paused} />;
+  // A Bot is stopped on the person's answer: the row is tinted as waiting.
+  const stopped = entry.state === "needs_you" && stopsOn(entry) !== null;
   return (
     <div
       data-entry={entry.id}
       data-entry-kind={entry.kind}
       data-entry-state={entry.state}
       data-speed={entry.speed}
+      data-stopped={stopped ? "" : undefined}
       data-slot="task-list-entry"
     >
       <BoardRow
         actions={<EntryActions entry={entry} />}
         detail={entry.detail}
         icon={entryIcon(entry)}
-        meta={[
-          entry.state === "needs_you" && entry.speed === "now" ? (
-            <Badge key="now" variant="warning">
-              Now
-            </Badge>
-          ) : null,
-          entry.state === "needs_you" && ask ? (
-            <MetaTag key="ask">{ask}</MetaTag>
-          ) : null,
-          entry.state === "being_handled" && waiting ? (
-            <span key="waiting">{waiting}</span>
-          ) : null,
-          entry.sourceApp ? (
-            <MetaTag key="app">{entry.sourceApp}</MetaTag>
-          ) : null,
-          holder ? <span key="holder">{holder.name}</span> : null,
-          from.length > 0 ? <OriginBots bots={from} key="from" /> : null,
-          <span key="when">
-            {entry.doneAt
-              ? `Done ${relativeTime(entry.doneAt)}`
-              : relativeTime(entry.raisedAt)}
-          </span>,
-          entry.link ? (
-            <a
-              className="inline-flex items-center gap-0.5 hover:text-foreground"
-              href={entry.link}
-              key="open"
-              rel="noreferrer"
-              target="_blank"
-            >
-              {site ? `Open ${site}` : "Open"}
-              <IconArrowUpRight aria-hidden className="size-3" />
-            </a>
-          ) : null,
-        ]}
+        meta={entryMeta(entry)}
         state={entry.state}
         title={entry.title}
-        waiting={
-          entry.state === "needs_you" &&
-          (entry.kind === "approval" || entry.kind === "question")
-        }
+        waiting={stopped}
       />
     </div>
   );
+}
+
+/**
+ * A run nobody was watching, paused at its limit, waiting on the person to say whether it goes on: a
+ * scheduled check or a Chief of Staff's look with no conversation to open, or a routine, goal or task
+ * that has one. As the leaders have a paused task opened to answer it (Claude Code's scheduled tasks,
+ * Cursor, ChatGPT's tasks), Answer opens the run's own card under the row, the card its conversation
+ * draws, where Keep going and Stop here are (`PausedRunAnswer`). The row names what it was doing it
+ * for (the check's focus, the routine's title), since its title is only the card's heading.
+ */
+function PausedEntryRow({ entry }: { entry: PausedEntry }) {
+  const [open, setOpen] = useState(false);
+  const answering = useMutation(answerPausedRunMutationOptions(queryClient));
+  const panel = useId();
+  const toggle = () => setOpen((shown) => !shown);
+  const host = entry.pausedRun.host.title?.trim();
+  return (
+    <div
+      data-entry={entry.id}
+      data-entry-kind={entry.kind}
+      data-entry-state={entry.state}
+      data-paused-run={entry.pausedRun.id}
+      data-speed={entry.speed}
+      data-stopped=""
+      data-slot="task-list-entry"
+    >
+      <BoardRow
+        actions={
+          <Button
+            aria-controls={open ? panel : undefined}
+            aria-expanded={open}
+            aria-label={`Answer: ${entry.title}`}
+            onClick={toggle}
+            size="sm"
+            variant="outline"
+          >
+            Answer
+          </Button>
+        }
+        // Open, its card says how far it got, so the row doesn't say it twice.
+        detail={open ? null : entry.detail}
+        icon={<IconPlayerPause />}
+        meta={entryMeta(
+          entry,
+          host ? (
+            <span className="min-w-0 truncate" key="host">
+              {host}
+            </span>
+          ) : null,
+        )}
+        more={
+          <div id={panel}>
+            <PausedRunAnswer answering={answering} entry={entry} />
+          </div>
+        }
+        onSelect={toggle}
+        open={open}
+        state={entry.state}
+        title={entry.title}
+        waiting
+      />
+    </div>
+  );
+}
+
+/**
+ * An entry's quiet line of where and when: Now, what it asks, what it waits on, the app, the Bots and
+ * when, with `after` (what a paused run was doing) after what it asks.
+ */
+function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
+  const holder = entry.bots[0];
+  const from = entry.bots.filter((bot) => bot.role === "origin");
+  const site = entry.link ? sourceSite(entry.link) : null;
+  const ask = ASK_WORDS[entry.ask];
+  const waiting = entry.waitingOn ? WAITING_WORDS[entry.waitingOn] : undefined;
+  return [
+    entry.state === "needs_you" && entry.speed === "now" ? (
+      <Badge key="now" variant="warning">
+        Now
+      </Badge>
+    ) : null,
+    entry.state === "needs_you" && ask ? (
+      <MetaTag key="ask">{ask}</MetaTag>
+    ) : null,
+    after ?? null,
+    entry.state === "being_handled" && waiting ? (
+      <span key="waiting">{waiting}</span>
+    ) : null,
+    entry.sourceApp ? <MetaTag key="app">{entry.sourceApp}</MetaTag> : null,
+    holder ? <span key="holder">{holder.name}</span> : null,
+    from.length > 0 ? <OriginBots bots={from} key="from" /> : null,
+    <span key="when">
+      {entry.doneAt
+        ? `Done ${relativeTime(entry.doneAt)}`
+        : relativeTime(entry.raisedAt)}
+    </span>,
+    entry.link ? (
+      <a
+        className="inline-flex items-center gap-0.5 hover:text-foreground"
+        href={entry.link}
+        key="open"
+        rel="noreferrer"
+        target="_blank"
+      >
+        {site ? `Open ${site}` : "Open"}
+        <IconArrowUpRight aria-hidden className="size-3" />
+      </a>
+    ) : null,
+  ];
 }
 
 /** Open, to where the entry is answered or worked on. Nothing when it has no conversation. */
@@ -345,15 +448,12 @@ function EntryActions({ entry }: { entry: TaskListEntry }) {
     return <TaskActions entry={entry} />;
   if (entry.state !== "needs_you")
     return <OpenButton entry={entry} label="Open" />;
+  const stops = stopsOn(entry);
   return (
     <OpenButton
       entry={entry}
       label={
-        entry.kind === "approval"
-          ? "Review"
-          : entry.kind === "question"
-            ? "Answer"
-            : "Open"
+        stops === "approval" ? "Review" : stops === "answer" ? "Answer" : "Open"
       }
     />
   );
@@ -517,8 +617,8 @@ function TasksEmpty({
         Make a Bot, or start using one shared with you, and it joins here.
       </PageEmpty>
     );
-  const first =
-    chief && (!chief.lastRun || chief.lastRun.outcome === "running");
+  // A look paused at its limit is not a first look under way: it waits on the person.
+  const first = chief && (!chief.lastRun || lookRunning(chief.lastRun));
   if (first)
     return (
       <div data-empty="first-look">

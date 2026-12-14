@@ -36,6 +36,7 @@ import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
+import { learningOfferedQueryOptions } from "@/lib/learning/queries";
 import { managementQueryOptions } from "@/lib/management/queries";
 import {
   memoryPagesQueryOptions,
@@ -233,7 +234,7 @@ test("Memory loads the first page of memories, the Bots and the sources", async 
   );
 });
 
-test("Skills loads the skills, the person, the Bots and the browser", async () => {
+test("Skills loads the skills, the person, the Bots, the browser and whether there is Learning", async () => {
   expect(await keysAfterLoading(SkillsRoute)).toEqual(
     keysOf(
       skillListQueryOptions(),
@@ -241,6 +242,7 @@ test("Skills loads the skills, the person, the Bots and the browser", async () =
       agentListQueryOptions(),
       agentListQueryOptions(true),
       browserStateQueryOptions(),
+      learningOfferedQueryOptions(),
     ),
   );
 });

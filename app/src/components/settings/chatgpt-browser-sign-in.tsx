@@ -1,5 +1,9 @@
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import {
+  OUTSIDE_STEPS,
+  USE_AN_API_KEY_INSTEAD,
+} from "@openbot/shared/outside-steps";
+import {
   IconClipboard,
   IconExternalLink,
   IconInfoCircle,
@@ -41,13 +45,13 @@ const LANDING = "localhost:1455/auth/callback?code=ac_…";
 export const CHATGPT_DEAD_PAGE = "This site can't be reached";
 
 /**
- * ChatGPT's own settings, opened on Security and login: where a person turns on device code
- * sign-in. The address OpenAI's help center links to (help.openai.com, article 7967234); OpenAI's
- * Codex docs say device code sign-in is turned on there for a personal account, and in workspace
- * permissions by the workspace's admin.
+ * ChatGPT's own security settings: where a person with a personal account turns on device code
+ * sign-in, at the address OpenAI's help center links to. A work or school workspace's admin turns it
+ * on in the workspace's permissions instead. Both, with OpenAI's docs for each, in
+ * shared/outside-steps.ts.
  */
 export const CHATGPT_SECURITY_SETTINGS =
-  "https://chatgpt.com/#settings/Security";
+  OUTSIDE_STEPS.chatgptDeviceCodeYours.opens;
 
 /** The link to ChatGPT's security settings, in the same style as the sign-in page's link. */
 export function ChatGptSettingsLink({
@@ -79,11 +83,18 @@ export function ChatGptCodeSteps() {
         <span className="grid gap-1">
           <strong className="font-semibold">Turn on device code sign-in</strong>
           <span className="text-muted-foreground">
-            In ChatGPT, open Security and login and turn on “Enable device code
-            sign-in”. For Team or Enterprise, your workspace admin turns it on.
+            {OUTSIDE_STEPS.chatgptDeviceCodeYours.says}
           </span>
           <span>
             <ChatGptSettingsLink />
+          </span>
+          <span className="text-muted-foreground">
+            {OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says}{" "}
+            {USE_AN_API_KEY_INSTEAD}
+          </span>
+          <span className="text-muted-foreground">
+            If OpenAI's page asks for this later and mentions a command, you
+            only need the switch. Then get a new code here.
           </span>
         </span>
       </Step>
@@ -147,7 +158,8 @@ export function ChatGptCodeRefused({ onNewCode }: { onNewCode: () => void }) {
     <Alert aria-labelledby="chatgpt-code-refused" role="group">
       <IconInfoCircle aria-hidden="true" />
       <AlertTitle id="chatgpt-code-refused">
-        Did ChatGPT ask you to turn on device code sign-in?
+        Did ChatGPT ask you, or your workspace admin, to turn on device code
+        sign-in?
       </AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
         <p className="mb-0!">
@@ -155,6 +167,10 @@ export function ChatGptCodeRefused({ onNewCode }: { onNewCode: () => void }) {
           <ChatGptSettingsLink>ChatGPT's security settings</ChatGptSettingsLink>
           , then get a new code here. You don't need the command its page
           mentions.
+        </p>
+        <p className="mb-0!">
+          {OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says}{" "}
+          {USE_AN_API_KEY_INSTEAD}
         </p>
         <Button onClick={onNewCode} ref={press} size="sm" type="button">
           Get a new code

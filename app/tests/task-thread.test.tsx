@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -57,7 +64,12 @@ import { settleReactWork } from "./settle-react-work";
 const WAITING =
   "Waiting for your approval: click the button “Place order” on shop.example";
 
-let task = {
+/**
+ * The task as each test starts with it (`beforeEach`). A test changes the fields its story needs;
+ * the rest are these, never what an earlier test left (a retry time or a failure kept from it read
+ * as this task's).
+ */
+const FIRST_TASK = {
   id: "task-1",
   botId: "general-assistant",
   conversationId: "channel_task",
@@ -82,6 +94,7 @@ let task = {
   createdAt: "2026-11-12T22:00:00.000Z",
   updatedAt: "2026-11-12T22:00:00.000Z",
 };
+let task = { ...FIRST_TASK };
 const requests: string[] = [];
 /** How long the server takes to answer a read of the task. */
 let taskReadMs = 0;
@@ -181,6 +194,11 @@ beforeAll(() => {
   wasServer = environmentManager.isServer();
   environmentManager.setIsServer(() => false);
   focusManager.setFocused(true);
+});
+beforeEach(() => {
+  task = { ...FIRST_TASK };
+  taskReadMs = 0;
+  stops.length = 0;
 });
 afterEach(() => {
   cleanup();

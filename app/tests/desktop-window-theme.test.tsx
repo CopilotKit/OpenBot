@@ -115,7 +115,7 @@ async function open(
     [KEY, chosen] as const,
   );
   await page.goto(`${ORIGIN}/`);
-  await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+  await page.locator("[data-setting-shows]").waitFor();
   await page.evaluate(windowScript);
   return page;
 }

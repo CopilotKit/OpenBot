@@ -4,9 +4,16 @@
  * (`bun test --shard --timings`), so they take about as long as each other.
  *
  * Every shard writes what its own files took over its engine's record (`--update-timings`) and
- * uploads it as `browser-timings-<engine>-<shard>`. To refresh the records from a run:
+ * uploads it as `browser-timings-<engine>-<shard>`; the suite's `tests` job uploads its record as
+ * `test-timings`. To refresh the records (both engines', and the suite's) from a run:
  *
- *   bun scripts/browser-timings.ts <run id> [its shards per engine, if not WEBKIT_SHARDS]
+ *   bun scripts/browser-timings.ts <run id | latest> [its shards per engine, if not WEBKIT_SHARDS]
+ *
+ * `latest` takes main's newest passing push that ran every shard. .github/workflows/timings-refresh.yml
+ * runs it every day and opens (or updates) one pull request with what changed. Refreshed by hand
+ * only, the records fell behind: on 12 December cards-fit-the-chat, new the day before and 4.5
+ * minutes long, had no entry in either, so Bun counted it as the median, dealt it a full shard's
+ * share beside it, and the second shard of each engine ran 4.2 to 4.9 minutes (run 48925409621).
  *
  * A file a record does not name counts as the record's median, so a new file needs no entry first.
  * But a record that misses many files cuts the shards by guesses: on 10 December it named 143 of
@@ -15,6 +22,7 @@
  * when a shard's share of the record would run past the budget.
  */
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -36,8 +44,11 @@ export function browserTimingsFile(engine: Engine): string {
   return `scripts/browser-timings/${engine}.json`;
 }
 
-/** The longest a pull request's job may take, start to end, queue excluded. */
-export const JOB_BUDGET_MINUTES = 8;
+/**
+ * The longest a cross-browser shard may take, start to end, queue excluded: its budget in
+ * .github/ci-budgets.json.
+ */
+export const JOB_BUDGET_MINUTES = 4;
 
 /**
  * What a shard spends outside its test step on the 16-core runners: set-up, checkout, installs,
@@ -54,6 +65,30 @@ export const SHARD_OVERHEAD_MINUTES = 0.6;
  * up to its record's total divided by 6.1 to 7.6. The lower end, so a prediction errs long.
  */
 export const RECORDED_MINUTES_PER_MINUTE = 6;
+
+/**
+ * The longest one file may take, start to end, in either engine's record. A shard can end no sooner
+ * than its longest file, however its others are dealt: on 11 December (main run 48844789141) every
+ * shard's tests were done in under three minutes but for one or two files of three to four that ran
+ * on alone over idle cores, and those set the run's length. A long file whose tests each have their
+ * own page and server now runs them side by side (`describe.concurrent`, as Vitest's, and
+ * Playwright's `describe.configure({ mode: 'parallel' })`), which brought those under this.
+ * Playwright's guidance for files run whole is the same: keep them small and even
+ * (https://playwright.dev/docs/test-sharding#balancing-shards). A file over it gives each test its
+ * own state and marks its groups `describe.concurrent`, or is split. On 11 December (run
+ * 48866454335) the longest of many tests took 2.3 minutes, inside the shards' 2.5-minute bulk.
+ */
+export const MAX_FILE_MINUTES = 2.5;
+
+/**
+ * Files longer than MAX_FILE_MINUTES by design, each with why: one test that can't be cut, and how
+ * long it took. Each runs in a job of its own (ci.yml's `app-browser-soak`), beside the shards,
+ * never in one: in a shard it set that shard's length on its own.
+ */
+export const LONG_BY_DESIGN: Record<string, string> = {
+  "app/tests/live-turn-memory.test.tsx":
+    "one soak test: a 31-run turn followed live, 3.9 minutes (run 48866454335); smaller with OPENBOT_LIVE_TURN_MEETINGS",
+};
 
 /** An engine's record as minutes per file. */
 export function recordMinutes(engine: Engine, root = "."): Map<string, number> {
@@ -115,16 +150,14 @@ export function engineRecord(
   );
 }
 
-if (import.meta.main) {
-  const run = process.argv[2] ?? "";
-  // A run from before the shard count last changed names its own count.
-  const count = Number(process.argv[3] ?? WEBKIT_SHARDS);
-  if (!/^\d+$/.test(run) || !Number.isInteger(count) || count < 1) {
-    console.error(
-      "Usage: bun scripts/browser-timings.ts <run id> [its shards per engine]",
-    );
-    process.exit(2);
-  }
+/** The suite's record, which `tests` writes from its shards and uploads as `test-timings`. */
+export const SUITE_TIMINGS = "scripts/test-timings.json";
+
+/**
+ * Writes every timing record from one CI run's artifacts: each engine's, from all of its shards, and
+ * the suite's when the run uploaded it. Throws, writing nothing, when any engine's shard is missing.
+ */
+export function refreshFromRun(run: string, count = WEBKIT_SHARDS): string[] {
   const folder = mkdtempSync(join(tmpdir(), "browser-timings-"));
   try {
     const download = Bun.spawnSync(
@@ -135,6 +168,8 @@ if (import.meta.main) {
         run,
         "--pattern",
         "browser-timings-*",
+        "--pattern",
+        "test-timings",
         "--dir",
         folder,
       ],
@@ -142,15 +177,101 @@ if (import.meta.main) {
     );
     if (download.exitCode !== 0)
       throw new Error(`Could not download run ${run}'s timings.`);
-    // Both read before either is written, so a run missing a shard changes nothing.
-    const records = ENGINES.map(
-      (engine) => [engine, engineRecord(folder, engine, count)] as const,
-    );
-    for (const [engine, record] of records) {
-      writeFileSync(browserTimingsFile(engine), record);
-      console.log(`${browserTimingsFile(engine)}: from run ${run}.`);
+    // Every record read before any is written, so a run missing a shard changes nothing. A file no
+    // shard ran keeps its entry while it is in the tree: one long by design runs in a job of its own
+    // (LONG_BY_DESIGN), which records nothing, and its entry is what says it is still long.
+    const records: [string, string][] = ENGINES.map((engine) => {
+      const fresh = engineRecord(folder, engine, count);
+      const reported = (JSON.parse(fresh) as { files: Record<string, number> })
+        .files;
+      const kept = Object.fromEntries(
+        [...recordMinutes(engine)]
+          .filter(([file]) => !(file in reported) && existsSync(file))
+          .map(([file, minutes]) => [file, Math.round(minutes * 60000)]),
+      );
+      return [
+        browserTimingsFile(engine),
+        mergeTimings([JSON.stringify({ files: kept }), fresh]),
+      ];
+    });
+    const suite = join(folder, "test-timings", "test-timings.json");
+    try {
+      records.push([SUITE_TIMINGS, readFileSync(suite, "utf8")]);
+    } catch {
+      // The suite did not run whole in that run: its record stays as it is.
     }
+    for (const [path, record] of records) {
+      writeFileSync(path, record);
+      console.log(`${path}: from run ${run}.`);
+    }
+    return records.map(([path]) => path);
   } finally {
     rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Main's newest passing CI runs on a push, newest first: the runs the daily refresh
+ * (.github/workflows/timings-refresh.yml) takes the records from, the first that ran every shard.
+ */
+function mainRuns(): string[] {
+  const list = Bun.spawnSync([
+    ...GH,
+    "run",
+    "list",
+    "--workflow",
+    "ci.yml",
+    "--branch",
+    "main",
+    "--event",
+    "push",
+    "--status",
+    "success",
+    "--limit",
+    "10",
+    "--json",
+    "databaseId",
+    "--jq",
+    ".[].databaseId",
+  ]);
+  if (list.exitCode !== 0)
+    throw new Error(`Could not list main's runs: ${list.stderr.toString()}`);
+  return list.stdout.toString().split("\n").filter(Boolean);
+}
+
+if (import.meta.main) {
+  const run = process.argv[2] ?? "";
+  // A run from before the shard count last changed names its own count.
+  const count = Number(process.argv[3] ?? WEBKIT_SHARDS);
+  if (
+    !(run === "latest" || /^\d+$/.test(run)) ||
+    !Number.isInteger(count) ||
+    count < 1
+  ) {
+    console.error(
+      "Usage: bun scripts/browser-timings.ts <run id | latest> [its shards per engine]",
+    );
+    process.exit(2);
+  }
+  if (run !== "latest") refreshFromRun(run, count);
+  else {
+    // A push whose browser jobs had nothing new to run skips them, and uploads no timings.
+    const errors: string[] = [];
+    let done = false;
+    for (const candidate of mainRuns()) {
+      try {
+        refreshFromRun(candidate, count);
+        done = true;
+        break;
+      } catch (error) {
+        errors.push(`${candidate}: ${String(error)}`);
+      }
+    }
+    if (!done) {
+      console.error(
+        `No recent passing run on main has every shard's timings:\n${errors.join("\n")}`,
+      );
+      process.exit(1);
+    }
   }
 }

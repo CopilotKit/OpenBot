@@ -432,6 +432,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "scripts/start.sh",
+    what: "/api/model-provider",
+    rule: "machine-credential",
+    why: "the model gateway start.sh gives every engine, as Desktop does, which presents the gateway token",
+  },
+  {
     file: "shared/model-pass.ts",
     what: "/api/model-provider/",
     rule: "machine-credential",
@@ -555,6 +561,12 @@ export const ALLOWED: Allowed[] = [
     what: /^\/api\/(v1\/learning\/containers|learning\/projects\/\{\}\/containers)$/,
     rule: "third-party",
     why: "Intelligence's own API, to make a Learning container",
+  },
+  {
+    file: "shared/aimock-recorded.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "a test's recorder passing each model request on to aimock (or the provider it records), never OpenBot's server",
   },
   {
     file: "scripts/downloads-images.ts",

@@ -1,0 +1,80 @@
+{
+  "_about": "Every job that runs on more than 4 Depot cores, with the most cores it may take and why, measured. Depot bills cores times minutes, so a job takes the smallest runner that does not make its run meaningfully slower; a bigger one is listed here first (scripts/runner-class.test.ts). Measured by running the job at the smaller size and comparing with main's runs: scratch numbers from trial runs 49018466007 (CI) and 49018662815 (Desktop and the rest), 12 December 2026, against main's push runs 49009289528 to 49015666862.",
+  "jobs": {
+    "ci.yml:app-browser": {
+      "cores": 8,
+      "why": "Its files run a worker per core, each with a browser. 3.2 minutes on 8, 2.3 on 16; on a fork's 4 cores the browsers starve (ci.yml). Under the memory soak's 4.9, a run's longest job.",
+      "runs": [49018466007]
+    },
+    "ci.yml:app-browser-webkit": {
+      "cores": 8,
+      "why": "One file per two cores (four here), four tests each. A fixed eight on 8 cores timed a test out twice. At four the shards took 3.4 to 4.0 minutes against 2.0 to 2.8 on 16, under the memory soak's 4.9, and the whole run took 5.5 minutes against main's 5.4.",
+      "runs": [49018466007, 49022576333]
+    },
+    "ci.yml:app-browser-desktop": {
+      "cores": 8,
+      "why": "One of a file's tests at a time per two cores (four here), a page each. 2.0 minutes on 8, 1.9 on 16.",
+      "runs": [49018466007, 49022576333]
+    },
+    "ci.yml:test": {
+      "cores": 8,
+      "why": "A shard runs its files a worker per core, and a draft waits on it. 2.1 to 2.2 minutes on 8, 1.2 to 1.5 on 16, 3.9 to 4.2 on 4 at about the same core-minutes.",
+      "runs": [49018466007, 49018662815]
+    },
+    "ci.yml:changed-tests": {
+      "cores": 8,
+      "why": "A shard's share of the suite at most, a worker per core (scripts/ci-run-tests.ts), as a shard.",
+      "runs": [49018466007, 49018662815]
+    },
+    "desktop-build.yml:app": {
+      "cores": 8,
+      "why": "CPU-bound Rust builds of the installers. Windows 5.2 and Linux 5.7 minutes on 8 against 5.1 and 4.9 on 16. The Mac's Depot runner has one size, 8 cores.",
+      "runs": [49018662815]
+    },
+    "desktop-build.yml:tests": {
+      "cores": 8,
+      "why": "Windows' Rust tests build what they run. 7.3 and 6.4 minutes on 8 against 6.2 and 6.4 on 16.",
+      "runs": [49018662815]
+    },
+    "images.yml:component-images": {
+      "cores": 16,
+      "why": "Not resized yet: every build, even all fifteen images at once, took 0.7 minutes or less on 16 cores from the layer cache (commit-images runs, 4 to 12 December 2026), a few builds a day, and a release waits on them; an uncached build at fewer cores was not measured.",
+      "runs": []
+    },
+    "date-bomb.yml:tests": {
+      "cores": 8,
+      "why": "The whole-day leg runs the suite a worker per core, as CI's shards; the time-of-day legs run one process at a time on 4 (#3888).",
+      "runs": []
+    },
+    "date-bomb.yml:browser": {
+      "cores": 8,
+      "why": "The real-browser list, a worker per core with a browser each, as CI's browser shards on 8 (#3888).",
+      "runs": []
+    },
+    "runner-image-smoke.yml:smoke": {
+      "cores": 16,
+      "why": "It checks each runner label a job uses, so it names the big ones too; the CI cost lead is cutting this workflow.",
+      "runs": []
+    },
+    "desktop-shell-updates.yml:signed-artifacts": {
+      "cores": 16,
+      "why": "Release signing, not resized: run by hand from a release tag, rarely.",
+      "runs": []
+    },
+    "desktop-signing.yml:sign": {
+      "cores": 16,
+      "why": "Release signing, not resized.",
+      "runs": []
+    },
+    "desktop-macos-signing.yml:checks": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size.",
+      "runs": []
+    },
+    "desktop-macos-signing.yml:sign": {
+      "cores": 7,
+      "why": "Depot's macOS 15 runner, its only size; release signing.",
+      "runs": []
+    }
+  }
+}

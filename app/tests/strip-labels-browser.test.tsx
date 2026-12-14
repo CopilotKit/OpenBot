@@ -10,6 +10,7 @@ import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Every section's name on the strip is written in full, at every width and zoom, in light and dark.
@@ -147,13 +148,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = route.request().url();
     const path = new URL(url).pathname;
     if (path === "/fixture.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -265,7 +266,7 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
                 exact: true,
               });
               await chief.waitFor();
-              expect(await chief.isVisible()).toBe(true);
+              await expectSettled(() => chief.isVisible()).toBe(true);
               await shot(nav, `${engine}-${theme}-${width}-${zoom}`);
               const measured = await measure(nav);
               // The whole main menu is there: Chats and every primary destination.
@@ -277,7 +278,7 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
                   .or(
                     nav.getByRole("button", { name: label.text, exact: true }),
                   );
-                expect(await item.isVisible()).toBe(true);
+                await expectSettled(() => item.isVisible()).toBe(true);
                 expect({ label: label.text, cut: label.cut }).toEqual({
                   label: label.text,
                   cut: false,

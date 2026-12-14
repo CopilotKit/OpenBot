@@ -25,7 +25,12 @@ import {
   WorkStepIcons,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
-import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
+import {
+  type ApprovalQueueData,
+  type ApprovalRequest,
+  approvalQueueOptions,
+  conversationApprovalsQueryOptions,
+} from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
 import { researchRoleOfCall } from "@/lib/plugins/research-results";
@@ -53,14 +58,31 @@ const NOTHING_WAITING: ReadonlySet<string> = new Set();
 const NOTHING_TO_LEAVE = () => undefined;
 
 /**
- * The tool calls held for the person's approval, by id: the approval inbox's open requests, as the
- * cards under a run's line read them (`PendingApprovals`). Read from the inbox the conversation
- * already keeps loaded, and followed as it changes; with no query client, nothing waits.
+ * The tool calls the person was asked about, by id: held for their approval (the approval inbox's
+ * open requests, as the cards under a run's line read them, `PendingApprovals`), one whose
+ * conversation could not be carried on after it was decided (`left`), and one the person answered.
+ * Read from the inbox the conversation already keeps loaded and from the conversation's own list,
+ * and followed as they change; with no query client, nothing waits.
+ *
+ * WHAT THE PERSON ANSWERED STAYS IN VIEW, LIVE AND AFTER A RELOAD. It folded into the turn's line
+ * once decided, so the moment the person allowed six Slack posts at once every card left the
+ * conversation, with no "Allowed once" line where they had been, and the line above said
+ * "Reconnecting…" (found on candidate 5, PX-51, 12 Dec 2026). Opened again, the answers were behind
+ * "Worked through 12 steps". The person's own answer is part of the conversation, as their message
+ * is: Claude Code keeps a call the person allowed in its transcript with its result, and one they
+ * refused with the refusal (as observed; the Agent SDK hands the refusal back as the call's answer,
+ * code.claude.com/docs/en/agent-sdk/user-input, read 12 Dec 2026), and ChatGPT asks with an approval
+ * card in the conversation, where the action was proposed (help.openai.com/en/articles/20001495).
+ * Only the Bot's own steps fold.
  */
 export function useWaitingToolCalls(
   client: QueryClient | undefined,
+  threadId?: string,
 ): ReadonlySet<string> {
   const key = approvalQueueOptions().queryKey;
+  const hereKey = threadId
+    ? conversationApprovalsQueryOptions(threadId).queryKey
+    : null;
   // Told after a render that changed the cache, not during it: see `subscribeToQueryCache`.
   const subscribe = useCallback(
     (change: () => void) =>
@@ -70,15 +92,27 @@ export function useWaitingToolCalls(
   const inbox = useSyncExternalStore(subscribe, () =>
     client?.getQueryData<ApprovalQueueData>(key),
   );
+  const here = useSyncExternalStore(subscribe, () =>
+    hereKey ? client?.getQueryData<ApprovalRequest[]>(hereKey) : undefined,
+  );
+  /*
+   * An older conversation's answers can be past the inbox's last hundred: its own list is read too,
+   * which a folded line no longer reads for it (its cards are drawn once it is opened).
+   */
+  useEffect(() => {
+    if (client && threadId)
+      void client.prefetchQuery(conversationApprovalsQueryOptions(threadId));
+  }, [client, threadId]);
   return useMemo(() => {
-    const ids = (inbox?.requests ?? []).flatMap((request) =>
-      (request.status === "pending" || request.left) &&
-      request.action.toolCallId
-        ? [request.action.toolCallId]
-        : [],
+    const ids = [...(inbox?.requests ?? []), ...(here ?? [])].flatMap(
+      (request) =>
+        (request.status === "pending" || request.left || request.decision) &&
+        request.action.toolCallId
+          ? [request.action.toolCallId]
+          : [],
     );
     return ids.length ? new Set(ids) : NOTHING_WAITING;
-  }, [inbox]);
+  }, [inbox, here]);
 }
 
 /**

@@ -211,6 +211,17 @@ async function accountRow(view: ReturnType<typeof draw>["view"]) {
   return row;
 }
 
+/** Confirm in the dialog a Disconnect opens; nothing is sent until its Disconnect is pressed. */
+async function confirmDisconnect(
+  view: ReturnType<typeof draw>["view"],
+  user: ReturnType<typeof draw>["user"],
+) {
+  const asked = await view.findByRole("dialog");
+  expect(writes).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "Disconnect" }));
+  return asked;
+}
+
 const CASES = [
   ["fireflies", "Fireflies.ai", "personal", "a server added by its address"],
   ["fireflies", "Fireflies.ai", "team", "a server added by its address"],
@@ -232,6 +243,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
         name: "Disconnect",
       });
       await user.click(disconnect);
+      await confirmDisconnect(view, user);
       await waitFor(() => expect(writes).toEqual([`disconnect ${key}`]));
       const connect = await within(row).findByRole("button", {
         name: /^Connect/,
@@ -260,6 +272,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     await user.click(
       await within(row).findByRole("button", { name: "Disconnect" }),
     );
+    await confirmDisconnect(view, user);
     await within(row).findByText(
       disconnectedHere("Fireflies.ai", "Fireflies.ai"),
     );
@@ -273,8 +286,15 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     await user.click(
       await within(row).findByRole("button", { name: "Disconnect" }),
     );
-    const alert = await view.findByRole("alert");
+    const asked = await confirmDisconnect(view, user);
+    // Said in the dialog that asked, which stays open so they can try again.
+    const alert = await within(asked).findByRole("alert");
     expect(alert.textContent).toContain("Couldn't disconnect this account.");
+    expect(view.getByRole("dialog")).toBe(asked);
+    // Said once: not again on the page behind the dialog.
+    expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
+    await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(row.textContent).toContain("Connected.");
     expect(
       within(row).getByRole("button", { name: "Disconnect" }),
@@ -290,6 +310,7 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
     );
     expect(within(row).getByRole("button", { name: "Reconnect" })).toBeTruthy();
     await user.click(within(row).getByRole("button", { name: "Disconnect" }));
+    await confirmDisconnect(view, user);
     await waitFor(() => expect(writes).toEqual(["disconnect fireflies"]));
     await within(row).findByRole("button", { name: /^Connect/ });
   });

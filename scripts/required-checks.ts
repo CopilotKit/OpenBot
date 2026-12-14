@@ -21,7 +21,19 @@ import { GH } from "./gh";
 
 export const LIST = ".github/required-checks.json";
 
-export type Listed = { checks: { context: string; workflow: string }[] };
+/**
+ * A required check: a job of this repository's (`workflow` and `job`), or a status posted from
+ * outside it (`posted` says by whom), which is no workflow here.
+ */
+export type Listed = {
+  checks: {
+    context: string;
+    workflow?: string;
+    job?: string;
+    posted?: string;
+    stops?: boolean;
+  }[];
+};
 
 /** A ruleset as "Get a repository ruleset" returns it; only required status checks matter here. */
 export type Ruleset = {

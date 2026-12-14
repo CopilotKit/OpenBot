@@ -6,6 +6,7 @@ import {
   IconCheck,
   IconLink,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -378,6 +379,7 @@ function AvailableAccountRow({
  */
 function LinkedAccountRow({ account }: { account: LinkedAccount }) {
   const unlink = useMutation(unlinkMutationOptions(queryClient));
+  const [asking, setAsking] = useState(false);
   const Icon = providerIcon(account.provider);
   return (
     <>
@@ -412,13 +414,37 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
             size="sm"
             variant="outline"
             disabled={unlink.isPending}
-            onClick={() => unlink.mutate(account.id)}
+            onClick={() => {
+              unlink.reset();
+              setAsking(true);
+            }}
           >
             {unlink.isPending ? "Disconnecting…" : "Disconnect"}
           </Button>
         </ItemActions>
       </Item>
-      {unlink.error ? (
+      <ConfirmDialog
+        action="Disconnect"
+        error={unlink.error}
+        onConfirm={() =>
+          unlink.mutate(account.id, { onSuccess: () => setAsking(false) })
+        }
+        onOpenChange={setAsking}
+        open={asking}
+        pending={unlink.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${account.title} account?`}
+      >
+        <p>
+          OpenBot forgets that{" "}
+          {account.handle ? `@${account.handle}` : "this account"} is yours. You
+          can connect it again.
+          {account.provider === "github"
+            ? " GitHub keeps OpenBot's access until you remove it from the applications in your GitHub settings."
+            : null}
+        </p>
+      </ConfirmDialog>
+      {!asking && unlink.error ? (
         <p className="px-3 pb-2 text-destructive text-sm" role="alert">
           Couldn't disconnect {account.title}: {failureSaid(unlink.error)}
         </p>

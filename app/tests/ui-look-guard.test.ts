@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   readdirSync,
@@ -8,6 +8,9 @@ import {
 } from "node:fs";
 import { join, relative } from "node:path";
 import { offences, type Rule } from "./ui-look-rules";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Guard: screens keep the web app's look (docs/app-guidelines.md, "The web app's look").

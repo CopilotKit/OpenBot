@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getHotkey, keyOf } from "@/lib/hotkeys/hotkeys";
+import { isUnmodifiedClick } from "@/lib/link-clicks";
 import { clampSidebarWidth, sidebarCeiling, sidebarFloor } from "@/lib/sidebar";
 import { cn } from "@/lib/utils";
 
@@ -71,15 +72,7 @@ function useOptionalSidebar() {
  * tab, opens the page somewhere else and leaves the person where they are.
  */
 function followsLinkHere(event: React.MouseEvent): boolean {
-  if (
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  ) {
-    return false;
-  }
+  if (!isUnmodifiedClick(event)) return false;
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null;
   return link !== null && link.getAttribute("target") !== "_blank";

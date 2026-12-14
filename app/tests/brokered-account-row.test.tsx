@@ -849,6 +849,12 @@ test("a disconnect that lands stops reading Connected and offers Connect again",
   expect(view.queryByText("Connected")).toBeTruthy();
 
   await userEvent.click(disconnect);
+  // Disconnect asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(server.deletes).toBe(0);
+  await userEvent.click(
+    within(asked).getByRole("button", { name: "Disconnect" }),
+  );
 
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Connect" })).toBeTruthy(),
@@ -914,6 +920,12 @@ test("the connector's admin page draws the same row, and its disconnect clears t
   expect(view.queryByText("Connected")).toBeTruthy();
 
   await userEvent.click(disconnect);
+  // Disconnect asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(server.deletes).toBe(0);
+  await userEvent.click(
+    within(asked).getByRole("button", { name: "Disconnect" }),
+  );
 
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Connect" })).toBeTruthy(),
@@ -1363,6 +1375,7 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
     connected: false,
     connecting: false,
     disconnect: () => {},
+    disconnectError: null,
     disconnected: false,
     disconnecting: false,
     fields: null,
@@ -1402,6 +1415,7 @@ function accountState(overrides: Partial<BrokeredAccount>): BrokeredAccount {
     connectingAnother: false,
     makeDefault: () => {},
     disconnectAccount: () => {},
+    disconnectAccountError: null,
     changingAccount: null,
     ...overrides,
   };
@@ -1925,6 +1939,12 @@ test("a key re-checked and then disconnected stops claiming it was checked", asy
   );
 
   await userEvent.click(view.getByRole("button", { name: "Disconnect" }));
+  // Disconnect asks first; the write goes once it's confirmed.
+  await userEvent.click(
+    within(await view.findByRole("dialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
 
   await waitFor(() =>
     expect(
@@ -2936,6 +2956,12 @@ test("several accounts are listed by name, each with its own Disconnect, and ano
   await userEvent.click(view.getByRole("button", { name: "Make default" }));
   await userEvent.click(
     view.getAllByRole("button", { name: "Disconnect" })[1] as HTMLElement,
+  );
+  // Disconnect asks first, and nothing is pressed until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(pressed).toEqual(["another", "default:a2"]);
+  await userEvent.click(
+    within(asked).getByRole("button", { name: "Disconnect" }),
   );
   expect(pressed).toEqual(["another", "default:a2", "disconnect:a2"]);
 });

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
@@ -310,46 +311,36 @@ async function inSight(page: Page): Promise<string[]> {
   });
 }
 
-/** Scroll the roster down until `depth` conversations have been loaded. */
+/**
+ * Scroll the roster down until `depth` conversations have been loaded. The test's own limit ends a
+ * scroll that never gets there, and the wait says how far it got.
+ */
 async function scrollDown(page: Page, server: Server, depth: number) {
-  const deadline = Date.now() + 90_000;
-  for (;;) {
-    const held = await page.evaluate(() => window.rosterHeld?.());
-    if (!held) throw new Error("the fixture says nothing of the roster");
-    if (held.firstOffset + held.rows >= depth) return;
-    if (Date.now() > deadline) {
-      const seen = await scroller(page).evaluate((root) => ({
-        top: root.scrollTop,
-        height: root.scrollHeight,
-        client: root.clientHeight,
-        buttons: [...root.querySelectorAll("button")].map(
-          (button) => button.textContent,
-        ),
-        alerts: [...root.querySelectorAll('[role="alert"]')].map(
-          (alert) => alert.textContent,
-        ),
-        lines: [...root.querySelectorAll<HTMLElement>("[data-index]")]
-          .slice(0, 6)
-          .map((line) => line.getBoundingClientRect().height),
-      }));
-      throw new Error(
-        `scrolled for 90s and loaded ${held.firstOffset + held.rows} of ${depth}: ${JSON.stringify({ held, seen, reads: server.reads.length })}`,
+  let held: ReturnType<NonNullable<Window["rosterHeld"]>> | undefined;
+  await waitUntil(
+    async () => {
+      const now = await page.evaluate(() => window.rosterHeld?.());
+      if (!now) throw new Error("the fixture says nothing of the roster");
+      held = now;
+      if (now.firstOffset + now.rows >= depth) return true;
+      await scroller(page).evaluate((root) => {
+        root.scrollTop = root.scrollHeight;
+      });
+      // The next frames drawn, then a pause before the next poll. What the roster holds, read at
+      // the top of the check, is what says the scroll was answered: no timer is raced against a
+      // read, which left a scroll that asked for nothing waiting five seconds
+      // (tests/real-clock-bounds.test.ts).
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
       );
-    }
-    await scroller(page).evaluate((root) => {
-      root.scrollTop = root.scrollHeight;
-    });
-    // A pause between polls, then the next frames drawn. What the roster holds, read at the top of
-    // the loop, is what says the scroll was answered: no timer is raced against a read, which left a
-    // scroll that asked for nothing waiting five seconds (tests/real-clock-bounds.test.ts).
-    await Bun.sleep(50);
-    await page.evaluate(
-      () =>
-        new Promise((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(done)),
-        ),
-    );
-  }
+      return false;
+    },
+    () =>
+      `the roster to load ${depth} conversations as it is scrolled (${JSON.stringify({ held, reads: server.reads.length })})`,
+  );
 }
 
 async function shot(page: Page, name: string) {
@@ -410,7 +401,6 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
               document.querySelector('a[href="/channel/p0"]') !== null &&
               document.querySelector('a[href="/channel/c0"]') !== null,
             undefined,
-            { timeout: 10_000 },
           );
           expect(server.reads.slice(readsBefore)).toEqual([""]);
           expect((await inSight(page)).slice(0, 4)).toEqual([
@@ -495,6 +485,61 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
           () => document.activeElement?.getAttribute("href") ?? "",
         );
         expect(last).toBe("/channel/c87");
+        noPageErrors(server);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 240_000);
+
+  /*
+   * FOUND AS A FLAKE (#3512): pressed faster than the browser drew frames, Tab left the roster for the
+   * button after it, at the 30th press in one run and the 88th in another. The browser moves focus at
+   * once but says it scrolled only on its next frame, and the roster drew the rows the scroll said
+   * were in sight, so focus walked off the last row drawn. Here no scroll reaches the page at all,
+   * as on a machine too busy to draw between presses: the rows around the one with focus are drawn
+   * because it has focus (`useFocusBand`), both ways.
+   */
+  test("Tab and Shift+Tab stay on the rows when no frame is drawn between presses", async () => {
+    for (const [engine, browser] of engines) {
+      const tab = engine === "webkit" ? "Alt+Tab" : "Tab";
+      const back = engine === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab";
+      const { page, server } = await open(browser, { total: 1_000 });
+      try {
+        await scrollDown(page, server, 100);
+        await scroller(page).evaluate((root) => {
+          root.scrollTop = 0;
+        });
+        await page.locator('a[href="/channel/p0"]').focus();
+        // From here the browser still scrolls each row into view, but the page never hears of it.
+        await page.evaluate(() => {
+          for (const type of ["scroll", "scrollend"])
+            window.addEventListener(
+              type,
+              (event) => event.stopImmediatePropagation(),
+              true,
+            );
+        });
+        const focus = () =>
+          page.evaluate(
+            () =>
+              document.activeElement?.getAttribute("href") ??
+              `${document.activeElement?.tagName}.${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+          );
+        for (let press = 0; press < 90; press++) {
+          await page.keyboard.press(tab);
+          expect(`${press}:${await focus()}`).toMatch(
+            /^\d+:\/channel\/[pc]\d+$/,
+          );
+        }
+        expect(await focus()).toBe("/channel/c87");
+        for (let press = 0; press < 90; press++) {
+          await page.keyboard.press(back);
+          expect(`back ${press}:${await focus()}`).toMatch(
+            /^back \d+:\/channel\/[pc]\d+$/,
+          );
+        }
+        expect(await focus()).toBe("/channel/p0");
         noPageErrors(server);
       } finally {
         await page.close();

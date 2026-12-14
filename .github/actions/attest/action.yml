@@ -45,6 +45,20 @@ inputs:
     description: As actions/attest-build-provenance's.
     required: false
     default: "false"
+  # A statement of our own instead of build provenance (images.yml's promotion): v4.2.2 hands these
+  # to actions/attest as they are.
+  subject-checksums:
+    description: As actions/attest-build-provenance's, a file of `<hex digest>  <name>` lines.
+    required: false
+    default: ""
+  predicate-type:
+    description: As actions/attest-build-provenance's, the URI of a predicate of our own.
+    required: false
+    default: ""
+  predicate-path:
+    description: As actions/attest-build-provenance's, the file that holds that predicate.
+    required: false
+    default: ""
 
 # The outputs of the try that signed, and only that one: the action sets bundle-path before it signs
 # (src/main.ts at v4.2.2), so a try that failed has one too, naming a file that was never written.
@@ -68,6 +82,9 @@ runs:
         SUBJECT_NAME: ${{ inputs.subject-name }}
         SUBJECT_DIGEST: ${{ inputs.subject-digest }}
         SUBJECT_PATH: ${{ inputs.subject-path }}
+        SUBJECT_CHECKSUMS: ${{ inputs.subject-checksums }}
+        PREDICATE_TYPE: ${{ inputs.predicate-type }}
+        PREDICATE_PATH: ${{ inputs.predicate-path }}
         # This action's own copy of the repository, whose root is three folders above it.
         SCRIPT: ${{ github.action_path }}/../../../scripts/attest-check.sh
       run: bash "$SCRIPT"
@@ -79,6 +96,9 @@ runs:
         subject-digest: ${{ inputs.subject-digest }}
         subject-path: ${{ inputs.subject-path }}
         push-to-registry: ${{ inputs.push-to-registry }}
+        subject-checksums: ${{ inputs.subject-checksums }}
+        predicate-type: ${{ inputs.predicate-type }}
+        predicate-path: ${{ inputs.predicate-path }}
     - if: steps.attempt-1.outcome == 'failure'
       shell: bash
       run: |
@@ -93,6 +113,9 @@ runs:
         subject-digest: ${{ inputs.subject-digest }}
         subject-path: ${{ inputs.subject-path }}
         push-to-registry: ${{ inputs.push-to-registry }}
+        subject-checksums: ${{ inputs.subject-checksums }}
+        predicate-type: ${{ inputs.predicate-type }}
+        predicate-path: ${{ inputs.predicate-path }}
     - if: steps.attempt-2.outcome == 'failure'
       shell: bash
       run: |
@@ -107,6 +130,9 @@ runs:
         subject-digest: ${{ inputs.subject-digest }}
         subject-path: ${{ inputs.subject-path }}
         push-to-registry: ${{ inputs.push-to-registry }}
+        subject-checksums: ${{ inputs.subject-checksums }}
+        predicate-type: ${{ inputs.predicate-type }}
+        predicate-path: ${{ inputs.predicate-path }}
     - if: steps.attempt-3.outcome == 'failure'
       shell: bash
       run: |
@@ -121,6 +147,9 @@ runs:
         subject-digest: ${{ inputs.subject-digest }}
         subject-path: ${{ inputs.subject-path }}
         push-to-registry: ${{ inputs.push-to-registry }}
+        subject-checksums: ${{ inputs.subject-checksums }}
+        predicate-type: ${{ inputs.predicate-type }}
+        predicate-path: ${{ inputs.predicate-path }}
     - if: steps.attempt-4.outcome == 'failure'
       shell: bash
       run: |
@@ -135,3 +164,6 @@ runs:
         subject-digest: ${{ inputs.subject-digest }}
         subject-path: ${{ inputs.subject-path }}
         push-to-registry: ${{ inputs.push-to-registry }}
+        subject-checksums: ${{ inputs.subject-checksums }}
+        predicate-type: ${{ inputs.predicate-type }}
+        predicate-path: ${{ inputs.predicate-path }}

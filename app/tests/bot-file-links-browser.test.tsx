@@ -7,6 +7,7 @@ import { ATTACHMENT, CSV_NAME, CSVS, FILE_NAME } from "./bot-file-links.data";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A Bot's link to the file it sent downloads the file, in a real browser, and nothing in its words
@@ -217,12 +218,12 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
               });
             }
             const reply = page.locator('[data-message-id="a2"]');
-            expect(await reply.textContent()).not.toContain("[blocked]");
+            await expectSettled(() => reply.textContent()).not.toContain(
+              "[blocked]",
+            );
             // The draft it never sent is its words, not a link of any kind.
-            expect(
-              await reply
-                .getByRole("link", { name: "the first draft" })
-                .count(),
+            await expectSettled(() =>
+              reply.getByRole("link", { name: "the first draft" }).count(),
             ).toBe(0);
             // The deck it sent is a link to the stored file, and a click saves the deck, exactly as
             // the card's own Download does.
@@ -232,11 +233,13 @@ describe.skipIf(!asked)("a Bot's link to the file it sent", () => {
             const link = reply.getByRole("link", {
               name: "Download the presentation",
             });
-            expect(await link.getAttribute("href")).toMatch(FILE_READ);
-            expect(await link.getAttribute("href")).toBe(
+            await expectSettled(() => link.getAttribute("href")).toMatch(
+              FILE_READ,
+            );
+            await expectSettled(() => link.getAttribute("href")).toBe(
               await card.getAttribute("href"),
             );
-            expect(await link.getAttribute("download")).toBe(
+            await expectSettled(() => link.getAttribute("download")).toBe(
               await card.getAttribute("download"),
             );
             for (const each of [card, link]) {
@@ -280,7 +283,7 @@ describe.skipIf(!asked)(
             const link = reply.getByRole("link", {
               name: folder === "original" ? "Original" : "Revised",
             });
-            expect(await link.getAttribute("href")).toMatch(
+            await expectSettled(() => link.getAttribute("href")).toMatch(
               csvRead(attachment),
             );
             if (engine !== "chromium") continue;

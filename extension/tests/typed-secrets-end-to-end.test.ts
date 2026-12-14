@@ -38,6 +38,7 @@ import {
 } from "../src/protocol/messages";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { leakedSecrets } from "./support/recorded-text";
+import { until } from "./support/until";
 
 const SHOP = "http://127.0.0.1:7420";
 /** The run's admin password and one-time codes (run-shop.ts). */
@@ -240,13 +241,6 @@ afterEach(() => {
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check: () => boolean, label: string) {
-  const deadline = Date.now() + 5_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting: ${label}`);
-    await sleep(5);
-  }
-}
 
 /** The real worker, its network capture the real one (watched), recording tab 7 from `firstPage`. Its clock is a minute
  * past the person's steps, so each step leaves as soon as the next arrives. */

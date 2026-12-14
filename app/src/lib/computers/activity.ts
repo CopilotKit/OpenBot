@@ -8,6 +8,7 @@ import {
   OUTCOME_UNKNOWN,
   outcomeForPerson,
 } from "@openbot/shared/approval-outcomes";
+import { localStore } from "@openbot/shared/browser-storage";
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -283,7 +284,7 @@ function wipeOf(computerId: string): Wipe | null {
   if (known !== undefined) return known;
   let stored: string | null = null;
   try {
-    stored = window.localStorage.getItem(WIPED + computerId);
+    stored = localStore().getItem(WIPED + computerId);
   } catch {
     // A browser that refuses storage (a private window, a policy) still keeps the wipe for this page.
   }
@@ -295,7 +296,7 @@ function wipeOf(computerId: string): Wipe | null {
 function keepWipe(computerId: string, wipe: Wipe): void {
   wipes.set(computerId, wipe);
   try {
-    window.localStorage.setItem(
+    localStore().setItem(
       WIPED + computerId,
       JSON.stringify({
         ...(wipe.at === undefined ? {} : { at: wipe.at }),
@@ -315,8 +316,9 @@ function keepWipe(computerId: string, wipe: Wipe): void {
  */
 if (typeof window !== "undefined")
   window.addEventListener("storage", (event) => {
-    if (!event.key?.startsWith(WIPED)) return;
-    const computerId = event.key.slice(WIPED.length);
+    const { key } = event;
+    if (!key?.startsWith(WIPED)) return;
+    const computerId = key.slice(WIPED.length);
     const wipe = wipeIn(event.newValue);
     if (!wipe) return;
     // What this page knew, not what storage holds now: that is already the new value.

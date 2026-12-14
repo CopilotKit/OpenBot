@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { OnboardingFacts } from "./steps";
 
 /**
@@ -154,7 +155,7 @@ const KEY = "openbot:onboarding-preview";
 /** The choice kept in this tab, or null when none was made. */
 export function readPreview(): Preview | null {
   try {
-    const raw = sessionStorage.getItem(KEY);
+    const raw = sessionStore().getItem(KEY);
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<Preview>;
     if (!PREVIEW_EDITIONS.some(({ id }) => id === value.edition)) return null;
@@ -170,8 +171,8 @@ export function readPreview(): Preview | null {
 
 export function writePreview(preview: Preview | null) {
   try {
-    if (preview) sessionStorage.setItem(KEY, JSON.stringify(preview));
-    else sessionStorage.removeItem(KEY);
+    if (preview) sessionStore().setItem(KEY, JSON.stringify(preview));
+    else sessionStore().removeItem(KEY);
   } catch {
     // A tab that keeps nothing previews until it reloads.
   }

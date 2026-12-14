@@ -347,8 +347,8 @@ test("the probe reads an engine's LangChain and AG-UI clients under plain Node",
   });
 });
 
-test("both workflows check every engine the lock names, not only the published ones", () => {
-  for (const workflow of ["model-compat.yml", "model-lock.yml"]) {
+test("the model lock check runs every engine the lock names, not only the published ones", () => {
+  for (const workflow of ["model-lock.yml"]) {
     const text = readFileSync(
       join(ROOT, ".github/workflows", workflow),
       "utf8",

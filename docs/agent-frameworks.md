@@ -58,6 +58,17 @@ clears at 150,000 input tokens on any window of 183,000 tokens or more, and earl
 one: at about 95,000 on a 128,000-token window, and never past half of a small one. Every step of a
 long job sends the whole conversation, so this also bounds what each step costs.
 
+When a turn has to end (the person chose **Stop here**, or OpenBot stopped a run that went too long
+or round in circles), OpenBot sends your endpoint one last request for your agent's final answer.
+AG-UI has no way to say "answer, but call no tool", so that request carries no tools, and your agent
+can only answer. That changes the start of the prompt, so your model's provider reads nothing from
+its cache on that one step. To keep the cache, declare in the same capabilities that your endpoint
+turns its own tools off: `custom["openbot.toolsOff"] = { "version": 1 }`. OpenBot then sends that
+last request with the tools the step before had and `forwardedProps.openbotToolsOff` set to `true`.
+Your endpoint must then send its model those tools with no way to call one: `tool_choice: "none"`
+on OpenAI, Anthropic and Gemini. OpenBot refuses any call made on that step anyway. OpenBot's own
+engines declare it.
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.

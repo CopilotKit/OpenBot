@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useSyncExternalStore } from "react";
 
 /*
@@ -23,8 +24,8 @@ function read(userId: string): string | null {
     // localStorage throws in some privacy modes; the frame then starts from the default Bot.
     try {
       stored =
-        window.localStorage.getItem(chosenBotKey(userId)) ??
-        window.localStorage.getItem(renamedChosenBotKey(userId));
+        localStore().getItem(chosenBotKey(userId)) ??
+        localStore().getItem(renamedChosenBotKey(userId));
     } catch {}
     choices.set(userId, stored);
   }
@@ -36,7 +37,7 @@ export function chooseBot(userId: string, agentId: string) {
   choices.set(userId, agentId);
   // The choice still holds for this visit when the browser refuses to store it.
   try {
-    window.localStorage.setItem(chosenBotKey(userId), agentId);
+    localStore().setItem(chosenBotKey(userId), agentId);
   } catch {}
   for (const listener of listeners) listener();
 }

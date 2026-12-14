@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { readSubagentResult } from "@openbot/shared/subagent";
+import { subtaskEnding } from "@openbot/shared/subtask-ending";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -38,13 +40,17 @@ import {
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
+import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
-import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
-import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
-import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
+import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
+import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
+import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-ups.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
+import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
@@ -112,15 +118,46 @@ const has = (notes: Notes, note: Exclude<Notes, "both">) =>
   notes === note || notes === "both";
 
 /**
- * An answer with notes put on it the way the server puts them: the read answered again above it,
- * the card's note after it (by the tool's own door), and the run guard's after that.
+ * The card's note on an answer exactly as the server's `withNote` puts it (agents/drawn-cards.ts): a
+ * JSON object gets it as its own last field, `openbot_note`; an answer opening with OpenBot's outcome
+ * line ("Ran: …") at the end of that line; anything else after a blank line.
+ *
+ * FOUND IN THE FUSED CANDIDATE (12 Dec 2026): this table only ever put the note after a blank line,
+ * so the field the server really writes on an object went untested, and every object answer it
+ * reached (six subtasks in one turn) lost its closing quote and brace to the line pattern.
+ */
+function withCardNote(answer: string): string {
+  const trimmed = answer.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        return JSON.stringify({ ...parsed, openbot_note: UNSEEN_CARD });
+    } catch {}
+  }
+  if (/^(?:Ran|Partly ran|Already done): /.test(answer)) {
+    const end = answer.indexOf("\n");
+    return end < 0
+      ? `${answer} ${UNSEEN_CARD}`
+      : `${answer.slice(0, end)} ${UNSEEN_CARD}${answer.slice(end)}`;
+  }
+  return `${answer}\n\n${UNSEEN_CARD}`;
+}
+
+/** Whether the card's note goes inside the answer's own text rather than after it. */
+const noteInside = (answer: string) =>
+  withCardNote(answer) !== `${answer}\n\n${UNSEEN_CARD}`;
+
+/**
+ * An answer with notes put on it the way the server puts them: the card's note by the tool's own
+ * door ({@link withCardNote}), the read answered again above it, and the run guard's after that.
  */
 function noted(answer: string, notes: Notes): string {
+  const card = has(notes, "card") ? withCardNote(answer) : answer;
   const fetched = has(notes, "fetched")
-    ? `${ALREADY_FETCHED}\n\n${answer}`
-    : answer;
-  const card = has(notes, "card") ? `${fetched}\n\n${UNSEEN_CARD}` : fetched;
-  return has(notes, "steer") ? `${card}\n\n${STEER}` : card;
+    ? `${ALREADY_FETCHED}\n\n${card}`
+    : card;
+  return has(notes, "steer") ? `${fetched}\n\n${STEER}` : fetched;
 }
 
 /**
@@ -158,8 +195,13 @@ const ENCODINGS: {
     clean: (a) => [{ type: "text", text: a }],
     noted: (a, n) => [
       ...(has(n, "fetched") ? [{ type: "text", text: ALREADY_FETCHED }] : []),
-      { type: "text", text: a },
-      ...(has(n, "card") ? [{ type: "text", text: UNSEEN_CARD }] : []),
+      {
+        type: "text",
+        text: has(n, "card") && noteInside(a) ? withCardNote(a) : a,
+      },
+      ...(has(n, "card") && !noteInside(a)
+        ? [{ type: "text", text: UNSEEN_CARD }]
+        : []),
       ...(has(n, "steer") ? [{ type: "text", text: STEER }] : []),
     ],
   },
@@ -248,6 +290,14 @@ const GOAL_DELETED = {
  * personal, Routines and model-choice fixtures, add_custom_mcp's test, the docs' answers), in the
  * shapes those use.
  */
+/** A GitHub repository whose events reach the person's goals, as the Routines tools answer it. */
+const GITHUB_SOURCE = {
+  id: "source-storefront",
+  repository: "acme/storefront",
+  addedAt: "2026-12-04T10:00:00.000Z",
+  webhookAddress: "https://openbot.example.test/api/events/github/source",
+};
+
 const MORE_ANSWERS: { tool: string; result: string }[] = [
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
@@ -363,6 +413,18 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
         },
       ],
       approvals: { autoReviewEnforced: false, closedKinds: [] },
+    }),
+  },
+  {
+    tool: "get_openbot_update",
+    result: read({
+      current: "1.2.10",
+      latest: "1.2.18",
+      updateAvailable: true,
+      security: true,
+      releaseNotesUrl: "https://open.bot/changelog",
+      checkedAt: "2026-12-11T09:00:00Z",
+      screens: [],
     }),
   },
   {
@@ -506,6 +568,53 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
       "routines",
     ),
   },
+  {
+    tool: "update_trigger",
+    result: ran(
+      {
+        trigger: {
+          id: "trigger-github",
+          kind: "github",
+          enabled: true,
+          goal: { id: "goal-triage", title: "Triage new issues" },
+          listensFor: [{ label: "Events", value: "issues.opened" }],
+        },
+        before: { kind: "github", listensFor: [] },
+        after: { kind: "github", listensFor: [] },
+        summary:
+          'Changed what the GitHub trigger on "Triage new issues" listens for.',
+        changes: [
+          { label: "Events", before: "Every event", after: "issues.opened" },
+        ],
+      },
+      "routines",
+    ),
+  },
+  {
+    tool: "list_github_event_sources",
+    result: ran(
+      {
+        repositories: [GITHUB_SOURCE],
+        goals: [],
+        summary: "1 repository sends events to your goals.",
+      },
+      "routines",
+    ),
+  },
+  {
+    tool: "disconnect_github_events",
+    result: ran(
+      {
+        disconnected: GITHUB_SOURCE,
+        goals: [],
+        before: { repository: GITHUB_SOURCE, goals: [] },
+        after: null,
+        summary:
+          "Stopped acme/storefront's events reaching your goals, and retired its webhook secret.",
+      },
+      "routines",
+    ),
+  },
 ];
 
 const ROUTINES_TOOLS = new Set([
@@ -514,6 +623,9 @@ const ROUTINES_TOOLS = new Set([
   "list_check_ins",
   "update_check_in",
   "delete_check_in",
+  "update_trigger",
+  "list_github_event_sources",
+  "disconnect_github_events",
 ]);
 
 /**
@@ -523,6 +635,7 @@ const ROUTINES_TOOLS = new Set([
 const CARD_ANSWERS: { name: string; result: string }[] = [
   ...[
     ...ADMIN_CALLS,
+    ...AGENTS_CALLS.map((call) => ({ ...call, tool: "manage_agents" })),
     ...BOTS_CALLS,
     ...GOVERNANCE_CALLS,
     ...SKILLS_CALLS,
@@ -531,6 +644,9 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...AUTHORING_CALLS,
     ...GITHUB_CALLS,
     ...HISTORY_CALLS,
+    ...CONVERSATION_CALLS,
+    ...TASKS_CALLS,
+    ...EVENT_WAKE_UP_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",
@@ -652,6 +768,27 @@ const READERS: {
     }),
     read: savedMemoryOf,
     done: (value) => value !== undefined,
+  },
+  {
+    // A subtask's row reads how it ended and its counts from its JSON answer (`subtaskStepDetails`).
+    name: "a subtask's row",
+    tool: "run_subagent",
+    answer: JSON.stringify({
+      answer: "Found three deals with no close date.",
+      threadId: "0b6f3d2e-1c2a-8d4e-9f00-112233445566",
+      steps: 12,
+      modelSteps: 5,
+      partial: true,
+      limit: "steps",
+      next: "This answer is partial.",
+    }),
+    read: (result) =>
+      result === undefined
+        ? undefined
+        : { ending: subtaskEnding(result), result: readSubagentResult(result) },
+    done: (value) =>
+      (value as { ending: { kind: string } }).ending.kind === "finished",
+    object: true,
   },
   {
     name: "a drawn component",
@@ -816,13 +953,25 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
     toolCallId: id,
     content,
   });
+  /*
+   * The guide's answer as the server sends it when it names a tool the Bot holds no definition of:
+   * the definitions after it (`withGuideDefinitions` in the backend's tool-search.ts). FOUND BY THE
+   * CARRY-ON RUN-GUARD JOURNEY (13 Dec 2026): with them, and with the third read answered by a
+   * pointer to an earlier one, every card of the guide drew "Couldn't be read".
+   */
+  const withDefinitions = `${HOW_DO_I}\nThe tools this answer names are not among the tools you can call directly: mcp__openbot-settings__add_app.\nCall call_found_tool with a tool's name and its arguments. It runs exactly as calling the tool would.\nWhat each one does, and the JSON Schema of the arguments it takes:\n- mcp__openbot-settings__add_app: Add an app.\n  Arguments: {"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}`;
+  // `guideReadAgain` in the backend's already-shown.ts, word for word.
+  const pointer = `[OpenBot: The answer to "add an app" is already in this conversation, word for word as ${name} gives it now (call_id "call-2"), and that answer is still in your view. Nothing new came back, so it is not shown again: follow that answer. If you no longer have it, call ${name} again with the same arguments and it comes back in full.]`;
   const messages = [
     { id: "u1", role: "user", content: "How do I add an app?" },
     call("call-1"),
-    answer("call-1", JSON.stringify(HOW_DO_I)),
+    answer("call-1", JSON.stringify(withDefinitions)),
     call("call-2"),
     // Answered from earlier in the run, and the step's last result, so the guard's note too.
-    answer("call-2", JSON.stringify(noted(HOW_DO_I, "both"))),
+    answer("call-2", JSON.stringify(noted(withDefinitions, "both"))),
+    call("call-3"),
+    // Pointed to the read before, which itself was answered from earlier in the run.
+    answer("call-3", JSON.stringify(`${pointer}\n\n${STEER}`)),
     { id: "a-end", role: "assistant", content: "Open Apps and press Add app." },
   ] as unknown as Message[];
 
@@ -846,11 +995,16 @@ test("a repeated how_do_i call draws its card done, with its steps, live and aft
   const cards = [
     ...view.container.querySelectorAll<HTMLElement>("[data-settings-card]"),
   ];
-  expect(cards.map((card) => card.dataset.state)).toEqual(["done", "done"]);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "done",
+  ]);
   for (const card of cards) {
     expect(card.querySelector('[role="alert"]')).toBeNull();
     expect(card.querySelectorAll("[data-step]").length).toBe(2);
     expect(card.textContent).not.toContain("Already fetched");
     expect(card.textContent).not.toContain("[OpenBot");
+    expect(card.textContent).not.toContain("call_found_tool");
   }
 });

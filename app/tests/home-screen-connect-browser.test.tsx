@@ -11,6 +11,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { GUSTO_REFUSAL } from "./home-screen-connect-refusal";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Connecting an app from a Bot's card in OpenBot opened from an iPhone's Home Screen, in a real
@@ -298,8 +299,8 @@ describe.skipIf(!asked)("Connect from the Home Screen", () => {
           .locator('[data-app-access][data-state="ready"]')
           .waitFor({ timeout: 15_000 });
         await shoot(page, "slack-back", engine);
-        expect(
-          await page.locator("[data-app-access]").getByRole("button").count(),
+        await expectSettled(() =>
+          page.locator("[data-app-access]").getByRole("button").count(),
         ).toBe(0);
         expect(opened).toEqual([]);
       } finally {

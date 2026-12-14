@@ -246,3 +246,17 @@ export function botLookingState(input: {
 export function botLookingBadge(
   state: BotLookingState,
 ): { label: string; tone: "on" | "paused" | "off" } | null;
+
+/** A look's run, as much of it as says whether it waits on the person (shared/paused-look.ts). */
+export type LookRun = { outcome: string; pausedRunId?: string | null };
+
+/** Whether the look is paused at its limit, waiting on the person (shared/paused-look.ts). */
+export function lookWaitsOnYou(run: LookRun | null | undefined): boolean;
+
+/** Whether the look is under way now: running, and not waiting on the person (shared/paused-look.ts). */
+export function lookRunning(run: LookRun | null | undefined): boolean;
+
+/** An Activity look (`ProactivityLook`) as the same rule reads it (shared/paused-look.ts). */
+export function activityLookRun(look: {
+  outcome: { state: string; pausedRunId?: string | null };
+}): LookRun;

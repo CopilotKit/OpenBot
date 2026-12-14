@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { docsAnswerOf } from "@/components/settings-tools/search-openbot-docs-card";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
@@ -296,6 +297,11 @@ describe.skipIf(!asked)("the docs card", () => {
                 () => document.documentElement.scrollWidth > innerWidth,
               ),
             ).toBe(false);
+            // A long passage is measured and cut a frame after the stylesheet lands: the cards are
+            // read once that has happened, not before.
+            await expectSettled(async () =>
+              (await read(page))["docs-found"]?.docs.some((doc) => doc.showAll),
+            ).toBe(true);
             const cards = await read(page);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
@@ -303,10 +309,12 @@ describe.skipIf(!asked)("the docs card", () => {
             }
 
             const found = cards["docs-found"];
+            // Titled with what was done, the question under it: never as if the docs answered it.
             expect(found).toMatchObject({
               state: "done",
-              title: "What's the difference between a routine and a goal",
-              caption: "From OpenBot's docs.",
+              title: "Searched OpenBot's docs",
+              caption:
+                "For “What's the difference between a routine and a goal”",
             });
             expect(found?.docs.map((doc) => doc.id)).toEqual(
               ANSWERS.search.results.map((one) => one.id),
@@ -344,7 +352,7 @@ describe.skipIf(!asked)("the docs card", () => {
             const none = cards["docs-none"];
             expect(none).toMatchObject({
               state: "done",
-              title: "Xyzzy plugh frobnicate",
+              title: "Searched OpenBot's docs",
               caption: "Nothing found.",
               docs: [],
             });
@@ -354,7 +362,7 @@ describe.skipIf(!asked)("the docs card", () => {
 
             expect(cards["docs-running"]).toMatchObject({
               state: "running",
-              title: "Why did my Bot ask me first",
+              title: "Searching OpenBot's docs",
               caption: "Reading…",
               docs: [],
             });

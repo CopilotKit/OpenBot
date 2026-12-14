@@ -54,7 +54,7 @@ for entry in "$@"; do
     echo "::error::$entry is not <platform>=<file>."
     exit 1
   fi
-  if ! platforms | grep -qxF "$platform"; then
+  if ! platforms | grep -xF "$platform" >/dev/null; then
     echo "::error::$platform is not a platform the update feed lists. Add it to scripts/release-update-feed.sh."
     exit 1
   fi

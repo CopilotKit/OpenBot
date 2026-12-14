@@ -66,14 +66,18 @@ describe("an invitation's link across sign-in", () => {
     expect(takeInvitationLink()).toBeUndefined();
   });
 
-  test("a tab with no storage loses the link and nothing else", () => {
+  test("a tab whose storage is refused keeps the link in memory for this page, and nothing throws", () => {
     Object.defineProperty(globalThis, "sessionStorage", {
       configurable: true,
       get() {
-        throw new Error("storage is blocked");
+        throw new DOMException(
+          "Failed to read the 'sessionStorage' property from 'Window': Access is denied for this document.",
+          "SecurityError",
+        );
       },
     });
     expect(() => rememberInvitationLink("/invitations/abc")).not.toThrow();
+    expect(takeInvitationLink()).toBe("abc");
     expect(takeInvitationLink()).toBeUndefined();
   });
 

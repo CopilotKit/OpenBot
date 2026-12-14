@@ -70,6 +70,12 @@ const RELEASE_ONLY: Record<string, string> = {
     "moves main back to main's images once the release is out",
   "desktop/scripts/cli-bundle.ts":
     "bundles the release's CLI for its image list; desktop.yml builds it on a pull request",
+  "scripts/release-signed-at-cut.ts":
+    "finds the signing run of this release's own tree; its rule runs in CI's suite (release-signed-at-cut.test.ts)",
+  "desktop/scripts/publish-signed-windows.sh":
+    "attaches the release's signed Windows installer; Desktop macOS signing's regressions run its tests",
+  "desktop/scripts/publish-signed-mac.sh":
+    "attaches the release's signed Mac installers; Desktop macOS signing's regressions run its tests",
 };
 
 /** Every script a pull request's run of ci.yml can start: all jobs but those held to a push. */

@@ -15,6 +15,7 @@ import {
   PROACTIVITY_CALLS,
   proactivityWaitingRequests,
 } from "./settings-tool-cards-proactivity.calls";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * `manage_bot`'s Proactivity cards hold their layout in a conversation, and read as the Bot's
@@ -423,16 +424,16 @@ describe.skipIf(!asked)(
                   const calls = PROACTIVITY_CALLS.filter(
                     (call) => call.scene === scene,
                   );
-                  expect(
-                    await page.locator("[data-slot=bot-card]").count(),
+                  await expectSettled(() =>
+                    page.locator("[data-slot=bot-card]").count(),
                   ).toBe(
                     calls.filter((call) => call.state !== "waiting").length,
                   );
                   const waiting = page.getByRole("region", {
                     name: "Waiting for your approval",
                   });
-                  expect(
-                    await waiting
+                  await expectSettled(() =>
+                    waiting
                       .locator(
                         "[data-slot=decision-card] figcaption > div > p:first-child",
                       )

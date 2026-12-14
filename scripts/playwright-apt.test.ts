@@ -11,9 +11,12 @@
  * A workflow, an action or a CI script that names either command fails here, unless the line, or the
  * one above it, carries `playwright-apt-allowed:` with the reason.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 const COMMAND = /\binstall-deps\b|--with-deps\b/;

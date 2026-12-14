@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Run now on a routine's page, in a real browser, in light and dark, wide and on a phone. Before
@@ -296,8 +297,8 @@ describe.skipIf(!asked || before)("A routine with no conversation yet", () => {
             `routine-no-conversation-${engine}-${theme}-${window.width}.png`,
           );
           expect(await sideways(page)).toBe(false);
-          expect(
-            await page.getByRole("link", { name: /Open conversation/ }).count(),
+          await expectSettled(() =>
+            page.getByRole("link", { name: /Open conversation/ }).count(),
           ).toBe(0);
           await page.close();
         }, 60_000);

@@ -1,3 +1,4 @@
+import { lastingSessionStore } from "@openbot/shared/browser-storage";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   type FormEvent,
@@ -176,9 +177,12 @@ function currentPath(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+/** Only where the note outlives the redirect: kept in memory it would be gone, and redirect forever. */
 function mayTrySilently(path: string): boolean {
   try {
-    const at = Number(window.sessionStorage.getItem(SILENT_KEY + path));
+    const kept = lastingSessionStore();
+    if (!kept) return false;
+    const at = Number(kept.getItem(SILENT_KEY + path));
     return !(at > 0 && Date.now() - at < SILENT_RETRY_MS);
   } catch {
     return false;
@@ -187,7 +191,7 @@ function mayTrySilently(path: string): boolean {
 
 function noteTriedSilently(path: string): void {
   try {
-    window.sessionStorage.setItem(SILENT_KEY + path, String(Date.now()));
+    lastingSessionStore()?.setItem(SILENT_KEY + path, String(Date.now()));
   } catch {
     // Nothing kept, so nothing tried: mayTrySilently says no where storage throws.
   }

@@ -210,7 +210,7 @@ test("whoever manages a Bot adds its key on a screen of its own, and Setup says 
   // One write, carrying the key as the Authorization header, and the address left as it is.
   expect(patches).toHaveLength(1);
   expect(patches[0]?.auth).toEqual({ header: "Authorization", value: SECRET });
-  expect(patches[0]?.endpoint).toBe("");
+  expect(patches[0]?.endpoint).toBeUndefined();
   // Back on Setup, which reads the server's answer.
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/bots/${BOT.id}/setup`),
@@ -237,7 +237,7 @@ test("a key that is set is replaced from an empty field, and removed from the sa
   );
   keyNowhere(view, NEWER);
 
-  // Remove says beside its button what it does, and asks nothing more.
+  // Remove says beside its button what it does, then asks before it goes.
   await act(async () => {
     fireEvent.click(await keyRow(view));
   });
@@ -249,6 +249,17 @@ test("a key that is set is replaced from an empty field, and removed from the sa
   ).toBeTruthy();
   await act(async () => {
     fireEvent.click(remove);
+  });
+  const asked = await view.findByRole("dialog");
+  await settleReactWork();
+  expect(removals).toEqual([]);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(asked).getByRole("button", { name: "Cancel" }),
+    ),
+  );
+  await act(async () => {
+    fireEvent.click(within(asked).getByRole("button", { name: "Remove" }));
   });
   await settleReactWork();
   expect(removals).toEqual(["research"]);

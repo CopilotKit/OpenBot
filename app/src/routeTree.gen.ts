@@ -72,6 +72,7 @@ import { Route as AuthedSettingsNotificationsRouteImport } from './routes/_authe
 import { Route as AuthedSettingsOrganizationRouteImport } from './routes/_authed/settings/organization'
 import { Route as AuthedSettingsPasswordsRouteImport } from './routes/_authed/settings/passwords'
 import { Route as AuthedSettingsProvidersRouteImport } from './routes/_authed/settings/providers'
+import { Route as AuthedSettingsSessionsRouteImport } from './routes/_authed/settings/sessions'
 import { Route as AuthedSettingsSetupRouteImport } from './routes/_authed/settings/setup'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
 import { Route as AuthedSettingsTeamsRouteImport } from './routes/_authed/settings/teams'
@@ -507,6 +508,11 @@ const AuthedSettingsPasswordsRoute = AuthedSettingsPasswordsRouteImport.update({
 const AuthedSettingsProvidersRoute = AuthedSettingsProvidersRouteImport.update({
   id: '/providers',
   path: '/providers',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
+const AuthedSettingsSessionsRoute = AuthedSettingsSessionsRouteImport.update({
+  id: '/sessions',
+  path: '/sessions',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
 const AuthedSettingsSetupRoute = AuthedSettingsSetupRouteImport.update({
@@ -1240,6 +1246,7 @@ export interface FileRoutesByFullPath {
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings/teams': typeof AuthedSettingsTeamsRoute
@@ -1418,6 +1425,7 @@ export interface FileRoutesByTo {
   '/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings/teams': typeof AuthedSettingsTeamsRoute
@@ -1599,6 +1607,7 @@ export interface FileRoutesById {
   '/_authed/settings/organization': typeof AuthedSettingsOrganizationRoute
   '/_authed/settings/passwords': typeof AuthedSettingsPasswordsRoute
   '/_authed/settings/providers': typeof AuthedSettingsProvidersRoute
+  '/_authed/settings/sessions': typeof AuthedSettingsSessionsRoute
   '/_authed/settings/setup': typeof AuthedSettingsSetupRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
   '/_authed/settings/teams': typeof AuthedSettingsTeamsRoute
@@ -1781,6 +1790,7 @@ export interface FileRouteTypes {
     | '/settings/organization'
     | '/settings/passwords'
     | '/settings/providers'
+    | '/settings/sessions'
     | '/settings/setup'
     | '/settings/skills'
     | '/settings/teams'
@@ -1959,6 +1969,7 @@ export interface FileRouteTypes {
     | '/settings/organization'
     | '/settings/passwords'
     | '/settings/providers'
+    | '/settings/sessions'
     | '/settings/setup'
     | '/settings/skills'
     | '/settings/teams'
@@ -2139,6 +2150,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/organization'
     | '/_authed/settings/passwords'
     | '/_authed/settings/providers'
+    | '/_authed/settings/sessions'
     | '/_authed/settings/setup'
     | '/_authed/settings/skills'
     | '/_authed/settings/teams'
@@ -2712,6 +2724,13 @@ declare module '@tanstack/react-router' {
       path: '/providers'
       fullPath: '/settings/providers'
       preLoaderRoute: typeof AuthedSettingsProvidersRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/sessions': {
+      id: '/_authed/settings/sessions'
+      path: '/sessions'
+      fullPath: '/settings/sessions'
+      preLoaderRoute: typeof AuthedSettingsSessionsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/setup': {
@@ -3677,6 +3696,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsOrganizationRoute: typeof AuthedSettingsOrganizationRoute
   AuthedSettingsPasswordsRoute: typeof AuthedSettingsPasswordsRoute
   AuthedSettingsProvidersRoute: typeof AuthedSettingsProvidersRoute
+  AuthedSettingsSessionsRoute: typeof AuthedSettingsSessionsRoute
   AuthedSettingsSetupRoute: typeof AuthedSettingsSetupRoute
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
   AuthedSettingsTeamsRoute: typeof AuthedSettingsTeamsRoute
@@ -3716,6 +3736,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsOrganizationRoute: AuthedSettingsOrganizationRoute,
   AuthedSettingsPasswordsRoute: AuthedSettingsPasswordsRoute,
   AuthedSettingsProvidersRoute: AuthedSettingsProvidersRoute,
+  AuthedSettingsSessionsRoute: AuthedSettingsSessionsRoute,
   AuthedSettingsSetupRoute: AuthedSettingsSetupRoute,
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,
   AuthedSettingsTeamsRoute: AuthedSettingsTeamsRoute,

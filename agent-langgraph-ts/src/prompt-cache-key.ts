@@ -15,8 +15,10 @@
  * A hash of the thread's id, so the id itself is never sent, inside the 64 characters OpenAI takes.
  * The same key OpenBot's built-in Bots send for a thread (`@openbot/toolkit` prompt-cache-key.ts).
  *
- * WHERE IT IS SENT: OpenAI's own API (no base URL, or `api.openai.com`), and OpenBot's model
- * gateway, which hands it on to OpenAI and to a ChatGPT plan and leaves it out for any other address.
+ * WHERE IT IS SENT: OpenAI's own API (no base URL, or `api.openai.com`), a provider's own address
+ * whose row in shared/model-call-policy.json reads the key and never refuses it (xAI's, with its
+ * `x-grok-conv-id` header beside it, models.ts `sessionHeadersFetch`), and OpenBot's model gateway,
+ * which hands it on to OpenAI, a ChatGPT plan and xAI and leaves it out for any other address.
  * Never to another OpenAI-compatible address (Gemini's, a local model server, a router), which may
  * refuse a field it does not know. A gateway or proxy that refuses it anyway (a server not yet on the
  * gateway that leaves it out) has the step asked again without it, for the rest of the run.
@@ -24,6 +26,7 @@
 import { createHash } from "node:crypto";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { BaseChatOpenAI } from "@langchain/openai";
+import { openAIWireRoute } from "../../shared/openai-api.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 import type { ModelRoute } from "./models.ts";
 
@@ -51,10 +54,15 @@ export function keysPromptCache(
   const base = env.OPENAI_BASE_URL?.trim();
   if (!base) return true;
   try {
-    return new URL(base).host === OPENAI_API_HOST;
+    if (new URL(base).host === OPENAI_API_HOST) return true;
   } catch {
     return false;
   }
+  // A provider whose own row reads the key and never refuses it (xAI on its own host).
+  const policy = openAIWireRoute({ baseUrl: base, model: model.model });
+  return (
+    policy.cache.key_field === "prompt_cache_key" && !policy.cache.key_refusable
+  );
 }
 
 /** An address that does not take the key: a 4xx naming it. */

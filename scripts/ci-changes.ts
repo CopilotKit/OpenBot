@@ -17,19 +17,29 @@
  *   runs in one there.
  * - Docs only. Nothing runs but the tests that name a changed document. CHANGELOG.md runs nothing at
  *   all, not even the tests that name it.
- * - A release PR: labelled `release`, from this repository's `release/publish/v*` branch, changing
- *   only the release files, each version file only by its version (scripts/release-ci-gate.ts says
- *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
- *   types`, the tests that read CHANGELOG.md or release-policy.json, and `API spec`, whose
- *   support window counts a new deprecation's days from the release.
+ * And code: the suite and the real-browser jobs run only the tests the pull request's own diff
+ * reaches by the import graph (narrowPullRequest), as Google's TAP and Meta select tests before a
+ * change lands.
  *
  * A pull request merges once its own checks pass, with no merge queue, so main's own run of each push
- * is the first run of the merged tree and runs everything. So does every other event (the release's
- * own call of CI, a schedule) and a pull request labelled `full-ci`. Desktop's run of a release
- * commit on main (decideDesktopMainPush) builds nothing: the signing runs build it.
+ * is the first run of the merged tree and runs everything, and a red one is reverted
+ * (main-red-revert.yml). So does every other event (the release's own call of CI, a schedule), a pull
+ * request labelled `full-ci` or `release` (the release PR and the pins), and one whose own diff
+ * changes a file on .github/ci-run-everything.json. Desktop's run of a release PR, and of a release
+ * commit on main (decideDesktopMainPush), builds nothing: the signing runs build it.
  *
  * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
  * to it is left out of every decision above.
+ *
+ * THE FIX FOR A RED MAIN RUNS WHAT IS RED (13 December 2026). A pull request labelled
+ * `fixes-main-red` may merge while main is red (scripts/main-is-green.ts), but its fast path ran only
+ * what its own diff reaches: a fix for a red end-to-end journey ran none of the journeys, and merged
+ * unproven. So such a pull request reads main's newest finished push run of this workflow, and when it
+ * is red, runs every job that failed there whole, never narrowed (redOutputs). A failed job no rule
+ * names, or runs it cannot read, run everything. As Chromium's commit queue
+ * (https://chromium.googlesource.com/chromium/src/+/HEAD/docs/infra/cq.md) and Mozilla's try server
+ * (https://firefox-source-docs.mozilla.org/tools/try/selectors/again.html), read 13 December 2026,
+ * run the failing builders and tasks on the fix before it lands.
  *
  * Usage, from the root of a checkout with the history (fetch-depth 0):
  *
@@ -44,26 +54,43 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildTestGraph, entryModules, type TestGraph } from "./ci-affected";
+import {
+  buildTestGraph,
+  entryModules,
+  type TestGraph,
+  testHarness,
+} from "./ci-affected";
+import {
+  type BrowserJob,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  browserJobOf,
+  discoveryLine,
+} from "./browser-files";
 import { changedFiles } from "./release-candidate-check";
 import { GH } from "./gh";
+import {
+  FIX_LABEL,
+  RED,
+  type Run as MainRun,
+  verdicts,
+  WATCHED,
+} from "./main-is-green";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
 export const MAX_ANCESTORS = 50;
 
 /** The number of shards ci.yml's `test` job runs the suite in. */
-export const SHARDS = 5;
+export const SHARDS = 3;
 
 /**
  * The number of shards ci.yml's `app-browser-webkit` job runs its list in, per engine. Sized so no
  * shard runs past the 8-minute job budget by its engine's recorded durations
  * (scripts/browser-timings.ts, `shardBudgets`): with three, Chromium's shards took 9 to 10 minutes.
  */
-export const WEBKIT_SHARDS = 6;
+export const WEBKIT_SHARDS = 8;
 
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
@@ -385,6 +412,9 @@ export const DESKTOP_RULES: Rule[] = [
       "app / app (macos)",
       "app / app (windows)",
       "app / app (linux)",
+      // Windows' Rust tests, beside its build (desktop-build.yml's `tests`).
+      "app / tests (windows, rust)",
+      "app / tests (windows, window)",
       "live (images)",
       "live (engines)",
     ],
@@ -445,12 +475,55 @@ export type Deps = {
    * fast path. Absent, or undefined, and nothing is narrowed.
    */
   graph?: () => TestGraph | undefined;
+  /**
+   * The test harness (scripts/ci-affected.ts, testHarness): the preloads and the scripts that run
+   * and select the tests, with every module they import. A pull request changing one runs
+   * everything, as for a file on .github/ci-run-everything.json.
+   */
+  harness?: () => ReadonlySet<string>;
+  /**
+   * The jobs that failed in main's newest finished push run of this workflow, by name, when that run
+   * is red; undefined when main is green there. Throws when GitHub cannot say. Read only for a pull
+   * request labelled `fixes-main-red` (redOutputs).
+   */
+  mainRed?: () => string[] | undefined;
 };
 
-/** The tests that read the release files, as publish-release.yml's `checks needed` finds them. */
-export const RELEASE_FILES_READ_BY_TESTS = [
-  "CHANGELOG.md",
-  "release-policy.json",
+/**
+ * What a pull request labelled `fixes-main-red` must run whole of the jobs that failed on main: the
+ * rules whose checks name them, and the failed jobs no rule names (`verify`, which fails because
+ * another did, left out). Any of the latter, and everything runs.
+ */
+export function redOutputs(
+  workflow: Workflow,
+  failed: string[],
+): { outputs: string[]; unanswered: string[] } {
+  const rules = rulesOf(workflow);
+  const named = failed.filter((name) => name !== "verify");
+  return {
+    outputs: rules
+      .filter((rule) => rule.checks.some((check) => named.includes(check)))
+      .map((rule) => rule.output),
+    unanswered: named.filter(
+      (name) => !rules.some((rule) => rule.checks.includes(name)),
+    ),
+  };
+}
+
+/** The scripts that select, run and count the tests in CI (ci.yml's changes, test and changed-tests). */
+export const CI_TEST_ENTRIES = [
+  "scripts/ci-changes.ts",
+  "scripts/ci-run-tests.ts",
+  "scripts/test-ci.ts",
+  "scripts/test-ci-aggregate.ts",
+];
+
+/** Every bunfig.toml the suite's runs read: the root's, and each one `bun test` is run beside. */
+export const BUNFIGS = [
+  "bunfig.toml",
+  "app/bunfig.toml",
+  "desktop/bunfig.toml",
+  "extension/bunfig.toml",
 ];
 
 export type Decision = {
@@ -467,15 +540,11 @@ export type Decision = {
   /** Why, a line per job, for the step summary. */
   reasons: string[];
   /**
-   * The outputs that run because no passing commit could be compared with, rather than because
-   * something they read changed. The fast path never narrows these.
+   * The outputs that run because no passing commit could be compared with (none in reach, or the
+   * history unreadable), rather than because something they read changed. The fast path never
+   * narrows these: what cannot be read is run whole.
    */
   unproven?: Set<string>;
-  /**
-   * Per output, what changed since the commit where its job last passed: the files that run has to
-   * answer for, the pull request's own and anything main took on since without that job passing.
-   */
-  untested?: Record<string, Change[]>;
   /**
    * The commit a narrowed suite is selected against: `tests (changed files)` runs `bun test
    * --changed=<it>` for Bun's import graph before the files only the additions reach.
@@ -492,6 +561,45 @@ export function releaseShaped(pr: PullRequest): boolean {
     pr.labels.includes("release") &&
     RELEASE_BRANCH.test(pr.headRef) &&
     pr.headRepository.toLowerCase() === pr.repository.toLowerCase()
+  );
+}
+
+/**
+ * The labels that run the cross-browser list in WebKit on a pull request too. Without one, a pull
+ * request runs it in Chromium only, with the WebKit smoke (ci.yml), and each changed test that asks
+ * for WebKit in WebKit as well (`tests (changed files)`); main, the release's checks and a run by
+ * hand run both engines. Of 140 sampled runs, 10 went red in WebKit alone, and none of those was a
+ * bug Chromium could not have shown: a test left behind by its change, a clock-dependent layout
+ * that failed in Chromium too on main, a timing bound, and WebKit's renderer memory over a long
+ * turn (#3756, which also added a Chromium check for the same cause). That last is what the smoke
+ * keeps on every pull request.
+ */
+export const WEBKIT_LABELS = ["webkit", "full-ci", "release"];
+
+/** The engines the cross-browser list runs in for this push: `pr` undefined is any other event. */
+export function browserEngines(pr: PullRequest | undefined): string[] {
+  return !pr || pr.labels.some((label) => WEBKIT_LABELS.includes(label))
+    ? ["Chromium", "WebKit"]
+    : ["Chromium"];
+}
+
+/**
+ * The rules, with the cross-browser list's checks narrowed to the engines this push runs: a pull
+ * request's Chromium-only pass counts for its next push, and main's pass of both engines still
+ * counts for any pull request.
+ */
+function withEngines(rules: Rule[], engines: string[]): Rule[] {
+  return rules.map((rule) =>
+    rule.output === "app_browser_webkit"
+      ? {
+          ...rule,
+          checks: rule.checks.filter((check) =>
+            engines.some((engine) =>
+              check.startsWith(`app (real browser, ${engine}) `),
+            ),
+          ),
+        }
+      : rule,
   );
 }
 
@@ -520,16 +628,28 @@ export function rulesOf(workflow: Workflow): Rule[] {
   return workflow === "ci" ? [...CI_RULES, SUITE_RULE] : DESKTOP_RULES;
 }
 
-/** Full fixed-list jobs still need the browser files changed outside those lists. No history read. */
+/**
+ * Full fixed-list jobs still need the browser files changed outside those lists. No history read.
+ * `engines` are the cross-browser list's (browserEngines): without WebKit, a changed test that asks
+ * for it still runs there, in `tests (changed files)`.
+ */
 function fullDecision(
   workflow: Workflow,
   why: string,
   deps: Pick<Deps, "read" | "mentions">,
   currentChanges: () => Change[],
+  engines: string[] = ["Chromium", "WebKit"],
 ): Decision {
   const decision = everything(rulesOf(workflow), why);
   if (workflow === "ci") {
-    decideSuite(decision, undefined, () => undefined, deps, currentChanges);
+    decideSuite(
+      decision,
+      undefined,
+      () => undefined,
+      deps,
+      currentChanges,
+      engines.includes("WebKit"),
+    );
   }
   return decision;
 }
@@ -554,6 +674,67 @@ export function decide(
     );
   }
 
+  // The fix for a red main: the jobs that failed there run whole, below; what cannot be matched or
+  // read runs everything.
+  let red: string[] = [];
+  if (pr.labels.includes(FIX_LABEL) && deps.mainRed) {
+    let failed: string[] | undefined;
+    try {
+      failed = deps.mainRed();
+    } catch (error) {
+      return fullDecision(
+        workflow,
+        `Labelled ${FIX_LABEL}, and main's runs could not be read (${error instanceof Error ? error.message : String(error)}): everything runs.`,
+        deps,
+        () => deps.diff(pr.base, pr.checkout ?? pr.head),
+      );
+    }
+    if (failed) {
+      const { outputs, unanswered } = redOutputs(workflow, failed);
+      if (unanswered.length > 0 || outputs.length === 0)
+        return fullDecision(
+          workflow,
+          `Labelled ${FIX_LABEL}, and main is red with ${unanswered.length ? `jobs no rule names (${unanswered.join(", ")})` : "no failed job named"}: everything runs.`,
+          deps,
+          () => deps.diff(pr.base, pr.checkout ?? pr.head),
+        );
+      red = outputs;
+    }
+  }
+
+  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
+  if (workflow === "ci") {
+    // The release PR and every other PR labelled `release` (a pin of the release policy or the
+    // backend images) run the whole suite: what they pin is what the release ships.
+    if (pr.labels.includes("release")) {
+      return fullDecision(
+        workflow,
+        "A release or pin PR (labelled release): everything runs.",
+        deps,
+        () => deps.diff(pr.base, checkout),
+      );
+    }
+    // A pull request whose own diff changes a file every test or job reads however it is imported
+    // (.github/ci-run-everything.json) runs everything, as main does.
+    const harness = deps.harness?.() ?? new Set<string>();
+    const shared = deps
+      .diff(pr.base, checkout)
+      .find(
+        (change) =>
+          isCode(change.path) &&
+          (runsEverything(change.path) || harness.has(change.path)),
+      );
+    if (shared) {
+      return fullDecision(
+        workflow,
+        `${shared.path} is ${harness.has(shared.path) ? "part of the test harness (a preload, or what runs the tests, or a module one imports)" : "on .github/ci-run-everything.json"}: everything runs.`,
+        deps,
+        () => deps.diff(pr.base, checkout),
+        browserEngines(pr),
+      );
+    }
+  }
+
   if (releaseShaped(pr)) {
     let violations: string[];
     try {
@@ -562,70 +743,74 @@ export function decide(
       violations = [`its diff could not be read: ${String(error)}`];
     }
     if (violations.length === 0) {
-      return releaseDecision(workflow, rules, deps);
+      return releaseDecision(rules);
     }
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
   const histories = [deps.ancestors(checkout)];
   if (workflow === "ci" && checkout !== pr.head)
     histories.push(deps.ancestors(pr.head));
-  const decision = decideFrom(workflow, checkout, histories, deps, () =>
-    deps.diff(pr.base, checkout),
+  const decision = decideFrom(
+    workflow,
+    checkout,
+    histories,
+    deps,
+    () => deps.diff(pr.base, checkout),
+    workflow === "ci" ? browserEngines(pr) : undefined,
   );
+  // Each job that failed on main runs, and runs whole: the fast path never narrows an unproven job.
+  for (const output of red) {
+    decision.run[output] = true;
+    decision.unproven = new Set([...(decision.unproven ?? []), output]);
+    decision.reasons.push(
+      `${output}: failed in main's newest run, and this pull request is labelled ${FIX_LABEL}, so it runs whole.`,
+    );
+  }
   if (workflow === "ci") {
     narrowPullRequest(
       decision,
       pr.base,
       () => deps.diff(pr.base, checkout),
       deps,
+      pr.labels.includes("webkit"),
     );
   }
   return decision;
 }
 
 /**
- * Changes the module graph cannot answer for: what every test or build reads however it is
- * imported (installs, compiler and runner configuration, the stylesheets every page is drawn with,
- * the test runner's preloads and support), and how CI itself runs. A pull request that changes one
- * runs every job that reads it whole.
+ * The one list of what a pull request cannot narrow (.github/ci-run-everything.json): what every
+ * test or build reads however it is imported (installs, compiler, runner and lint configuration, the
+ * stylesheets every page is drawn with, the test runner's preloads and support, the scripts that
+ * select and run the tests), how CI itself runs (.github/**), and the release pins. A pull request
+ * whose own diff changes one runs everything, as main's push does. scripts/ci-run-everything.test.ts
+ * holds every configuration file in the tree to being on it or excluded with a reason.
  */
-export const isSharedInfra = (path: string) =>
-  ciInputs(path) || sharedInfra(path);
-const sharedInfra = matcher(
-  "**/package.json",
-  "**/bun.lock",
-  "**/package-lock.json",
-  "**/bunfig.toml",
-  "**/tsconfig*.json",
-  "biome.json",
-  "**/vite.config.ts",
-  "**/*.d.ts",
-  "**/*.css",
-  "tokens/**",
-  "app/index.html",
-  "app/tests/preload.ts",
-  "tests/support/**",
-  ".env*",
-  "scripts/ci-*",
-  "scripts/test-ci*",
-  "scripts/test-floor.ts",
-  "scripts/test-timings.json",
-  "scripts/browser-timings/**",
-  "scripts/flaky-tests*",
-  "scripts/generate-app-config.ts",
-);
+export const RUN_EVERYTHING = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, "..", ".github", "ci-run-everything.json"),
+    "utf8",
+  ),
+) as { runEverything: string[]; notRunEverything: Record<string, string> };
+
+export const runsEverything = matcher(...RUN_EVERYTHING.runEverything);
 
 /** A file a test imports, the module graph's kind; anything else a test can only name. */
 const isModule = (path: string) => /\.(?:[cm]?[jt]sx?)$/.test(path);
 
 /**
- * What a narrowed pull request may run on the standard runner of `tests (changed files)`, by the
- * files' recorded durations (scripts/test-timings.json, scripts/browser-timings/). More than this
- * and the job's sharded run on the larger runners is the faster way, so it runs instead.
+ * What a narrowed pull request may run in `tests (changed files)`, by the files' recorded durations
+ * one after another (scripts/test-timings.json, scripts/browser-timings/). The suite's files there run
+ * side by side on 16 cores (scripts/ci-run-tests.ts, SUITE_PARALLEL), so up to one shard's share of
+ * the whole suite (about 2,500 s over 5 shards) finishes no later than the sharded run; more, and
+ * the shards are the faster way, so they run instead. The browser files there run side by side as a
+ * shard runs them (scripts/ci-run-tests.ts, browserParallel), where a shard's recorded file-minutes
+ * pass about six to a minute (scripts/browser-timings.ts, RECORDED_MINUTES_PER_MINUTE): 720 s of
+ * them is about two minutes, under one shard's test step. One after another, as they ran before,
+ * the budget was 300 s and took five.
  */
-export const NARROW_BUDGET_MS = { suite: 180_000, browser: 300_000 };
+export const NARROW_BUDGET_MS = { suite: 480_000, browser: 720_000 };
 
 /** A test's recorded duration when it has none: a new file. */
 const UNKNOWN_MS = { suite: 2_000, browser: 30_000 };
@@ -635,26 +820,29 @@ const STARTUP_TEST = "app/tests/build-cache.test.ts";
 
 /**
  * The fast path of a pull request: the suite, the real-browser jobs and `startup` run only the test
- * files the pull request's changes can reach, in `tests (changed files)`, as `bun test --changed`
- * and Playwright's `--only-changed` select them, by the module graph (scripts/ci-affected.ts). main
- * and the release's call never narrow: they run each job whole.
+ * files the pull request's own changes can reach, in `tests (changed files)`, as `bun test --changed`
+ * and Playwright's `--only-changed` select them, by the module graph (scripts/ci-affected.ts). This
+ * is presubmit as Google's TAP and Meta run it: main's push runs everything after the merge, and a
+ * red main is reverted (main-red-revert.yml). main and the release's call never narrow.
  *
  * Each of the three narrows on its own, and only when every file it reads that the pull request
  * changed is answered: a module some test reaches by an import or a fixture it bundles, or another
- * file a test names by its path or its name. A job runs whole when the pull request changes shared
- * infrastructure (isSharedInfra), removes a file, changes a module no test reaches (the app's own
- * entry reaches it, and only whole-app builds test that), or reaches more tests than the standard
- * runner finishes sooner than the sharded job (NARROW_BUDGET_MS).
+ * file a test names by its path or its name. A job runs whole when the pull request changes a file
+ * on .github/ci-run-everything.json (runsEverything; decide runs everything first), removes a test,
+ * or reaches more tests than `tests (changed files)` finishes sooner than the sharded job
+ * (NARROW_BUDGET_MS). A module no test reaches but the app loads runs the real-browser jobs and
+ * `startup` whole, the jobs that load the whole app.
  */
 export function narrowPullRequest(
   decision: Decision,
   base: string,
   changes: () => Change[],
-  deps: Pick<Deps, "graph" | "mentions" | "read">,
+  deps: Pick<Deps, "graph" | "mentions" | "read" | "harness">,
+  wholeCrossBrowser = false,
 ) {
   const { run, reasons } = decision;
   // Only a job that runs because something it reads changed: one with no passing commit to compare
-  // with runs whole, as it always has.
+  // with (or history that could not be read) runs whole, as it always has.
   const changedFor = (output: string) =>
     run[output] === true && !decision.unproven?.has(output);
   const suite = changedFor("suite");
@@ -669,22 +857,12 @@ export function narrowPullRequest(
   let changed: Change[];
   let graph: ReturnType<NonNullable<Deps["graph"]>>;
   try {
-    // Everything each narrowed job has not passed on yet: the pull request's own changes, and what
-    // main took on since the job last passed there. A change main merged without that job (a CI-only
-    // change merged by an admin) is owed by the next run that narrows it, not dropped.
-    const owed = new Map<string, Change>();
-    for (const change of changes()) owed.set(change.path, change);
-    for (const output of [
-      "suite",
-      "app_browser",
-      "app_browser_webkit",
-      "startup",
-    ]) {
-      for (const change of decision.untested?.[output] ?? []) {
-        if (!owed.has(change.path)) owed.set(change.path, change);
-      }
-    }
-    changed = [...owed.values()].filter(
+    // The pull request's own changes, and nothing main took on: main's own push runs everything on
+    // each commit it takes, and a red one is reverted (main-red-revert.yml), as Google's TAP
+    // splits presubmit (what the change reaches) from post-submit (everything, with the culprit
+    // rolled back). Before, a CI-only change main took without the suite passing on it yet (any
+    // workflow edit) made every pull request opened in that window run the whole suite.
+    changed = changes().filter(
       (change) => !isIgnored(change.path) && !manualOnly(change.path),
     );
     graph = deps.graph?.();
@@ -702,8 +880,12 @@ export function narrowPullRequest(
     return whole(`${removedTest.path} is removed: each job runs whole.`);
   }
   const code = changed.filter((change) => isCode(change.path));
+  const harness = deps.harness?.() ?? new Set<string>();
   const blocker = code.find(
-    (change) => unusualPath(change.path) || isSharedInfra(change.path),
+    (change) =>
+      unusualPath(change.path) ||
+      runsEverything(change.path) ||
+      harness.has(change.path),
   );
   if (blocker) {
     return whole(
@@ -711,6 +893,8 @@ export function narrowPullRequest(
     );
   }
   const selected = new Set<string>();
+  /** A changed module only the whole app reaches: the real-browser jobs and `startup` run whole. */
+  let appWhole: string | undefined;
   /** Of those, what `bun test --changed` selects itself: the changed tests and their importers. */
   const byImports = new Set<string>(
     changed
@@ -734,13 +918,12 @@ export function narrowPullRequest(
           ],
     );
     const reached = [...graph.testsReaching(path), ...named].filter(isBunTest);
-    // A module no test reaches but a page loads is tested only by the builds of the whole app,
-    // which the suite and the browser jobs run. One neither reaches (the phone app's screens, which
-    // `native types` checks) no test here reads.
+    // A module no test reaches but a page loads is tested only by what loads the whole app: the
+    // real-browser jobs and `startup`, which then run whole. No suite test imports or names it, so
+    // the suite's selection is unchanged by it. One no page loads either (the phone app's screens,
+    // which `native types` checks) no test here reads.
     if (reached.length === 0 && isModule(path) && graph.reachesEntry(path)) {
-      return whole(
-        `${path} is a module no test reaches but the app loads: each job runs whole.`,
-      );
+      appWhole ??= path;
     }
     for (const test of reached) selected.add(test);
     for (const test of graph.testsReachingByImports(path)) byImports.add(test);
@@ -788,7 +971,16 @@ export function narrowPullRequest(
 
   if (browser) {
     const webkitList = fullBrowserFiles(deps, ["app-browser-webkit"]);
-    const picked = files.filter(isBrowser);
+    // decideSuite left the changed browser tests (and those naming a changed test or doc) to the
+    // full jobs it saw running; turned off here, those jobs no longer run them, so they run here.
+    // Before, a pull request that only added a browser test while main's workflow change had not
+    // passed yet ran it nowhere in a browser (#3661).
+    const picked = [
+      ...new Set([
+        ...files.filter(isBrowser),
+        ...testsNamedBy(changed, deps, true).filter(isBrowser),
+      ]),
+    ];
     const chromium = timings("scripts/browser-timings/chromium.json");
     const webkit = timings("scripts/browser-timings/webkit.json");
     const ms = picked.reduce(
@@ -798,13 +990,26 @@ export function narrowPullRequest(
         (webkitList.has(file) ? (webkit[file] ?? UNKNOWN_MS.browser) : 0),
       0,
     );
-    if (webkitList.size === 0) {
+    if (appWhole) {
+      reasons.push(
+        `Fast path: the real-browser jobs run whole, ${appWhole} is a module no test reaches but the app loads.`,
+      );
+    } else if (!webkitList.known) {
       reasons.push(
         "Fast path: the real-browser jobs run whole, their WebKit list could not be read.",
       );
     } else if (ms > NARROW_BUDGET_MS.browser) {
       reasons.push(
         `Fast path: the real-browser jobs run whole, their ${picked.length} reached files take ${Math.round(ms / 1000)} s.`,
+      );
+    } else if (wholeCrossBrowser && run.app_browser_webkit === true) {
+      // Labelled webkit: the cross-browser list runs whole, in both engines, and covers its own
+      // files; only the Chromium list narrows.
+      run.app_browser = false;
+      const rest = picked.filter((file) => !webkitList.has(file));
+      lists.browser.push(...rest);
+      reasons.push(
+        `Fast path: the cross-browser list runs whole (labelled webkit); the Chromium list runs only the ${rest.length} files the changes reach, in tests (changed files).`,
       );
     } else {
       run.app_browser = false;
@@ -818,7 +1023,7 @@ export function narrowPullRequest(
     }
   }
 
-  if (startup && !selected.has(STARTUP_TEST)) {
+  if (startup && !appWhole && !selected.has(STARTUP_TEST)) {
     run.startup = false;
     reasons.push(
       `Fast path: startup skipped, no change reaches ${STARTUP_TEST}.`,
@@ -856,8 +1061,10 @@ function decideFrom(
   histories: string[][],
   deps: Deps,
   currentChanges?: () => Change[],
+  engines: string[] = ["Chromium", "WebKit"],
 ): Decision {
-  const rules = rulesOf(workflow);
+  const webkit = engines.includes("WebKit");
+  const rules = withEngines(rulesOf(workflow), engines);
   const passedAt = new Map<string, Set<string>>();
   const passed = (sha: string) => {
     let names = passedAt.get(sha);
@@ -909,7 +1116,6 @@ function decideFrom(
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
   const unproven = new Set<string>();
-  const untested: Record<string, Change[]> = {};
   const decision: Decision = {
     run,
     tests: [],
@@ -918,7 +1124,6 @@ function decideFrom(
     desktopBrowserTests: [],
     reasons,
     unproven,
-    untested,
   };
   /**
    * What changed since the rule's job last passed, or undefined to run it regardless. With more than
@@ -952,7 +1157,6 @@ function decideFrom(
       usable.reduce((best, changes) =>
         readBy(changes) < readBy(best) ? changes : best,
       );
-    untested[rule.output] = chosen;
     return chosen;
   };
 
@@ -977,8 +1181,9 @@ function decideFrom(
   if (workflow === "ci") {
     // A changed WebKit test runs on its own (`tests (changed files)`) only when the browser jobs do
     // not run. When they run for a change to code the WebKit list does not read, the WebKit list
-    // runs too, so the changed test still runs in WebKit.
-    if (run.app_browser && run.app_browser_webkit === false) {
+    // runs too, so the changed test still runs in WebKit. On a pull request whose list runs in
+    // Chromium only, the changed test runs in `tests (changed files)`, in WebKit as well.
+    if (webkit && run.app_browser && run.app_browser_webkit === false) {
       const webkitRule = rules.find(
         (rule) => rule.output === "app_browser_webkit",
       );
@@ -1000,12 +1205,40 @@ function decideFrom(
     decideSuite(
       decision,
       changesFor(SUITE_RULE),
-      changesFor,
+      // Each rule as this push decides it: the cross-browser list's checks in its engines.
+      (rule) =>
+        changesFor(rules.find((own) => own.output === rule.output) ?? rule),
       deps,
       currentChanges,
+      webkit,
     );
   }
   return decision;
+}
+
+/**
+ * The test files `changes` owe a run: each changed test, and each test that names a changed file
+ * by its path or its name. With `testsAndDocsOnly`, only changed tests and docs are named, for a job
+ * that runs whole and so answers a change to code itself.
+ */
+function testsNamedBy(
+  changes: Change[],
+  deps: Pick<Deps, "mentions">,
+  testsAndDocsOnly: boolean,
+): string[] {
+  const named = changes
+    .filter(
+      (change) =>
+        !manualOnly(change.path) &&
+        (!testsAndDocsOnly || isTestFile(change.path) || isDocs(change.path)),
+    )
+    .map((change) => change.path);
+  return [
+    ...changes
+      .filter((change) => !change.deleted && isBunTest(change.path))
+      .map((change) => change.path),
+    ...deps.mentions(named),
+  ].filter(isBunTest);
 }
 
 /** The suite, and the test files that run on their own when it does not. */
@@ -1015,6 +1248,7 @@ function decideSuite(
   changesFor: (rule: Rule) => Change[] | undefined,
   deps: Pick<Deps, "read" | "mentions">,
   currentChanges?: () => Change[],
+  webkitRuns = true,
 ) {
   const { run, reasons } = decision;
   const code = suiteChanges?.filter((change) => isCode(change.path));
@@ -1043,28 +1277,11 @@ function decideSuite(
     browser: boolean,
     fullJob = false,
     forceWebKit = false,
-    covered?: Set<string>,
+    covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
-    const named = changes
-      .filter(
-        (change) =>
-          !manualOnly(change.path) &&
-          (!fullJob || isTestFile(change.path) || isDocs(change.path)),
-      )
-      .map((change) => change.path);
-    const files = [
-      ...changes
-        .filter((change) => !change.deleted && isBunTest(change.path))
-        .map((change) => change.path),
-      ...deps.mentions(named),
-    ];
-    for (const file of files) {
-      if (
-        isBunTest(file) &&
-        isBrowserTest(file, deps) === browser &&
-        !covered?.has(file)
-      ) {
+    for (const file of testsNamedBy(changes, deps, fullJob)) {
+      if (isBrowserTest(file, deps) === browser && !covered?.has(file)) {
         candidates.add(file);
         if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
       }
@@ -1078,10 +1295,19 @@ function decideSuite(
   const runningJobs = Object.entries(BROWSER_JOBS)
     .filter(([output]) => run[output])
     .flatMap(([, jobs]) => jobs);
-  const coveredByRunning =
+  // A file that asks for WebKit is covered only where its list runs in WebKit too: not on a pull
+  // request without a WebKit label (browserEngines), where it runs in `tests (changed files)`.
+  const asksForWebKit = (file: string) =>
+    deps.read(file)?.includes("OPENBOT_APP_ENGINES") ?? false;
+  const inEveryEngine = (covered: { has: (file: string) => boolean }) => ({
+    has: (file: string) =>
+      covered.has(file) && (webkitRuns || !asksForWebKit(file)),
+  });
+  const coveredByRunning = inEveryEngine(
     runningJobs.length > 0
       ? fullBrowserFiles(deps, runningJobs)
-      : new Set<string>();
+      : new Set<string>(),
+  );
   for (const output of ["app_browser", "app_browser_webkit"]) {
     // Without a historical pass, full jobs still cannot cover edited files outside their lists.
     // Only then fall back to this PR's diff; an old PR edit may already have passed later.
@@ -1105,12 +1331,14 @@ function decideSuite(
   // Passing fixed lists prove nothing about files outside them, even when an older passing tree
   // is restored exactly. Keep those files owed by this PR's own diff until they join a list.
   current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
-  add(current, true, true, true, fullBrowserFiles(deps));
+  add(current, true, true, true, inEveryEngine(fullBrowserFiles(deps)));
 
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
-  // runs; running it again in `tests (changed files)` repeats work.
+  // runs; running it again in `tests (changed files)` repeats work. When the list runs in Chromium
+  // only (a pull request without a WebKit label), a changed file that asks for WebKit still runs
+  // here, in WebKit too.
   const coveredByCrossBrowser = run.app_browser_webkit
-    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    ? fullBrowserFiles(deps, ["app-browser-webkit", "app-browser-soak"])
     : new Set<string>();
   Object.assign(
     decision,
@@ -1119,7 +1347,8 @@ function decideSuite(
         (file) =>
           file.startsWith("desktop/") ||
           !coveredByCrossBrowser.has(file) ||
-          !isBrowserTest(file, deps),
+          !isBrowserTest(file, deps) ||
+          (!webkitRuns && asksForWebKit(file)),
       ),
       deps.read,
       webkit,
@@ -1144,15 +1373,27 @@ function decideSuite(
 /** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
 const BROWSER_JOBS: Record<string, string[]> = {
   app_browser: ["app-browser", "app-browser-desktop"],
-  app_browser_webkit: ["app-browser-webkit"],
+  app_browser_webkit: ["app-browser-webkit", "app-browser-soak"],
 };
 
-/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+/** Whether a full browser job runs a file, by its path from the repository root. */
+type BrowserCoverage = {
+  has: (file: string) => boolean;
+  /** False when no job's list could be read: then nothing is proven covered. */
+  known: boolean;
+};
+
+/**
+ * Only full lists in the current browser jobs prove file coverage: a literal array, or the one
+ * discovery line (scripts/browser-files.ts, discoveryLine), whose files are worked out here with the
+ * same function on this checkout, the tree the job runs. Unknown is no proof.
+ */
 function fullBrowserFiles(
   deps: Pick<Deps, "read">,
-  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
-): Set<string> {
+  jobs: readonly string[] = BROWSER_JOB_IDS,
+): BrowserCoverage {
   const files = new Set<string>();
+  const discovered = new Set<string>();
   try {
     const workflow = Bun.YAML.parse(
       deps.read(".github/workflows/ci.yml") ?? "",
@@ -1164,7 +1405,11 @@ function fullBrowserFiles(
           if?: unknown;
           strategy?: { matrix?: Record<string, unknown> };
           env?: Record<string, unknown>;
-          steps?: { run?: string; if?: unknown }[];
+          steps?: {
+            run?: string;
+            if?: unknown;
+            "working-directory"?: unknown;
+          }[];
         }
       >;
     } | null;
@@ -1183,11 +1428,16 @@ function fullBrowserFiles(
         // skipped job never passed, so it proves nothing either way.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
-          "needs.changes.outputs.app_browser_webkit == 'true' && !github.event.pull_request.draft",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
-        JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
+        // Both engines, or the engines `changes` gives this push (browserEngines): Chromium always.
+        (JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' ||
+          matrix?.engine ===
+            ["$", "{{ fromJSON(needs.changes.outputs.browser_engines) }}"].join(
+              "",
+            )) &&
         JSON.stringify(matrix?.shard) ===
           JSON.stringify(
             Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
@@ -1218,6 +1468,11 @@ function fullBrowserFiles(
                     flag,
                   ) ||
                   /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
+                  // A file's tests side by side change how long it takes, never which files run.
+                  flag === "--concurrent" ||
+                  /^--max-concurrency=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                    flag,
+                  ) ||
                   // A failed test run once more still runs every file (scripts/flaky-tests.ts).
                   /^--retry=[1-9]\d*$/.test(flag) ||
                   (completeShards && flag === '--shard="$TEST_SHARD"') ||
@@ -1233,8 +1488,25 @@ function fullBrowserFiles(
           })
         )
           continue;
-        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+        const assignments = (
+          run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []
+        ).length;
+        const reads = run
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /\b(?:mapfile|readarray|unset)\b/.test(line));
+        // Read from the tree, by exactly the job's own discovery line from the repository root.
+        if (
+          assignments === 0 &&
+          reads.length === 1 &&
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          reads[0] === discoveryLine(id as BrowserJob) &&
+          step["working-directory"] === undefined
+        ) {
+          discovered.add(id);
           continue;
+        }
+        if (assignments !== 1 || reads.length > 0) continue;
         const body = run.match(
           /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
         )?.[1];
@@ -1257,10 +1529,16 @@ function fullBrowserFiles(
         for (const path of paths) files.add(`${root}${path}`);
       }
     }
-    return files;
+    return {
+      has: (file) =>
+        files.has(file) ||
+        (discovered.size > 0 &&
+          discovered.has(browserJobOf(file, deps.read) ?? "")),
+      known: files.size > 0 || discovered.size > 0,
+    };
   } catch {
     // An unreadable or unrecognised manifest must leave every changed browser file owed.
-    return new Set();
+    return { has: () => false, known: false };
   }
 }
 
@@ -1319,11 +1597,7 @@ export function byEngine(
   return sorted;
 }
 
-function releaseDecision(
-  workflow: Workflow,
-  rules: Rule[],
-  deps: Deps,
-): Decision {
+function releaseDecision(rules: Rule[]): Decision {
   const run: Record<string, boolean> = { partial: false };
   for (const rule of rules) run[rule.output] = false;
   const decision: Decision = {
@@ -1333,29 +1607,9 @@ function releaseDecision(
     webkitTests: [],
     desktopBrowserTests: [],
     reasons: [
-      "A release PR changing only the release files: only the checks publishing re-runs on it run, and the API spec's support window, which counts from the release.",
+      "A release PR changing only the release files: Desktop builds nothing here; the release's signing runs build, test and sign its installers.",
     ],
   };
-  if (workflow === "ci") {
-    run.static = true;
-    // The 12-month support window (`API spec`, scripts/support-window.ts) depends on the version
-    // the release PR sets: once it is newer than every release, a deprecation no release has served
-    // yet is counted from today, the day this release is about to serve it. On any other PR such a
-    // deprecation is held only to having a sunset, so this is the first run that counts its days.
-    // v1.2.8's skipped it, and two sunsets 364 days after its release failed main once it was out.
-    run.api = true;
-    // The release PR pins backend-images.env to its own version: the first run that can hold the
-    // policy to the database its images publish, before publishing does.
-    run.release_policy = true;
-    decision.tests = deps
-      .mentions(RELEASE_FILES_READ_BY_TESTS)
-      .filter(isBunTest)
-      .sort();
-    run.partial = decision.tests.length > 0;
-    decision.reasons.push(
-      `tests (changed files): ${decision.tests.join(", ")}.`,
-    );
-  }
   return decision;
 }
 
@@ -1412,6 +1666,13 @@ function exec(
     stdout: "pipe",
     stderr: "pipe",
     timeout,
+    // CI's pull request checkout is a partial clone, where any Git command that meets a missing
+    // object fetches it from the remote on its own, with no deadline. None may: only `git fetch`,
+    // which the history deadline bounds, reaches the remote (git(1), --no-lazy-fetch).
+    env:
+      cmd[0] === "git" && cmd[1] !== "fetch"
+        ? { ...process.env, GIT_NO_LAZY_FETCH: "1" }
+        : undefined,
   });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
@@ -1432,7 +1693,29 @@ type ApiJob = {
   conclusion: string | null;
   run_attempt?: number;
   id?: number;
+  steps?: { name?: string }[];
 };
+
+/**
+ * The step of ci.yml's `changes` whose name records the commit the run's checkout tested
+ * (`Tested checkout ${{ github.sha }}`): a pull request's run tests GitHub's merge of its head into
+ * the base, which the run API does not name (it names the head). The step's name, as the run's job
+ * list reports it, is that proof, so it costs no request of its own: the job list is read for the
+ * run's results anyway. It was an artifact, whose download took two REST requests a run read (the
+ * run's artifacts, then the archive), 12 Dec 2026.
+ */
+export const TESTED_CHECKOUT_STEP = "Tested checkout";
+
+/** The commit a run's `changes` job names as tested, from the run's job list; none when absent. */
+export function checkoutProof(jobs: ApiJob[]): string | undefined {
+  const prefix = `${TESTED_CHECKOUT_STEP} `;
+  for (const job of jobs) {
+    if (job.name !== "changes") continue;
+    const step = job.steps?.find((step) => step.name?.startsWith(prefix));
+    if (step?.name) return step.name.slice(prefix.length);
+  }
+  return undefined;
+}
 
 /** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
 function jobsOf(
@@ -1481,8 +1764,14 @@ function historyCommands(maximumMs: number, perCommandMs = 5_000) {
     requested !== undefined && /^\d+$/.test(requested)
       ? Math.min(maximumMs, Number(requested))
       : maximumMs;
-  const deadline = performance.now() + budgetMs;
-  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  // The clock starts at the first remote command, so the local work before it (the pull request's
+  // own diff, the test harness) never spends the remote history's time.
+  let deadline: number | undefined;
+  const remaining = () => {
+    const now = performance.now();
+    if (deadline === undefined) deadline = now + budgetMs;
+    return Math.max(0, Math.floor(deadline - now));
+  };
   return {
     remaining,
     run: (cmd: string[]) => {
@@ -1498,6 +1787,12 @@ function liveDeps(
   repository: string,
   currentRun: number,
   trustedRepositories: string[],
+  /**
+   * GitHub's merge commit a pull request's CI run checked out: no run is ever listed under it (a
+   * pull request's runs are listed under its head, a push's under the branch's tip), so its
+   * listing, a REST request every pull request run made, is never made.
+   */
+  merge?: string,
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
   const { remaining, run: historyCommand } = historyCommands(45_000);
@@ -1506,13 +1801,14 @@ function liveDeps(
       ["app_browser", "app_browser_webkit"].includes(rule.output),
     ).flatMap((rule) => rule.checks),
   );
+  let harness: Set<string> | undefined;
   const records = new Map<string, Map<string, Set<string>>>();
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
     if (cached) return cached;
     const trees = new Map<string, Set<string>>();
     records.set(sha, trees);
-    if (remaining() <= 0) return trees;
+    if (sha === merge || remaining() <= 0) return trees;
     let runs: ApiRun[];
     try {
       runs = (
@@ -1535,35 +1831,21 @@ function liveDeps(
     for (const run of runs) {
       if (remaining() <= 0) break;
       let tree = testedCheckout(workflow, sha, run.event);
+      let jobs: ApiJob[] | undefined;
       if (workflow === "ci" && run.event === "pull_request") {
-        // Actions attributes this run to the PR head, but checkout tested its temporary merge.
-        // Runs before this proof existed, expired artifacts and unreachable trees never stand in.
-        const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
+        // Actions attributes this run to the PR head, but checkout tested its temporary merge, which
+        // `changes` names in a step (checkoutProof), read from the job list the results come from.
+        // Runs without that step (before it existed), an unreadable list and unreachable trees
+        // never stand in.
         try {
-          historyCommand([
-            ...GH,
-            "run",
-            "download",
-            String(run.id),
-            "--repo",
-            repository,
-            "--name",
-            `ci-tested-tree-${run.id}`,
-            "--dir",
-            directory,
-          ]);
-          tree = testedCheckout(
-            workflow,
-            sha,
-            run.event,
-            readFileSync(join(directory, "ci-tested-tree.txt"), "utf8"),
-          );
+          jobs = jobsOf(repository, run, historyCommand);
+          tree = testedCheckout(workflow, sha, run.event, checkoutProof(jobs));
           if (!tree) continue;
           const present = () => {
             try {
-              // cat-file may lazily fetch an absent object in a partial clone, so it shares the
-              // remote-history deadline too. Missing objects still get the explicit fetch below.
-              historyCommand(["git", "cat-file", "-e", `${tree}^{commit}`]);
+              // Asks the local clone only (exec turns lazy fetching off), so it never waits on
+              // the remote. A missing commit gets the explicit, deadline-bounded fetch below.
+              exec(["git", "cat-file", "-e", `${tree}^{commit}`]);
               return true;
             } catch {
               return false;
@@ -1582,14 +1864,12 @@ function liveDeps(
           }
         } catch {
           continue;
-        } finally {
-          rmSync(directory, { recursive: true, force: true });
         }
       }
       if (!tree) continue;
       try {
         const names = trees.get(tree) ?? new Set<string>();
-        const jobs = jobsOf(repository, run, historyCommand);
+        jobs ??= jobsOf(repository, run, historyCommand);
         // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
         // reruns retain older jobs, so only the latest partial result establishes that coverage.
         const partial = jobs
@@ -1620,6 +1900,37 @@ function liveDeps(
     return trees;
   };
   return {
+    mainRed: () => {
+      const file = WORKFLOW_PATH[workflow].split("/").at(-1) ?? "";
+      const watched = WATCHED.filter((entry) => entry.file === file);
+      const runs = (
+        JSON.parse(
+          exec([
+            ...GH,
+            "api",
+            `repos/${repository}/actions/workflows/${file}/runs?branch=main&event=push&status=completed&per_page=20`,
+          ]),
+        ) as { workflow_runs: MainRun[] }
+      ).workflow_runs.map((run) => ({ ...run, path: WORKFLOW_PATH[workflow] }));
+      const run = verdicts(runs, watched).get(file);
+      if (!run || !RED.has(run.conclusion ?? "")) return undefined;
+      const pages = JSON.parse(
+        exec([
+          ...GH,
+          "api",
+          "--paginate",
+          "--slurp",
+          `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+        ]),
+      ) as { jobs: ApiJob[] }[];
+      return pages
+        .flatMap((page) => page.jobs)
+        .filter(
+          (job) =>
+            job.conclusion === "failure" || job.conclusion === "timed_out",
+        )
+        .map((job) => job.name);
+    },
     testedTrees: (sha, checks) =>
       [...recordsAt(sha)]
         .filter(([, names]) => checks.every((check) => names.has(check)))
@@ -1710,11 +2021,15 @@ function liveDeps(
         ),
       );
     },
+    harness: () =>
+      (harness ??= testHarness(process.cwd(), BUNFIGS, CI_TEST_ENTRIES)),
   };
 }
 
 type PullRequestEvent = {
   pull_request?: {
+    number?: number;
+    draft?: boolean;
     labels?: { name: string }[];
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
     base: { sha: string };
@@ -1722,6 +2037,41 @@ type PullRequestEvent = {
   /** A push's previous head of the branch. */
   before?: string;
 };
+
+/**
+ * Whether this run is a draft pull request's, as the pull request is NOW, not as the event that
+ * started the run saw it: the jobs a draft leaves out read it (`needs.changes.outputs.draft`).
+ * A pull request opened as a draft and marked ready seconds later gave its opening run a draft's
+ * jobs; marking ready now waits for that run instead of cancelling it
+ * (scripts/workflow-concurrency.test.ts), so read live, the opening run runs everything and the
+ * ready run finds it all passed. One request, only when the event said draft; unreadable (no
+ * `pull-requests: read`, an outage), the event's word stands, as before.
+ */
+export function liveDraft(
+  eventName: string,
+  event: PullRequestEvent,
+  repository: string,
+  command: (cmd: string[]) => string = exec,
+): boolean {
+  const pull = eventName === "pull_request" ? event.pull_request : undefined;
+  if (pull?.draft !== true) return false;
+  if (!pull.number || !repository) return true;
+  try {
+    const now = command([
+      ...GH,
+      "api",
+      `repos/${repository}/pulls/${pull.number}`,
+      "--jq",
+      ".draft",
+    ]).trim();
+    return now !== "false";
+  } catch (error) {
+    console.log(
+      `Could not read whether the pull request is still a draft, so the event's word stands: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return true;
+  }
+}
 
 /**
  * Why a push to main is more than a release commit (empty when it is only that), or undefined when
@@ -1747,22 +2097,43 @@ function writeOutput(name: string, value: string) {
   appendFileSync(file, `${name}<<${delimiter}\n${value}\n${delimiter}\n`);
 }
 
+// `draft` alone: the draft state now, for a workflow with no `changes` job of its own
+// (desktop-upgrade.yml). Every job a draft holds back reads it, never the event's flag
+// (scripts/workflow-live-draft.test.ts).
+if (import.meta.main && process.argv[2] === "draft") {
+  writeOutput(
+    "draft",
+    String(
+      liveDraft(
+        process.env.GITHUB_EVENT_NAME ?? "",
+        (process.env.GITHUB_EVENT_PATH
+          ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
+          : {}) as PullRequestEvent,
+        process.env.GITHUB_REPOSITORY ?? "",
+      ),
+    ),
+  );
+  process.exit(0);
+}
+
 if (import.meta.main) {
   const workflow = process.argv[2] as Workflow;
   if (workflow !== "ci" && workflow !== "desktop") {
-    console.error("Usage: bun scripts/ci-changes.ts ci|desktop");
+    console.error("Usage: bun scripts/ci-changes.ts ci|desktop|draft");
     process.exit(2);
   }
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   let decision: Decision;
   let fallbackChanges: { base: string; head: string } | undefined;
+  // The cross-browser list's engines (browserEngines): both, unless this push's decision says less.
+  let engines = ["Chromium", "WebKit"];
+  const event = (
+    process.env.GITHUB_EVENT_PATH
+      ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
+      : {}
+  ) as PullRequestEvent;
   try {
-    const event = (
-      process.env.GITHUB_EVENT_PATH
-        ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
-        : {}
-    ) as PullRequestEvent;
     const pull = eventName === "pull_request" ? event.pull_request : undefined;
     const pr: PullRequest | undefined = pull && {
       labels: (pull.labels ?? []).map((label) => label.name),
@@ -1806,8 +2177,10 @@ if (import.meta.main) {
           // This repository's runs, and the pull request's own when it comes from a fork, so one
           // fork's run never stands in for another's.
           [repository, pr?.headRepository ?? repository],
+          pr?.checkout && pr.checkout !== pr.head ? pr.checkout : undefined,
         ),
       );
+      if (workflow === "ci") engines = browserEngines(pr);
     }
   } catch (error) {
     const why = `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`;
@@ -1832,10 +2205,13 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
+  writeOutput("draft", String(liveDraft(eventName, event, repository)));
   writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));
+  // The cross-browser list's engines. A decision that failed runs both.
+  writeOutput("browser_engines", JSON.stringify(engines));
   writeOutput(
     "desktop_browser_tests",
     JSON.stringify(decision.desktopBrowserTests),

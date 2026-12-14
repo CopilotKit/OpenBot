@@ -12,11 +12,14 @@
  * In the window's own storage, which outlives the app and a restart. Storage that is gone or
  * refused costs one click: the choice shows, and Install picks up where Windows is.
  */
+
+import { localStore } from "../../shared/browser-storage";
+
 const KEY = "openbot.setup.this-computer";
 
 export function choseThisComputer(): boolean {
   try {
-    return localStorage.getItem(KEY) === "chosen";
+    return localStore().getItem(KEY) === "chosen";
   } catch {
     return false;
   }
@@ -24,8 +27,8 @@ export function choseThisComputer(): boolean {
 
 export function rememberThisComputer(chosen: boolean): void {
   try {
-    if (chosen) localStorage.setItem(KEY, "chosen");
-    else localStorage.removeItem(KEY);
+    if (chosen) localStore().setItem(KEY, "chosen");
+    else localStore().removeItem(KEY);
   } catch {
     // Nothing to keep it in: see above.
   }

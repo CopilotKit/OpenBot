@@ -8,6 +8,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import {
   type FakeArtifactServer,
   fakeArtifactServer,
@@ -17,6 +18,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Comments, presence and a page artifact's capabilities, in a real browser, with two people.
@@ -245,15 +247,6 @@ async function answer(
   await dialog.waitFor({ state: "detached" });
 }
 
-/** Until the shared server says something happened, for at most ten seconds. */
-async function until(happened: () => boolean) {
-  const deadline = Date.now() + 10_000;
-  while (!happened()) {
-    if (Date.now() > deadline) throw new Error("It never happened.");
-    await new Promise((done) => setTimeout(done, 20));
-  }
-}
-
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -406,10 +399,8 @@ describe.skipIf(!asked)(
       await answer(ana, "Let this page save data?", "Allow");
       expect(server.decisions.storage).toBe("allow");
       // Alone, nobody else's face is drawn.
-      expect(
-        await ana
-          .getByRole("list", { name: /has this open|have this open/ })
-          .count(),
+      await expectSettled(() =>
+        ana.getByRole("list", { name: /has this open|have this open/ }).count(),
       ).toBe(0);
 
       const ben = await open(await personBrowser(server, BEN, sockets));
@@ -449,11 +440,15 @@ describe.skipIf(!asked)(
       const before = reads();
       await anaFrame.getByRole("button", { name: "Summarise" }).click();
       // The viewer reads the kept answer again, finds the no, and asks nobody.
-      await until(() => reads() > before);
+      await waitUntil(
+        () => reads() > before,
+        "the viewer to read the page's kept permissions again",
+        { every: 20 },
+      );
       await anaFrame
         .getByText("The model isn't available to this page.")
         .waitFor();
-      expect(await ana.getByRole("dialog").count()).toBe(0);
+      await expectSettled(() => ana.getByRole("dialog").count()).toBe(0);
 
       // Ben lets the model answer, and it streams into his page.
       await benFrame.getByRole("button", { name: "Summarise" }).click();
@@ -505,10 +500,12 @@ describe.skipIf(!asked)(
       await frame.getByRole("heading", { name: "Team lunch" }).waitFor();
       await frame.getByRole("button", { name: "Say hello" }).click();
       await frame.getByText("Hello, whoever you are.").waitFor();
-      expect(await page.getByRole("dialog").count()).toBe(0);
-      expect(await page.getByRole("tab", { name: "Comments" }).count()).toBe(0);
-      expect(
-        await page
+      await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
+      await expectSettled(() =>
+        page.getByRole("tab", { name: "Comments" }).count(),
+      ).toBe(0);
+      await expectSettled(() =>
+        page
           .getByRole("list", { name: /have this open|has this open/ })
           .count(),
       ).toBe(0);
@@ -548,12 +545,15 @@ describe.skipIf(!asked)(
       await comments.getByText("two large renewals", { exact: true }).waitFor();
       await page.getByLabel("New comment").fill("Which two?");
       await page.getByRole("button", { name: "Comment", exact: true }).click();
-      await until(() =>
-        server.requests.some((request) =>
-          request.startsWith(
-            "POST /api/v2/organizations/default/artifacts/doc_1/comment-threads",
+      await waitUntil(
+        () =>
+          server.requests.some((request) =>
+            request.startsWith(
+              "POST /api/v2/organizations/default/artifacts/doc_1/comment-threads",
+            ),
           ),
-        ),
+        "the new comment's thread to reach the server",
+        { every: 20 },
       );
       // A thread's quote opens the words it was left on.
       await page

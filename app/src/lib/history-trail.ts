@@ -1,6 +1,8 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import type { AnyRouter, LinkOptions } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import type * as React from "react";
+import { isPlainClick } from "@/lib/link-clicks";
 
 /**
  * Where this window has been, one address per step of its history, so a Back link can go back to
@@ -70,7 +72,7 @@ export function isConversationPath(pathname: string): boolean {
 
 function save() {
   try {
-    sessionStorage.setItem(STORAGE, JSON.stringify([...trail]));
+    sessionStore().setItem(STORAGE, JSON.stringify([...trail]));
   } catch {
     // No session storage (a sandboxed frame): the trail lasts as long as the page.
   }
@@ -79,8 +81,8 @@ function save() {
 function setOpening(next: Opening | null) {
   opening = next;
   try {
-    if (next) sessionStorage.setItem(OPENING_STORAGE, JSON.stringify(next));
-    else sessionStorage.removeItem(OPENING_STORAGE);
+    if (next) sessionStore().setItem(OPENING_STORAGE, JSON.stringify(next));
+    else sessionStore().removeItem(OPENING_STORAGE);
   } catch {
     // As `save`.
   }
@@ -93,13 +95,13 @@ function freshOpening(): Opening | null {
 function load(location: TrailLocation) {
   const [index, step] = stepOf(location);
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE) ?? "[]") as [
+    const saved = JSON.parse(sessionStore().getItem(STORAGE) ?? "[]") as [
       number,
       Step,
     ][];
     const loaded = new Map(saved);
     trail = loaded.get(index)?.key === step.key ? loaded : new Map();
-    opening = JSON.parse(sessionStorage.getItem(OPENING_STORAGE) ?? "null");
+    opening = JSON.parse(sessionStore().getItem(OPENING_STORAGE) ?? "null");
   } catch {
     trail = new Map();
     opening = null;
@@ -348,14 +350,7 @@ export function useWayOut(link: LinkOptions): {
 
 /** A plain press that would follow the link in this window, not open it in another. */
 function followsHere(event: React.MouseEvent): boolean {
-  return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey
-  );
+  return isPlainClick(event);
 }
 
 /**

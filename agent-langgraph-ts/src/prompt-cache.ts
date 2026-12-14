@@ -6,7 +6,8 @@
  * of the input price, only where the request marks where the prefix ends (`cache_control`); nothing
  * on the way adds a mark (OpenBot's model gateway passes the body through as it came). MEASURED ON
  * ANTHROPIC'S API before this: a two-step tool turn with a built-in Bot's size of instructions sent
- * 18,796 and 18,864 input tokens and read none of them from a cache (test/prompt-cache.live.test.ts).
+ * 18,796 and 18,864 input tokens and read none of them from a cache (test/prompt-cache-anthropic.test.ts
+ * replays Anthropic's answers to the same turn, recorded with the marks, which read it back).
  *
  * WHERE THE MARKS GO, as Anthropic lays them out for an agent loop
  * (https://platform.claude.com/docs/en/build-with-claude/prompt-caching):
@@ -19,8 +20,10 @@
  *    it wrote. Three of the four marks a request may carry. The progress reminder
  *    (progress-reminder.ts) lands in the same place on every call, so it never moves the prefix.
  *
- * Five minutes, the default: the steps of a turn start well inside that, and a longer life costs
- * twice the input price to write.
+ * No life is named on the marks, so they live five minutes, Anthropic's default, unless the route
+ * gives the conversation longer: through OpenBot's model gateway on a Claude plan, a main
+ * conversation's marks that name no life are given the hour, as Claude Code asks on a subscription,
+ * and a helper's stay at five minutes (the `long_lifetime_when` of the provider table's row).
  *
  * Clearing old tool results (context-room.ts) changes the prefix, which is why it clears down to a
  * low watermark and then holds the boundary still: the cache is broken once per clearing, not once

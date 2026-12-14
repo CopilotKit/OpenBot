@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Reported from OpenBot Desktop with OpenBot on this computer: the account menu said
@@ -312,7 +313,7 @@ describe.skipIf(!asked)(
             await settled(page);
             await shoot(page, "connection", engine, theme);
             // The page opened at Connection: both choices in view, without scrolling for them.
-            expect(await move.isVisible()).toBe(true);
+            await expectSettled(() => move.isVisible()).toBe(true);
             const inView = await page.evaluate(() => {
               const section = document.getElementById("connection");
               if (!section) return false;

@@ -13,6 +13,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step
@@ -393,16 +394,26 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             await page.goto(
               `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
             );
-            const stopped = page.getByTestId("transcript-stopped");
+            const stopped = page.getByRole("group", {
+              name: "How the turn ended",
+            });
             await stopped.waitFor({ timeout: 15_000 });
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              TURN_INTERRUPTED,
-            );
-            await page.getByTestId("approval-left").waitFor();
+            // In the server's words, once: under the turn, not under the step as well.
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(LEFT_DONE);
+            await expectSettled(() =>
+              page.getByTestId("approval-left").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(TURN_INTERRUPTED).count(),
+            ).toBe(0);
             // Nothing says the Bot is still working: no turning step, no Stop.
-            expect(await page.locator(".tool-line-running").count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Stop the Bot" }).count(),
+            await expectSettled(() =>
+              page.locator(".tool-line-running").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Stop the Bot" }).count(),
             ).toBe(0);
             // Nothing drawn wider than the window.
             expect(

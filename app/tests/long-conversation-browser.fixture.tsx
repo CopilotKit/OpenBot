@@ -1,17 +1,23 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { GroupChat } from "@/components/channels/group-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import {
+  type ChannelPage,
+  type ChannelSummary,
+  channelKeys,
+} from "@/lib/channels/queries";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -53,12 +59,54 @@ const stored = readableTurns(
 declare global {
   interface Window {
     olderReads: number;
+    /** With `?notice=1`: show or take away the notice under the transcript. */
+    showNotice: (shown: boolean) => void;
   }
 }
 window.olderReads = 0;
+window.showNotice = () => {};
+
+/*
+ * `?notice=1`: a notice line under the transcript, as the conversation's column draws one above its
+ * box (a history notice, a model notice): shown as it opens, and taken away or put back by the test.
+ */
+const withNotice = search.get("notice") === "1";
+
+function Notice() {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    window.showNotice = setShown;
+  }, []);
+  // Its height inline, so it is the same before the stylesheet goes in and after.
+  return shown ? (
+    <p role="status" style={{ height: 27, margin: 0 }}>
+      Couldn’t load voice calls. Try again in a moment.
+    </p>
+  ) : null;
+}
+
+/*
+ * `?opening=late`: the conversation opens as one whose store is slow does. Its history placeholder
+ * comes down with nothing read yet (the opening's read gave up at its deadline), and the newest page
+ * arrives a moment later, from the read after it.
+ */
+const late = search.get("opening") === "late";
+const LATE_MS = 400;
 
 function Conversation() {
-  const [held, setHeld] = useState<Message[]>(() => stored.slice(-PAGE));
+  const [held, setHeld] = useState<Message[]>(() =>
+    late ? [] : stored.slice(-PAGE),
+  );
+  const [restoring, setRestoring] = useState(late);
+  useEffect(() => {
+    if (!late) return;
+    const placeholderDown = setTimeout(() => setRestoring(false), LATE_MS);
+    const pageIn = setTimeout(() => setHeld(stored.slice(-PAGE)), 2 * LATE_MS);
+    return () => {
+      clearTimeout(placeholderDown);
+      clearTimeout(pageIn);
+    };
+  }, []);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
   const more = held.length < stored.length;
@@ -83,23 +131,72 @@ function Conversation() {
       });
     }, delay);
   };
-  return (
+  const transcript = (
     <ChatTranscript
       busy={false}
       messages={held}
-      restoring={false}
-      {...(more ? { older: { reading, failed, load } } : {})}
+      restoring={restoring}
+      {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />
+  );
+  // As the conversation lays it out: the transcript takes what the column under it leaves.
+  return withNotice ? (
+    <>
+      <div className="flex min-h-0 flex-1">{transcript}</div>
+      <Notice />
+    </>
+  ) : (
+    transcript
   );
 }
 
 /* `?screen=group`: a group conversation instead, read from the API the test plays. */
 const group = search.get("screen") === "group";
 
+/*
+ * `?readThrough=<line>`: the person last read the group when line <line> was the newest, so every
+ * line after it is unread. The roster says so, as the server's list does, and opening the group
+ * marks it read, as its route does.
+ */
+const readThrough = search.get("readThrough");
+const lineTime = (index: number) =>
+  new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString();
+if (readThrough !== null)
+  queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
+    pages: [
+      {
+        channels: [
+          {
+            id: "group-long",
+            name: "Errand Helper",
+            agentIds: ["errands"],
+            threadId: "group-long-thread",
+            active: true,
+            lastMessageAt: lineTime(999),
+            lastMessage: "Line 999. The errands are booked for Thursday.",
+            lastMessageAgentId: "errands",
+            createdAt: lineTime(0),
+            pinned: false,
+            lastReadAt: lineTime(Number(readThrough)),
+            group: true,
+          } as unknown as ChannelSummary,
+        ],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [""],
+  });
+
+/** A group as its route draws it: opening it marks it read. */
+function Group() {
+  useMarkOpenChannelRead("group-long");
+  return <GroupChat channelId="group-long" />;
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
-      {group ? <GroupChat channelId="group-long" /> : <Conversation />}
+      {group ? <Group /> : <Conversation />}
     </div>
   ),
 });

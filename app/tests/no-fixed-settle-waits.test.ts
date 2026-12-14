@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Guard: a browser test waits for the page to be still, never for a fixed time.
@@ -23,6 +26,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "run-state-follows-server-browser.test.tsx": {
+    most: 1,
+    why: "proves a run going quietly on a socket that answers is never said as reconnecting through three of the client's quiet periods",
+  },
   "sign-in-steps-layout.test.tsx": {
     most: 1,
     why: "proves the approval step stops looking at the Bot's page once the sign-in has moved on",
@@ -114,6 +121,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "people-lists.test.tsx": {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
+  },
+  "picker-at-once-browser.test.tsx": {
+    most: 2,
+    why: "proves the model picker is NOT drawn from another person's kept list, or after Sign out, while the catalogue is held",
   },
   "queued-send-busy-browser.test.tsx": {
     most: 4,

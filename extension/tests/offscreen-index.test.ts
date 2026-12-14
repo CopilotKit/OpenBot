@@ -25,6 +25,7 @@ import type { DrainRecord } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { changed, until } from "./support/until";
 
 const MINUTE = 60_000;
 const PARKED = PASS_HINTS.INTELLIGENCE_RUNTIME_REQUIRED;
@@ -41,18 +42,6 @@ let fake: ChromeFake;
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function until(
-  condition: () => boolean | Promise<boolean>,
-  what: string,
-  timeoutMs = 5_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await sleep(5);
-  }
-}
 
 /** Fake timers and a fake clock; the network and IndexedDB stay real, so each step lets them run. */
 const CLOCK_START = 1_800_000_000_000;
@@ -232,6 +221,9 @@ async function setup(): Promise<Harness> {
         const entry: ServiceWorkerPort = { port, messages: [] };
         port.onMessage.addListener((message: OffscreenToBackground) => {
           entry.messages.push(message);
+          // A message ends one of the document's steps, so the waits re-check now. Not on an outbox write: one ends
+          // mid-step, and a test woken there would go on while the document is still writing.
+          changed();
           // As the service worker does when it holds no step: a phrase's transcript goes straight back to be streamed.
           if (message.type === "offscreen.transcript")
             port.postMessage({
@@ -374,6 +366,18 @@ async function streaming(h: Harness, trajectoryId: string, count = 2) {
             status.capture.intelligence === "streaming",
         ),
     "a streaming status",
+  );
+}
+
+/**
+ * Intelligence acknowledged every event so far: the outbox holds none of the trajectory's. Events at Intelligence are
+ * not yet acknowledged: the gateway stores a batch before its answer reaches the document, and a stream parked or
+ * halted in between keeps that batch in the outbox. On a loaded runner that gap is wide.
+ */
+async function acknowledged(h: Harness, trajectoryId: string) {
+  await until(
+    async () => (await h.pending(trajectoryId)).length === 0,
+    "the first events acknowledged",
   );
 }
 
@@ -1335,8 +1339,11 @@ describe("offscreen controller", () => {
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
+    // The first events' acknowledgement comes late, as on a loaded runner.
+    h.gateway.delayNextAck(300);
     h.post({ type: "offscreen.start", session });
     await streaming(h, t);
+    await acknowledged(h, t);
     const passes = h.openbot.passes.length;
     h.post({ type: "offscreen.halt", token: "obr_first" });
     await sleep(20);
@@ -1357,8 +1364,11 @@ describe("offscreen controller", () => {
     await h.open();
     const session = h.session();
     const t = session.trajectoryId;
+    // The first events' acknowledgement comes late, as on a loaded runner.
+    h.gateway.delayNextAck(300);
     h.post({ type: "offscreen.start", session });
     await streaming(h, t);
+    await acknowledged(h, t);
     h.post({ type: "offscreen.policy", allowedIntelligenceUrls: ELSEWHERE });
     await until(
       () =>

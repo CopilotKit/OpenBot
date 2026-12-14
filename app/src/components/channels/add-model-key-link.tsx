@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { buttonVariants } from "@/components/ui/button";
+import { hostedSignInAddress } from "@/lib/auth/hosted";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -35,6 +37,27 @@ export function connectYourAiHref(from: string): string {
 export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
 
 /**
+ * What the server says on OpenBot Cloud to an admin of an organization whose access was removed
+ * (OpenBot's key for it deleted on the CopilotKit dashboard), word for word: their sign-in puts a new
+ * key in place by itself. A member is told to ask an admin, and gets no button.
+ */
+export const ORGANIZATION_ACCESS_REMOVED =
+  "OpenBot's access to this organization was removed. Sign in again to restore it.";
+
+/**
+ * Sign in again, in one press, back to this conversation in this organization: the hosted sign-in
+ * comes straight back while the person is still signed in to CopilotKit, and the server puts the
+ * organization's key back as it signs them in. A whole page load, as Connect your AI is. What
+ * ChatGPT's Reconnect and Claude Code's "Please run /login" offer for access that was taken away.
+ */
+export function signInAgainHref(from: string, organization?: string): string {
+  return hostedSignInAddress(
+    from,
+    organization ? { organizationId: organization } : undefined,
+  );
+}
+
+/**
  * Add a model key, beside the sentence that says there is none: where the admin already is when
  * they find out. Only for an admin of the organization; a member reads the sentence, which tells
  * them who to ask. Named query client, as everything drawn inside a conversation.
@@ -48,6 +71,18 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
     { ...currentUserQueryOptions(), enabled: reason === NO_AI_CONNECTION },
     queryClient,
   ).data;
+  if (reason === ORGANIZATION_ACCESS_REMOVED)
+    return (
+      <a
+        className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+        href={signInAgainHref(
+          window.location.pathname,
+          currentOrganizationId(),
+        )}
+      >
+        Sign in again
+      </a>
+    );
   if (reason === NO_PERSONAL_AI_CONNECTION)
     return (
       <a

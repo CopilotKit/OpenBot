@@ -205,6 +205,70 @@ test("Ctrl+K and Cmd+K typed into the Bot's browser go to it, and open no comman
   ]);
 });
 
+/*
+ * A KEYDOWN WITH NO KEY. When a person picks a saved value from the browser's own suggestions (an
+ * address, a name, a password), Chrome and Edge send the page a `keydown` that is a plain `Event`, not
+ * a `KeyboardEvent`: it has no `key` and no `code`, and Safari on iOS sends one like it from its
+ * keyboard's suggestions. Every shortcut listener on the window read `event.key.toLowerCase()`, so
+ * each threw "Cannot read properties of undefined (reading 'toLowerCase')" (found on OpenBot Cloud,
+ * 10 and 11 December 2026, from Edge, Chrome and Safari on iOS, on a conversation's page). Every
+ * listener the signed-in shell and a Bot's screen put on the window hears it here, as the browser
+ * sends it, at the field the person picked the suggestion in.
+ */
+function keyless(target: EventTarget): unknown[] {
+  const thrown: unknown[] = [];
+  const caught = (event: ErrorEvent) => thrown.push(event.error);
+  window.addEventListener("error", caught);
+  try {
+    act(() => {
+      for (const type of ["keydown", "keyup"])
+        try {
+          target.dispatchEvent(
+            new Event(type, { bubbles: true, cancelable: true }),
+          );
+        } catch (error) {
+          // happy-dom, registered globally, throws what a listener threw rather than reporting it.
+          thrown.push(error);
+        }
+    });
+  } finally {
+    window.removeEventListener("error", caught);
+  }
+  return thrown;
+}
+
+test("a browser's suggestion picked in a field breaks no shortcut, and changes nothing", async () => {
+  const screen = await renderDriving(false);
+  const field = document.createElement("input");
+  document.body.append(field);
+  try {
+    field.focus();
+    expect(keyless(field)).toEqual([]);
+    expect(keyless(document.body)).toEqual([]);
+    expect(screen.sidebar()).toBe("open");
+    expect(screen.menuOpens()).toBe("0");
+    expect(screen.router.state.location.pathname).toBe("/");
+    // And the shortcuts still answer the next real keystroke.
+    screen.press({ key: "k", code: "KeyK", keyCode: 75, ctrlKey: true });
+    screen.press({ key: "k", code: "KeyK", keyCode: 75, metaKey: true });
+    expect(screen.menuOpens()).toBe("1");
+  } finally {
+    field.remove();
+  }
+});
+
+test("a keydown with no key at a Bot's screen sends the Bot's browser nothing", async () => {
+  const screen = await renderDriving(true);
+  const canvas = document.activeElement as HTMLElement;
+  expect(keyless(canvas)).toEqual([]);
+  expect(SocketDouble.latest?.sent).toEqual([]);
+  // A real keystroke after it still goes.
+  screen.press({ key: "a", code: "KeyA", keyCode: 65 });
+  expect(SocketDouble.latest?.sent.map((message) => message.key)).toEqual([
+    "a",
+  ]);
+});
+
 test("The command palette's shortcut still works while nobody is driving", async () => {
   const screen = await renderDriving(false);
   screen.press({ key: "k", code: "KeyK", keyCode: 75, ctrlKey: true });

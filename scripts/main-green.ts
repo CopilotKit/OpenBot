@@ -15,7 +15,8 @@
  *   bun scripts/main-green.ts <sha>
  *
  * GITHUB_REPOSITORY names the repository; MAIN_GREEN_WAIT_MINUTES (default 60) and
- * MAIN_GREEN_POLL_SECONDS (default 60) bound the wait. Everything goes through `gh api`.
+ * MAIN_GREEN_POLL_SECONDS (default 60) bound the wait. MAIN_GREEN_MODE=cut reads once and waits for
+ * nothing (cutVerdict, for Create release PR). Everything goes through `gh api`.
  */
 import { spawnSync } from "node:child_process";
 import { GH } from "./gh";
@@ -88,6 +89,35 @@ export function verdict(
   };
 }
 
+/**
+ * At a release cut (Create release PR), nothing ships yet: the release PR's own required checks run
+ * CI on its tree, and Publish release holds the release to green CI on that tree
+ * (scripts/release-ci-gate.ts), reusing main's run when one passed. So the cut does not wait for
+ * main's CI. It stops only on what is already known bad: main's CI concluded at this commit, and
+ * not in success, with no green result there.
+ */
+export function cutVerdict(
+  sha: string,
+  runs: Run[],
+  jobsOf: (run: Run) => Job[],
+): { go: boolean; why: string } {
+  const result = verdict(sha, runs, jobsOf);
+  if (result.state === "green") return { go: true, why: result.why };
+  const failed = runs.find(
+    (run) =>
+      run.head_sha === sha &&
+      run.path === CI &&
+      run.event === "push" &&
+      run.head_branch === "main" &&
+      run.status === "completed",
+  );
+  if (failed) return { go: false, why: result.why };
+  return {
+    go: true,
+    why: `main's CI has not finished at ${sha}; the release PR's own checks run CI on its tree, and Publish release ships it only on green CI there. ${result.why}`,
+  };
+}
+
 function api<T>(path: string): T {
   const [bash, ...gh] = GH as [string, ...string[]];
   const run = spawnSync(bash, [...gh, "api", path], { encoding: "utf8" });
@@ -104,10 +134,7 @@ if (import.meta.main) {
     );
     process.exit(2);
   }
-  const deadline =
-    Date.now() + Number(process.env.MAIN_GREEN_WAIT_MINUTES ?? "60") * 60_000;
-  const poll = Number(process.env.MAIN_GREEN_POLL_SECONDS ?? "60") * 1000;
-  for (;;) {
+  const read = () => {
     // By workflow: a commit's runs of every workflow, housekeeping included, run past one page.
     const runs = ["ci.yml", "publish-release.yml"].flatMap(
       (file) =>
@@ -115,14 +142,26 @@ if (import.meta.main) {
           `repos/${repository}/actions/workflows/${file}/runs?head_sha=${sha}&per_page=100`,
         ).workflow_runs,
     );
-    const result = verdict(
-      sha,
-      runs,
-      (run) =>
-        api<{ jobs: Job[] }>(
-          `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
-        ).jobs,
-    );
+    const jobsOf = (run: Run) =>
+      api<{ jobs: Job[] }>(
+        `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
+      ).jobs;
+    return { runs, jobsOf };
+  };
+  if (process.env.MAIN_GREEN_MODE === "cut") {
+    const { runs, jobsOf } = read();
+    const result = cutVerdict(sha, runs, jobsOf);
+    console.log(result.why);
+    if (result.go) process.exit(0);
+    console.log(`::error title=Main is red at this commit::${result.why}`);
+    process.exit(1);
+  }
+  const deadline =
+    Date.now() + Number(process.env.MAIN_GREEN_WAIT_MINUTES ?? "60") * 60_000;
+  const poll = Number(process.env.MAIN_GREEN_POLL_SECONDS ?? "60") * 1000;
+  for (;;) {
+    const { runs, jobsOf } = read();
+    const result = verdict(sha, runs, jobsOf);
     console.log(result.why);
     if (result.state === "green") process.exit(0);
     if (result.state === "red" || Date.now() >= deadline) {

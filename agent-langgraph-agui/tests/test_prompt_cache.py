@@ -5,8 +5,10 @@ top-level mark for the conversation. No other provider is sent one, and a proxy 
 field is asked again without it, for good. Read where it matters: the body that reached Anthropic at
 its HTTP boundary, through the production AG-UI endpoint.
 
-The live test at the end measures it on Anthropic's own API: the second model call of a turn reads
-the whole prefix back from the cache. It runs only with ANTHROPIC_API_KEY set.
+The test at the end holds it against Anthropic's own answers, recorded from its API once
+(fixtures/aimock/prompt-cache-anthropic.json) and replayed by aimock: the second model call of a turn
+sends the first call's prefix unchanged, and Anthropic read that layout back from its cache. No test
+calls Anthropic.
 """
 
 import json
@@ -19,7 +21,9 @@ import httpx2
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 
+from aimock_recorded import recorded
 from src import prompt_cache
 from test_model_choice import run, run_body
 from test_progress_updates import (  # noqa: F401 (`environment` is this module's autouse fixture)
@@ -32,7 +36,7 @@ from test_progress_updates import (  # noqa: F401 (`environment` is this module'
 )
 
 EPHEMERAL = {"type": "ephemeral"}
-LIVE_KEY = (os.environ.get("OPENBOT_LIVE_ANTHROPIC_KEY") or "").strip()
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "aimock"
 
 
 @pytest.fixture(autouse=True)
@@ -160,17 +164,27 @@ async def test_openai_is_sent_no_cache_marks(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not LIVE_KEY, reason="OPENBOT_LIVE_ANTHROPIC_KEY is not set")
-async def test_live_the_second_call_of_a_turn_reads_the_prefix_back(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", LIVE_KEY)
-    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+async def test_the_second_call_of_a_turn_sends_the_first_calls_prefix_and_anthropic_read_it_back(
+    monkeypatch,
+):
+    """Anthropic reads a prompt back from its cache only up to where the request before it was the
+    same, byte for byte (https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+
+    To record Anthropic's answers again, outside CI (a few cents):
+
+        bun --env-file=.env scripts/record-model-fixtures.ts --provider anthropic \\
+          --fixture agent-langgraph-agui/tests/fixtures/aimock/prompt-cache-anthropic.json -- \\
+          python -m pytest agent-langgraph-agui/tests/test_prompt_cache.py -q -k read_it_back
+    """
+    sent = []
     usage = []
     original = httpx2.AsyncClient.send
 
-    async def recorded(client, request, **kwargs):
+    async def kept(client, request, **kwargs):
         response = await original(client, request, **kwargs)
-        if request.url.host != "api.anthropic.com":
+        if request.url.host != "127.0.0.1":
             return response
+        sent.append(json.loads(request.content))
         await response.aread()
         for line in response.text.splitlines():
             if line.startswith("data:"):
@@ -188,20 +202,34 @@ async def test_live_the_second_call_of_a_turn_reads_the_prefix_back(monkeypatch)
             return await original_httpx(client, request, **kwargs)
         return httpx.Response(200, json={"text": "Crates: 12 kg, 14 kg, 16 kg."}, request=request)
 
-    monkeypatch.setattr(httpx2.AsyncClient, "send", recorded)
-    monkeypatch.setattr(httpx.AsyncClient, "send", tool)
-    monkeypatch.setenv("OPENBOT_TOOL_URL", TOOL_URL)
-    body = weighing(content="Weigh crates 1 to 3 with the weigh tool, then tell me the total.")
-    # A built-in Bot's instructions are about ten thousand tokens; these are as long.
-    rules = "\n".join(
-        f"Rule {n}: when asked about topic {n}, answer plainly, cite the tool you used, and never "
-        "invent a figure the tools did not give you."
-        for n in range(1, 301)
-    )
-    body["messages"][0]["content"] += f"\n{rules}\nRun {uuid4()}."
-    events = await run(body)
-    print("usage", json.dumps(usage))
+    # A fresh turn while recording, so no earlier run warms the cache; a fixed one on replay.
+    nonce = uuid4() if os.environ.get("OPENBOT_AIMOCK_RECORDING") else "replay"
+    with recorded(FIXTURES / "prompt-cache-anthropic.json") as anthropic:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-aimock-replay")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", anthropic)
+        monkeypatch.setattr(httpx2.AsyncClient, "send", kept)
+        monkeypatch.setattr(httpx.AsyncClient, "send", tool)
+        monkeypatch.setenv("OPENBOT_TOOL_URL", TOOL_URL)
+        body = weighing(content="Weigh crates 1 to 3 with the weigh tool, then tell me the total.")
+        # A built-in Bot's instructions are about ten thousand tokens; these are as long.
+        rules = "\n".join(
+            f"Rule {n}: when asked about topic {n}, answer plainly, cite the tool you used, and never "
+            "invent a figure the tools did not give you."
+            for n in range(1, 301)
+        )
+        body["messages"][0]["content"] += f"\n{rules}\nRun {nonce}."
+        events = await run(body)
+
     assert events[-1]["type"] == "RUN_FINISHED", events[-1]
+    assert len(sent) >= 2, sent
+    first, second = sent[0], sent[1]
+    assert second["tools"] == first["tools"]
+    assert second["system"] == first["system"]
+    assert second["messages"][: len(first["messages"])] == first["messages"]
+    assert second["cache_control"] == first["cache_control"] == EPHEMERAL
+    # What Anthropic said when this layout reached it.
     assert len(usage) >= 2, usage
     assert usage[0]["cache_creation_input_tokens"] > 5_000, usage
     assert usage[1]["cache_read_input_tokens"] > 5_000, usage
+
+
