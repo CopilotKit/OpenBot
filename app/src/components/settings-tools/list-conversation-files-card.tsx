@@ -64,7 +64,7 @@ export function ListConversationFilesCard({
   const caption =
     state !== "done"
       ? undefined
-      : `${other ? `In “${other}”: ` : ""}${count === 0 ? "nothing yet" : `${count} ${count === 1 ? "item" : "items"}${more ? " so far" : ""}`}.`;
+      : `${count === 0 ? "Nothing yet" : `${more ? "The newest " : ""}${count} ${count === 1 ? "item" : "items"}`} ${other ? `in “${other}”` : "in this conversation"}.`;
   return (
     <SettingsReadCard
       icon={IconFiles}
