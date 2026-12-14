@@ -16,7 +16,7 @@
 #
 # Usage: scripts/registry-retry.sh <command> [arguments...]
 # REGISTRY_RETRY_ATTEMPTS (default 5) and REGISTRY_RETRY_FIRST_DELAY (default 2, doubling) change the
-# tries: 2, 4, 8 and 16 seconds between them, about 30 seconds in all. Only the command's standard
+# tries: a random 1-2, 2-4, 4-8 and 8-16 seconds between them, at most 30 seconds in all. Only the command's standard
 # output of the try that worked reaches standard output, so `$(scripts/registry-retry.sh ... inspect)`
 # reads one answer.
 set -uo pipefail
@@ -47,8 +47,11 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     exit "$status"
   fi
   if ((attempt < attempts)); then
-    echo "The registry has not caught up (try $attempt of $attempts): $(tr '\n' ' ' <"$said" | sed 's/ *$//'). Trying again in ${delay}s." >&2
-    sleep "$delay"
+    # Equal jitter: between half the doubling ceiling and all of it, drawn at random. Never nothing,
+    # since the registry needs a moment to catch up, and never the same beat for every job it refused.
+    pause=$((delay / 2 + RANDOM % (delay - delay / 2 + 1)))
+    echo "The registry has not caught up (try $attempt of $attempts): $(tr '\n' ' ' <"$said" | sed 's/ *$//'). Trying again in ${pause}s." >&2
+    sleep "$pause"
     delay=$((delay * 2))
   fi
 done

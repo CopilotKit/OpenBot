@@ -16,7 +16,9 @@
 # - REACTIVE. A 403 or 429 that names a rate limit: when the primary limit is spent (`remaining` 0,
 #   read from `gh api rate_limit`, which costs nothing), wait until `reset` and a second; otherwise
 #   (a secondary limit) wait at least a minute, doubling. gh shows no `retry-after` on an error, so
-#   the reset is the most exact wait there is. Every wait is capped: GH_RATE_LIMIT_MAX_WAIT seconds
+#   the reset is the most exact wait there is. Each wait adds a random part (up to a tenth more past
+#   a reset, up to half again for a secondary limit), so the jobs one limit refused together do not
+#   all ask again in the same second. Every wait is capped: GH_RATE_LIMIT_MAX_WAIT seconds
 #   in all (default 900, for a check or a gate that must answer; a sweep passes 0, so it never
 #   waits). Past the cap it exits 75 (EX_TEMPFAIL) with a `GitHub rate limit` warning, never a
 #   failure of its own: the caller says a rate limit is infrastructure, not a red check.
@@ -26,7 +28,7 @@
 #   bigger plan scales. The count is read from `rate_limit` at most every 30 seconds per job
 #   (a file in RUNNER_TEMP) and counted down by each call in between.
 # - A 5xx, a 408 or a request that never got an answer is tried again GH_ATTEMPTS times in all (4),
-#   GH_FIRST_DELAY seconds later (5), doubling. Anything else (a 404 a caller reads as "absent", a
+#   after a random wait of up to GH_FIRST_DELAY seconds (5), doubling (full jitter). Anything else (a 404 a caller reads as "absent", a
 #   401, a 422) fails at once, with gh's own status and words.
 # Output is held until the last try, so a half-read page never reaches the caller twice.
 #
@@ -161,27 +163,38 @@ for ((attempt = 1; ; attempt++)); do
       if [ "$remaining" = 0 ]; then
         wait=$((reset - $(date +%s) + 1))
         ((wait < 1)) && wait=1
+        # Up to a tenth more: every job on the token comes back at the same reset.
+        spread=$((wait / 10 + 1))
         why="the token's $limit requests this hour are spent; it resets in ${wait}s"
       fi
     fi
     if [ -z "$wait" ]; then
       wait="$secondary"
       secondary=$((secondary * 2))
+      # Up to half as long again: every job the limit refused at once would ask again at once.
+      spread=$((wait / 2 + 1))
       why="a secondary rate limit; GitHub asks for at least a minute's wait"
     fi
-    if ((attempt >= attempts || waited + wait > max_wait)); then
+    # Never less than GitHub asks, plus a random part. The cap is judged on what GitHub asks, as
+    # before, and the random part never takes the wait past it.
+    least="$wait"
+    wait=$((least + RANDOM % spread))
+    if ((attempt >= attempts || waited + least > max_wait)); then
       say_limited "${1:-}" "$why, past this call's wait of at most ${max_wait}s (waited ${waited}s). Not a failure of the change under test: try again after the reset."
       cat "$out"
       cat "$err" >&2
       exit 75
     fi
+    ((waited + wait > max_wait)) && wait=$((max_wait - waited))
     echo "gh $1: $why. Waiting ${wait}s, then trying again (try $attempt of $attempts)." >&2
     sleep "$wait"
     waited=$((waited + wait))
     continue
   fi
   if ! transient || ((attempt >= attempts)); then finish "$status"; fi
-  echo "gh $1 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${delay}s." >&2
-  sleep "$delay"
+  # Full jitter (AWS Builders' Library): a random wait up to the doubling ceiling.
+  pause=$((RANDOM % (delay + 1)))
+  echo "gh $1 failed for a moment (try $attempt of $attempts): $(head -c 300 "$err" | tr '\n' ' '). Trying again in ${pause}s." >&2
+  sleep "$pause"
   delay=$((delay * 2))
 done
