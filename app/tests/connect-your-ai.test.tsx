@@ -384,6 +384,8 @@ class FakeServer {
   role: "admin" | "member" = "member";
   /** Which edition this OpenBot is: the personal one has no organization on the About step. */
   edition: "team" | "personal" = "team";
+  /** OpenBot's own catalogue, as the app directory lists it: nothing unless a test sets it. */
+  catalogue: { key: string; title: string }[] = [];
   onboarding: { step: number; completedAt: string | null };
   replaces: unknown[] = [];
   /**
@@ -782,11 +784,24 @@ class FakeServer {
       return { status: 200, json: { capabilities: {}, enforced: true } };
     if (path === `${ORGANIZATION}/apps`)
       return { status: 200, json: { apps: [], nextCursor: null } };
-    if (path === `${ORGANIZATION}/app-directory`)
+    if (path === `${ORGANIZATION}/app-directory`) {
+      const entries = this.catalogue.map((item) => ({
+        id: `catalogue:${item.key}`,
+        source: "catalogue",
+        title: item.title,
+        summary: "",
+        appId: null,
+        vendor: "",
+        docsUrl: "",
+        auth: "user-oauth",
+        perInstance: false,
+        oneStep: true,
+      }));
       return {
         status: 200,
-        json: { entries: [], nextCursor: null, total: 0 },
+        json: { entries, nextCursor: null, total: entries.length },
       };
+    }
     return { status: 404, json: { detail: "Not found." } };
   }
 }
@@ -816,7 +831,22 @@ async function bundle(): Promise<string> {
     // The gate's module brings the app behind it, whose chat loads a map library only when a Bot
     // draws a map. Nothing here does.
     external: ["maplibre-gl"],
+
     plugins: [
+      {
+        // The apps' bundled marks, in the page itself: this page serves no files beside the script.
+        name: "svg-in-page",
+        setup(build) {
+          build.onLoad({ filter: /\.svg$/ }, async ({ path }) => ({
+            contents: `export default ${JSON.stringify(
+              `data:image/svg+xml;base64,${Buffer.from(
+                await Bun.file(path).arrayBuffer(),
+              ).toString("base64")}`,
+            )};`,
+            loader: "js",
+          }));
+        },
+      },
       {
         name: "marks",
         setup(build) {
@@ -1161,6 +1191,52 @@ async function arrive(
 }
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
+
+describe.skipIf(!asked)("Your apps' marks", () => {
+  /*
+   * An app among the ten most used draws its own bundled mark, which loads, and in dark mode
+   * stands on a white tile like every loaded logo.
+   */
+  for (const engine of engines)
+    test(`a catalogue app's mark loads and stands on a white tile in dark, in ${engine}`, async () => {
+      const server = new FakeServer("organization");
+      server.edition = "personal";
+      server.catalogue = [{ key: "gmail", title: "Gmail" }];
+      const page = await open(
+        "/onboarding?step=apps",
+        server,
+        engine,
+        "dark",
+        WIDE,
+      );
+      try {
+        const mark = page.locator("[data-apps] img").first();
+        await mark.waitFor();
+        await style(page);
+        // Loaded, not a broken picture: it has a size of its own.
+        await page.waitForFunction(
+          () =>
+            (
+              document.querySelector(
+                "[data-apps] img",
+              ) as HTMLImageElement | null
+            )?.complete === true,
+        );
+        expect(
+          await mark.evaluate(
+            (element) => (element as HTMLImageElement).naturalWidth,
+          ),
+        ).toBeGreaterThan(0);
+        expect(
+          await mark.evaluate(
+            (element) => getComputedStyle(element).backgroundColor,
+          ),
+        ).toBe("rgb(255, 255, 255)");
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+});
 
 describe.skipIf(!asked)("OpenBot for Business's card", () => {
   /*

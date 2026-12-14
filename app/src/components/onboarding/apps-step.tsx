@@ -26,6 +26,7 @@ import {
 } from "@/lib/onboarding/apps";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { cn } from "@/lib/utils";
+import { brandMark } from "./brand-marks";
 import {
   Part,
   Reveal,
@@ -235,7 +236,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
         variant="outline"
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
-          <PluginLogo logo={app.logo} name={app.title} />
+          <PluginLogo logo={brandMark(app) ?? app.logo} name={app.title} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" data-app>

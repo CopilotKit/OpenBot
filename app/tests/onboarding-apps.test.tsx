@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { BRAND_MARK } from "@/components/onboarding/brand-marks";
 import { readConsentHandoff } from "@/lib/plugins/consent-handoff";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
@@ -169,4 +170,68 @@ test("Continue is always there, with nothing connected", async () => {
   fireEvent.click(next);
   await atStep(view, "preferences");
   expect(server.connects).toEqual([]);
+});
+
+/** The picture a card draws, or null where it draws a letter. */
+const pictureOf = async (view: OnboardingView, title: string) =>
+  (await card(view, title)).querySelector("img")?.getAttribute("src") ?? null;
+
+test("an app among the ten that isn't added yet draws its own mark, not a letter", async () => {
+  // An admin, who may add an app from the catalogue, with an AI so nothing holds them on Your AI.
+  serveOnboarding("company-admin", {
+    apps: {
+      servers: [],
+      catalogue: [
+        { key: "slack", title: "Slack", auth: "user-oauth", oneStep: true },
+      ],
+    },
+  });
+  const view = openOnboarding("/onboarding?step=apps");
+  expect(await pictureOf(view, "Slack")).toBe(BRAND_MARK.slack);
+});
+
+test("an added app among the ten draws its own mark, not the server's logo", async () => {
+  serveOnboarding("cloud-member", {
+    apps: {
+      servers: [
+        {
+          id: "composio-gmail",
+          title: "Gmail",
+          logo: "https://logos.test/gmail.png",
+          provenance: "composio",
+          accountMode: "personal",
+        },
+      ],
+      catalogue: [],
+    },
+  });
+  const view = openOnboarding("/onboarding?step=apps");
+  expect(await pictureOf(view, "Gmail")).toBe(BRAND_MARK.gmail);
+});
+
+test("an app outside the ten keeps the server's logo, or its letter", async () => {
+  serveOnboarding("cloud-member", {
+    apps: {
+      servers: [
+        {
+          id: "composio-asana",
+          title: "Asana",
+          provenance: "composio",
+          accountMode: "personal",
+        },
+        {
+          id: "composio-trello",
+          title: "Trello",
+          logo: "https://logos.test/trello.png",
+          provenance: "composio",
+          accountMode: "personal",
+        },
+      ],
+      catalogue: [],
+    },
+  });
+  const view = openOnboarding("/onboarding?step=apps");
+  expect(await pictureOf(view, "Asana")).toBeNull();
+  expect((await card(view, "Asana")).textContent).toContain("A");
+  expect(await pictureOf(view, "Trello")).toBe("https://logos.test/trello.png");
 });

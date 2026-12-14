@@ -45,14 +45,25 @@ function squashed(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+export type MostUsed = (typeof MOST_USED)[number];
+
+/**
+ * Which of {@link MOST_USED} an app is, or null: its key with the directory's prefix taken off and
+ * squashed, else its squashed name, so the same app from the catalogue or the directory is one.
+ */
+export function mostUsedKey(app: {
+  key: string;
+  title?: string;
+}): MostUsed | null {
+  const keys = [squashed(app.key.replace(/^(?:composio|arcade)-/, ""))];
+  if (app.title) keys.push(squashed(app.title));
+  return MOST_USED.find((used) => keys.includes(used)) ?? null;
+}
+
 /** Where an app sits in {@link MOST_USED}, or past its end. */
 function rank(app: { key: string; title: string }): number {
-  const keys = [
-    squashed(app.key.replace(/^(?:composio|arcade)-/, "")),
-    squashed(app.title),
-  ];
-  const at = MOST_USED.findIndex((used) => keys.includes(used));
-  return at === -1 ? MOST_USED.length : at;
+  const key = mostUsedKey(app);
+  return key === null ? MOST_USED.length : MOST_USED.indexOf(key);
 }
 
 /**
