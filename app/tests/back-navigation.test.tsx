@@ -485,11 +485,11 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
           await on(page, "General");
           const newConversation = page.locator('[data-hotkey="new-chat"]');
           await newConversation.scrollIntoViewIfNeeded();
-          expect(await newConversation.getAttribute("aria-keyshortcuts")).toBe(
-            aria,
-          );
-          expect(
-            await newConversation.locator("kbd").allTextContents(),
+          await expectSettled(() =>
+            newConversation.getAttribute("aria-keyshortcuts"),
+          ).toBe(aria);
+          await expectSettled(() =>
+            newConversation.locator("kbd").allTextContents(),
           ).toEqual([...keys]);
           await shoot(page, `shortcuts-desktop-${platform}`, name);
         } finally {
@@ -503,11 +503,13 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         await on(page, "General");
         const newConversation = page.locator('[data-hotkey="new-chat"]');
         await newConversation.scrollIntoViewIfNeeded();
-        expect(await newConversation.getAttribute("aria-keyshortcuts")).toBe(
-          "Shift+N",
-        );
+        await expectSettled(() =>
+          newConversation.getAttribute("aria-keyshortcuts"),
+        ).toBe("Shift+N");
         // Desktop-only shortcuts aren't listed where they do nothing.
-        expect(await page.locator('[data-hotkey="settings"]').count()).toBe(0);
+        await expectSettled(() =>
+          page.locator('[data-hotkey="settings"]').count(),
+        ).toBe(0);
         await shoot(page, "shortcuts-browser", name);
       } finally {
         await page.context().close();
