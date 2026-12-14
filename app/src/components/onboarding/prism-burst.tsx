@@ -733,6 +733,7 @@ const PrismaticBurst = ({
       gl.bindVertexArray(vao);
       allocate(scene, sceneWidth, sceneHeight);
       levels.forEach((pair, index) => {
+        // not-a-wait: each blur level is half the size of the one before.
         const levelWidth = Math.max(1, Math.round(cssWidth / 2 ** (index + 1)));
         const levelHeight = Math.max(
           1,
