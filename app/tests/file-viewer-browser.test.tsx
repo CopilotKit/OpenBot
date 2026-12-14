@@ -456,8 +456,8 @@ describe.skipIf(!asked)("View and Download a file", () => {
         expect(box).toEqual({ x: 0, y: 0, width: 390, height: 844 });
         await first.and(page.locator("[data-drawn]")).waitFor();
         expect(await drawnInColour(page, first)).toBe(true);
-        expect(
-          await dialog
+        await expectSettled(() =>
+          dialog
             .getByRole("img", { name: "Page 2 of 2, Quarterly report.pdf" })
             .count(),
         ).toBe(1);
@@ -476,6 +476,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
           size: PDF.length,
           head: PDF.slice(0, 8),
         });
+        // at once: the viewer is still open the moment the share sheet has the file.
         expect(await dialog.isVisible()).toBe(true);
 
         await dialog.getByRole("button", { name: "Close" }).click();
@@ -498,10 +499,12 @@ describe.skipIf(!asked)("View and Download a file", () => {
         const sales = viewer(page, "sales.csv");
         const table = sales.getByRole("table", { name: "sales.csv" });
         await table.waitFor();
-        expect(await table.getByRole("columnheader").allTextContents()).toEqual(
-          ["Region", "Revenue", "Change"],
-        );
-        expect(await table.getByRole("row").count()).toBe(5);
+        // Styled for the viewer now it is open, so its Close is where a person would press it.
+        await styled(page);
+        await expectSettled(() =>
+          table.getByRole("columnheader").allTextContents(),
+        ).toEqual(["Region", "Revenue", "Change"]);
+        await expectSettled(() => table.getByRole("row").count()).toBe(5);
         await shoot(page, `phone-csv-dark-${name}`);
         await sales.getByRole("button", { name: "Close" }).click();
         await sales.waitFor({ state: "hidden" });
@@ -509,6 +512,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
         await page.getByRole("button", { name: "View forecast.py" }).click();
         const code = viewer(page, "forecast.py");
         await code.locator("pre", { hasText: "def forecast" }).waitFor();
+        await styled(page);
         await shoot(page, `phone-code-dark-${name}`);
         await code.getByRole("button", { name: "Close" }).click();
         await code.waitFor({ state: "hidden" });
@@ -518,8 +522,9 @@ describe.skipIf(!asked)("View and Download a file", () => {
           .click();
         const brief = viewer(page, "Launch brief.docx");
         await brief.locator('[data-no-preview="kind"]').waitFor();
-        expect(
-          await brief
+        await styled(page);
+        await expectSettled(() =>
+          brief
             .getByRole("button", { name: "Download Launch brief.docx" })
             .isVisible(),
         ).toBe(true);
@@ -591,6 +596,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
             await chart
               .getByRole("img", { name: "Revenue chart.svg" })
               .waitFor();
+            await styled(page);
             await shoot(page, `computer-image-${name}`);
             await page.keyboard.press("Escape");
             await chart.waitFor({ state: "hidden" });

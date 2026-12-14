@@ -107,6 +107,7 @@
     "app/tests/diff-in-chat-browser.test.ts": 11256,
     "app/tests/failed-send-alone-browser.test.tsx": 12202,
     "app/tests/failed-send-browser.test.tsx": 11696,
+    "app/tests/file-viewer-browser.test.tsx": 30000,
     "app/tests/finished-run-no-stopped-notice-browser.test.tsx": 53710,
     "app/tests/first-message-thinking.test.tsx": 48719,
     "app/tests/free-runs-heads-up-layout.test.tsx": 15426,

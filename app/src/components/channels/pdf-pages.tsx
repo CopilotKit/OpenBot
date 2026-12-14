@@ -193,7 +193,7 @@ function PdfPage({
   return (
     <div
       aria-label={`Page ${number} of ${of}, ${name}`}
-      className={`w-full overflow-hidden rounded-sm border border-border ${drawn ? "" : "animate-pulse bg-muted"}`}
+      className={`w-full overflow-hidden rounded-md border border-border ${drawn ? "" : "animate-pulse bg-muted"}`}
       data-drawn={drawn ? "" : undefined}
       ref={frame}
       role="img"
