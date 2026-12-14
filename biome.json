@@ -51,6 +51,18 @@
         "!**/*.test.ts",
         "!**/*.test.tsx"
       ]
+    },
+    {
+      "path": "./biome-plugins/no-markup-sinks.grit",
+      "includes": [
+        "app/src/**",
+        "app/workbench/**",
+        "desktop/src/**",
+        "desktop/workbench/**",
+        "!**/tests/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
     }
   ],
   "formatter": {
