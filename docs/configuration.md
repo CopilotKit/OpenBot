@@ -183,7 +183,8 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `OPENBOT_COMPOSIO_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_ARCADE_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_SMTP_SENDS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_INBOUND_EMAILS_PER_MINUTE_PER_ORGANIZATION` | `1200`, `1200`, `120`, `600` | How many calls one organization may make in a minute to each account the deployment shares: Composio, Arcade, the mail server, and mail to Bots' trigger addresses. Set each to the organization's share of that vendor plan's own limit. A value that is not a whole number of 1 or more refuses to start. |
 | `OPENBOT_TASK_THREADS` | unset (off)                        | `on`, `true` or `1` lets a Bot hand a person's ask into a task thread of its own, shown as a "Working" card in the conversation. Off, every Bot does the work itself in the conversation, and a task started earlier keeps its card and its thread. |
 | `OPENBOT_OWN_GENERAL_ASSISTANT` | `true`                    | Every member of an organization gets a General Assistant of their own. `false` keeps one General Assistant the organization shares. Any other value refuses to start. On Helm, `config.ownGeneralAssistant`. |
-| `OPENBOT_DATABASE_POOL_MAX`, `OPENBOT_DATABASE_SYSTEM_POOL_MAX` | `5`, `2` | How many connections each server holds on each database, for requests and for the work across organizations. A server also holds two more of its own, so each server holds both + 2: see [How many database connections](#how-many-database-connections). A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.max` and `database.pool.systemMax`. |
+| `OPENBOT_DATABASE_POOL_MAX`, `OPENBOT_DATABASE_SYSTEM_POOL_MAX` | `5`, `2` | How many connections each server holds on each database, for requests and for the work across organizations. A server also holds two more of its own and its lock connections, so each server holds both + 2 + `OPENBOT_DATABASE_LOCK_POOL_MAX`: see [How many database connections](#how-many-database-connections). A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.max` and `database.pool.systemMax`. |
+| `OPENBOT_DATABASE_LOCK_POOL_MAX` | `2`                     | The most lock connections each server holds on each database at once: one for each piece of work that must run one at a time across every server (making a person's Chief of Staff, an import, a cleanup sweep), held while it runs. More such work waits for one to be free, up to a minute. A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.lockMax`. |
 | `OPENBOT_DATABASE_IDLE_SECONDS` | `60`                      | How long a pooled connection may sit unused before it is closed. `0` keeps it. On Helm, `database.pool.idleTimeoutSeconds`. |
 | `OPENBOT_DATABASE_WAIT_SECONDS` | `120`                     | How long a starting server, and `openbot migrate`, wait for a database that doesn't take their connection yet (full, failing over, still starting). Each attempt is one connection, and the waits between them back off with jitter, up to 15 seconds each. The server isn't ready while it waits. Past this, it exits saying why, and is started again. A value that is not a whole number of 1 or more refuses to start. On Helm, the `wait-for-database` step before the server reads `server.waitForDatabaseSeconds` (`900`). |
 | `OPENBOT_REQUEST_LIMITS` | on                             | How much one person, API key and organization may ask of each server at once and per minute; over it, a request is refused with 429 and `Retry-After`. `off` turns the limits off; any value but `on` or `off` refuses to start. Each limit is `OPENBOT_LIMIT_{PERSON,API_KEY,ORGANIZATION,DEVICE_REGISTRATION}_{PER_MINUTE,BURST,CONCURRENT}`, the share of the request pool is `OPENBOT_LIMIT_PERSON_CONNECTIONS` and `OPENBOT_LIMIT_ORGANIZATION_CONNECTIONS`, and `OPENBOT_REQUEST_STATEMENT_TIMEOUT_MS` (`15000`, `0` for none) is how long one statement may run. Counted per server. On Helm, `server.requestLimits`. |
@@ -319,31 +320,39 @@ Each server holds, on each database it uses:
 | Work across organizations | 2 | `OPENBOT_DATABASE_SYSTEM_POOL_MAX` |
 | One every listener on the server shares | 1 | none |
 | The scheduled work's leader | 1 | none |
-| **Each server, at the defaults** | **9** | |
+| Work that runs one at a time across servers, while it runs | 2 | `OPENBOT_DATABASE_LOCK_POOL_MAX` |
+| **Each server, at the defaults** | **11** | |
 
 Plan for the whole number, not an average: each server opens its two pools in full as soon as it's
 in use, and keeps them while it's busy. An idle pool closes after `OPENBOT_DATABASE_IDLE_SECONDS`.
+A lock connection is open only while its work runs, and never more than the setting at once.
 
-Two more things to count:
+Three more things to count:
 
 - **A rolling upgrade** starts each new server before the old one stops, so count one more server.
 - **A starting server** opens one short connection at a time while it waits for the database and
   migrates it, and closes each before it takes traffic.
+- **More than one database** (shards): each server also keeps one connection to each other shard
+  for its health check, a small pool on the first database for the shard directory, and one for
+  organization moves.
 
 So give OpenBot at least
 
 ```
-(servers + 1) x (max + systemMax + 2)
+(servers + 1) x (max + systemMax + 2 + lockMax)
 ```
 
 connections on each database, with `servers` the most you run (the autoscaler's maximum, if it's
 on). Then set the database's `max_connections` above that plus everything else that uses it: another
 service on the same server, your own administrator sessions, backups, and PostgreSQL's reserved
-connections (`superuser_reserved_connections`, 3 by default). Two servers at the defaults need 27.
+connections (`superuser_reserved_connections`, 3 by default). Two servers at the defaults need 33.
 
-On a small database, lower the two pools. OpenBot Cloud runs every server at 2 and 1, so 5 each. To
-see who holds what, read `application_name` in PostgreSQL's `pg_stat_activity`: `openbot-requests`,
-`openbot-system`, `openbot-listen` and `openbot-scheduled-work`.
+On a small database, lower the pools. OpenBot Cloud runs every server at 2 and 1 with one lock
+connection, so 6 each; at its autoscaler's ceiling of 8 servers that is 48, and a rolling upgrade's
+extra server at the ceiling takes it to 54, a few over the share Cloud's database gives it, which
+Cloud accepts. To see who holds what, read `application_name` in PostgreSQL's `pg_stat_activity`:
+`openbot-requests`, `openbot-system`, `openbot-listen`, `openbot-scheduled-work`, `openbot-locks`,
+and while a server starts, `openbot-start`.
 
 ## Bug reports
 
