@@ -9,6 +9,7 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { WAIT_WITHIN_MS, waitUntil } from "../../tests/support/wait-until";
 
 /**
  * A run whose socket stays open but goes silent is found out within seconds, and a run that failed
@@ -522,7 +523,11 @@ async function start(page: Page) {
   await box.click();
   await page.keyboard.type(FIRST);
   await page.getByRole("button", { name: "Send message" }).click();
-  while (scene.listeners.size === 0) await sleep(20);
+  await waitUntil(
+    () => scene.listeners.size > 0,
+    "the page to join the run it started",
+    { every: 20 },
+  );
   expect(scene.listeners.size).toBe(1);
   await stopButton(page).waitFor();
   return box;
@@ -559,10 +564,17 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
               latestEventId: `event-${scene.events.length - 1}`,
             });
 
-          // The turn ends, in the server's words: Stop goes, and "Thinking" with it. No limit of our
-          // own: with the quiet watch out of reach, a turn the probe doesn't end meets the test's.
-          await stopButton(page).waitFor({ state: "detached", timeout: 0 });
-          await page.getByText(REFUSAL).first().waitFor({ timeout: 0 });
+          // The turn ends, in the server's words: Stop goes, and "Thinking" with it. With the quiet
+          // watch out of reach, a turn the probe doesn't end fails here at the shared wait's deadline,
+          // well inside the test's.
+          await stopButton(page).waitFor({
+            state: "detached",
+            timeout: WAIT_WITHIN_MS,
+          });
+          await page
+            .getByText(REFUSAL)
+            .first()
+            .waitFor({ timeout: WAIT_WITHIN_MS });
           const shown = await reads(page);
           const asked = scene.asks.slice(asksBefore);
           console.info(
@@ -573,7 +585,12 @@ describe.skipIf(!asked)("a run whose socket goes silent", () => {
           await box.click();
           await page.keyboard.type(NEXT);
           await page.getByRole("button", { name: "Send message" }).click();
-          while (scene.runs.length < 2) await sleep(50);
+          await waitUntil(
+            () => scene.runs.length >= 2,
+            () =>
+              `the next message to start a run (${scene.runs.length} so far)`,
+            { every: 50 },
+          );
           const queued = await page
             .getByRole("button", { name: `Remove queued message: ${NEXT}` })
             .count();

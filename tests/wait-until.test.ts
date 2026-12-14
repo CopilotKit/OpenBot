@@ -1,12 +1,18 @@
 // tests/wait-until.test.ts
 /**
- * The shared wait (tests/support/wait-until.ts) has no clock of its own: the test's own limit ends
- * it, and when that limit ends the test first, nothing escapes into the next test. On 11 Dec 2026 a
- * wait with a 5 s deadline of its own, inside a test whose limit was also 5 s, threw after its test
- * had timed out, and the run reported an "Unhandled error between tests" that belonged to no test.
+ * The shared wait (tests/support/wait-until.ts) gives up on its own, well inside its test's limit,
+ * saying what it never saw; and when the test's limit ends the test first, nothing escapes into the
+ * next test.
  *
- * Each half is proved on the real runner, in a child `bun test` of a file planted on disk, beside the
- * old shape of wait as the control. scripts/real-clock-bounds.ts (DEADLINE) keeps the old shape out.
+ * On 14 Dec 2026 a browser test's wait for a replay to end never held, and with no deadline of its
+ * own it took the test's whole 300 s limit, twice with the retry, saying only that the test had
+ * ended. On 11 Dec 2026 a wait with a 5 s deadline of its own, inside a test whose limit was also
+ * 5 s, threw after its test had timed out, and the run reported an "Unhandled error between tests"
+ * that belonged to no test.
+ *
+ * Each is proved on the real runner, in a child `bun test` of a file planted on disk, beside the old
+ * shape of wait as the control. scripts/real-clock-bounds.ts (DEADLINE) keeps hand-made deadline
+ * loops out, so every wait is this one.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -126,6 +132,46 @@ test("in concurrent tests, the block ends its waits before its teardown, and a b
   const unended = await runPlantedSource(plantedConcurrent(false));
   expect(unended.output).toContain("needs endWaitsAfterAll()");
   expect(unended.output).not.toContain("Unhandled error between tests");
+});
+
+/**
+ * A wait that never holds, in a test of a long limit (the browser tests' 300 s, here 20 s): it fails
+ * the test at its own deadline, long before the test's limit, saying what it never saw and where
+ * things stood; and so does a wait whose check never returns (a read of a page that stopped
+ * answering). The control, a wait given no deadline, meets the test's limit and says only that.
+ */
+const plantedStuck = (within: string) => `
+import { expect, test } from "bun:test";
+import { waitUntil } from ${JSON.stringify(SHARED)};
+let sent = 4567;
+test("the replay is over", async () => {
+  await waitUntil(() => false, () => \`the replay over (\${sent} of 12042 sent)\`, { within: ${within} });
+}, 20_000);
+test("a read that never answers", async () => {
+  await waitUntil(() => new Promise<boolean>(() => {}), "the page to answer", { within: ${within} });
+}, 20_000);
+`;
+
+test("a wait that never holds fails its test at its own deadline, well inside the test's limit, saying what it never saw", async () => {
+  const stuck = await runPlantedSource(plantedStuck("300"));
+  expect(stuck.output).toContain(
+    "waitUntil: never saw the replay over (4567 of 12042 sent) within",
+  );
+  expect(stuck.output).toContain(
+    "waitUntil: never saw the page to answer within",
+  );
+  expect(stuck.output).not.toContain("timed out after");
+  expect(stuck.output).toMatch(/\b2 fail\b/);
+  expect(stuck.output).not.toContain("Unhandled error between tests");
+
+  // The control: a wait with no deadline of its own meets the test's limit (shortened to 1 s here).
+  const unbounded = await runPlantedSource(
+    plantedStuck("Number.POSITIVE_INFINITY").replaceAll("20_000", "1_000"),
+  );
+  expect(unbounded.output).toContain("timed out after 1000ms");
+  expect(unbounded.output).toContain(
+    "waitUntil: the test ended while waiting for the replay over",
+  );
 });
 
 test("a wait hands back what it found, as soon as it holds", async () => {

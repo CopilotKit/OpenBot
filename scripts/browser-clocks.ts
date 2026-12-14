@@ -213,3 +213,99 @@ export function shortClocks(file: string, text: string): Clock[] {
   visit(source);
   return clocks;
 }
+
+/**
+ * A WAIT WITH NO DEADLINE AT ALL. On 14 Dec 2026 a browser test's wait for a replay to end never
+ * held, and with nothing to end it but the test's own 300 s limit it took all of it, and its retry
+ * took 300 s more (main run 49401299049). The shared waits (`waitUntil`, `expectSettled`) give up
+ * well inside a long test's limit, saying what they never saw, and Playwright's own waits keep their
+ * 30 s default; so does every other wait in a browser test. Flagged:
+ *   - a Playwright wait given `timeout: 0`, or a page or context given `setDefaultTimeout(0)`;
+ *   - a hand-made poll: a loop (`while`, `do`, `for`) that sleeps between its checks (`Bun.sleep`,
+ *     `setTimeout`, `setImmediate`, a `sleep(…)` of the file's own) with no deadline it compares
+ *     the clock to. Use `waitUntil`, which has one.
+ * One that must run on (a fake clock moved by hand, a count of tries the loop is bounded by) says so
+ * on an `// unbounded: <why>` comment above it.
+ */
+export type Unbounded = { line: number; what: string; explained: boolean };
+
+const SLEEPS = /\b(?:Bun\.sleep|setTimeout|setImmediate|sleep)\s*\(/;
+const CLOCK_READ = /\b(?:Date\.now|performance\.now|realNow)\s*\(/;
+
+export function unboundedWaits(file: string, text: string): Unbounded[] {
+  const source = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const found: Unbounded[] = [];
+  const flag = (node: ts.Node, what: string) => {
+    const statement = statementOf(node);
+    const said = text.slice(statement.getFullStart(), node.getStart());
+    found.push({
+      line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+      what,
+      explained: /\/\/ unbounded: \S/.test(said),
+    });
+  };
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression)
+    ) {
+      const method = node.expression.name.text;
+      if (
+        (method === "setDefaultTimeout" ||
+          method === "setDefaultNavigationTimeout") &&
+        // Playwright's (a page's or a context's), not bun:test's bare `setDefaultTimeout(…)`.
+        node.arguments[0] &&
+        ts.isNumericLiteral(node.arguments[0]) &&
+        Number(node.arguments[0].text) === 0
+      )
+        flag(node, `${method}(0)`);
+      if (WAITS.has(method))
+        for (const options of node.arguments) {
+          if (!ts.isObjectLiteralExpression(options)) continue;
+          for (const property of options.properties)
+            if (
+              ts.isPropertyAssignment(property) &&
+              property.name.getText(source) === "timeout" &&
+              ts.isNumericLiteral(property.initializer) &&
+              Number(property.initializer.text) === 0
+            )
+              flag(node, `${method} timeout 0`);
+        }
+    }
+    if (
+      (ts.isWhileStatement(node) ||
+        ts.isDoStatement(node) ||
+        ts.isForStatement(node)) &&
+      // A loop over a count (`for (let i = 0; i < 100; i++)`) ends by itself.
+      !(ts.isForStatement(node) && node.incrementor)
+    ) {
+      const head = ts.isForStatement(node)
+        ? `${node.condition?.getText(source) ?? ""}`
+        : node.expression.getText(source);
+      // A poll: the loop only sleeps, and its condition is what it waits for. A loop that does
+      // work between its sleeps (a stand-in writing a reply piece by piece) is not a wait.
+      const only = ts.isBlock(node.statement)
+        ? node.statement.statements.length === 1
+          ? node.statement.statements[0]
+          : undefined
+        : node.statement;
+      if (
+        only &&
+        ts.isExpressionStatement(only) &&
+        ts.isAwaitExpression(only.expression) &&
+        SLEEPS.test(only.expression.getText(source)) &&
+        !CLOCK_READ.test(head)
+      )
+        flag(node, "a poll with no deadline");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
