@@ -1256,8 +1256,10 @@ paths:
         (MODEL_NOT_ALLOWED), a permission they don't have
         (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI
         connection that can't run now or no default connection to run on
-        (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), or a
-        Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE).
+        (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a
+        Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or
+        an organization OpenBot's access to was removed, which an admin's
+        next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE).
         Each says what
         the turn was for (the person's message, or what a routine or a task
         asked) and why it was refused, in the words the refusal said. Nothing
@@ -4054,7 +4056,7 @@ components:
         code:
           type: string
           x-extensible-enum:
-            [MODEL_NOT_ALLOWED, CAPABILITY_REQUIRED, PLAN_REQUIRED, AI_CONNECTION_STOPPED, BOT_ENGINE_UNAVAILABLE]
+            [MODEL_NOT_ALLOWED, CAPABILITY_REQUIRED, PLAN_REQUIRED, AI_CONNECTION_STOPPED, BOT_ENGINE_UNAVAILABLE, ORGANIZATION_UNAVAILABLE]
           description: Why it was refused, as the refusal's problem code.
         detail:
           type: string
