@@ -36,6 +36,7 @@ import {
   type ArtifactItem,
   conversationFilesQueryOptions,
   type FileItem,
+  type FilesSections as FilesSectionsData,
   filesSections,
   type LinkItem,
   type MadeItem,
@@ -73,7 +74,8 @@ import { FileViewer, type ViewedFile } from "./file-viewer";
 export type FilesActions = {
   openArtifact: (artifactId: string) => void;
   openFile: (file: ViewedFile) => void;
-  showInChat: (place: ChatPlace) => void;
+  /** Absent where the items aren't in the transcript on screen: no Show in chat. */
+  showInChat?: (place: ChatPlace) => void;
 };
 
 /** The header's Files and links button: where the server lists them, in every conversation. */
@@ -114,25 +116,70 @@ export function FilesAndLinksList({
   const sections = filesSections(
     query.data.pages.flatMap((page) => page.items),
   );
-  if (noFiles(sections) && !query.hasNextPage)
-    return (
-      <Empty className="py-10" data-slot="files-empty">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <IconFiles />
-          </EmptyMedia>
-          <EmptyTitle>No files or links yet</EmptyTitle>
-          <EmptyDescription>
-            Files, artifacts and links from this conversation show here.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+  if (noFiles(sections) && !query.hasNextPage) return <NoFilesYet />;
+  return (
+    <FilesSections
+      actions={actions}
+      className={compact ? "p-1" : "p-3"}
+      compact={compact}
+      sections={sections}
+    >
+      {query.hasNextPage ? (
+        <Button
+          className="self-start"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+          size="sm"
+          variant="ghost"
+        >
+          {query.isFetchingNextPage ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
+    </FilesSections>
+  );
+}
+
+/** A conversation with nothing to list, said plainly. */
+export function NoFilesYet() {
+  return (
+    <Empty className="py-10" data-slot="files-empty">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <IconFiles />
+        </EmptyMedia>
+        <EmptyTitle>No files or links yet</EmptyTitle>
+        <EmptyDescription>
+          Files, artifacts and links from this conversation show here.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/**
+ * The sections themselves, from the items however they were read: the panel's query, or a Bot's
+ * `list_conversation_files` answer drawn in the chat.
+ */
+export function FilesSections({
+  sections,
+  actions,
+  compact = false,
+  className,
+  children,
+}: {
+  sections: FilesSectionsData;
+  actions: FilesActions;
+  /** No larger card for the newest artifact. */
+  compact?: boolean;
+  className?: string;
+  /** Under the sections: the panel's Show more. */
+  children?: ReactNode;
+}) {
   const [newest, ...rest] = sections.made;
   const lead = !compact && newest?.kind === "artifact" ? newest : undefined;
   return (
     <div
-      className={cn("flex flex-col gap-5", compact ? "p-1" : "p-3")}
+      className={cn("flex flex-col gap-5", className)}
       data-slot="files-and-links"
     >
       {sections.made.length > 0 ? (
@@ -176,17 +223,7 @@ export function FilesAndLinksList({
           ))}
         </FilesSection>
       ) : null}
-      {query.hasNextPage ? (
-        <Button
-          className="self-start"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-          size="sm"
-          variant="ghost"
-        >
-          {query.isFetchingNextPage ? "Loading…" : "Show more"}
-        </Button>
-      ) : null}
+      {children}
     </div>
   );
 }
@@ -268,7 +305,9 @@ function Row({
           {body}
         </a>
       )}
-      {place ? <ShowInChat actions={actions} place={place} title={title} /> : null}
+      {place && actions.showInChat ? (
+        <ShowInChat actions={actions} place={place} title={title} />
+      ) : null}
     </div>
   );
 }
@@ -286,7 +325,7 @@ function ShowInChat({
     <Button
       aria-label={`Show ${title} in chat`}
       className="shrink-0 text-muted-foreground hover:text-foreground"
-      onClick={() => actions.showInChat(place)}
+      onClick={() => actions.showInChat?.(place)}
       size="icon-sm"
       title="Show in chat"
       variant="ghost"
@@ -481,7 +520,7 @@ function SourcePageRow({
         </span>
         <span className="truncate text-muted-foreground text-xs">{path}</span>
       </a>
-      {page.messageId ? (
+      {page.messageId && actions.showInChat ? (
         <ShowInChat
           actions={actions}
           place={{ messageId: page.messageId, url: page.url }}
@@ -546,7 +585,7 @@ export function FilesAndLinksButton({
     },
     showInChat: (place) => {
       setDropped(false);
-      actions.showInChat(place);
+      actions.showInChat?.(place);
     },
   };
   return (
