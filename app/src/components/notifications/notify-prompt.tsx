@@ -29,7 +29,8 @@ export function notifyPromptAnswered(): boolean {
   }
 }
 
-function remember() {
+/** Keep this browser's answer, so the offer isn't made again (Your preferences makes it too). */
+export function markNotifyPromptAnswered() {
   try {
     localStore().setItem(NOTIFY_PROMPT_KEY, new Date().toISOString());
   } catch {
@@ -60,7 +61,7 @@ export function NotifyPrompt() {
   const notNow = (
     <Button
       onClick={() => {
-        remember();
+        markNotifyPromptAnswered();
         setDismissed(true);
       }}
       size="sm"
@@ -110,7 +111,7 @@ export function NotifyPrompt() {
           <Button
             disabled={pending}
             onClick={() => {
-              remember();
+              markNotifyPromptAnswered();
               turnOn(({ failed }) => {
                 // A prompt closed without an answer leaves the browser at "default": hide it anyway.
                 if (!failed || failed.message === NOT_ALLOWED)

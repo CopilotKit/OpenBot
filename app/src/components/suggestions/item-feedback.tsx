@@ -1,6 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { IconThumbDown, IconThumbUp } from "@/components/icons";
+import {
+  IconThumbDown,
+  IconThumbUp,
+  IconThumbUpFilled,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -48,7 +52,15 @@ export function ItemFeedback({
   const [open, setOpen] = useState(false);
   const [reasons, setReasons] = useState<NotUsefulReason[]>([]);
   const [ownWords, setOwnWords] = useState("");
-  const useful = suggestion.feedback?.verdict === "useful";
+  // This item's own Useful press, while it is in flight or once the server answered it.
+  const mine = give.variables?.id === suggestion.id ? give : null;
+  const sending =
+    mine?.isPending === true && mine.variables?.feedback.verdict === "useful";
+  const answered = mine?.isSuccess ? mine.data?.checkInItem.feedback : null;
+  // Filled the moment it is pressed, as ChatGPT's thumb is, and kept from what the server saved, so
+  // a reload shows it too. A press that fails goes back to an outline, and the row says why.
+  const useful =
+    sending || (answered ?? suggestion.feedback)?.verdict === "useful";
   const busy = disabled || give.isPending;
 
   const toggle = (reason: NotUsefulReason) =>
@@ -87,10 +99,10 @@ export function ItemFeedback({
         }
         size="icon-sm"
         title={useful ? "You said this was useful" : "Useful"}
-        // Said once, it stays filled, so the row shows what the person already told the Bot.
-        variant={useful ? "secondary" : "ghost"}
+        variant="ghost"
       >
-        <IconThumbUp />
+        {/* Said once, the thumb stays filled, so the row shows what the person told the Bot. */}
+        {useful ? <IconThumbUpFilled /> : <IconThumbUp />}
       </Button>
       <Popover onOpenChange={setOpen} open={open}>
         <PopoverTrigger

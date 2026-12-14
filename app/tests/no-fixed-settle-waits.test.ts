@@ -79,8 +79,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "proves the Computer does not open itself, and stays open, over a stretch of time",
   },
   "connect-your-ai.test.tsx": {
-    most: 3,
-    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again",
+    most: 8,
+    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again; samples onboarding's steps and words as they fade, frame by frame; proves the Business card's light moves over time, and that the first task's pieces stay put once they arrive",
   },
   "consent-handoff.test.tsx": {
     most: 14,

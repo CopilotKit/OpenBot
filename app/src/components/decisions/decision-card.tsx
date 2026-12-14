@@ -66,6 +66,8 @@ export function DecisionCard({
   onSubmit,
   submitting = false,
   error,
+  submitLabel,
+  className,
   secondary,
 }: {
   title: string;
@@ -83,6 +85,10 @@ export function DecisionCard({
   submitting?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
+  /** The button's word, where it isn't the picked answer's (onboarding's first task: "Continue"). */
+  submitLabel?: string;
+  /** Laid over the card's own classes, for a place that sets its width (onboarding's first task). */
+  className?: string;
   /** A second control beside the send button, before it: one that goes somewhere, never an answer. */
   secondary?: ReactNode;
 }) {
@@ -145,7 +151,10 @@ export function DecisionCard({
     <figure
       ref={card}
       {...CHAT_CARD}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
+      className={cn(
+        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card",
+        className,
+      )}
       data-slot="decision-card"
     >
       <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">
@@ -304,7 +313,7 @@ export function DecisionCard({
                   ? "Sending…"
                   : picked === OTHER
                     ? "Send"
-                    : (pickedOption?.label ?? "Send")}
+                    : (submitLabel ?? pickedOption?.label ?? "Send")}
               </Button>
             </div>
           </motion.div>
