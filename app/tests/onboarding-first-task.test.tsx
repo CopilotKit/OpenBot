@@ -19,7 +19,6 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BRAND_MARK } from "@/components/onboarding/brand-marks";
 import {
   firstTaskSuggestions,
   useFirstTaskHandOff,
@@ -30,10 +29,11 @@ import { type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Your first task: the starter Bot, "Welcome! Let's create your first task", up to three
- * suggestions and a box for something else. A press finishes onboarding and hands the words to
- * home, which sends them to that Bot as it sends a starter task, once. Router state, never the
- * address: a link can't start a task.
+ * Your first task, drawn as a conversation inside the app's frame: the starter Bot in the header,
+ * "Welcome! Let's create your first task" as its words, up to three suggestions in our decision
+ * card ("Continue") and the conversation's own box ("Describe a new task"). Continue, or what was
+ * typed, finishes onboarding and hands the words to home, which sends them to that Bot as it sends
+ * a starter task, once. Router state, never the address: a link can't start a task.
  */
 
 describe("which tasks are suggested", () => {
@@ -108,12 +108,41 @@ const home = (view: OnboardingView) =>
     timeout: 3_000,
   });
 
+/** The element a selector finds, or a failure that names it. */
+const found = (view: OnboardingView, selector: string) => {
+  const element = view.container.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error(`no ${selector}`);
+  return element;
+};
+/** The suggestions' card, once it's on the page. */
+const card = (view: OnboardingView) =>
+  waitFor(() => found(view, "[data-first-task]"), { timeout: 3_000 });
+const continueIn = (view: OnboardingView) =>
+  waitFor(
+    () => {
+      const button = view.getByRole("button", { name: "Continue" });
+      if (!button.closest("[data-first-task]"))
+        throw new Error("Continue isn't the card's");
+      return button as HTMLButtonElement;
+    },
+    { timeout: 3_000 },
+  );
+/** The starter Bot's name, as the conversation's header shows it. */
+const whoSaid = (view: OnboardingView) =>
+  waitFor(() => found(view, "[data-first-task-who]").textContent ?? "", {
+    timeout: 3_000,
+  });
+
 test("the starter Bot's own name and the greeting", async () => {
   serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=task");
-  await view.findByText("Personal Assistant");
+  expect(await whoSaid(view)).toBe("Personal Assistant");
   await view.findByLabelText("Welcome! Let's create your first task");
-  await view.findByPlaceholderText("Type something else");
+  await waitFor(() =>
+    expect(found(view, "[data-first-task-box]").innerHTML).toContain(
+      "Describe a new task",
+    ),
+  );
 });
 
 const phaseOf = (view: OnboardingView) =>
@@ -124,41 +153,45 @@ const phaseOf = (view: OnboardingView) =>
 test("with reduce motion the whole conversation is there on the first frame", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task");
-  await view.findByText("General Assistant");
+  expect(await whoSaid(view)).toBe("General Assistant");
   expect(phaseOf(view)).toBe("3");
-  const box = view.container.querySelector("[data-first-task-box]");
-  expect(box).not.toBeNull();
-  expect(box?.closest("[inert]")).toBeNull();
-  expect(
-    view.container.querySelector("[data-first-task]")?.closest("[inert]"),
-  ).toBeNull();
+  expect(found(view, "[data-first-task-box]").closest("[inert]")).toBeNull();
+  expect(found(view, "[data-first-task]").closest("[inert]")).toBeNull();
 });
 
-test("the suggestions are one card, and a suggestion for a connected app starts with its mark", async () => {
+test("inside the app's frame as it draws while it loads, still rather than pulsing", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=task");
+  await whoSaid(view);
+  const frame = found(view, "[data-slot=sidebar-wrapper]");
+  expect(frame.contains(found(view, "[data-first-task-phase]"))).toBe(true);
+  expect(frame.className).toContain("[&_[data-slot=skeleton]]:animate-none");
+});
+
+test("the suggestions are our decision card: one row each, the connected app's first, and Continue", async () => {
   serveOnboarding("cloud-member", { connected: ["composio-gmail"] });
   const view = openOnboarding("/onboarding?step=task");
-  const row = await view.findByRole("button", { name: "Triage my inbox" });
-  expect(row.closest("[data-first-task]")?.getAttribute("data-slot")).toBe(
-    "card",
-  );
-  expect(row.querySelector("img")?.getAttribute("src")).toBe(BRAND_MARK.gmail);
-  const general = view.getAllByRole("button", {
-    name: /Make a checklist|Write an email|Help me plan|Research the latest/,
-  });
-  expect(general.length).toBeGreaterThan(0);
-  for (const row of general) expect(row.querySelector("img")).toBeNull();
+  const suggestions = await card(view);
+  expect(suggestions.querySelector("[data-slot=decision-card]")).not.toBeNull();
+  expect(suggestions.textContent).toContain("Pick your first task");
+  expect(suggestions.textContent).toContain("Or describe a new task below.");
+  const rows = [
+    ...suggestions.querySelectorAll<HTMLInputElement>("input[type=radio]"),
+  ];
+  expect(rows).toHaveLength(3);
+  expect(rows[0].getAttribute("aria-label")).toBe("Triage my inbox");
+  expect(rows[0].checked).toBe(true);
+  await continueIn(view);
 });
 
 test("with motion, the suggestions and the box are on the page from the start and can't be reached before their turn", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task", { motion: true });
-  await view.findByText("General Assistant");
-  const box = view.container.querySelector("[data-first-task-box]");
-  expect(box).not.toBeNull();
-  expect(box?.closest("[inert]")).not.toBeNull();
-  const suggestions = view.container.querySelector("[data-first-task]");
-  expect(suggestions).not.toBeNull();
-  expect(suggestions?.closest("[inert]")).not.toBeNull();
+  await whoSaid(view);
+  expect(
+    found(view, "[data-first-task-box]").closest("[inert]"),
+  ).not.toBeNull();
+  expect(found(view, "[data-first-task]").closest("[inert]")).not.toBeNull();
 });
 
 test("a slow Bots list holds the greeting back, so nothing jumps when the Bot arrives", async () => {
@@ -168,93 +201,81 @@ test("a slow Bots list holds the greeting back, so nothing jumps when the Bot ar
     answer = done;
   });
   const view = openOnboarding("/onboarding?step=task", { motion: true });
-  const greeting = await waitFor(() => {
-    const found = view.container.querySelector("[data-first-task-greeting]");
-    if (!found) throw new Error("no greeting");
-    return found;
-  });
+  const greeting = await waitFor(() =>
+    found(view, "[data-first-task-greeting]"),
+  );
   // Waiting for the answer: in its place, but not playing and not read.
   expect(greeting.closest("[inert]")).not.toBeNull();
   expect(phaseOf(view)).toBe("0");
   answer();
-  await view.findByText("General Assistant");
+  expect(await whoSaid(view)).toBe("General Assistant");
   await waitFor(() =>
     expect(
-      view.container
-        .querySelector("[data-first-task-greeting]")
-        ?.closest("[inert]"),
+      found(view, "[data-first-task-greeting]").closest("[inert]"),
     ).toBeNull(),
   );
 });
 
-test("the Bot and the greeting sit in the conversation's column, the box in the composer's", async () => {
+test("the Bot in the conversation's header, the greeting in its column, the box in the composer's", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task");
-  await view.findByText("General Assistant");
-  const found = (selector: string) => {
-    const element = view.container.querySelector(selector);
-    if (!element) throw new Error(`no ${selector}`);
-    return element;
-  };
-  expect(found("[data-first-task-who]").closest(".max-w-3xl")).not.toBeNull();
+  await whoSaid(view);
+  // The header's orb, at the size a conversation's header draws it.
   expect(
-    found("[data-first-task-greeting]").closest(".max-w-3xl"),
+    found(view, "[data-first-task-orb] .bot-orb").getAttribute("style"),
+  ).toContain("22px");
+  expect(
+    found(view, "[data-first-task-greeting]").closest(".max-w-3xl"),
   ).not.toBeNull();
   expect(
-    found("[data-first-task-box]").closest("[data-slot=composer-column]"),
+    found(view, "[data-first-task-box]").closest("[data-slot=composer-column]"),
   ).not.toBeNull();
-  // The orb at the conversation's own size, 96px, as a conversation introduces its Bot.
-  expect(
-    (found("[data-first-task-orb]").firstElementChild as HTMLElement | null)
-      ?.style.width,
-  ).toBe("96px");
 });
 
-test("a suggestion finishes onboarding once and hands its words to home", async () => {
+test("Continue finishes onboarding once and hands the picked task's words to home", async () => {
   const server = serveOnboarding("cloud-member", {
     connected: ["composio-gmail"],
   });
   const view = openOnboarding("/onboarding?step=task");
-  await view.findByText("General Assistant");
-  const first = await view.findByRole("button", { name: "Triage my inbox" });
-  fireEvent.click(first);
-  fireEvent.click(first);
+  const suggestions = await card(view);
+  const second =
+    suggestions.querySelectorAll<HTMLInputElement>("input[type=radio]")[1];
+  fireEvent.click(second);
+  const button = await continueIn(view);
+  fireEvent.click(button);
+  fireEvent.click(button);
   await home(view);
   expect(server.completions).toBe(1);
-  expect(handedTo(view)).toBe("Triage my inbox");
+  expect(handedTo(view)).toBe(second.getAttribute("aria-label") ?? "");
   expect(view.router.state.location.searchStr).toBe("");
 });
 
-test("what was typed goes the same way", async () => {
+test("what was typed in the box goes the same way", async () => {
   serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task");
-  const box = (await view.findByPlaceholderText(
-    "Type something else",
-  )) as HTMLInputElement;
+  await whoSaid(view);
+  const box = await waitFor(() =>
+    found(view, '[data-first-task-box] [role="textbox"]'),
+  );
   const user = userEvent.setup({ document: box.ownerDocument });
-  await user.type(box, "Find me a dentist");
-  fireEvent.click(view.getByRole("button", { name: "Send" }));
+  await user.click(box);
+  await user.keyboard("Find me a dentist");
+  await user.click(view.getByLabelText("Send message"));
   await home(view);
   expect(handedTo(view)).toBe("Find me a dentist");
 });
 
-test("a completion that fails says so, and the suggestions still work", async () => {
+test("a completion that fails says so, and Continue still works", async () => {
   const server = serveOnboarding("cloud-member");
   server.failing.add("complete");
   const view = openOnboarding("/onboarding?step=task");
-  const buttons = await waitFor(async () => {
-    const found = view.container.querySelectorAll<HTMLButtonElement>(
-      "[data-first-task] button",
-    );
-    if (found.length === 0) throw new Error("no suggestions");
-    return found;
-  });
-  fireEvent.click(buttons[0]);
+  const button = await continueIn(view);
+  fireEvent.click(button);
   await view.findByRole("alert");
   expect(view.router.state.location.pathname).toBe("/onboarding");
-  expect(buttons[0].disabled).toBe(false);
   server.failing.delete("complete");
-  fireEvent.click(buttons[0]);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
   await home(view);
   expect(server.completions).toBe(1);
 });

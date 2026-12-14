@@ -128,17 +128,20 @@ async function walk(
         break;
       case "task": {
         seen.said.task = body?.textContent ?? "";
-        const first = await waitFor(
+        // The decision card's first row is picked; Continue sends it.
+        const picked = await waitFor(
           () => {
-            const found = view.container.querySelector<HTMLButtonElement>(
-              "[data-first-task] button",
+            const found = view.container.querySelector<HTMLInputElement>(
+              "[data-first-task] input[type=radio]:checked",
             );
             if (!found) throw new Error("no suggestions");
             return found;
           },
           { timeout: 3_000 },
         );
-        fireEvent.click(first);
+        const send = view.getByRole("button", { name: "Continue" });
+        expect(send.closest("[data-first-task]")).not.toBeNull();
+        fireEvent.click(send);
         await waitFor(
           () => expect(view.router.state.location.pathname).toBe("/"),
           { timeout: 3_000 },
@@ -146,7 +149,7 @@ async function walk(
         expect(
           (view.router.state.location.state as { firstTask?: string })
             .firstTask,
-        ).toBe(first.textContent ?? "");
+        ).toBe(picked.getAttribute("aria-label") ?? "");
         expect(server.completions).toBe(1);
         return seen;
       }

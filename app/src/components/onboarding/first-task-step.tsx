@@ -363,6 +363,12 @@ export function FirstTaskStep({ finish }: StepProps) {
                     // As wide as the conversation's column, as the message box under it is.
                     className="my-0 max-w-none"
                     error={error}
+                    /*
+                     * The card picks its first row when it mounts, which can be before the
+                     * connected apps answer and put their task first: a new list starts it again,
+                     * so the first row is the picked one.
+                     */
+                    key={suggestions.map((task) => task.text).join("\n")}
                     onSubmit={(value) => go(value)}
                     options={suggestions.map((task) => ({
                       value: task.text,

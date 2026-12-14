@@ -1386,12 +1386,29 @@ describe.skipIf(!asked)("The first task's move", () => {
                 1,
               );
           }
-          // The Bot at the top left of the conversation's column, the box at the screen's foot.
-          const column = (window.width - Math.min(window.width, 768)) / 2 + 16;
-          expect(Math.abs(arrived.who.left - column)).toBeLessThanOrEqual(1);
-          expect(arrived.who.top).toBeLessThan(120);
+          /*
+           * The Bot in the conversation's header, 12px in from the panel's left edge; the
+           * greeting at the top left of the conversation's column; the box at the screen's foot.
+           */
+          const panel = await rectOf(page, "[data-first-task-phase]");
+          expect(
+            Math.abs(arrived.who.left - (panel.left + 12)),
+          ).toBeLessThanOrEqual(1);
+          expect(arrived.who.top - panel.top).toBeLessThan(48);
+          const column =
+            panel.left +
+            (panel.right -
+              panel.left -
+              Math.min(panel.right - panel.left, 768)) /
+              2 +
+            16;
+          expect(Math.abs(arrived.greeting.left - column)).toBeLessThanOrEqual(
+            1,
+          );
+          expect(arrived.greeting.top).toBeGreaterThan(arrived.who.top);
+          // The box at the foot of the panel, the composer's 16px under it.
           const box = await rectOf(page, "[data-first-task-box]");
-          expect(window.height - box.bottom).toBeLessThanOrEqual(16 + 1);
+          expect(panel.bottom - box.bottom).toBeLessThanOrEqual(16 + 1);
           expect(
             await page.evaluate(
               () =>
@@ -1466,7 +1483,7 @@ describe.skipIf(!asked)("The first task's move", () => {
   ];
   for (const engine of engines)
     for (const window of PHONES)
-      test(`the Bot's name is whole and a long suggestion keeps its mark beside it, at ${window.width}, in ${engine}`, async () => {
+      test(`the Bot's name is whole and a long suggestion wraps inside the card, at ${window.width}, in ${engine}`, async () => {
         const server = new FakeServer("organization");
         server.edition = "personal";
         server.bots = [
@@ -1481,7 +1498,10 @@ describe.skipIf(!asked)("The first task's move", () => {
           window,
         );
         try {
-          await page.locator("[data-first-task] img").first().waitFor();
+          await page
+            .locator("[data-first-task] input[type=radio]")
+            .first()
+            .waitFor();
           await style(page);
           const name = await page.evaluate(() => {
             const element = document.querySelector<HTMLElement>(
@@ -1494,43 +1514,23 @@ describe.skipIf(!asked)("The first task's move", () => {
             };
           });
           expect(name).toEqual({ text: "Personal Assistant", cut: false });
+          // The row's words wrap inside the card: none cut, none past its edge or the window's.
           const row = await page.evaluate(() => {
-            const button = [
-              ...document.querySelectorAll<HTMLElement>(
-                "[data-first-task] button",
-              ),
-            ].find((one) => one.querySelector("img"));
-            const mark = button?.querySelector("img");
-            if (!button || !mark) throw new Error("no row with a mark");
-            const walker = document.createTreeWalker(
-              button,
-              NodeFilter.SHOW_TEXT,
+            const input = document.querySelector<HTMLInputElement>(
+              '[data-first-task] input[aria-label="Summarize my latest documents in Google Drive"]',
             );
-            let words: Text | null = null;
-            while (walker.nextNode())
-              if (walker.currentNode.textContent?.trim())
-                words = walker.currentNode as Text;
-            if (!words) throw new Error("no words");
-            const range = document.createRange();
-            range.selectNodeContents(words);
-            const firstLine = range.getClientRects()[0];
-            const picture = mark.getBoundingClientRect();
+            const row = input?.closest("label") ?? input?.parentElement;
+            const card = document.querySelector("[data-slot=decision-card]");
+            if (!row || !card) throw new Error("no row");
+            const words = row.getBoundingClientRect();
+            const edge = card.getBoundingClientRect();
             return {
-              text: words.textContent,
-              beside: firstLine.left >= picture.right,
-              level:
-                Math.abs(
-                  firstLine.top +
-                    firstLine.height / 2 -
-                    (picture.top + picture.height / 2),
-                ) <= 12,
+              inside: words.right <= edge.right + 0.5,
+              cut: row.scrollWidth > row.clientWidth + 0.5,
+              window: edge.right <= document.documentElement.clientWidth + 0.5,
             };
           });
-          expect(row).toEqual({
-            text: "Summarize my latest documents in Google Drive",
-            beside: true,
-            level: true,
-          });
+          expect(row).toEqual({ inside: true, cut: false, window: true });
         } finally {
           await page.close();
         }

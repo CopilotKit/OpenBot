@@ -302,10 +302,11 @@ test("the first task finishes onboarding and opens the app", async () => {
   const view = open("/onboarding");
   await onStep(view, "task");
   fireEvent.click(
-    await view.findByRole("button", {
+    await view.findByRole("radio", {
       name: "Research the latest news in my industry and summarize it",
     }),
   );
+  fireEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByText("Home");
   expect(server.completions).toBe(1);
 });
