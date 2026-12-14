@@ -264,7 +264,8 @@ export function FirstTaskStep({ finish }: StepProps) {
      */
     <FrameSkeleton
       busy={false}
-      className="in-data-[onboarding-preview]:pt-10"
+      // Still, not pulsing: nothing here is loading, the frame only stands for the app.
+      className="in-data-[onboarding-preview]:pt-10 [&_[data-slot=skeleton]]:animate-none"
       insetClassName="overflow-visible"
       section={CONVERSATIONS}
     >
