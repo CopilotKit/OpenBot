@@ -51,6 +51,12 @@ import { asParagraphs, promptSection } from "./format";
  * A CHOICE CARD IS HOW TO ASK, NOT WHETHER. When to ask stays the asking section's rule; this says
  * only that a question with a few possible answers is asked on a card rather than in text.
  *
+ * ADVICE ABOUT A DECISION IS WORDS, EVEN WITH TWO OPTIONS IN IT (14 Dec 2026, real-model eval). Asked
+ * "should I ask for a raise now or wait?", GPT-5.6 Terra answered in text in only 3 runs of 10 and
+ * GPT-6 Luna in 4: "options to choose from" read as a cue to draw the two options. A choice card is
+ * for concrete items the person picks from and then acts on (a flight, a language, a time); advice,
+ * an opinion or an explanation stays text even when the question names options.
+ *
  * TEXT WHEN ASKED. A person who asks for text gets text for the rest of the conversation, and their
  * own instructions asking for text override the default, as Claude remembers a person's visual
  * preferences. Saving it for always is said per run, to a run that holds the settings tool
@@ -66,8 +72,9 @@ import { asParagraphs, promptSection } from "./format";
 const DEFAULT_LINES = [
   "Draw an answer that has a shape with a component or interface from your tools, without waiting to",
   "be asked. Answer in text only what is only words: a one-line fact, an explanation or a why, advice",
-  "or an opinion, step-by-step how-to instructions, small talk, thanks, code, math worked through, an",
-  "apology or an error. Shapes, and what to draw:",
+  "or an opinion (even when the question names two options, such as 'now or wait?'), step-by-step",
+  "how-to instructions, small talk, thanks, code, math worked through, an apology or an error.",
+  "Shapes, and what to draw:",
 ];
 
 /**
@@ -78,7 +85,7 @@ export const ANSWER_SHAPES: readonly string[] = [
   "numbers over time, or to compare: a chart, with the headline number on top",
   "one or a few key figures: stat tiles",
   "several items with the same fields: a table or a list of cards",
-  "options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text",
+  "concrete items the person picks from to act on, or a question you ask that has a few possible answers: a choice card, not a question in text",
   "tasks someone ticks off: a checklist",
   "one thing, such as a meeting, person, place, email, order or ticket: its card",
   "a plan or events over time: a timeline or day tabs",
