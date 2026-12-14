@@ -1065,7 +1065,11 @@ mod tests {
             assert_eq!(problem.out_of_memory, cause.memory(), "{cause:?}");
             let shown = serde_json::to_value(&problem).unwrap();
             assert_eq!(shown["repair_database"], true);
-            assert_eq!(shown.get("out_of_memory").is_some(), cause.memory(), "{shown}");
+            assert_eq!(
+                shown.get("out_of_memory").is_some(),
+                cause.memory(),
+                "{shown}"
+            );
             assert!(!problem.said.contains('\u{2014}'), "{}", problem.said);
             // Nothing stopped, was backed up, set aside or downloaded.
             assert!(steps.ran.is_empty(), "{:?}", steps.ran);

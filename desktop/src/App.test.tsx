@@ -6673,18 +6673,14 @@ test("Retry after a refused start shows no refusal while the new start runs", as
 /** The one screen's buttons by name, and how many of each. */
 function counted(view: ReturnType<typeof render>, ...names: string[]) {
   return Object.fromEntries(
-    names.map((name) => [
-      name,
-      view.queryAllByRole("button", { name, exact: true }).length,
-    ]),
+    names.map((name) => [name, view.queryAllByRole("button", { name }).length]),
   );
 }
 
 /** The page's rows that say they failed, not the sidebar's stages. */
 function failedOnPage(view: ReturnType<typeof render>) {
-  return [
-    ...view.container.querySelectorAll("main > .sheet .step-status.bad"),
-  ].length;
+  return [...view.container.querySelectorAll("main > .sheet .step-status.bad")]
+    .length;
 }
 
 /*
