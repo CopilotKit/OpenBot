@@ -29,9 +29,10 @@ mod zoom;
 mod test_support;
 
 use openbot_desktop_lib::{
-    acquire, app_location, app_update, deployment, deployment_release, docker_config,
-    early_downloads, engine, engine_versions, env as openbot_env, harness, host_access, install,
-    local_eval, local_eval_state, logging, machine_size, own_machine, preparation,
+    acquire, app_location, app_update, database_health, deployment, deployment_release,
+    docker_config, early_downloads, engine, engine_versions, env as openbot_env, harness,
+    host_access, install, local_eval, local_eval_state, logging, machine_size, own_machine,
+    preparation,
     problem::{LeftoverReset, Problem},
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
     security_floor, stack, superseded_images, telemetry, tray, troubleshooting, uninstall,
@@ -2186,6 +2187,11 @@ struct DesktopSteps {
     address: engine::Address,
     harness: Option<harness::HarnessChoice>,
     start: Option<StartWith>,
+    /// Whether each step is said on Start's rows. Repair runs from a failure's card, under no rows.
+    rows: bool,
+    /// The most telling container when the new version's start failed, read before the previous
+    /// version is put back (`desktop_telemetry::failed_containers`).
+    start_failed_containers: Option<telemetry::ContainerReport>,
 }
 
 impl DesktopSteps {
@@ -2231,12 +2237,19 @@ impl DesktopSteps {
 impl upgrade::Steps for DesktopSteps {
     /// The release row's sentence, which is the line under Start's rows while it upgrades.
     fn now(&mut self, now: upgrade::Now) {
-        report_running_line(
-            &self.app,
-            "release",
-            upgrade::now_said(now, &self.root, &upgrade::own()),
-            None,
-        );
+        let said = upgrade::now_said(now, &self.root, &upgrade::own());
+        if self.rows {
+            report_running_line(&self.app, "release", said, None);
+        } else {
+            log::info!("[database] {}", said.log_entry());
+        }
+    }
+
+    fn database_health(&mut self) -> Option<database_health::Health> {
+        let health =
+            database_health::check(&self.address, &self.root, std::time::SystemTime::now());
+        desktop_telemetry::database_checked(&self.app, &health);
+        Some(health)
     }
 
     fn room(&mut self) -> Result<(), Problem> {
@@ -2303,14 +2316,19 @@ impl upgrade::Steps for DesktopSteps {
         let Some(with) = &self.start else {
             return Ok(());
         };
-        tauri::async_runtime::block_on(start_stack_inner(
+        let started = tauri::async_runtime::block_on(start_stack_inner(
             self.app.clone(),
             self.root.clone(),
             with.api_url.clone(),
             with.gateway_ws_url.clone(),
             with.model.clone(),
             self.harness.clone(),
-        ))
+        ));
+        if started.is_err() && self.start_failed_containers.is_none() {
+            // Before anything is put back: the containers that failed say why, and only now.
+            self.start_failed_containers = desktop_telemetry::failed_containers(&self.app);
+        }
+        started
     }
 
     fn restore(&mut self, from: &Path) -> Result<(), Problem> {
@@ -2377,6 +2395,8 @@ async fn upgrade_and_start(
         );
     }
     logging::outcome("update", asked, &ran);
+    // The database, as the version that runs now came up, or as a failed update left it.
+    desktop_telemetry::check_database(&status);
     // The update is over, whichever way: the Status window stops saying Updating.
     status_changed(&status);
     ran
@@ -2424,6 +2444,8 @@ async fn upgrade_and_start_now(
                 address,
                 harness: chosen,
                 start: Some(with),
+                rows: true,
+                start_failed_containers: None,
             };
             let recovering = upgrade::interrupted(&target);
             if recovering {
@@ -2437,7 +2459,13 @@ async fn upgrade_and_start_now(
                     Problem::with(UPGRADE_INTERRUPTED, upgrade::detail(&problem))
                 })?;
                 if let Some(previous) = previous {
-                    desktop_telemetry::update_restored(&handle, &previous, &upgrade::own().version);
+                    desktop_telemetry::update_restored(
+                        &handle,
+                        &previous,
+                        &upgrade::own().version,
+                        None,
+                        None,
+                    );
                 }
             }
             let Some(planned) = upgrade::due(&target, &upgrade::own()) else {
@@ -2451,12 +2479,16 @@ async fn upgrade_and_start_now(
             report_running_line(&handle, "release", upgrade::moving_said(&planned), None);
             let began = std::time::Instant::now();
             let ran = upgrade::run(&target, &mut steps);
-            Ok(Some((planned, ran, began.elapsed())))
+            // Only a move that failed at the new version's start names a container.
+            let containers = (ran.failed_step() == Some(upgrade::Now::Starting))
+                .then_some(steps.start_failed_containers)
+                .flatten();
+            Ok(Some((planned, ran, began.elapsed(), containers)))
         })
         .await
         .map_err(|e| Problem::from(e.to_string()))??
     };
-    let Some((planned, ran, took)) = ran else {
+    let Some((planned, ran, took, containers)) = ran else {
         // Nothing to move (put back, decided meanwhile, or newer): an ordinary Start.
         let kept = deployment::installed(&selected)
             .map(|found| found.version)
@@ -2472,7 +2504,22 @@ async fn upgrade_and_start_now(
         .state::<Shell>()
         .update_cancelled
         .load(std::sync::atomic::Ordering::SeqCst);
+    let failed_step = ran.failed_step();
     match ran {
+        // Nothing changed: the database keeps crashing, and the window offers Repair. Retry, once
+        // it is repaired, checks again and moves.
+        upgrade::Ran::Unhealthy { problem, .. } => {
+            report_line(
+                &app,
+                "release",
+                false,
+                engine::StepLine::here(problem.said.clone()).logged(format!(
+                    "{}: not started, the database keeps crashing",
+                    upgrade::moved_log(&planned)
+                )),
+            );
+            Err(problem)
+        }
         // Nothing changed: the version it had is as it was. Retry checks again once there is room.
         upgrade::Ran::Short(problem) => {
             report_line(
@@ -2499,7 +2546,7 @@ async fn upgrade_and_start_now(
             desktop_telemetry::record(&app, telemetry::EventData::Activated);
             Ok(upgrade::Outcome::moved(&planned))
         }
-        upgrade::Ran::Kept(failed) => {
+        upgrade::Ran::Kept { failed, .. } => {
             report_line(
                 &app,
                 "release",
@@ -2507,12 +2554,24 @@ async fn upgrade_and_start_now(
                 engine::StepLine::here(upgrade::kept_said(&planned))
                     .logged(upgrade::moved_log(&planned)),
             );
-            desktop_telemetry::update_restored(&app, &planned.from, &planned.to);
+            desktop_telemetry::update_restored(
+                &app,
+                &planned.from,
+                &planned.to,
+                failed_step,
+                containers,
+            );
             desktop_telemetry::record(&app, telemetry::EventData::Activated);
             Ok(upgrade::Outcome::kept(&planned, &failed))
         }
         upgrade::Ran::Back { failed, .. } if cancelled => {
-            desktop_telemetry::update_restored(&app, &planned.from, &planned.to);
+            desktop_telemetry::update_restored(
+                &app,
+                &planned.from,
+                &planned.to,
+                failed_step,
+                containers,
+            );
             Err(Problem::with(
                 "OpenBot stopped before it finished updating, and the version it had is back in place.",
                 format!(
@@ -2522,8 +2581,14 @@ async fn upgrade_and_start_now(
                 ),
             ))
         }
-        upgrade::Ran::Back { failed, start } => {
-            desktop_telemetry::update_restored(&app, &planned.from, &planned.to);
+        upgrade::Ran::Back { failed, start, .. } => {
+            desktop_telemetry::update_restored(
+                &app,
+                &planned.from,
+                &planned.to,
+                failed_step,
+                containers,
+            );
             let said = upgrade::back_said(&planned, &start);
             report_line(
                 &app,
@@ -2541,8 +2606,15 @@ async fn upgrade_and_start_now(
                 ..start
             })
         }
-        upgrade::Ran::Stuck { failed, undo } => {
-            desktop_telemetry::update_not_restored(&app, &planned.from, &planned.to, took);
+        upgrade::Ran::Stuck { failed, undo, .. } => {
+            desktop_telemetry::update_not_restored(
+                &app,
+                &planned.from,
+                &planned.to,
+                took,
+                failed_step,
+                containers,
+            );
             let said = upgrade::stuck_said(&planned);
             report_line(
                 &app,
@@ -2581,12 +2653,20 @@ async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Re
             address,
             harness: None,
             start: None,
+            rows: true,
+            start_failed_containers: None,
         };
         let previous = upgrade::previous_version(&target);
         upgrade::recover(&target, &mut steps)
             .map(|_| {
                 if let Some(previous) = &previous {
-                    desktop_telemetry::update_restored(&handle, previous, &upgrade::own().version);
+                    desktop_telemetry::update_restored(
+                        &handle,
+                        previous,
+                        &upgrade::own().version,
+                        None,
+                        None,
+                    );
                 }
                 // Install goes on from the version that is back, with no step of putting back
                 // still said as its own.
@@ -2598,6 +2678,86 @@ async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Re
     })
     .await
     .map_err(|e| Problem::from(e.to_string()))?
+}
+
+/// What the window says once Repair rebuilt the database.
+const DATABASE_REPAIRED: &str =
+    "OpenBot's database is repaired. Your backup is in your OpenBot folder.";
+
+/**
+Repair the selected installation's database (`upgrade::repair`), offered on a failure whose database
+keeps crashing (`Problem::repair_database`): stop OpenBot, back the data up into a file of its own
+under the installation, rebuild the database from it, and check its health again on the database
+alone. OpenBot itself starts again from the window's Retry or Start, which this command has no
+connection settings for. Never removes a volume or the backup.
+*/
+#[tauri::command]
+async fn repair_database(app: tauri::AppHandle) -> Result<String, Problem> {
+    desktop_connected::local_only(&app)?;
+    let root = selected_root_or_default(&app);
+    log::info!(
+        "[database] asked to repair the database of the installation in {}",
+        root.display()
+    );
+    let asked = std::time::Instant::now();
+    let ran = repair_database_now(&app, &root)
+        .await
+        .map_err(|problem| explained(problem, &root));
+    logging::outcome("repair", asked, &ran);
+    status_changed(&app);
+    ran
+}
+
+async fn repair_database_now(app: &tauri::AppHandle, root: &Path) -> Result<String, Problem> {
+    let _update = RuntimeUpdateGuard::begin(app)?;
+    require_update_root(&app.state::<Shell>(), root)?;
+    let handle = app.clone();
+    let target = root.to_path_buf();
+    let (cause, repaired, after) = tauri::async_runtime::spawn_blocking(move || {
+        let saved = preparation::saved_engine(&target);
+        let address = tauri::async_runtime::block_on(engine_ready(&handle, saved))?.pin()?;
+        let before = database_health::check(&address, &target, std::time::SystemTime::now());
+        let mut steps = DesktopSteps {
+            app: handle.clone(),
+            root: target.clone(),
+            address,
+            harness: None,
+            start: None,
+            rows: false,
+            start_failed_containers: None,
+        };
+        let repaired = upgrade::repair(&target, &mut steps);
+        // The rebuilt database, started alone, as the next Start will find it.
+        let mut after = None;
+        if repaired.outcome == database_health::RepairOutcome::Repaired {
+            let _ = steps.with_database(|engine, root, secrets| {
+                stack::start_runtime_database(engine, root, secrets)?;
+                after = Some(database_health::check(
+                    engine,
+                    root,
+                    std::time::SystemTime::now(),
+                ));
+                Ok(())
+            });
+        }
+        Ok::<_, Problem>((before.cause, repaired, after))
+    })
+    .await
+    .map_err(|e| Problem::from(e.to_string()))??;
+    desktop_telemetry::database_repaired(app, repaired.outcome, cause);
+    if let Some(dump) = &repaired.dump {
+        log::info!("[database] the backup is kept at {}", dump.display());
+    }
+    if let Some(after) = &after {
+        desktop_telemetry::database_checked(app, after);
+    }
+    match repaired.problem {
+        None => {
+            log::info!("[database] repaired");
+            Ok(DATABASE_REPAIRED.to_owned())
+        }
+        Some(problem) => Err(problem),
+    }
 }
 
 /// Read the update feed at launch and every 12 to 18 minutes after (`app_update::Schedule::new`),
@@ -5621,6 +5781,8 @@ async fn start_stack<R: tauri::Runtime>(
             refused_not_failed(problem),
         );
     }
+    // The database, as it came up or as Start left it.
+    desktop_telemetry::check_database(&telemetry_app);
     started
 }
 
@@ -16397,6 +16559,7 @@ fn main() {
             install_app_update,
             upgrade_due,
             upgrade_and_start,
+            repair_database,
             start_stack,
             reset_leftover_database,
             stop_stack,
@@ -28210,6 +28373,9 @@ fn main() {
                     cli_reason: None,
                     cli_failure: None,
                     resources: None,
+                    service: None,
+                    service_state: None,
+                    exit_code: None,
                 }],
                 "{scenario}: {problem:?}"
             );
@@ -28662,6 +28828,9 @@ fn main() {
                     cli_reason: Some(telemetry::CliReason::IncompatibleRelease),
                     cli_failure: None,
                     resources: None,
+                    service: None,
+                    service_state: None,
+                    exit_code: None,
                 }],
                 "{status}"
             );

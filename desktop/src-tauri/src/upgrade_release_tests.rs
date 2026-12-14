@@ -279,6 +279,78 @@ impl Installation {
     fn server_log(&self) -> String {
         stack::service_log(&self.address, &self.root, "server", 80)
     }
+
+    /// Something the person set, written by the release through the API it has: the one API since
+    /// 1.1.0, or the address the app used before it (`/api/settings/preferences`, which answers
+    /// `{ preferences }`). Returns where it reads back, once it read back.
+    fn write_a_preference(&self, from: &str) -> &'static str {
+        let preferences = "/api/v2/organizations/default/people/me/preferences";
+        let skin = serde_json::json!({ "skin": "opendots" });
+        let (status, _, said) = self.send(reqwest::Method::PATCH, preferences, Some(skin.clone()));
+        let kept = if status == reqwest::StatusCode::NOT_FOUND {
+            let legacy = "/api/settings/preferences";
+            self.api(reqwest::Method::PATCH, legacy, Some(skin));
+            self.api(reqwest::Method::GET, legacy, None)["preferences"]["skin"].clone()
+        } else {
+            assert!(
+                status.is_success(),
+                "{preferences} answered {status}: {said}"
+            );
+            self.api(reqwest::Method::GET, preferences, None)["skin"].clone()
+        };
+        assert_eq!(kept, "opendots", "{from} kept the preference it was given");
+        preferences
+    }
+
+    /**
+    Make the installation's Postgres crash, for real: a client backend killed with SIGKILL, as the
+    kernel's out-of-memory killer kills one in a container engine's VM. Postgres then cuts every
+    connection, logs the crash and reinitialises; this waits until it answers again.
+    */
+    fn kill_a_backend(&self) {
+        let script = r#"psql -U openbot -d openbot -c 'select pg_sleep(600)' >/dev/null 2>&1 &
+pid=
+for i in $(seq 1 80); do
+  pid=$(psql -U openbot -d openbot -tAc "select pid from pg_stat_activity where backend_type = 'client backend' and query = 'select pg_sleep(600)' limit 1")
+  [ -n "$pid" ] && break
+  sleep 0.25
+done
+[ -n "$pid" ] || { echo 'no backend to kill' >&2; exit 1; }
+kill -9 "$pid""#;
+        self.compose(&["exec", "-T", "postgres", "sh", "-c", script]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let ready = self
+                .address
+                .command()
+                .current_dir(&self.root)
+                .args(["compose", "-p", &self.project])
+                .args([
+                    "exec",
+                    "-T",
+                    "postgres",
+                    "pg_isready",
+                    "-U",
+                    "openbot",
+                    "-d",
+                    "openbot",
+                ])
+                .output()
+                .is_ok_and(|output| output.status.success());
+            if ready {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Postgres did not come back after its backend was killed"
+            );
+        }
+    }
+
+    fn health(&self) -> crate::database_health::Health {
+        crate::database_health::check(&self.address, &self.root, std::time::SystemTime::now())
+    }
 }
 
 impl Drop for Installation {
@@ -398,6 +470,10 @@ impl Steps for Installation {
         self.down()?;
         restored.map_err(Problem::from)
     }
+
+    fn database_health(&mut self) -> Option<crate::database_health::Health> {
+        Some(self.health())
+    }
 }
 
 #[test]
@@ -447,25 +523,8 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         from
     );
 
-    // Something the person set, written by the old release through the API it has: the one API
-    // since 1.1.0, and the address the app used before it (`/api/settings/preferences`, which
-    // answers `{ preferences }`) for a release from before.
-    let preferences = "/api/v2/organizations/default/people/me/preferences";
-    let skin = serde_json::json!({ "skin": "opendots" });
-    let (status, _, said) =
-        installation.send(reqwest::Method::PATCH, preferences, Some(skin.clone()));
-    let kept = if status == reqwest::StatusCode::NOT_FOUND {
-        let legacy = "/api/settings/preferences";
-        installation.api(reqwest::Method::PATCH, legacy, Some(skin));
-        installation.api(reqwest::Method::GET, legacy, None)["preferences"]["skin"].clone()
-    } else {
-        assert!(
-            status.is_success(),
-            "{preferences} answered {status}: {said}"
-        );
-        installation.api(reqwest::Method::GET, preferences, None)["skin"].clone()
-    };
-    assert_eq!(kept, "opendots", "{from} kept the preference it was given");
+    // Something the person set, written by the old release through the API it has.
+    let preferences = installation.write_a_preference(&from);
     let applied_before: u64 = installation
         .sql("select count(*) from drizzle.__drizzle_migrations")
         .parse()
@@ -571,5 +630,154 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once; plan engines started: {:?}",
         pin.version,
         plan_engines.iter().map(|(plan, _)| plan).collect::<Vec<_>>()
+    );
+}
+
+/**
+An installation on the previous release whose own Postgres keeps crashing, as 63 Desktop
+installations' did in the 30 days to 14 December 2026: a client backend killed with SIGKILL three
+times, for real, so Postgres really logs each crash and reinitialises. The health check must see it
+from the engine and Postgres's own log; Start's own upgrade must refuse to move over it and change
+nothing; Repair must keep its backup on disk and bring back what the release wrote; the database
+must then be healthy, and the upgrade must move.
+*/
+#[test]
+#[ignore = "lays out a published release and this tree's commit from GitHub, pulls their images and runs them on Docker"]
+fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it() {
+    use crate::database_health::{Cause, RepairOutcome};
+    let from = required("OPENBOT_UPGRADE_FROM");
+    let commit = required("OPENBOT_UPGRADE_TO_COMMIT");
+    let images = std::fs::read_to_string(required("OPENBOT_UPGRADE_TO_IMAGES"))
+        .expect("the image list for this tree");
+    let images: &'static str = Box::leak(images.into_boxed_str());
+    let pin = deployment::pin_from(images, &commit).expect("a readable image list");
+
+    let mut installation = Installation::new(stand_in_intelligence());
+    installation.target = Target::Release(from.clone());
+    installation.lay_out().expect("the release lays out");
+    installation.install().expect("the release's images pull");
+    if let Err(problem) = installation.start() {
+        panic!(
+            "{from} did not start: {}\n{}",
+            problem.said,
+            detail(&problem)
+        );
+    }
+    let preferences = installation.write_a_preference(&from);
+    let healthy = installation.health();
+    assert_eq!(healthy.cause, Cause::Healthy, "a fresh start: {healthy:?}");
+
+    // The database crashes, three times: what a container engine short of memory does to it.
+    for _ in 0..crate::database_health::CRASH_LOOP {
+        installation.kill_a_backend();
+    }
+    // Its server lost every connection each time; it answers again once it reconnected.
+    let ports = openbot_env::Ports::default();
+    if let Err(error) = stack::wait_until_healthy(
+        &stack::Ready {
+            api: ports.server,
+            app: ports.app,
+        },
+        std::time::Duration::from_secs(120),
+        || true,
+        || None,
+    ) {
+        panic!(
+            "{from} did not answer again after its database crashed: {error}\n{}",
+            installation.server_log()
+        );
+    }
+    let crashing = installation.health();
+    println!(
+        "--- postgres log ---\n{}",
+        stack::service_log(&installation.address, &installation.root, "postgres", 40)
+    );
+    assert!(crashing.crash_looping(), "{crashing:?}");
+    assert_eq!(crashing.cause, Cause::Killed, "{crashing:?}");
+    assert_eq!(crashing.signal, Some(9));
+    assert!(crashing.crashes >= crate::database_health::CRASH_LOOP);
+
+    // Start's own upgrade to this tree refuses, and nothing moves.
+    installation.target = Target::Pinned(pin.clone());
+    installation.ran.clear();
+    let ran = run(&installation.root.clone(), &mut installation);
+    let Ran::Unhealthy { problem, health } = ran else {
+        panic!("the upgrade went ahead over a crashing database: {ran:?}");
+    };
+    assert_eq!(health.cause, Cause::Killed);
+    assert!(problem.repair_database, "Repair is offered");
+    assert!(
+        installation.ran.is_empty(),
+        "nothing stopped, was backed up or laid out: {:?}",
+        installation.ran
+    );
+    assert!(!interrupted(&installation.root), "nothing was set aside");
+    assert_eq!(
+        deployment::installed(&installation.root).unwrap().version,
+        from
+    );
+    assert_eq!(
+        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        "opendots",
+        "the release still runs, untouched"
+    );
+
+    // Repair: backed up to a file that stays, rebuilt from it, started.
+    installation.ran.clear();
+    let repaired = repair(&installation.root.clone(), &mut installation);
+    assert_eq!(repaired.outcome, RepairOutcome::Repaired, "{repaired:?}");
+    if let Err(problem) = &repaired.start {
+        panic!(
+            "{from} did not start after Repair: {}\n{}",
+            problem.said,
+            detail(problem)
+        );
+    }
+    assert_eq!(installation.ran, ["stop", "back_up", "restore", "start"]);
+    let dump = repaired.dump.expect("Repair's backup");
+    assert!(dump.starts_with(installation.root.join(crate::database_health::REPAIRS)));
+    assert!(
+        std::fs::metadata(&dump).map(|file| file.len()).unwrap_or(0) > 0,
+        "the backup is kept on disk"
+    );
+    assert_eq!(
+        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        "opendots",
+        "what {from} wrote reads back after Repair"
+    );
+    let after = installation.health();
+    assert_eq!(after.cause, Cause::Healthy, "{after:?}");
+    assert!(!after.crash_looping());
+
+    // And now the upgrade moves.
+    installation.ran.clear();
+    let ran = run(&installation.root.clone(), &mut installation);
+    match ran {
+        Ran::Moved => {}
+        other => panic!(
+            "the upgrade from {from} to {} did not move after Repair: {other:?}\n--- server log ---\n{}",
+            pin.version,
+            installation.server_log()
+        ),
+    }
+    assert_eq!(
+        deployment::installed(&installation.root).unwrap().version,
+        pin.version
+    );
+    assert_eq!(
+        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        "opendots",
+        "what {from} wrote survived Repair and the upgrade"
+    );
+    assert!(
+        dump.is_file(),
+        "the upgrade leaves Repair's backup where it is"
+    );
+    println!(
+        "{from}: crashing ({:?}) held the upgrade back; Repair kept {}; {} after; moved to {}",
+        crashing,
+        dump.display(),
+        after.cause.as_str(),
+        pin.version
     );
 }

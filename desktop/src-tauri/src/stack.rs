@@ -4188,15 +4188,65 @@ pub fn server_container(
     root: &Path,
     limit: std::time::Duration,
 ) -> Result<ServerContainer, ServerContainerUnknown> {
+    Ok(service_containers(engine, root, limit, &["server"])?
+        .into_iter()
+        .find(|container| container.service == "server")
+        .map_or(ServerContainer::Missing, |container| container.state))
+}
+
+/// One Compose service's container, as the engine says it (`service_containers`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceContainer {
+    /// Its Compose service, such as `postgres`.
+    pub service: String,
+    /// Running, restarting by its policy, or stopped with its code and whether the engine killed
+    /// it for memory.
+    pub state: ServerContainer,
+    /// Created and never started: Compose made it, and something before it stopped the start.
+    pub never_started: bool,
+    /// Its health check's last word (`healthy`, `unhealthy`, `starting`), where it has one.
+    pub health: Option<String>,
+    /// Whether the engine killed a process in it for memory (`State.OOMKilled`), whatever its state.
+    pub oom_killed: bool,
+    /// How often the engine started it again by its restart policy (`RestartCount`).
+    pub restarts: u64,
+}
+
+/**
+The engine's word on every container of `root`'s Compose project, or only on `services` when any
+are named, within `limit` for each question it asks. One `compose ps -a`, then one `inspect` of each
+container for what only `inspect` says: whether the engine killed it for memory, and how often it
+restarted it. Not knowing that is not knowing: the listing still says how each one stands.
+
+What the window reads when OpenBot stops answering (`server_container`), what a failed Start, install
+or update reports as its reason (`telemetry::ContainerReport::most_telling`), and what the database's
+health check reads of Postgres (`database_health`). The engine may be stalled, so every question has
+a limit (see `server_container`).
+*/
+pub fn service_containers(
+    engine: &Address,
+    root: &Path,
+    limit: std::time::Duration,
+    services: &[&str],
+) -> Result<Vec<ServiceContainer>, ServerContainerUnknown> {
     let operation = format!(
-        "{} compose ps -a --format json server",
-        engine.engine.binary()
-    );
+        "{} compose ps -a --format json {}",
+        engine.engine.binary(),
+        services.join(" ")
+    )
+    .trim_end()
+    .to_owned();
     // As the project the installation recorded, never decided here: deciding asks the engine with
     // no time limit (`service_log_by` gives the same reason).
     let project = saved_project(root).unwrap_or_else(desktop_project);
     let mut listing = compose_command_as(engine, root, &Secrets::new(), &project);
-    listing.args(["ps", "-a", "--format", "json", "server"]);
+    // Every profile's services too when none is named: the server and a Bot behind their profiles
+    // are as much this installation's, and Compose lists only the services it was given.
+    if services.is_empty() {
+        listing.args(["--profile", "harness", "--profile", OPENBOT_PROFILE]);
+    }
+    listing.args(["ps", "-a", "--format", "json"]);
+    listing.args(services);
     let output = match crate::quiet::output_within(&mut listing, limit) {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
@@ -4225,24 +4275,61 @@ pub fn server_container(
         }
         return Err(ServerContainerUnknown::Unreachable(said));
     }
-    let Some((state, id)) = server_container_in(&String::from_utf8_lossy(&output.stdout)) else {
-        return Ok(ServerContainer::Missing);
-    };
-    let ServerContainer::Exited { code, .. } = state else {
-        return Ok(state);
-    };
-    // Whether the engine killed it for memory, which only `inspect` says. Not knowing is not
-    // knowing: the exit code still says how it ended.
-    let mut inspect = engine.command();
-    inspect.args(["inspect", "--format", "{{.State.OOMKilled}}", &id]);
-    let out_of_memory = crate::quiet::output_within(&mut inspect, limit)
-        .ok()
-        .filter(|output| output.status.success())
-        .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "true");
-    Ok(ServerContainer::Exited {
-        code,
-        out_of_memory,
-    })
+    let mut containers = Vec::new();
+    for (mut container, id) in service_containers_in(&String::from_utf8_lossy(&output.stdout)) {
+        // Whether the engine killed it for memory and how often it restarted it, which only
+        // `inspect` says. Not knowing is not knowing: the listing still says how it stands.
+        let mut inspect = engine.command();
+        inspect.args([
+            "inspect",
+            "--format",
+            "{{.State.OOMKilled}} {{.RestartCount}}",
+            &id,
+        ]);
+        if let Some(said) = crate::quiet::output_within(&mut inspect, limit)
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        {
+            let mut words = said.split_whitespace();
+            container.oom_killed = words.next() == Some("true");
+            container.restarts = words.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        }
+        if let ServerContainer::Exited { out_of_memory, .. } = &mut container.state {
+            *out_of_memory = container.oom_killed;
+        }
+        containers.push(container);
+    }
+    Ok(containers)
+}
+
+/// `service`'s log since `since` (RFC 3339), each line with the engine's own time stamp
+/// (`--timestamps`), within `limit`. `None` when the engine did not answer in time or refused.
+pub fn service_log_since(
+    engine: &Address,
+    root: &Path,
+    service: &str,
+    since: &str,
+    limit: std::time::Duration,
+) -> Option<String> {
+    let project = saved_project(root).unwrap_or_else(desktop_project);
+    let mut logs = compose_command_as(engine, root, &Secrets::new(), &project);
+    logs.args([
+        "logs",
+        "--no-color",
+        "--timestamps",
+        "--since",
+        since,
+        service,
+    ]);
+    let output = crate::quiet::output_within(&mut logs, limit).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    // Postgres writes its log to standard error; Compose passes both on.
+    let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
+    said.push_str(&String::from_utf8_lossy(&output.stderr));
+    Some(said)
 }
 
 /// Whether the Podman machine behind `engine` says it is running, or does not say within `limit`.
@@ -4274,14 +4361,21 @@ fn machine_running_or_slow(engine: &Address, limit: std::time::Duration) -> bool
     }
 }
 
-/// The `server` container's state and id, from `compose ps -a --format json server`: one object a
-/// line, or one array from an older Compose. `None` when there is no `server` container.
-///
-/// MEASURED: while Docker restarts a container, Compose reports its `ExitCode` as 0 and the real
-/// code only in `Status` ("Restarting (78) 1 second ago"). An exited container has both.
+/// The `server` container's state and id, from `compose ps -a --format json server`. `None` when
+/// there is no `server` container.
+#[cfg(test)]
 fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
+    service_containers_in(listing)
+        .into_iter()
+        .find(|(container, _)| container.service == "server")
+        .map(|(container, id)| (container.state, id))
+}
+
+/// Every container in a `compose ps -a --format json` listing, with its id: one object a line, or
+/// one array from an older Compose.
+fn service_containers_in(listing: &str) -> Vec<(ServiceContainer, String)> {
     let rows: Vec<serde_json::Value> = if listing.trim_start().starts_with('[') {
-        serde_json::from_str(listing).ok()?
+        serde_json::from_str(listing).unwrap_or_default()
     } else {
         listing
             .lines()
@@ -4289,9 +4383,39 @@ fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
             .filter_map(|line| serde_json::from_str(line).ok())
             .collect()
     };
-    let row = rows
-        .into_iter()
-        .find(|row| row["Service"].as_str() == Some("server"))?;
+    rows.into_iter()
+        .filter_map(|row| {
+            let service = row["Service"].as_str()?.to_owned();
+            let state = row["State"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let health = row["Health"]
+                .as_str()
+                .map(str::trim)
+                .filter(|health| !health.is_empty())
+                .map(str::to_ascii_lowercase);
+            let (container, id) = container_row(&row);
+            Some((
+                ServiceContainer {
+                    service,
+                    state: container,
+                    never_started: state == "created",
+                    health,
+                    oom_killed: false,
+                    restarts: 0,
+                },
+                id,
+            ))
+        })
+        .collect()
+}
+
+/// One row's state and id.
+///
+/// MEASURED: while Docker restarts a container, Compose reports its `ExitCode` as 0 and the real
+/// code only in `Status` ("Restarting (78) 1 second ago"). An exited container has both.
+fn container_row(row: &serde_json::Value) -> (ServerContainer, String) {
     let id = row["ID"].as_str().unwrap_or_default().to_owned();
     let state = row["State"]
         .as_str()
@@ -4318,7 +4442,7 @@ fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
             out_of_memory: false,
         },
     };
-    Some((container, id))
+    (container, id)
 }
 
 /// Which Compose services are not running, and the last thing each said.
@@ -12438,7 +12562,7 @@ fn main() {
                 dies_starting: false,
             };
             let ran = crate::upgrade::run(&root, &mut steps);
-            assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+            assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
 
             // The new version was tried under its own file: asked for no `migrate` or `worker`,
             // and for the artifacts store its file defines.
@@ -13029,7 +13153,7 @@ fn main() {
             to: &this,
         };
         let ran = crate::upgrade::run(&root, &mut steps);
-        assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+        assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
         assert_eq!(
             crate::deployment::installed(&root).unwrap().version,
             "v1.0.3"
