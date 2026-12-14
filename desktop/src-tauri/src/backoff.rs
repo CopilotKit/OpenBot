@@ -157,7 +157,11 @@ mod tests {
         let mut distinct = waits.clone();
         distinct.sort();
         distinct.dedup();
-        assert!(distinct.len() > 900, "polls barely spread: {}", distinct.len());
+        assert!(
+            distinct.len() > 900,
+            "polls barely spread: {}",
+            distinct.len()
+        );
     }
 
     #[test]

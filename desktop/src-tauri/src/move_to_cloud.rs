@@ -1463,7 +1463,7 @@ impl Api {
                 let floor = Duration::from_secs(retry_after.unwrap_or(5).min(60));
                 let wait = floor
                     .mul_f64(1.0 + 0.5 * rand::random::<f64>())
-                    .clamp(floor, Duration::from_secs(60).max(floor));
+                    .min(Duration::from_secs(60));
                 if deadline.is_none_or(|deadline| Instant::now() + wait < deadline) {
                     throttled += 1;
                     std::thread::sleep(wait);
