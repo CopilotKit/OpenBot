@@ -5,7 +5,10 @@ import {
   TURN_ORIGIN_ACTIVITY,
   turnOfOriginMessage,
 } from "@openbot/shared/turn-origin";
-import { isLookupCard } from "@/components/channels/lookup-cards";
+import {
+  isGuideTheBotFollowed,
+  isLookupCard,
+} from "@/components/channels/lookup-cards";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
   asksThePerson,
@@ -94,6 +97,23 @@ function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (name.startsWith("computer_"))
     return !name.startsWith("computer_request_");
   return claudeCodeCall(name, args);
+}
+
+/** The names of the tool calls among `items[from..to)`, in order: drawn alone or in a run of lines. */
+function callsBetween(
+  items: readonly TranscriptItem[],
+  from: number,
+  to: number,
+): string[] {
+  return items
+    .slice(from, to)
+    .flatMap((item) =>
+      item.kind === "tool"
+        ? [item.toolCall.function.name]
+        : item.kind === "tools"
+          ? item.steps.map((step) => step.toolCall.function.name)
+          : [],
+    );
 }
 
 /**
@@ -239,7 +259,12 @@ export function foldTurnWork(
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" &&
-          isWorkStep(item) &&
+          (isWorkStep(item) ||
+            isGuideTheBotFollowed(
+              item.toolCall.function.name,
+              item.result,
+              callsBetween(items, index + 1, end),
+            )) &&
           !waiting.has(item.toolCall.id))
       )
         rows.push({ item, index });

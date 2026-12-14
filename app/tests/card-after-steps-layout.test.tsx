@@ -8,9 +8,12 @@ import {
   ANSWER_LEAD,
   CARD_LINK,
   CARD_TITLE,
+  FOLLOWED_GUIDE,
+  FOLLOWED_GUIDE_LINK,
   LOOKED_UP_BOT,
   LOOKED_UP_PASSAGE,
   LOOKUPS_ANSWER_LEAD,
+  ROUTINE_ANSWER_LEAD,
   SHOWN_GUIDE,
   SHOWN_GUIDE_LINK,
 } from "./card-after-steps.replay";
@@ -315,6 +318,140 @@ describe.skipIf(!asked)("a card drawn among a finished turn's steps", () => {
         }, 60_000);
       }
 });
+
+/**
+ * A finished turn whose Bot read OpenBot's guide for itself and then made the routine
+ * (`ROUTINE_TURN`), from the reporter's screenshot: the guide folds into the turn's one closed line
+ * with the Routines steps, and opens from it; only the answer stands in view. Found in dogfooding
+ * (14 Dec 2026, P2): "Here's how to do it yourself" stood above "Routines worked through 2 steps",
+ * for a job the Bot had just done.
+ */
+describe.skipIf(!asked)(
+  "a guide a Bot read before doing the job itself",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS) {
+          const where = `in ${engine}, ${theme}, ${window.width}px`;
+
+          test(`the guide folds with the steps and the answer stands in view, ${where}`, async () => {
+            const page = await open(engine, theme, window, "routine");
+            try {
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `guide-followed-${engine}-${theme}-${window.width}.png`,
+                  ),
+                  fullPage: true,
+                });
+              }
+              const read = () =>
+                page.evaluate(
+                  ([guide, link, answer]) => {
+                    const column = document.querySelector(
+                      "[data-transcript-column]",
+                    );
+                    if (!column) throw new Error("no transcript column");
+                    const columnBox = column.getBoundingClientRect();
+                    const shown = (element: Element) => {
+                      const box = element.getBoundingClientRect();
+                      return (
+                        element.closest("details:not([open])") === null &&
+                        box.height > 0 &&
+                        box.left >= columnBox.left - 0.5 &&
+                        box.right <= columnBox.right + 0.5
+                      );
+                    };
+                    const inLine = (element: Element) =>
+                      element.closest('[data-slot="worked-for"]') !== null;
+                    const all = (selector: string, text: string) =>
+                      [
+                        ...column.querySelectorAll<HTMLElement>(selector),
+                      ].filter((one) =>
+                        one.textContent?.trim().startsWith(text),
+                      );
+                    const lines = [
+                      ...column.querySelectorAll<HTMLDetailsElement>(
+                        '[data-slot="worked-for"] details',
+                      ),
+                    ].filter((line) => !line.parentElement?.closest("details"));
+                    return {
+                      lines: lines.map((line) => line.open),
+                      guide: all("p, span, div, h3, h4", guide).map((one) => ({
+                        shown: shown(one),
+                        inLine: inLine(one),
+                      })),
+                      link: all("a", link).map((one) => ({
+                        shown: shown(one),
+                        inLine: inLine(one),
+                      })),
+                      answer: all("p, li", answer).some(
+                        (one) => shown(one) && !inLine(one),
+                      ),
+                      sideways:
+                        (column.closest(
+                          '[data-slot="message-scroller-viewport"]',
+                        )?.scrollWidth ?? 0) -
+                        (column.closest(
+                          '[data-slot="message-scroller-viewport"]',
+                        )?.clientWidth ?? 0),
+                    };
+                  },
+                  [
+                    FOLLOWED_GUIDE,
+                    FOLLOWED_GUIDE_LINK,
+                    ROUTINE_ANSWER_LEAD,
+                  ] as const,
+                );
+              const placed = await read();
+              // The answer is in view; nothing of the guide is, neither its steps' title nor its link.
+              expect(placed.answer).toBe(true);
+              for (const one of [...placed.guide, ...placed.link])
+                expect(one.shown).toBe(false);
+              // One closed line holds the guide with the Routines steps.
+              expect(placed.lines).toEqual([false]);
+              expect(placed.sideways).toBeLessThanOrEqual(0);
+
+              // Opened, the line holds the guide's card, where the person can still read it.
+              await page
+                .locator('[data-slot="worked-for"] summary')
+                .first()
+                .click();
+              await page.waitForFunction(
+                (guide) =>
+                  [
+                    ...document.querySelectorAll('[data-slot="worked-for"] *'),
+                  ].some(
+                    (one) =>
+                      one.textContent?.trim().startsWith(guide) &&
+                      one.getBoundingClientRect().height > 0,
+                  ),
+                FOLLOWED_GUIDE,
+              );
+              // The opened line draws classes the closed page didn't have: style them too.
+              await style(page);
+              await still(page);
+              const opened = await read();
+              expect(opened.guide.some((one) => one.shown && one.inLine)).toBe(
+                true,
+              );
+              if (shots)
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `guide-followed-opened-${engine}-${theme}-${window.width}.png`,
+                  ),
+                  fullPage: true,
+                });
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
+        }
+  },
+);
 
 /**
  * A finished turn whose Bot looked things up for itself (its Bots, OpenBot's docs, twice) and drew one
