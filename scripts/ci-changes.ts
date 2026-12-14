@@ -237,7 +237,7 @@ const pythonHarness = matcher(
   "bun.lock",
 );
 
-/** The images the release publishes from this tree, one `component dockerfile` job each in ci.yml. */
+/** The images the release publishes from this tree, all built by ci.yml's `component dockerfiles`. */
 export const PUBLISHED_IMAGES = JSON.parse(
   readFileSync(
     join(import.meta.dir, "..", ".github", "published-images.json"),
@@ -341,10 +341,7 @@ export const CI_RULES: Rule[] = [
     // `full-ci`. main and the release's call always build them, to keep the images' build cache warm
     // (ci.yml).
     output: "components",
-    checks: [
-      "component list",
-      ...PUBLISHED_IMAGES.map((image) => `component dockerfile (${image})`),
-    ],
+    checks: ["component list", "component dockerfiles"],
     // Not the harnesses' tests: no Dockerfile copies one.
     reads: (path) =>
       (!isDocs(path) &&
@@ -355,6 +352,8 @@ export const CI_RULES: Rule[] = [
           "*/Dockerfile",
           ".dockerignore",
           ".github/published-images.json",
+          // The script that builds them.
+          "scripts/component-dockerfiles.sh",
         )(path)) ||
       ciInputs(path),
   },
