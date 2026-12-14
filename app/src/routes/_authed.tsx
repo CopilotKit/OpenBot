@@ -1,4 +1,5 @@
 import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -362,9 +363,12 @@ async function whoIsSignedIn(
       noteUnreachable();
       await whenConnectionBack();
     } else {
-      const wait = Math.min(
-        stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
-        LONGEST_ASK_AGAIN_MS,
+      // At once, then half a doubling wait and the rest at random, so windows don't ask together.
+      const wait = equalJitter(
+        Math.min(
+          stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
+          LONGEST_ASK_AGAIN_MS,
+        ),
       );
       stillSignedIn += 1;
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));

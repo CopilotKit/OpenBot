@@ -25,6 +25,7 @@ import {
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
+  queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
@@ -277,8 +278,8 @@ class OpenBotQueryClient extends QueryClient {
           if (typeof retryDelay === "function")
             return retryDelay(failureCount, error);
           if (typeof retryDelay === "number") return retryDelay;
-          // Query's own default.
-          return Math.min(1000 * 2 ** failureCount, 30_000);
+          // Query's own default, drawn at random up to its ceiling.
+          return queryRetryDelayMs(failureCount);
         },
       ),
       ...(interval === undefined || interval === false

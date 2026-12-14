@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { equalJitter } from "../../shared/retry-wait";
 import { CheckForUpdates } from "./CheckForUpdates";
 import { cloudEnabled } from "./CloudSignIn";
 import { CopilotKitAccount } from "./CopilotKitAccount";
@@ -233,7 +234,8 @@ async function openSaved(address: string, opening: Opening) {
       return;
     }
     setLaunch({ at: "opening", offline: { host, problem } });
-    const stopped = await waitToReopen(wait, stopReconnecting);
+    // Half the doubling wait, the rest at random: every Desktop the outage cut off asks, not at once.
+    const stopped = await waitToReopen(equalJitter(wait), stopReconnecting);
     if (!alive.current) return;
     if (stopped) {
       setLaunch({ at: "connect", address, problem, reopen: true });

@@ -110,6 +110,8 @@ function watch(
     firstRetryMs: 20,
     maxRetryMs: 160,
     maxFailedHandshakes: options.maxFailedHandshakes ?? 5,
+    // Every wait drawn at the top of its ceiling, so the gaps below are the same every run.
+    random: () => 1,
   });
   return { stop, probes: () => probes };
 }

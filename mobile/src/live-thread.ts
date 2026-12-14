@@ -16,6 +16,7 @@
  * it the real ones.
  */
 import type { ConversationJoinToken } from "./api/generated/model";
+import { fullJitter } from "./shared-copy/retry-wait";
 
 /** One AG-UI event as the gateway sends it: a type, and whatever members that type has. */
 export type LiveEvent = {
@@ -35,7 +36,10 @@ export type LiveHandlers = {
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
 const HEARTBEAT_MS = 25_000;
-/** How long to wait before opening a dropped socket again, growing to the last. */
+/**
+ * The longest to wait before opening a dropped socket again, growing to the last. Each wait is drawn at random up to
+ * it (`fullJitter`): a deploy drops every phone's socket at once, and they mustn't all come back at once.
+ */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /**
  * After a message is sent, how long to wait before asking again for a token the server refused as "nothing to join
@@ -150,7 +154,9 @@ export function watchConversation(
   const later = () => {
     close();
     if (stopped || given) return;
-    const wait = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)];
+    const wait = fullJitter(
+      RETRY_MS[Math.min(tries, RETRY_MS.length - 1)] ?? 0,
+    );
     tries += 1;
     retry = setTimeout(() => void open(), wait);
   };
