@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   appSetupQueryOptions,
@@ -225,7 +226,7 @@ export function storeConsentHandoff(handoff: ConsentHandoff): string {
     .join("");
   try {
     forgetStaleHandoffs();
-    localStorage.setItem(
+    localStore().setItem(
       `${STORAGE_PREFIX}${id}`,
       JSON.stringify({ ...handoff, at: Date.now() } satisfies StoredHandoff),
     );
@@ -247,7 +248,7 @@ export function consentHandoffAddress(id: string): string {
 /** The step left under `id`, or null where there is none, it expired, or it is not a web address. */
 export function readConsentHandoff(id: string): ConsentHandoff | null {
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${id}`);
+    const raw = localStore().getItem(`${STORAGE_PREFIX}${id}`);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<StoredHandoff>;
     if (
@@ -273,24 +274,24 @@ export function readConsentHandoff(id: string): ConsentHandoff | null {
 /** Forget a step once it has been used. */
 export function forgetConsentHandoff(id: string): void {
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${id}`);
+    localStore().removeItem(`${STORAGE_PREFIX}${id}`);
   } catch {
     // Nothing to do: it expires on its own.
   }
 }
 
 function forgetStaleHandoffs(): void {
-  for (let index = localStorage.length - 1; index >= 0; index--) {
-    const key = localStorage.key(index);
+  for (let index = localStore().length - 1; index >= 0; index--) {
+    const key = localStore().key(index);
     if (!key?.startsWith(STORAGE_PREFIX)) continue;
     try {
       const at = (
-        JSON.parse(localStorage.getItem(key) ?? "{}") as { at?: unknown }
+        JSON.parse(localStore().getItem(key) ?? "{}") as { at?: unknown }
       ).at;
       if (typeof at !== "number" || Date.now() - at > HANDOFF_LIFETIME_MS)
-        localStorage.removeItem(key);
+        localStore().removeItem(key);
     } catch {
-      localStorage.removeItem(key);
+      localStore().removeItem(key);
     }
   }
 }

@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { deviceZoneDiffers, zoneName } from "@openbot/shared/person-time-zone";
 import { useState } from "react";
 import { IconWorld } from "@/components/icons";
@@ -19,7 +20,7 @@ const KEY = "openbot:time-zone-kept:";
 
 function keptBefore(pair: string): boolean {
   try {
-    return localStorage.getItem(KEY + pair) === "1";
+    return localStore().getItem(KEY + pair) === "1";
   } catch {
     return false;
   }
@@ -27,7 +28,7 @@ function keptBefore(pair: string): boolean {
 
 function keep(pair: string): void {
   try {
-    localStorage.setItem(KEY + pair, "1");
+    localStore().setItem(KEY + pair, "1");
   } catch {
     // Hidden for now; asked again next time.
   }

@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -46,7 +47,7 @@ export function licenceNotice(
 
 function dismissedFor(expiresAt: string | null): boolean {
   try {
-    return sessionStorage.getItem(DISMISSED_KEY) === String(expiresAt);
+    return sessionStore().getItem(DISMISSED_KEY) === String(expiresAt);
   } catch {
     return false;
   }
@@ -54,7 +55,7 @@ function dismissedFor(expiresAt: string | null): boolean {
 
 function dismissFor(expiresAt: string | null) {
   try {
-    sessionStorage.setItem(DISMISSED_KEY, String(expiresAt));
+    sessionStore().setItem(DISMISSED_KEY, String(expiresAt));
   } catch {
     // No session storage: closed until the page is drawn again.
   }

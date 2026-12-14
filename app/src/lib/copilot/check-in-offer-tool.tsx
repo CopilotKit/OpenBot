@@ -1,4 +1,5 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
+import { localStore } from "@openbot/shared/browser-storage";
 import { OFFER_CHECK_IN_TOOL } from "@openbot/shared/check-in-offer";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
@@ -56,7 +57,7 @@ const DECLINED = "openbot:check-in-declined:";
 
 function declinedBefore(toolCallId: string): boolean {
   try {
-    return window.localStorage.getItem(DECLINED + toolCallId) !== null;
+    return localStore().getItem(DECLINED + toolCallId) !== null;
   } catch {
     return false;
   }
@@ -64,7 +65,7 @@ function declinedBefore(toolCallId: string): boolean {
 
 function rememberDeclined(toolCallId: string) {
   try {
-    window.localStorage.setItem(DECLINED + toolCallId, "1");
+    localStore().setItem(DECLINED + toolCallId, "1");
   } catch {
     // A browser that refuses storage asks again after a reload, which is all it costs.
   }

@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
@@ -18,7 +19,7 @@ export function rememberVoiceCall(
 ): boolean {
   try {
     if (!userId) return false;
-    localStorage.setItem(key(call, userId), JSON.stringify(call));
+    localStore().setItem(key(call, userId), JSON.stringify(call));
     return true;
   } catch {
     return false;
@@ -30,7 +31,7 @@ export function forgetVoiceCall(
   userId = voiceCallOwner(),
 ) {
   try {
-    if (userId) localStorage.removeItem(key(call, userId));
+    if (userId) localStore().removeItem(key(call, userId));
   } catch {
     /* Storage can be disabled; the database already holds this call. */
   }
@@ -42,10 +43,10 @@ export function recoverVoiceCalls(channelId: string): SaveVoiceSessionInput[] {
     if (!userId) return [];
     const prefix = `${PREFIX}${encodeURIComponent(userId)}:${encodeURIComponent(channelId)}:`;
     const recovered: SaveVoiceSessionInput[] = [];
-    for (let index = 0; index < localStorage.length; index++) {
-      const name = localStorage.key(index);
+    for (let index = 0; index < localStore().length; index++) {
+      const name = localStore().key(index);
       if (!name?.startsWith(prefix)) continue;
-      const raw = localStorage.getItem(name);
+      const raw = localStore().getItem(name);
       if (!raw || raw.length > 400_000) continue;
       let value: unknown;
       try {

@@ -10,6 +10,7 @@
  * starts from the default.
  */
 import { SKIN_STORAGE_KEY } from "@openbot/shared/app-storage-keys";
+import { localStore } from "@openbot/shared/browser-storage";
 import { useSyncExternalStore } from "react";
 import { currentSkinId, DEFAULT_SKIN, type SkinId } from "./types";
 
@@ -47,12 +48,12 @@ const browserEffects: SkinEffects = {
   // localStorage throws in some privacy modes; the skin still applies for this visit.
   setStoredValue: (key, value) => {
     try {
-      window.localStorage.setItem(key, value);
+      localStore().setItem(key, value);
     } catch {}
   },
   removeStoredValue: (key) => {
     try {
-      window.localStorage.removeItem(key);
+      localStore().removeItem(key);
     } catch {}
   },
   setRootSkin: (id) => {
@@ -82,7 +83,7 @@ export function reconcileSkin(
 
 function readStoredValue() {
   try {
-    return window.localStorage.getItem(SKIN_STORAGE_KEY);
+    return localStore().getItem(SKIN_STORAGE_KEY);
   } catch {
     return null;
   }

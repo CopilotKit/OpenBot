@@ -5,12 +5,15 @@
  * never sees an app frame flash before the sign-in screen. Storage that cannot be read counts as
  * never signed in, which shows the plain loading state: the safe way to be wrong.
  */
+
+import { localStore } from "@openbot/shared/browser-storage";
+
 const KEY = "openbot-was-signed-in";
 
 /** Whether somebody was signed in the last time this browser used the app. */
 export function wasSignedIn(): boolean {
   try {
-    return localStorage.getItem(KEY) === "1";
+    return localStore().getItem(KEY) === "1";
   } catch {
     return false;
   }
@@ -19,7 +22,7 @@ export function wasSignedIn(): boolean {
 /** Remember that somebody is signed in, for the next time the app opens. */
 export function rememberSignedIn(): void {
   try {
-    localStorage.setItem(KEY, "1");
+    localStore().setItem(KEY, "1");
   } catch {
     // No storage here: the next visit shows the plain loading state instead of the frame.
   }
@@ -28,7 +31,7 @@ export function rememberSignedIn(): void {
 /** Forget it, once nobody is signed in any more. */
 export function forgetSignedIn(): void {
   try {
-    localStorage.removeItem(KEY);
+    localStore().removeItem(KEY);
   } catch {
     // No storage here: there is nothing kept that could show the frame to a visitor.
   }

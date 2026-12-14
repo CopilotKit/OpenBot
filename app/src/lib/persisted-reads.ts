@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import {
   hashKey,
@@ -56,7 +57,7 @@ export function persisted(query: Pick<Query, "queryKey">): boolean {
 
 function storage(): Storage | undefined {
   try {
-    return typeof window === "undefined" ? undefined : window.localStorage;
+    return typeof window === "undefined" ? undefined : localStore();
   } catch {
     // Storage refused (a private window, blocked site data): nothing is kept, everything works.
     return undefined;

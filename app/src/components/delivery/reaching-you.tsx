@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
@@ -68,15 +69,15 @@ import { queryClient } from "@/query-client";
 const PENDING_SMS = "openbot.reachability.pendingSms";
 function readPending(): string {
   try {
-    return sessionStorage.getItem(PENDING_SMS) ?? "";
+    return sessionStore().getItem(PENDING_SMS) ?? "";
   } catch {
     return "";
   }
 }
 function writePending(id: string) {
   try {
-    if (id) sessionStorage.setItem(PENDING_SMS, id);
-    else sessionStorage.removeItem(PENDING_SMS);
+    if (id) sessionStore().setItem(PENDING_SMS, id);
+    else sessionStore().removeItem(PENDING_SMS);
   } catch {
     /* A browser that keeps nothing still confirms within the visit. */
   }
