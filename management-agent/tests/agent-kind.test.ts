@@ -57,6 +57,7 @@ import {
 } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -308,7 +309,33 @@ function failsOnItsOwn(source: string) {
     writeFileSync(file, template.replace(/^spec:$/m, `spec:\n${deadline}`));
   else
     throw new Error(`${file} has no top-level "spec:" to add a deadline under`);
+  // From 1.2.22 a first install runs the charts' generated-secrets hook on OpenBot's image before
+  // anything else, so a broken build's first install stops there, at the hook Job's own deadline
+  // (600 s in a real release). The same deadline as the server's, so the case stays inside its time:
+  // at 600 s the first install alone ran the test past its 15 minutes (CI, 2026-12-14).
+  for (const hook of GENERATED_SECRETS_HOOKS) {
+    const path = join(source, hook);
+    if (!existsSync(path)) continue;
+    const job = readFileSync(path, "utf8");
+    if (!HOOK_DEADLINE.test(job))
+      throw new Error(`${path} declares no activeDeadlineSeconds to shorten`);
+    writeFileSync(
+      path,
+      job.replace(
+        HOOK_DEADLINE,
+        `$1activeDeadlineSeconds: ${BROKEN_PROGRESS_DEADLINE_SECONDS}`,
+      ),
+    );
+  }
 }
+
+/** The generated-secrets hook Jobs (from 1.2.22), inside a bundle chart. */
+const GENERATED_SECRETS_HOOKS = [
+  "openbot-bundle/templates/generated-secrets-job.yaml",
+  "openbot-bundle/charts/openbot/templates/generated-secrets-job.yaml",
+];
+/** A hook Job's own deadline. */
+const HOOK_DEADLINE = /^(\s+)activeDeadlineSeconds: \d+$/m;
 
 /**
  * Whether `build`'s chart declares the server's progress deadline itself. An upgrade back to it from
