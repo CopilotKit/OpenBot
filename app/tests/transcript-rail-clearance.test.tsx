@@ -7,9 +7,10 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 
 /**
  * The rail of turns beside a conversation never sits on the messages. Wherever it draws, the
- * column's text starts at least 24px to the right of its marks.
+ * column's text ends at least 24px to the left of its marks.
  *
- * The rail sits in the scroller's left margin, its marks 8px to 40px from the edge. The column is
+ * The rail sits in the scroller's right margin, beside the scrollbar, as ChatGPT's marks do. It
+ * sat in the left margin, its marks 8px to 40px from the edge, when this was found. The column is
  * 768px and centred, so its text starts 16px inside a margin of half of what is left over. With
  * the rail shown from a 768px scroller, the margin was nothing at 768px and under 40px until about
  * 850px, and the rail's marks drew over the first letters of the Bot's replies.
@@ -162,7 +163,10 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet(classes) });
 }
 
-/** Whether the rail draws, its marks' right edge, and where the column's leftmost text starts. */
+/**
+ * Whether the rail draws, which side of the column it is on, its marks' left edge, and where the
+ * column's rightmost text ends.
+ */
 function measure(page: Page) {
   return page.evaluate(async () => {
     await new Promise((done) =>
@@ -171,13 +175,13 @@ function measure(page: Page) {
     const rail = document.querySelector('nav[aria-label="Turns"]');
     const marks = [...document.querySelectorAll('[data-slot="rail-mark"]')];
     const shown = rail !== null && getComputedStyle(rail).display !== "none";
-    const railRight = Math.max(
-      ...marks.map((mark) => mark.getBoundingClientRect().right),
+    const railLeft = Math.min(
+      ...marks.map((mark) => mark.getBoundingClientRect().left),
     );
     const column = document.querySelector(
       '[data-slot="message-scroller-content"]',
     );
-    let textLeft = Number.POSITIVE_INFINITY;
+    let textRight = Number.NEGATIVE_INFINITY;
     if (column) {
       const walker = document.createTreeWalker(column, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -185,29 +189,34 @@ function measure(page: Page) {
         const range = document.createRange();
         range.selectNodeContents(node);
         for (const rect of range.getClientRects()) {
-          if (rect.width > 0) textLeft = Math.min(textLeft, rect.left);
+          if (rect.width > 0) textRight = Math.max(textRight, rect.right);
         }
       }
     }
-    return { shown, railRight, textLeft };
+    const columnBox = column?.getBoundingClientRect();
+    const onTheRight =
+      columnBox !== undefined && railLeft >= columnBox.left + columnBox.width;
+    return { shown, railLeft, textRight, onTheRight };
   });
 }
 
 describe.skipIf(!asked)("the rail of turns beside a conversation", () => {
-  test("wherever it draws, the Bot's text starts clear of its marks", async () => {
+  test("wherever it draws, in the right margin, the conversation's text ends clear of its marks", async () => {
     const page = await open(1280, 800);
     try {
       const crowded: string[] = [];
+      const leftSide: number[] = [];
       let drawn = 0;
       const widths = [];
       for (let width = 740; width <= 1040; width += 8) widths.push(width);
       widths.push(1280);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 800 });
-        const { shown, railRight, textLeft } = await measure(page);
+        const { shown, railLeft, textRight, onTheRight } = await measure(page);
         if (!shown) continue;
         drawn += 1;
-        const gap = Math.round(textLeft - railRight);
+        if (!onTheRight) leftSide.push(width);
+        const gap = Math.round(railLeft - textRight);
         if (gap < CLEARANCE) crowded.push(`${width}px wide: ${gap}px`);
       }
       if (shots) {
@@ -220,6 +229,8 @@ describe.skipIf(!asked)("the rail of turns beside a conversation", () => {
       }
       // It does draw where there is room, so the clearance above was measured, not skipped.
       expect(drawn).toBeGreaterThan(0);
+      // Beside the scrollbar, never against the list of conversations (staging key loop, 14 Dec).
+      expect(leftSide).toEqual([]);
       expect(crowded).toEqual([]);
     } finally {
       await page.close();

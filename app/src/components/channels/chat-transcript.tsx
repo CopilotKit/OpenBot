@@ -768,10 +768,16 @@ function Stopped({
   onCarryOn,
   onDismiss,
   notice,
+  history = false,
 }: {
   reason: Failure;
   threadId?: string;
   messageId?: string;
+  /**
+   * A later turn got past it: said, with nothing to press. Its way on (Sign in again, Add a model
+   * key, Add a card) fixed something that is already fixed. See `gotPast` in the transcript.
+   */
+  history?: boolean;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -859,7 +865,7 @@ function Stopped({
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held ? null : onCarryOn ? (
+        {held || history ? null : onCarryOn ? (
           <>
             <Button onClick={onCarryOn} size="sm" variant="outline">
               Carry on
@@ -4350,12 +4356,37 @@ export function ChatTranscript({
     }
   }
   /*
+   * A REFUSAL A LATER TURN GOT PAST STAYS, WITHOUT ITS WAY ON. Found on staging in the key loop,
+   * 14 Dec 2026: the organization's access was restored and the next message answered, and the
+   * refusal above it still offered Sign in again, after every reload. Whatever refused it (access,
+   * a key, a plan, a connection, a Bot no longer shared) let a later turn through, so the card is
+   * history: its sentence stays where it happened, as a failed turn's does in Claude Code's
+   * transcript, and only the conversation's newest outcome offers something to press.
+   */
+  const gotPast = new Set<string>();
+  if (refusedUnder.size > 0) {
+    let answeredBelow = false;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      if (refusedUnder.has(item.id) && answeredBelow) gotPast.add(item.id);
+      if (
+        item.kind !== "attachments" &&
+        !(item.kind === "text" && item.role === "user")
+      )
+        answeredBelow = true;
+    }
+  }
+  /*
    * `stoppedNotice` goes under the latest refusal when no other failure is drawn: a run refused
-   * because its AI connection stopped working is a refusal, said under its message.
+   * because its AI connection stopped working is a refusal, said under its message. Not under one
+   * a later turn got past.
    */
   const noticeUnder = stopped
     ? undefined
-    : items.findLast((item) => refusedUnder.has(item.id))?.id;
+    : items.findLast(
+        (item) => refusedUnder.has(item.id) && !gotPast.has(item.id),
+      )?.id;
 
   /*
    * Where each model switch is said: above the first row that came after it, a turn's words or its
@@ -4631,6 +4662,7 @@ export function ChatTranscript({
         {refusal !== undefined ? (
           <div className="mt-6">
             <Stopped
+              history={gotPast.has(item.id)}
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
             />
