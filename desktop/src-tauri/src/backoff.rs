@@ -63,6 +63,18 @@ impl Backoff {
     }
 }
 
+/// One wait of a steady poll, spread at random between half of `every` and all of it, so many
+/// computers polling the same server drift apart instead of asking in step. A poll never waits
+/// longer than it did before it was spread.
+pub fn jittered(every: Duration) -> Duration {
+    jittered_rolled(every, rand::random::<f64>())
+}
+
+/// `jittered` with its random draw given, from 0 (half of `every`) to 1 (all of it).
+pub fn jittered_rolled(every: Duration, roll: f64) -> Duration {
+    Backoff::new(every, every).next_wait_rolled(roll)
+}
+
 /// The longer of a wait the server asked for (`Retry-After`) and the backoff's own.
 pub fn at_least(asked: Option<Duration>, own: Duration) -> Duration {
     asked.map_or(own, |asked| asked.max(own))
@@ -133,6 +145,23 @@ mod tests {
             backoff.next_wait();
         }
         assert_eq!(backoff.step(), Duration::MAX);
+    }
+
+    #[test]
+    fn a_poll_wait_spreads_over_the_upper_half_of_its_interval() {
+        assert_eq!(jittered_rolled(S(2), 0.0), S(1));
+        assert_eq!(jittered_rolled(S(2), 1.0), S(2));
+        assert_eq!(jittered_rolled(Duration::ZERO, 0.5), Duration::ZERO);
+        let waits: Vec<_> = (0..1000).map(|_| jittered(S(60))).collect();
+        assert!(waits.iter().all(|wait| *wait >= S(30) && *wait <= S(60)));
+        let mut distinct = waits.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert!(
+            distinct.len() > 900,
+            "polls barely spread: {}",
+            distinct.len()
+        );
     }
 
     #[test]

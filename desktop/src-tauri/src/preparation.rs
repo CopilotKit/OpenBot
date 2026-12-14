@@ -402,7 +402,8 @@ pub(crate) fn require_images_within(
                         );
                     }
                     waited = true;
-                    std::thread::sleep(every);
+                    // Spread over the upper half of `every`, as every poll of an engine is.
+                    std::thread::sleep(crate::backoff::jittered(every));
                 }
             }
         }

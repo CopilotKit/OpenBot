@@ -13,7 +13,8 @@
 # arguments, 3 no inputs, 11 to 14 findings (by the highest severity). So:
 # - a finding fails at once, with zizmor's own code;
 # - an error from GitHub's API (a 403, a 429, a 5xx, a timeout, a failed lookup) is tried again,
-#   ZIZMOR_ATTEMPTS times in all (2), ZIZMOR_FIRST_DELAY seconds later (60), doubling;
+#   ZIZMOR_ATTEMPTS times in all (2), ZIZMOR_FIRST_DELAY seconds later (60), doubling, plus a random
+#   part of up to half that again;
 # - when the API still refuses, every audit that needs no API runs (`--no-online-audits`) and fails
 #   on any finding, and the run warns that the online audits did not run; the next run (every push
 #   to main, every pull request that touches a workflow, and the daily zizmor-advisories.yml) asks
@@ -41,8 +42,11 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   code="${PIPESTATUS[0]}"
   [ "$code" = 1 ] && api_failed || exit "$code"
   if ((attempt < attempts)); then
-    echo "::warning::GitHub's API refused zizmor's online audits (try $attempt of $attempts). Trying again in ${delay}s." >&2
-    sleep "$delay"
+    # At least the minute GitHub asks for, and up to half as long again at random, so the runs one
+    # refusal stopped together do not ask again together.
+    pause=$((delay + RANDOM % (delay / 2 + 1)))
+    echo "::warning::GitHub's API refused zizmor's online audits (try $attempt of $attempts). Trying again in ${pause}s." >&2
+    sleep "$pause"
     delay=$((delay * 2))
   fi
 done

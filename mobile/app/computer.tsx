@@ -33,6 +33,7 @@ import { cn, Notice, ScrollScreen, Text } from "../src/components";
 import { KINDS } from "../src/queries";
 import { queryClient } from "../src/query-client";
 import { clientHeaders } from "../src/release";
+import { fullJitter } from "../src/shared-copy/retry-wait";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
@@ -42,7 +43,10 @@ type Frame = { uri: string; width: number; height: number };
 const screenSocketPath = (botId: string) =>
   organizationAddress(`/computers/${encodeURIComponent(botId)}/screen`);
 
-/** How long to wait before opening the screen again after it dropped, growing to the last. */
+/**
+ * The longest to wait before opening the screen again after it dropped, growing to the last. Each
+ * wait is drawn at random up to it (`fullJitter`): a deploy drops every phone's screen at once.
+ */
 const SCREEN_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
 /** React Native's WebSocket accepts headers, which is how the access token reaches the upgrade. */
@@ -193,7 +197,9 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
         if (closed || resting || AppState.currentState !== "active") return;
         // The latest picture while it is away, then open it again.
         void screenshot();
-        const ms = SCREEN_RETRY_MS[Math.min(tries, SCREEN_RETRY_MS.length - 1)];
+        const ms = fullJitter(
+          SCREEN_RETRY_MS[Math.min(tries, SCREEN_RETRY_MS.length - 1)] ?? 0,
+        );
         tries += 1;
         retry = setTimeout(() => {
           retry = undefined;

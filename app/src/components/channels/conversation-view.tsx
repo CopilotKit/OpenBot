@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import {
   type ReactNode,
   useCallback,
@@ -65,6 +66,21 @@ import { newId } from "../../lib/new-id";
 export const STILL_WORKING_RETRY_MS = 500;
 /** The longest a waiting message goes between tries, however long the Bot stays busy. */
 export const STILL_WORKING_RETRY_MAX_MS = 4_000;
+
+/**
+ * How long a waiting message waits after its `tries`th refusal in a row: under a ceiling that doubles
+ * from {@link STILL_WORKING_RETRY_MS} up to {@link STILL_WORKING_RETRY_MAX_MS}, at least half of it and
+ * the rest at random (`equalJitter`), so every tab a busy Bot turned away doesn't ask again at once.
+ */
+export function stillWorkingWaitMs(
+  tries: number,
+  random: number = Math.random(),
+): number {
+  return equalJitter(
+    Math.min(STILL_WORKING_RETRY_MS * 2 ** tries, STILL_WORKING_RETRY_MAX_MS),
+    random,
+  );
+}
 
 export function ConversationView({
   messages,
@@ -483,10 +499,7 @@ export function ConversationView({
    */
   const tryNotBefore = useRef(0);
   const tryAgainSoon = useCallback(() => {
-    const wait = Math.min(
-      STILL_WORKING_RETRY_MS * 2 ** busyTries.current,
-      STILL_WORKING_RETRY_MAX_MS,
-    );
+    const wait = stillWorkingWaitMs(busyTries.current);
     busyTries.current += 1;
     // A few milliseconds short, so the timer that brings the drain back is never turned away.
     tryNotBefore.current = Date.now() + wait - 10;
@@ -1214,10 +1227,7 @@ function sendQueuedWhenTurnEndsAway({
     if (awayDrains.get(key) === stop) awayDrains.delete(key);
   };
   const again = () => {
-    const wait = Math.min(
-      STILL_WORKING_RETRY_MS * 2 ** tries,
-      STILL_WORKING_RETRY_MAX_MS,
-    );
+    const wait = stillWorkingWaitMs(tries);
     tries += 1;
     timer = setTimeout(drain, wait);
   };

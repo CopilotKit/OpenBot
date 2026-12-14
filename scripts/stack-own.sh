@@ -135,6 +135,7 @@ stack_own_slot() {
     fi
     tries=$((tries + 1))
     [ "$tries" -lt 400 ] || return 1
+    # exact-wait: a lock directory on this machine only.
     sleep 0.05
   done
   # The slot this checkout already holds.

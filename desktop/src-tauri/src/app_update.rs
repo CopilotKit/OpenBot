@@ -648,6 +648,7 @@ pub fn watch(
         if schedule.due(now()) {
             read();
         }
+        // jittered: Schedule::draw spreads each wait by JITTER at random.
         if !sleep(schedule.until_due(now()).min(TICK)) {
             return;
         }
