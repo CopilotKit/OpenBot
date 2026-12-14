@@ -48,6 +48,7 @@ import {
 } from "@/lib/channels/queries";
 import { fileSize, kindLabel } from "@/lib/computers/sent-file";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
+import { cn } from "@/lib/utils";
 import { VIEW_ONLY } from "@/lib/view-only";
 import { unavailableSentence } from "./attachment-view";
 import { FileTypeIcon } from "./file-icon";
@@ -237,7 +238,21 @@ function TextBody({
     return <NoPreview file={file} reason="large" />;
   if (preview === "table") return <CsvTable name={file.name} text={text} />;
   return (
-    <div className="typeset typeset-reply mx-auto w-full max-w-3xl p-4 sm:p-6">
+    <div
+      className={cn(
+        "typeset typeset-reply mx-auto w-full max-w-3xl p-4 sm:p-6",
+        /*
+         * A FILE SHOWN AS CODE IS THE FILE, NOT A CODE BLOCK IN A REPLY. The viewer's own header
+         * already names it, says its kind and has its Download, so the code block's header row (the
+         * fence's language, empty for a .txt or a .log) and its Copy and Download are left out, as
+         * GitHub's and Drive's file views draw the text straight under their own header. Found on
+         * the real server (14 Dec): a .txt opened with an empty band above its first line.
+         */
+        preview === "code" &&
+          "[&_[data-streamdown=code-block-header]]:hidden [&_div:has(>[data-streamdown=code-block-actions])]:hidden",
+      )}
+      data-file-text={preview}
+    >
       <BotMarkdown components={markdownComponents}>
         {preview === "markdown"
           ? text

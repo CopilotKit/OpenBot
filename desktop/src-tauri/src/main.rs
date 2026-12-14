@@ -22,6 +22,7 @@ mod intelligence_bridge;
 mod key_menu;
 mod notice;
 mod outside_links;
+mod page_menu;
 mod window_size;
 mod zoom;
 
@@ -10261,6 +10262,125 @@ mod app_page_tests {
         ));
     }
 
+    /**
+    Found in dogfooding (Jordan, #openbot-dogfooding, 2026-12-14): Command-N did nothing. The menu
+    bar now has File → New Conversation with Command-N and OpenBot → Settings… with Command-, (the
+    keys Claude's and ChatGPT's desktop apps give File → New Chat and Settings…), and on a Mac the
+    standard Close Window, Hide and Minimize keys. Chosen, the two open OpenBot's page there, on this
+    computer and through the relay, as a route change the page handles or loaded at the address
+    where it doesn't. Never on the setup screens or another page. Read as text for the menus: the
+    real webview and AppKit's menus can't be built here.
+    */
+    #[test]
+    fn file_new_conversation_and_settings_open_openbots_pages_from_the_menu_bar() {
+        use page_menu::Opened;
+        let (app, window) = app();
+        let setup = if cfg!(windows) {
+            "http://tauri.localhost/"
+        } else {
+            "tauri://localhost/"
+        };
+        *app.state::<Shell>().setup_url.lock().unwrap() = Some(setup.into());
+        let chose = |url: &str, item: &str| {
+            window.navigate(url.parse().unwrap()).unwrap();
+            let path = page_menu::page_of(item).expect("an item that opens a page");
+            page_menu::open(app.handle(), path)
+        };
+        assert_eq!(
+            page_menu::page_of(page_menu::NEW_CONVERSATION_ID),
+            Some("/channel/new")
+        );
+        assert_eq!(
+            page_menu::page_of(page_menu::SETTINGS_ID),
+            Some("/settings")
+        );
+        assert_eq!(page_menu::page_of("quit"), None);
+
+        for item in [page_menu::NEW_CONVERSATION_ID, page_menu::SETTINGS_ID] {
+            // Mid-setup, and a page on another loopback port: left as they are.
+            assert_eq!(chose(setup, item), Opened::NotOpenBot, "{item}");
+            assert_eq!(
+                chose("http://127.0.0.1:3011/", item),
+                Opened::NotOpenBot,
+                "{item}"
+            );
+        }
+        // OpenBot (Self-Contained), the OpenBot this computer runs.
+        trust_owned_app(app.handle(), "http://127.0.0.1:3010");
+        assert_eq!(
+            chose(
+                "http://127.0.0.1:3010/channel/c1",
+                page_menu::NEW_CONVERSATION_ID
+            ),
+            Opened::Asked
+        );
+        assert_eq!(
+            chose("http://127.0.0.1:3010/", page_menu::SETTINGS_ID),
+            Opened::Asked
+        );
+        // OpenBot Cloud, through the relay.
+        desktop_connected::showing_for_test(app.handle(), "http://127.0.0.1:4410");
+        assert_eq!(
+            chose("http://127.0.0.1:4410/", page_menu::NEW_CONVERSATION_ID),
+            Opened::Asked
+        );
+
+        // As a click on a notification opens a page: a route change, or loaded where the page
+        // doesn't handle it.
+        let script = notice::open_script("/channel/new", "http://127.0.0.1:3010/channel/new");
+        assert!(script.contains("new CustomEvent(\"openbot:open\""));
+        assert!(script.contains("window.location.assign("));
+
+        assert_eq!(page_menu::NEW_CONVERSATION_LABEL, "New Conversation");
+        assert_eq!(page_menu::NEW_CONVERSATION_ACCELERATOR, "CmdOrCtrl+N");
+        assert_eq!(page_menu::SETTINGS_LABEL, "Settings…");
+        assert_eq!(page_menu::SETTINGS_ACCELERATOR, "CmdOrCtrl+,");
+
+        let main = include_str!("main.rs");
+        let at = |pieces: &[&str]| main.find(&pieces.concat()).unwrap();
+        let menus = &main[at(&["\nfn install", "_menus"])..];
+        let menus = &menus[..menus.find("app.set_menu(").unwrap()];
+        // File, after the OpenBot menu, New Conversation first with Command-N.
+        let file = &menus[menus.find("let mut file_entries = ").expect("a File menu")..];
+        let file = &file[..file.find("\"File\", true").expect("a File menu")];
+        let new = &file[file
+            .find("page_menu::NEW_CONVERSATION_ID,")
+            .expect("New Conversation")..];
+        let new = &new[..new.find(")?").unwrap()];
+        assert!(
+            new.contains("page_menu::NEW_CONVERSATION_LABEL")
+                && new.contains("Some(page_menu::NEW_CONVERSATION_ACCELERATOR)"),
+            "{new}"
+        );
+        assert!(file.contains("PredefinedMenuItem::close_window("));
+        assert!(menus.contains("vec![&openbot, &file, &edit, &view]"));
+        // Settings… in the OpenBot menu, connected or not: before the menu's branches split.
+        let window_menu = &menus[menus.find("let window_entries = ").unwrap()..];
+        let settings = window_menu
+            .find("page_menu::SETTINGS_ID,")
+            .expect("Settings… in the OpenBot menu");
+        assert!(settings < window_menu.find("if connected {").unwrap());
+        assert!(window_menu[settings..].contains("Some(page_menu::SETTINGS_ACCELERATOR)"));
+        // The Mac's own: Hide, Hide Others, Show All above Quit, and Minimize.
+        for native in [
+            "hide(app, None)",
+            "hide_others(app, None)",
+            "show_all(app, None)",
+        ] {
+            assert!(
+                menus.contains(&format!("PredefinedMenuItem::{native}")),
+                "{native}"
+            );
+        }
+        assert!(menus.contains("&[&PredefinedMenuItem::minimize(app, None)?],"));
+        // Chosen, each opens its page.
+        let chosen = &main[at(&["\nfn cho", "se(app"])..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        assert!(chosen.contains(
+            "if let Some(path) = page_menu::page_of(other) {\n                page_menu::open(app, path);"
+        ));
+    }
+
     /// "The text is too small and you can't zoom in." The window now zooms as a browser does: the
     /// View menu on macOS and Linux, and the page's own shortcut (`zoom-shortcut.js`) for what no
     /// menu carries, every key on Windows and Command and + on macOS, which the setup screens and
@@ -10307,11 +10427,12 @@ mod app_page_tests {
         }
         assert!(main.contains(
             &[
-                "\n    app.set_menu(",
-                "Menu::with_items(app, &[&openbot, &edit, &view])?)?;"
+                "\n    let mut bar: Vec<&dyn tauri::menu::IsMenuItem<R>> = ",
+                "vec![&openbot, &file, &edit, &view];"
             ]
             .concat()
         ));
+        assert!(main.contains(&["\n    app.set_menu(", "Menu::with_items(app, &bar)?)?;"].concat()));
         assert!(main.contains(
             "if let Some(step) = zoom::Step::of_menu(other) {\n                zoom_windows(app, step);"
         ));
@@ -15409,7 +15530,9 @@ fn chose(app: &tauri::AppHandle, item: &str) {
             desktop_reload::reload(app);
         }
         other => {
-            if let Some(step) = zoom::Step::of_menu(other) {
+            if let Some(path) = page_menu::page_of(other) {
+                page_menu::open(app, path);
+            } else if let Some(step) = zoom::Step::of_menu(other) {
                 zoom_windows(app, step);
             }
         }
@@ -15955,6 +16078,15 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             entries.push(check_for_updates()?);
         }
         entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
+        // Where every Mac app keeps it, with Command-, (`page_menu`): OpenBot's own Settings.
+        entries.push(MenuEntry::Plain(MenuItem::with_id(
+            app,
+            page_menu::SETTINGS_ID,
+            page_menu::SETTINGS_LABEL,
+            true,
+            Some(page_menu::SETTINGS_ACCELERATOR),
+        )?));
+        entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
         entries.push(MenuEntry::Plain(MenuItem::with_id(
             app,
             "open",
@@ -16047,9 +16179,49 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
     // menu still provides access when the tray is unavailable or hard to find.
     // Its own items, not the tray's: a menu item belongs to one menu, and the two menus
     // outlive each other.
-    let window = window_entries()?;
+    let mut window = window_entries()?;
+    /*
+     * Hide (Command-H), Hide Others and Show All, above Quit, as every Mac app's own menu has them
+     * ("Mac keyboard shortcuts", Apple Support). macOS only: GTK has none of the three.
+     */
+    if cfg!(target_os = "macos") {
+        let quit = window.len() - 1;
+        window.splice(
+            quit..quit,
+            [
+                MenuEntry::Native(PredefinedMenuItem::separator(app)?),
+                MenuEntry::Native(PredefinedMenuItem::hide(app, None)?),
+                MenuEntry::Native(PredefinedMenuItem::hide_others(app, None)?),
+                MenuEntry::Native(PredefinedMenuItem::show_all(app, None)?),
+                MenuEntry::Native(PredefinedMenuItem::separator(app)?),
+            ],
+        );
+    }
     // A submenu, because a top-level entry in a menu bar has to be one to open at all.
     let openbot = Submenu::with_items(app, "OpenBot", true, &menu_refs(&window))?;
+    /*
+     * A FILE MENU, FOR COMMAND-N.
+     *
+     * Found in dogfooding: Command-N did nothing. File → New Conversation, with the key Claude's and
+     * ChatGPT's desktop apps give File → New Chat (`page_menu`). The page answers the key itself,
+     * from the same registry Settings lists; this is where a Mac shows it, and the way for a page
+     * from before. Then Close Window with Command-W, which hides the window as its close button
+     * does (`on_window_event`). GTK has no Close Window item of its own.
+     */
+    let mut file_entries = vec![MenuEntry::Plain(MenuItem::with_id(
+        app,
+        page_menu::NEW_CONVERSATION_ID,
+        page_menu::NEW_CONVERSATION_LABEL,
+        true,
+        Some(page_menu::NEW_CONVERSATION_ACCELERATOR),
+    )?)];
+    if cfg!(target_os = "macos") {
+        file_entries.push(MenuEntry::Native(PredefinedMenuItem::separator(app)?));
+        file_entries.push(MenuEntry::Native(PredefinedMenuItem::close_window(
+            app, None,
+        )?));
+    }
+    let file = Submenu::with_items(app, "File", true, &menu_refs(&file_entries))?;
     /*
      * AN EDIT MENU, WITHOUT WHICH COMMAND-V DOES NOTHING.
      *
@@ -16109,7 +16281,22 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
             &MenuItem::with_id(app, zoom::MENU_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?,
         ],
     )?;
-    app.set_menu(Menu::with_items(app, &[&openbot, &edit, &view])?)?;
+    /*
+     * A Window menu with Minimize (Command-M), last, as a Mac's menu bar has it. macOS only, as
+     * Hide is: GTK has no Minimize item.
+     */
+    #[cfg(target_os = "macos")]
+    let minimize = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[&PredefinedMenuItem::minimize(app, None)?],
+    )?;
+    #[allow(unused_mut)]
+    let mut bar: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&openbot, &file, &edit, &view];
+    #[cfg(target_os = "macos")]
+    bar.push(&minimize);
+    app.set_menu(Menu::with_items(app, &bar)?)?;
     Ok(())
 }
 
