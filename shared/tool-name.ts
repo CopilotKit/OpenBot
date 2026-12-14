@@ -2218,21 +2218,61 @@ const OWN_TOOLS: Record<string, OwnTool> = {
 
   // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":
   // an app is a service a Bot uses, like Gmail.
-  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
-  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  // A step it didn't do (no computer yet, or refused there) says what was tried, never its done words.
+  desktop_list_windows: {
+    running: "Listing windows",
+    done: "Listed windows",
+    attempted: "List windows",
+    failed: "Didn't list windows",
+  },
+  desktop_snapshot: {
+    running: "Inspecting window",
+    done: "Inspected window",
+    attempted: "Inspect window",
+    failed: "Didn't inspect window",
+  },
   desktop_screenshot: {
     running: "Taking a screenshot",
     done: "Took a screenshot",
+    attempted: "Take a screenshot",
+    failed: "Didn't take a screenshot",
   },
-  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_launch_app: {
+    running: "Opening program",
+    done: "Opened program",
+    attempted: "Open program",
+    failed: "Didn't open program",
+  },
   desktop_focus_window: {
     running: "Switching window",
     done: "Switched window",
+    attempted: "Switch window",
+    failed: "Didn't switch window",
   },
-  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
-  desktop_type: { running: "Filling in field", done: "Filled in field" },
-  desktop_key: { running: "Pressing key", done: "Pressed key" },
-  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+  desktop_click: {
+    running: "Clicking in window",
+    done: "Clicked in window",
+    attempted: "Click in window",
+    failed: "Didn't click in window",
+  },
+  desktop_type: {
+    running: "Filling in field",
+    done: "Filled in field",
+    attempted: "Fill in field",
+    failed: "Didn't fill in field",
+  },
+  desktop_key: {
+    running: "Pressing key",
+    done: "Pressed key",
+    attempted: "Press key",
+    failed: "Didn't press key",
+  },
+  desktop_scroll: {
+    running: "Scrolling window",
+    done: "Scrolled window",
+    attempted: "Scroll window",
+    failed: "Didn't scroll window",
+  },
 
   // The Bot's computer, and folders on yours. The same action reads the same on either.
   computer_list_files: {

@@ -9,6 +9,7 @@
  * Imports nothing that needs a phone, so it can be tested.
  */
 import type { AccountDeletionBlocker } from "./api/generated/model";
+import { fullJitter } from "./shared-copy/retry-wait";
 
 /** The words the person types, as the API matches them: without regard to case or the spaces around them. */
 export const DELETE_PHRASE = "delete my account";
@@ -142,12 +143,17 @@ export function blockerWayOn(blocker: AccountDeletionBlocker): BlockerWayOn {
 /** How many times a deletion that stopped partway, or one another request is making, is sent again by itself. */
 export const DELETE_AGAIN_TIMES = 3;
 
-/** How long to wait before sending it again: the server's Retry-After, else 1, 2 and 4 seconds, never over 10. */
+/**
+ * How long to wait before sending it again: the server's Retry-After, else a random time up to 1, 2 and 4 seconds
+ * (`fullJitter`), never over 10.
+ */
 export function deleteAgainAfterMs(
   attempt: number,
   retryAfterMs: number | undefined,
+  random: number = Math.random(),
 ): number {
-  return Math.min(retryAfterMs ?? 1000 * 2 ** attempt, 10_000);
+  if (retryAfterMs !== undefined) return Math.min(retryAfterMs, 10_000);
+  return fullJitter(Math.min(1000 * 2 ** attempt, 10_000), random);
 }
 
 /**

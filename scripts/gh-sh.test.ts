@@ -169,7 +169,7 @@ describe("the token's hourly limit spent (403, remaining 0)", () => {
   });
 });
 
-test("a secondary limit (403, requests left) waits at least GitHub's minute, doubling, within the cap", () => {
+test("a secondary limit (403, requests left) waits at least GitHub's minute, doubling, up to half again at random, within the cap", () => {
   const run = ghSh(
     ["api", "repos/o/r/issues"],
     [
@@ -183,9 +183,15 @@ test("a secondary limit (403, requests left) waits at least GitHub's minute, dou
   );
   expect(run.code).toBe(0);
   expect(run.calls).toHaveLength(3);
-  expect(run.seconds).toBeGreaterThanOrEqual(3); // 1 s, then 2 s
-  expect(run.err).toContain("Waiting 1s");
-  expect(run.err).toContain("Waiting 2s");
+  expect(run.seconds).toBeGreaterThanOrEqual(3); // at least 1 s, then at least 2 s
+  // Never under what GitHub asks, and never past half as long again (1 s has no whole second to add).
+  const waits = [...run.err.matchAll(/Waiting (\d+)s/g)].map((match) =>
+    Number(match[1]),
+  );
+  expect(waits).toHaveLength(2);
+  expect(waits[0]).toBe(1);
+  expect(waits[1]).toBeGreaterThanOrEqual(2);
+  expect(waits[1]).toBeLessThanOrEqual(3);
 });
 
 test("a low-priority caller under its reserve makes no call at all", () => {

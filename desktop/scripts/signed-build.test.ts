@@ -271,11 +271,36 @@ test("a candidate's release download rides out GitHub's blips, and a missing rel
     bun: "bun",
     run,
     wait: (seconds) => waits.push(seconds),
+    // Every wait drawn at the top of its range, so the waits are the same every run.
+    random: () => 1,
   });
   expect(result.pinned).toBe("v0.3.0-rc.1");
   expect(calls.filter((cmd) => cmd[0] === "gh")).toHaveLength(4);
-  // 5 s, then a rate limit's 60 s, then 20 s.
-  expect(waits).toEqual([5, 60, 20]);
+  // Up to 5 s, then a rate limit's 60 s and up to a tenth more, then up to 20 s.
+  expect(waits).toEqual([5, 66, 20]);
+
+  // Drawn at random under each ceiling, so release jobs a blip hit together don't ask together.
+  const drawn: number[] = [];
+  const { run: answerAgain } = fakeRun(manifest);
+  let tries = 0;
+  planSignedBuild({
+    desktop: desktop(candidate),
+    platform: "win32",
+    arch: "x64",
+    overlay: "src-tauri/tauri.windows-signing.conf.json",
+    repository: "CopilotKit/OpenBot",
+    workDir: join(dir, "work-drawn"),
+    bun: "bun",
+    run: (cmd, cwd) => {
+      const blip = cmd[0] === "gh" ? blips[tries++] : undefined;
+      return blip
+        ? { code: 1, stdout: "", stderr: blip }
+        : answerAgain(cmd, cwd);
+    },
+    wait: (seconds) => drawn.push(seconds),
+    random: () => 0.5,
+  });
+  expect(drawn).toEqual([3, 63, 10]);
 
   const missing: number[] = [];
   const { run: none, calls: tried } = fakeRun();

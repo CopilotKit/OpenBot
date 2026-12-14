@@ -69,6 +69,7 @@ import {
   IconClock,
   IconCornerDownRight,
   IconDownload,
+  IconEye,
   IconHandStop,
   IconPhoto,
   IconPlayerStop,
@@ -193,10 +194,12 @@ import {
   readResearchSources,
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
+import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
 import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
   HELD_FOR_CHECK_SENTENCE,
   heldForCheck,
@@ -241,6 +244,7 @@ import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
+import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -766,10 +770,16 @@ function Stopped({
   onCarryOn,
   onDismiss,
   notice,
+  history = false,
 }: {
   reason: Failure;
   threadId?: string;
   messageId?: string;
+  /**
+   * A later turn got past it: said, with nothing to press. Its way on (Sign in again, Add a model
+   * key, Add a card) fixed something that is already fixed. See `gotPast` in the transcript.
+   */
+  history?: boolean;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -857,7 +867,7 @@ function Stopped({
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held ? null : onCarryOn ? (
+        {held || history ? null : onCarryOn ? (
           <>
             <Button onClick={onCarryOn} size="sm" variant="outline">
               Carry on
@@ -2423,7 +2433,28 @@ function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
                     : {}),
                 }}
               />
-            ) : null}
+            ) : (
+              /* Any other file opens in the app's viewer, with its Download (`FileViewer`). */
+              <FileViewer
+                file={{
+                  name,
+                  url,
+                  mimeType: attachment.mimeType ?? "",
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+                trigger={
+                  <Button
+                    aria-label={`View ${name}`}
+                    size="icon-sm"
+                    variant="outline"
+                  />
+                }
+              >
+                <IconEye />
+              </FileViewer>
+            )}
             <Button
               aria-label={`Download ${name}`}
               nativeButton={false}
@@ -3048,8 +3079,12 @@ export function ServerToolLine({
   const running = result === undefined;
   // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
   const waiting = useContext(LineWaiting);
+  // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
-  const interrupted = cutOffStep(result);
+  const interrupted = cutOffStep(result) || desktop === "unknown";
+  // Waiting for its computer to start: what was asked, not done yet ("Open program, not done yet").
+  const starting = desktop === "starting";
   // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
   const held = heldForCheck(result);
   const named = readToolName(name, running || interrupted || held);
@@ -3085,7 +3120,9 @@ export function ServerToolLine({
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   const failed =
-    !refused && !interrupted && (unoffered || toolResultFailed(result));
+    !refused &&
+    !interrupted &&
+    (unoffered || toolResultFailed(result) || desktop === "failed");
   /*
    * A search with its results in reads as done. A research step is named for what it does ("Search
    * the web"), which on a line of its own, finished, read as a search still going on; folded with
@@ -3094,7 +3131,9 @@ export function ServerToolLine({
   const label =
     role === "search" && !running && !interrupted && !refused && !failed
       ? "Searched the web"
-      : named.label;
+      : starting
+        ? (ownToolAttempt(name) ?? named.label)
+        : named.label;
   /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
    * label and then "Refused." again in the first two words of the body, which is the same fact three
@@ -3189,7 +3228,9 @@ export function ServerToolLine({
     <ToolLine
       {...((folderRefusal ?? detail) && !saying
         ? { detail: folderRefusal ?? detail }
-        : {})}
+        : starting && !saying
+          ? { detail: STILL_STARTING_DETAIL }
+          : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       // And one that did not work, where its label would say it happened: "Didn't draw an interface".
@@ -3207,6 +3248,7 @@ export function ServerToolLine({
       refused={refused}
       failed={failed}
       interrupted={interrupted}
+      notYet={starting}
       running={running || saying !== undefined}
       announce={saying !== undefined}
     >
@@ -4327,12 +4369,37 @@ export function ChatTranscript({
     }
   }
   /*
+   * A REFUSAL A LATER TURN GOT PAST STAYS, WITHOUT ITS WAY ON. Found on staging in the key loop,
+   * 14 Dec 2026: the organization's access was restored and the next message answered, and the
+   * refusal above it still offered Sign in again, after every reload. Whatever refused it (access,
+   * a key, a plan, a connection, a Bot no longer shared) let a later turn through, so the card is
+   * history: its sentence stays where it happened, as a failed turn's does in Claude Code's
+   * transcript, and only the conversation's newest outcome offers something to press.
+   */
+  const gotPast = new Set<string>();
+  if (refusedUnder.size > 0) {
+    let answeredBelow = false;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      if (refusedUnder.has(item.id) && answeredBelow) gotPast.add(item.id);
+      if (
+        item.kind !== "attachments" &&
+        !(item.kind === "text" && item.role === "user")
+      )
+        answeredBelow = true;
+    }
+  }
+  /*
    * `stoppedNotice` goes under the latest refusal when no other failure is drawn: a run refused
-   * because its AI connection stopped working is a refusal, said under its message.
+   * because its AI connection stopped working is a refusal, said under its message. Not under one
+   * a later turn got past.
    */
   const noticeUnder = stopped
     ? undefined
-    : items.findLast((item) => refusedUnder.has(item.id))?.id;
+    : items.findLast(
+        (item) => refusedUnder.has(item.id) && !gotPast.has(item.id),
+      )?.id;
 
   /*
    * Where each model switch is said: above the first row that came after it, a turn's words or its
@@ -4608,6 +4675,7 @@ export function ChatTranscript({
         {refusal !== undefined ? (
           <div className="mt-6">
             <Stopped
+              history={gotPast.has(item.id)}
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
             />

@@ -140,6 +140,7 @@ impl Ports {
             if waiting.is_empty() || std::time::Instant::now() >= deadline {
                 break;
             }
+            // exact-wait: waits for this machine's own ports to free.
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         self.available(ours, harness)

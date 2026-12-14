@@ -309,9 +309,10 @@ done
 
 # Each download the feed names here must answer through the address before the feed goes up, so
 # it never names a file that is not there. A miss is asked again, twice, after DOWNLOADS_VERIFY_DELAY
-# seconds (default 10), which outlasts CloudFront's caching of a 403 from before the upload.
+# seconds (default 10), which outlasts CloudFront's caching of a 403 from before the upload, and up
+# to half that again at random, so a release's checks never ask the address on one beat.
 check_feed() {
-  local url code attempt
+  local url code attempt every="${DOWNLOADS_VERIFY_DELAY:-10}"
   for url in ${feed_urls[@]+"${feed_urls[@]}"}; do
     for attempt in 1 2 3; do
       code="$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --silent --head --output /dev/null --write-out '%{http_code}' "$url" || true)"
@@ -320,7 +321,7 @@ check_feed() {
         echo "::error::$url answers $code, so latest.json, which names it, was not uploaded."
         exit 1
       fi
-      sleep "${DOWNLOADS_VERIFY_DELAY:-10}"
+      sleep "$((every + RANDOM % (every / 2 + 1)))"
     done
   done
 }

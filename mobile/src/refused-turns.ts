@@ -1,8 +1,9 @@
 /**
  * The turns the server refused, put back in the conversation as the web app puts them (app/src/lib/channels/
- * refused-turns.ts): the person's message, where it isn't among the messages read, after the message it came after, and
- * under it the server's sentence for why nothing answered. A turn with nothing said puts its sentence under the message
- * it came after. Without this, a refused message was gone after a reload with no reason given.
+ * refused-turns.ts): the person's message, where it isn't among the messages read, after the newest message it came
+ * after that the conversation holds (`refusedTurnAnchor`), and under it the server's sentence for why nothing
+ * answered. A turn with nothing said puts its sentence under the message it came after. Without this, a refused
+ * message was gone after a reload with no reason given.
  *
  * The phone reads messages newest first, so they are turned round for the merge and back again.
  */
@@ -22,10 +23,7 @@ export function withRefusedTurns(
     a.createdAt.localeCompare(b.createdAt),
   );
   for (const turn of oldestFirst) {
-    const anchor =
-      turn.afterMessageId !== null && held.has(turn.afterMessageId)
-        ? turn.afterMessageId
-        : null;
+    const anchor = refusedTurnAnchor(turn, messages, held);
     if (turn.message === null) {
       const under = anchor ?? messages.at(-1)?.id;
       if (under !== undefined && !refusals.has(under))
@@ -56,4 +54,38 @@ export function withRefusedTurns(
   for (const message of messages) emit(message);
   for (const message of after.get(null) ?? []) emit(message);
   return { messages: shown.reverse(), refusals };
+}
+
+/**
+ * The message a refused turn is drawn after, or null for after the conversation's messages, as the web app finds it
+ * (app/src/lib/channels/refused-turns.ts `refusedTurnAnchor`): the newest of the messages it came after
+ * (`afterMessageIds`, or `afterMessageId` from a server that says only that) that is held; right after it where it is
+ * the very message the turn came after, otherwise at the end of that message's turn, before the person's next message.
+ * Its one anchor missing (a message that never reached the thread) drew it below every later turn.
+ */
+function refusedTurnAnchor(
+  turn: RefusedTurn,
+  messages: readonly ConversationMessage[],
+  held: ReadonlySet<string>,
+): string | null {
+  const named =
+    turn.afterMessageIds && turn.afterMessageIds.length > 0
+      ? turn.afterMessageIds
+      : turn.afterMessageId !== null
+        ? [turn.afterMessageId]
+        : [];
+  for (const [at, id] of named.entries()) {
+    if (!held.has(id)) continue;
+    if (at === 0) return id;
+    const from = messages.findIndex((message) => message.id === id);
+    if (from < 0) return id;
+    let end = from;
+    while (end + 1 < messages.length) {
+      const next = messages[end + 1];
+      if (next === undefined || next.role === "person") break;
+      end += 1;
+    }
+    return messages[end]?.id ?? id;
+  }
+  return null;
 }

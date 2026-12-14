@@ -4,7 +4,8 @@ import {
   type ScreenSocket,
 } from "../src/lib/computers/screen-connection";
 
-function rig() {
+/** `random` is each retry's draw: 1 by default, so every wait is the whole of its ceiling. */
+function rig(random: () => number = () => 1) {
   const sockets: ScreenSocket[] = [];
   const timers: { run: () => void; delay: number; cancelled: boolean }[] = [];
   const statuses: string[] = [];
@@ -38,6 +39,7 @@ function rig() {
       stopped++;
     },
     onMessage: () => undefined,
+    random,
   });
   return {
     sockets,
@@ -64,6 +66,18 @@ test("connection loss disables input, retries boundedly, then asks for Retry", a
   expect(r.timers.map((t) => t.delay)).toEqual([500, 1000, 2000, 4000, 8000]);
   expect(r.statuses.at(-1)).toContain("Retry");
   expect(r.stopped()).toBe(6);
+  r.control.stop();
+});
+
+test("each retry waits a random time under its ceiling, so screens a deploy dropped don't all come back at once", () => {
+  const r = rig(() => 0.5);
+  r.sockets[0]?.onopen?.();
+  r.sockets[0]?.onclose?.();
+  for (let i = 0; i < 5; i++) {
+    r.timers[i]?.run();
+    r.sockets[i + 1]?.onclose?.();
+  }
+  expect(r.timers.map((t) => t.delay)).toEqual([250, 500, 1000, 2000, 4000]);
   r.control.stop();
 });
 
@@ -193,6 +207,7 @@ test("an attempt that never opens is given up at its deadline, and the next one 
       retries.push({ run, delay });
       return () => undefined;
     },
+    random: () => 1,
     deadline: (run, delay) => {
       const timer = { run, delay, cancelled: false };
       deadlines.push(timer);
