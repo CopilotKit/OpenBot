@@ -183,7 +183,9 @@ for attempt in 1 2 3 4 5; do
       finish
     fi
   fi
-  if [ "$attempt" -lt 5 ]; then sleep "$delay"; fi
+  # FEED_RETRY_DELAY seconds, and up to half that again at random: GitHub's download address, not
+  # ours, is asked again.
+  if [ "$attempt" -lt 5 ]; then sleep "$((delay + RANDOM % (delay / 2 + 1)))"; fi
 done
 echo "::error::$endpoint does not serve a latest.json with version $expected and a signed file for every platform ($("$root/scripts/release-update-feed.sh" --platforms | paste -sd ' ' -))."
 head -c 500 feed.json 2>/dev/null || true

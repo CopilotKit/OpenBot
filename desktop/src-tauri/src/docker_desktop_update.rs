@@ -435,7 +435,9 @@ pub fn download(plan: &Plan, progress: &mut dyn FnMut(StepLine)) -> Result<(), P
             Ok(()) => break,
             Err(error) if attempts < 3 => {
                 log::warn!("[docker update] attempt {attempts} of 3: {error}");
-                std::thread::sleep(Duration::from_secs(2 * attempts));
+                // Equal jitter on the growing step, so computers that lost Docker's download
+                // server together do not all ask again at the same moment.
+                std::thread::sleep(crate::backoff::jittered(Duration::from_secs(2 * attempts)));
             }
             Err(error) => {
                 return Err(Problem::with(
@@ -743,6 +745,7 @@ fn wait_until(
         if Instant::now() >= until {
             return Ok(false);
         }
+        // exact-wait: polls this machine's own Docker Desktop app.
         std::thread::sleep(Duration::from_secs(2));
     }
 }

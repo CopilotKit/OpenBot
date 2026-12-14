@@ -802,17 +802,20 @@ describe("GitHub's rate limit is never a held pull request", () => {
         now,
       ),
     ).toBe(90);
-    // Secondary: Retry-After when given, otherwise a minute, doubling.
-    expect(rateLimitWait(429, { "retry-after": "30" }, "", 0, now)).toBe(30);
-    expect(
+    // Secondary: Retry-After when given, as it is, otherwise a minute, doubling, and up to a tenth
+    // more at random, so jobs a limit hit together don't call again together.
+    expect(rateLimitWait(429, { "retry-after": "30" }, "", 0, now, 1)).toBe(30);
+    const secondary = (random: number) =>
       rateLimitWait(
         403,
         { "x-ratelimit-remaining": "4000" },
         '{"message":"You have exceeded a secondary rate limit."}',
         1,
         now,
-      ),
-    ).toBe(120);
+        random,
+      );
+    expect(secondary(0)).toBe(120);
+    expect(secondary(0.5)).toBe(126);
     // A 403 that is not a rate limit (no permission) is not waited on.
     expect(
       rateLimitWait(

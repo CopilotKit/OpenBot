@@ -10,7 +10,7 @@
 #
 # Usage: scripts/retry.sh <command> [arguments...]
 # RETRY_ATTEMPTS (default 5) and RETRY_FIRST_DELAY (default 2 seconds, doubling) change the tries:
-# 2, 4, 8 and 16 seconds between them.
+# a random wait of up to 2, 4, 8 and 16 seconds between them.
 #
 # A command that writes a file must be safe to run again over a half-written one (for
 # `gh release download`, pass --clobber).
@@ -29,8 +29,11 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     exit 0
   fi
   if ((attempt < attempts)); then
-    echo "Failed with status $status (try $attempt of $attempts): $*. Trying again in ${delay}s." >&2
-    sleep "$delay"
+    # Full jitter (AWS Builders' Library): a random wait up to the doubling ceiling, so the jobs one
+    # outage failed together do not all try again together.
+    pause=$((RANDOM % (delay + 1)))
+    echo "Failed with status $status (try $attempt of $attempts): $*. Trying again in ${pause}s." >&2
+    sleep "$pause"
     delay=$((delay * 2))
   fi
 done

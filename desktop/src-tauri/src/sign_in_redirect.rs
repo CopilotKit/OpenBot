@@ -215,6 +215,7 @@ pub fn release_port(port: u16) {
         while began.elapsed() < Duration::from_secs(2)
             && std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
         {
+            // exact-wait: waits for this machine's loopback port to free.
             std::thread::sleep(Duration::from_millis(20));
         }
     }

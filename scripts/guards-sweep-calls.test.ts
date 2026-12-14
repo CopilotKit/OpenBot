@@ -130,7 +130,12 @@ function github(options: {
 function run(
   api: ReturnType<typeof github>,
   changed: string[] | null,
-  extra: { reserve?: number; maxWait?: number; onSleep?: () => void } = {},
+  extra: {
+    reserve?: number;
+    maxWait?: number;
+    onSleep?: () => void;
+    random?: () => number;
+  } = {},
 ) {
   const slept: number[] = [];
   const lines: string[] = [];
@@ -151,6 +156,8 @@ function run(
     log: (line) => lines.push(line),
     reserve: extra.reserve,
     maxWait: extra.maxWait,
+    // The rate-limit wait's random part: none unless a test asks, so the waits read exactly.
+    random: extra.random ?? (() => 0),
   });
   return { result, slept, lines };
 }
@@ -214,6 +221,13 @@ describe("a low quota or a rate limit is waited out, never a failure", () => {
     const { result, slept } = run(api, ["scripts/ci-runners.test.ts"]);
     expect(result.dispatched).toEqual([1000, 1001]);
     expect(slept).toEqual([60_000]);
+    // And the wait carries up to a tenth more at random, so sweeps limited together part.
+    const spread = run(
+      github({ pulls: pulls(2), limitedDispatches: 1 }),
+      ["scripts/ci-runners.test.ts"],
+      { random: () => 0.5 },
+    );
+    expect(spread.slept).toEqual([63_000]);
   });
   test("a rate limit that holds leaves the rest with a warning, never an error", () => {
     const api = github({ pulls: pulls(2), limitedDispatches: 10 });
