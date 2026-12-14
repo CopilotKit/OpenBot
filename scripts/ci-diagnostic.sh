@@ -65,8 +65,11 @@ while :; do
     warn "$what" "Did not succeed after ${try} of ${tries} tries in ${elapsed} s (last exit ${status})."
     exit 0
   fi
-  echo "${what}: try ${try} of ${tries} failed (exit ${status}); trying again in ${wait} s."
-  sleep "$wait"
+  # Equal jitter: between half the doubling ceiling and all of it, at random. What it reads (an
+  # artifact just uploaded) needs a moment, and every job of the run must not ask again at once.
+  pause=$((wait / 2 + RANDOM % (wait - wait / 2 + 1)))
+  echo "${what}: try ${try} of ${tries} failed (exit ${status}); trying again in ${pause} s."
+  sleep "$pause"
   try=$((try + 1))
   wait=$((wait * 2))
 done

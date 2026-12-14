@@ -2215,7 +2215,7 @@ describe("the shell the server runs in", () => {
    * for every operation OpenBot calls. Each container (here, its own temporary directory) keeps the
    * wait so far, and `sleep` is stood in for so the waits are read, not waited.
    */
-  test("after a crash it waits, longer after each crash that follows a short run, up to a minute", async () => {
+  test("after a crash it waits, longer after each crash that follows a short run, up to a minute, each wait drawn at random", async () => {
     const container = mkdtempSync(join(directory, "container-"));
     const waits = join(container, "waits");
     const sleep = join(container, "bin");
@@ -2234,26 +2234,39 @@ describe("the shell the server runs in", () => {
       said = await run.all();
       expect(await run.shell.exited).toBe(3);
     }
-    expect(readFileSync(waits, "utf8").trim().split("\n").map(Number)).toEqual([
-      1, 2, 4, 8, 16, 32, 60, 60, 60,
-    ]);
+    // A ceiling that doubles to a minute, each wait between half of it and all of it, at random
+    // (equal jitter): every install one outage crashed must not start again on the same beat.
+    const ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60];
+    const waited = readFileSync(waits, "utf8").trim().split("\n").map(Number);
+    expect(waited).toHaveLength(ceilings.length);
+    waited.forEach((wait, index) => {
+      const ceiling = ceilings[index] as number;
+      expect(wait).toBeGreaterThanOrEqual(ceiling / 2);
+      expect(wait).toBeLessThanOrEqual(ceiling);
+    });
+    // Nine draws all at the bottom or all at the top of their ranges is no draw at all.
+    expect(waited.every((wait, index) => wait === ceilings[index])).toBe(false);
+    expect(waited.every((wait, index) => wait === (ceilings[index] as number) / 2)).toBe(false);
     expect(said).toContain("It broke.");
-    expect(said).toContain("It starts again in 60 s.");
+    expect(said).toMatch(/It starts again in \d+\.\d s\./);
 
     // A new container starts from a second again.
     const fresh = mkdtempSync(join(directory, "container-"));
     expect(
       await start("exit 3", { TMPDIR: fresh, PATH: env.PATH }).shell.exited,
     ).toBe(3);
-    expect(readFileSync(waits, "utf8").trim().split("\n").at(-1)).toBe("1");
+    const last = Number(readFileSync(waits, "utf8").trim().split("\n").at(-1));
+    expect(last).toBeGreaterThanOrEqual(0.5);
+    expect(last).toBeLessThanOrEqual(1);
   }, 30_000);
 
   test("a stop during the wait after a crash ends it at once", async () => {
-    const run = start("exit 3", {
-      TMPDIR: mkdtempSync(join(directory, "container-")),
-    });
+    // A container that has crashed before, so the wait (30 to 60 s) outlasts the test's look at it.
+    const container = mkdtempSync(join(directory, "container-"));
+    writeFileSync(join(container, "openbot-server-backoff"), "30");
+    const run = start("exit 3", { TMPDIR: container });
     // It says it waits, then starts its pause: from there it is waiting, not done.
-    await run.until("It starts again in 1 s.");
+    await run.until("It starts again in ");
     await pausing(run.shell.pid);
     expect(run.shell.exitCode).toBeNull();
     run.shell.kill("SIGTERM");
