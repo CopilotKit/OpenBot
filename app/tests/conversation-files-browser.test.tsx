@@ -84,6 +84,7 @@ const REPORT_TEXT = "Plan,Price\nFree,0\nTeam,24\n";
 const LINK = "https://example.com/news/q3-pricing";
 const PAGE_ONE = "https://example.org/reports/q3-market";
 const PAGE_TWO = "https://example.org/blog/pricing-trends";
+const PAGE_HOME = "https://example.org/";
 const ARTIFACT = "Sp4Lw8Kc2Vn6Qx1Rt9Mb3H";
 
 /** The Bot's artifact, as getArtifact and getArtifactContent answer it, checked against the spec. */
@@ -131,7 +132,7 @@ const PAGE: ConversationFilePage = {
       botId: BOT_ID,
       source: {
         host: "example.org",
-        pageCount: 2,
+        pageCount: 3,
         pages: [
           {
             url: PAGE_ONE,
@@ -146,6 +147,14 @@ const PAGE: ConversationFilePage = {
             via: "search",
             readAt: "2026-12-14T16:22:58.000Z",
             messageId: null,
+          },
+          // The site's home page, as a fetch of the bare address answers it.
+          {
+            url: PAGE_HOME,
+            title: "Example Domain",
+            via: "fetch",
+            readAt: "2026-12-14T16:22:41.000Z",
+            messageId: "m-reply-notes",
           },
         ],
       },
@@ -685,6 +694,12 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
             await expectSettled(() =>
               sites.getByRole("link", { name: /pricing-trends/ }).count(),
             ).toBe(1);
+            // The site's home page goes by its title alone: no bare "/" under it.
+            const home = sites.getByRole("link", {
+              name: "Example Domain",
+              exact: true,
+            });
+            await opensOutside(home, PAGE_HOME);
             await shoot(page, `files-open-${engine}-${theme}-${width}`);
             await expectSettled(() => fits(page)).toBe(true);
 
