@@ -78,7 +78,7 @@ describe("artifacts first", () => {
     // An artifact only when asked to keep, save or share, for an asked-for document or website, or
     // for something significant and self-contained they ask for.
     expect(said).toContain(
-      "make an artifact with artifact_create only when they ask to keep, save or share something, ask for a document or a website, or ask you to write or make something significant and self-contained",
+      "make an artifact with artifact_create only when they ask to keep, save or share something, ask for a kind of artifact by name (a document, deck, dashboard, sheet, diagram or website), or ask you to write or make something significant and self-contained",
     );
     expect(said).toContain("never give the same answer twice");
     // Sam's larger-work default is gone.
@@ -93,10 +93,12 @@ describe("artifacts first", () => {
     // they asked for: told only "make or build something they could keep", GPT-5.5 asked "here or
     // as a document?" of a launch plan it was asked to write (13 Dec 2026).
     expect(said).toContain(
-      "ask only when neither rule above settles it: you are asked to make or build something they could use here or keep, it is not writing they asked for, and their words do not say where",
+      "ask only when neither rule above settles it: you are asked to make or build something they could use here or keep, it is not writing or a kind of artifact they named, and their words do not say where",
     );
+    // Nor a kind of artifact they named: "Build me a dashboard of our sales pipeline" was asked about
+    // on Opus and Sol when only "a document or a website" was named (14 Dec 2026).
     expect(said).toContain(
-      "never ask where writing they asked for goes: make the document",
+      "never ask where writing they asked for, or a kind of artifact they named, goes: make it",
     );
     expect(said).not.toContain(
       "when you are asked to make or build something they could use here or keep, and their words do not say where, ask them",

@@ -56,6 +56,13 @@ import { asParagraphs, promptSection } from "./format";
  * the same in its words, "when it has a shape", and leaves the list and what counts as only words to
  * that rule rather than saying them twice.
  *
+ * AN ARTIFACT ASKED FOR BY ITS KIND IS MADE, NEVER ASKED ABOUT (14 Dec 2026, real-model eval).
+ * After the line about planning, "Build me a dashboard of our sales pipeline" was asked about ("here
+ * or as an artifact?") on Opus in 6 runs of 10 and on GPT-6.2 Sol in 6, where they had made the
+ * dashboard before: this named only "a document or a website" as asked-for kinds, so a dashboard fell
+ * to the line that asks about something to make or build. Every kind an artifact can be is named
+ * now, and the ask never reaches a kind they named, as it never reaches writing they asked for.
+ *
  * PLANNING IS WORKED OUT HERE; A WRITTEN PLAN IS A DOCUMENT (14 Dec 2026, real-model eval of the
  * flip). Asked "Plan the launch of our new monthly newsletter over the next four weeks", GPT-5.6
  * Terra, GPT-6.1 Terra and Sonnet 5.5 made a document in 8 or 9 runs of 10 and Opus in 5: "writing
@@ -132,8 +139,9 @@ const ARTIFACT_LINES = [
   "an artifact.",
   "",
   "Make an artifact with artifact_create only when they ask to keep, save or share something, ask for",
-  "a document or a website, or ask you to write or make something significant and self-contained: it",
-  "stands on its own without this conversation, and they are likely to edit, reuse or come back to it.",
+  "a kind of artifact by name (a document, deck, dashboard, sheet, diagram or website), or ask you to",
+  "write or make something significant and self-contained: it stands on its own without this",
+  "conversation, and they are likely to edit, reuse or come back to it.",
   "Writing they ask for, to keep, use or pass on, is a document, however short or detailed the ask,",
   "even when it fits in one table: 'write me a launch plan' is a document. 'Plan our launch' asks you",
   "to work it out, so answer it here and draw it. An artifact has its own link and version history,",
@@ -141,9 +149,10 @@ const ARTIFACT_LINES = [
   "Never give the same answer twice, here and in an artifact.",
   "",
   "Ask only when neither rule above settles it: you are asked to make or build something they could",
-  "use here or keep, it is not writing they asked for, and their words do not say where. Then ask them",
-  "before you start, with two choices: here in the conversation, or as an artifact. Use a choice card",
-  "if you have one. Never ask where writing they asked for goes: make the document.",
+  "use here or keep, it is not writing or a kind of artifact they named, and their words do not say",
+  "where. Then ask them before you start, with two choices: here in the conversation, or as an",
+  "artifact. Use a choice card if you have one. Never ask where writing they asked for, or a kind of",
+  "artifact they named, goes: make it.",
   "",
   "Before you make or change an artifact, read how with read_guide('artifacts'), once per conversation.",
 ];
