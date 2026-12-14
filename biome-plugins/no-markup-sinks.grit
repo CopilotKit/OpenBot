@@ -1,0 +1,24 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// The web app enforces Trusted Types (`require-trusted-types-for 'script'` in app/index.html): a
+// plain string handed to a place that turns it into markup or code is refused by the browser, and
+// whatever was meant to draw there doesn't. Draw with React or with DOM calls that take nodes and
+// text (createElement, textContent, append). Markup that must be drawn as markup goes through
+// app/src/lib/trusted-types.ts (parseHTMLDocument, or the default policy's DOMPurify), named here
+// with a biome-ignore saying so. React's `dangerouslySetInnerHTML` is Biome's own rule
+// (lint/security/noDangerouslySetInnerHtml), on in the recommended set.
+or {
+  `$target.innerHTML = $value`,
+  `$target.outerHTML = $value`,
+  `$target.srcdoc = $value`,
+  `$target.insertAdjacentHTML($where, $value)`,
+  `$target.setHTMLUnsafe($value)`,
+  `document.write($value)`,
+  `document.writeln($value)`,
+  `eval($code)`,
+  `new Function($code)`,
+  `srcDoc={$value}`
+} as $sink where {
+  register_diagnostic(span=$sink, message="Trusted Types refuses a string here: the browser blocks it and nothing draws. Draw with React or DOM nodes and text, or pass markup through app/src/lib/trusted-types.ts and say so in a biome-ignore.", severity="error")
+}

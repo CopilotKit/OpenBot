@@ -1,13 +1,11 @@
 import { type CSSProperties, useLayoutEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { sanitizeHtml } from "../sanitize";
+import { sanitizedHtmlFragment } from "../sanitize";
 
 /** What every block starts from inside its shadow root: OpenBot's type and colours come through. */
-const BASE = `<style>
-:host { display: block; }
+const BASE = `:host { display: block; }
 *, *::before, *::after { box-sizing: border-box; }
-svg, img { max-width: 100%; }
-</style>`;
+svg, img { max-width: 100%; }`;
 
 /**
  * A slide's `html` block: static HTML or inline SVG a Bot wrote, sanitised (no scripts, no event
@@ -29,14 +27,16 @@ export function HtmlBlock({
   /** Mark it as the block the worker pictures (`[data-print-block]`). */
   marker?: boolean;
 }) {
-  const clean = useMemo(() => sanitizeHtml(html), [html]);
+  const clean = useMemo(() => sanitizedHtmlFragment(html), [html]);
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
-    // Sanitised by DOMPurify (../sanitize.ts).
-    root.innerHTML = BASE + clean;
+    // Nodes DOMPurify built (../sanitize.ts), never a string handed to innerHTML.
+    const base = element.ownerDocument.createElement("style");
+    base.textContent = BASE;
+    root.replaceChildren(base, clean.cloneNode(true));
   }, [clean]);
   return (
     <div
