@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ANSWER_PROMPT,
   QuestionNotice,
@@ -27,7 +27,14 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
+import {
+  type ChatPlace,
+  findChatPlace,
+  landOn,
+  useShowInChat,
+} from "@/lib/channels/show-in-chat";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -141,12 +148,15 @@ export function GroupChat({ channelId }: { channelId: string }) {
    */
   const wasWorking = useRef(working);
   useEffect(() => {
-    if (wasWorking.current && !working)
+    if (wasWorking.current && !working) {
       void queryClient.invalidateQueries({
         queryKey: approvalQueueOptions().queryKey,
       });
+      // What the Bots made, sent, said and read, for the group's Files and links.
+      refreshConversationFiles(queryClient, channelId);
+    }
     wasWorking.current = working;
-  }, [working, queryClient]);
+  }, [working, queryClient, channelId]);
 
   /*
    * LAND AT THE BOTTOM BEFORE THE FIRST PAINT, THEN FOLLOW ONLY A READER WHO IS STILL THERE.
@@ -251,6 +261,36 @@ export function GroupChat({ channelId }: { channelId: string }) {
       return true;
     });
   }, [lastKey, newestIsMine, openedUnread]);
+
+  /*
+   * SHOW IN CHAT, from the group's Files and links (`lib/channels/show-in-chat.ts`): the line looked
+   * for among those read, and older pages read until it is found or there are none, then put in the
+   * middle of the view and ringed for a moment.
+   */
+  const showingRef = useRef<ChatPlace | null>(null);
+  const [showAsked, setShowAsked] = useState(0);
+  useShowInChat(channelId, (place) => {
+    showingRef.current = place;
+    setShowAsked((asked) => asked + 1);
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as each older page lands.
+  useLayoutEffect(() => {
+    const place = showingRef.current;
+    const element = viewportRef.current;
+    if (place === null || element === null) return;
+    const found = findChatPlace(element, place);
+    if (found) {
+      showingRef.current = null;
+      landOn(element, found);
+      atBottom.current = false;
+      return;
+    }
+    if (olderCursor !== null && !olderLines.isError) {
+      if (!olderLines.isPending) olderLines.mutate();
+      return;
+    }
+    showingRef.current = null;
+  }, [showAsked, oldestId, olderLines.isPending]);
 
   if (group.isPending)
     return (
