@@ -33,6 +33,11 @@ import { asParagraphs, promptSection } from "./format";
  * person's own turn and a background one, where nothing that waits on a person is offered. So it
  * names what to draw ("a chart", "a choice card") and says to draw only with what this turn offers.
  *
+ * A HOW-TO IS STEPS, NOT AN EXPLANATION (14 Dec 2026, real-model eval). "How do I turn on two-step
+ * verification for my Google account?" stayed text on five models of seven under "steps, or tasks to
+ * tick off": a how-to read as an explanation, which is words. So the steps line names the how-to
+ * ("how to set something up or turn it on") and what to draw, numbered steps.
+ *
  * A CHOICE CARD IS HOW TO ASK, NOT WHETHER. When to ask stays the asking section's rule; this says
  * only that a question with a few possible answers is asked on a card rather than in text.
  *
@@ -64,7 +69,7 @@ export const ANSWER_SHAPES: readonly string[] = [
   "one or a few key figures: stat tiles",
   "several items with the same fields: a table or a list of cards",
   "options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text",
-  "steps, or tasks to tick off: a checklist or steps",
+  "steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist",
   "one thing, such as a meeting, person, place, email, order or ticket: its card",
   "a plan or events over time: a timeline or day tabs",
   "a trade-off between options: a side-by-side comparison",

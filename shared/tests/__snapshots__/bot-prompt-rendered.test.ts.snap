@@ -2661,7 +2661,7 @@ Draw an answer that has a shape with a component or interface from your tools, w
 - one or a few key figures: stat tiles
 - several items with the same fields: a table or a list of cards
 - options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text
-- steps, or tasks to tick off: a checklist or steps
+- steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist
 - one thing, such as a meeting, person, place, email, order or ticket: its card
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
@@ -3058,7 +3058,7 @@ exports[`the Bot prompt, as rendered for every combination section: export COMPO
 - one or a few key figures: stat tiles
 - several items with the same fields: a table or a list of cards
 - options to choose from, or a question you ask that has a few possible answers: a choice card, not a question in text
-- steps, or tasks to tick off: a checklist or steps
+- steps to follow, such as how to set something up or turn it on, or tasks to tick off: numbered steps or a checklist
 - one thing, such as a meeting, person, place, email, order or ticket: its card
 - a plan or events over time: a timeline or day tabs
 - a trade-off between options: a side-by-side comparison
