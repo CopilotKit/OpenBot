@@ -281,10 +281,10 @@ async function workingInTheNewOne(page: Page, server: Server) {
   await openSwitcher(page);
   await expectSettled(() => checkedInSwitcher(page)).toEqual([MADE.name]);
   await closeMenus(page);
-  expect(
-    await page.getByRole("dialog", { name: "New organization" }).count(),
+  await expectSettled(() =>
+    page.getByRole("dialog", { name: "New organization" }).count(),
   ).toBe(0);
-  expect(new URL(page.url()).pathname).toBe("/");
+  await expectSettled(() => new URL(page.url()).pathname).toBe("/");
   await emptyBox(page);
 }
 
