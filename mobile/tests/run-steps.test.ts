@@ -197,7 +197,10 @@ test("a live step that didn't happen says so before its run ends, as one read ba
       "c8",
       "mcp__composio-gmail__GMAIL_SEND_EMAIL",
       { to: "a@b.c" },
-      { messageId: "t8", content: "Refused. Sending email is off for this Bot." },
+      {
+        messageId: "t8",
+        content: "Refused. Sending email is off for this Bot.",
+      },
     ),
     ...call(
       "c9",
@@ -210,9 +213,10 @@ test("a live step that didn't happen says so before its run ends, as one read ba
     .filter((m) => m.role === "tool" && m.status !== "running")
     .reverse();
   expect(
-    stepLines(row, knownCalls(NO_CALLS, going)).map(
-      ({ label, outcome }) => ({ label, outcome }),
-    ),
+    stepLines(row, knownCalls(NO_CALLS, going)).map(({ label, outcome }) => ({
+      label,
+      outcome,
+    })),
   ).toEqual([
     { label: "Didn't open program", outcome: "failed" },
     { label: "Blocked: Send email", outcome: "refused" },
