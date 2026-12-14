@@ -39,7 +39,6 @@ for image in "${images[@]}"; do
     --provenance=false
     --progress plain
     --cache-from "type=gha,scope=$image-amd64"
-    --no-cache
   )
   if [ "${WRITE_CACHE:-}" = true ]; then
     args+=(--cache-to "type=gha,mode=max,ignore-error=true,scope=$image-amd64")

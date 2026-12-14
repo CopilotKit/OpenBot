@@ -20,4 +20,3 @@ EXPOSE 4210
 # reach the Bot. Measured, not assumed. Inside a container this is the container's own namespace,
 # and Compose is what decides which host addresses it is published on.
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "4210"]
-RUN echo "TRIAL: a broken Dockerfile" && exit 1
