@@ -340,6 +340,8 @@ export async function followCarriedRun({
             silentAfter: SILENT_AFTER_ASKS,
             // Its socket gone, which can't come back on its spent token: joined again at once.
             realtime: realtimeTrouble(agent),
+            // What the server says of the run elsewhere reaches this watch too (`run-truth.ts`).
+            conversationId,
           });
           const hearing = agent.subscribe({
             onEvent: ({ event }) => {

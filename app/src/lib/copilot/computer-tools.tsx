@@ -658,8 +658,8 @@ export function ComputerTools() {
     name: "computer_request_secret",
     description:
       "Ask the person for a single value you must not be told: a one-time code, a card number. " +
-      "Not for a sign-in's password: on a sign-in page call computer_request_sign_in instead, if you " +
-      "hold it. " +
+      "Not for a sign-in's password unless the person asked for the masked box: otherwise, on a " +
+      "sign-in page, call computer_request_sign_in instead, if you hold it. " +
       `${SECRET_FIELD_BY_REF} Add a short label for what you need. ` +
       "They type it into a masked box that goes straight to the page. " +
       "You will never see the value, and you must not ask for it any other way. Prefer this over a " +
@@ -762,16 +762,18 @@ export function ComputerTools() {
     name: "computer_request_help",
     description:
       "Ask the person to take control of your computer and do something you cannot: enter a one-time " +
-      "code, use a passkey, or clear a CAPTCHA. For a sign-in page, call computer_request_sign_in " +
-      "instead, if you hold it: its private form offers a saved login, typing one in once, or taking " +
-      "over. Say specifically what you need done. They will drive the browser themselves and hand it " +
+      "code, use a passkey, or clear a CAPTCHA. What the person asks for comes first: call " +
+      "this whenever they ask to take over the browser, or say they will sign in or type something " +
+      "into it themselves, on any page, a sign-in page included. For a sign-in the person has not " +
+      "said they will handle themselves, call computer_request_sign_in instead, if you hold it: its " +
+      "private form offers a saved login, typing one in once, or taking over. Say specifically what " +
+      "you need done. They will drive the browser themselves and hand it " +
       "back, and you carry on in the same session. " +
       "Use this INSTEAD of giving up, and instead of ever asking them to type a password to you. " +
       "This call is the only thing that reaches them: until you make it they are not looking at the " +
       "page and have no way to help, so saying you need them to do something, or asking whether they " +
       "would like to proceed, hands over nothing and leaves the page where it is. " +
-      "Also call this whenever the person asks to take over the browser on a page that is not a " +
-      "sign-in, or to type something into it themselves: they are asking for the browser, not for " +
+      "A person who asks for the browser is asking for the browser, not for the sign-in form or " +
       "computer_request_secret.",
     parameters: z.object({
       reason: z

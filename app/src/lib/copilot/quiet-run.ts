@@ -5,6 +5,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { RealtimeTrouble } from "./realtime-trouble";
+import { onServerSaysNoRun, runUnheard } from "./run-truth";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -557,6 +558,13 @@ export function watchQuietRun(options: {
   troubleMs?: number;
   /** How long an ask on trouble waits for its answer ({@link TROUBLE_ANSWER_MS}). */
   troubleAnswerMs?: number;
+  /**
+   * The conversation the run is in. Given, what the server says of its run elsewhere reaches the
+   * watch (`run-truth.ts`): told no run is going (a message handed mid-turn answered 409), the server
+   * is asked at once; and a run the server says is going with nothing of it heard here, on a socket
+   * that has gone (`realtime`), is said (`runUnheard`), so the page can say it is reconnecting.
+   */
+  conversationId?: string;
 }): {
   heard: () => void;
   /**
@@ -628,6 +636,20 @@ export function watchQuietRun(options: {
           // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
+            /*
+             * SAID AS RECONNECTING ONLY WHEN THE STREAM HAS DROPPED. A run going with nothing heard
+             * is most often a Bot thinking, or a long call to its model: found on candidate 5 (12 Dec
+             * 2026), "Reconnecting…" stood on the turn's line through every model call over 45
+             * seconds, on a socket that answered every ping. Claude Code says it is retrying only
+             * while it gets a dropped call through again (code.claude.com/docs/en/errors). The join
+             * below still happens; the line says "Reconnecting…" only for a socket gone or wedged.
+             */
+            if (
+              !askedOnWake &&
+              options.conversationId !== undefined &&
+              options.realtime?.down() === true
+            )
+              runUnheard(options.conversationId);
             if (
               askedOnWake ||
               silentAfter === undefined ||
@@ -670,8 +692,20 @@ export function watchQuietRun(options: {
     clearTimeout(troubleTimer);
     forgetWakes();
     forgetTrouble();
+    forgetNoRun();
     settle(outcome);
   };
+  /*
+   * THE SERVER SAID NO RUN IS GOING (`serverSaysNoRun`): asked at once, as on trouble, and its answer
+   * taken as a quiet period's would be. Not while an ask is out, whose answer is as new.
+   */
+  const forgetNoRun =
+    options.conversationId === undefined
+      ? () => {}
+      : onServerSaysNoRun(options.conversationId, () => {
+          if (stopped || asking) return;
+          wait(0);
+        });
   const askOnTrouble = () => {
     troubleTimer = undefined;
     if (stopped || resting || heardSinceTrouble || troubleAsking || !realtime)
@@ -685,7 +719,11 @@ export function watchQuietRun(options: {
         troubleAsking = false;
         if (stopped || resting || heardSinceTrouble) return;
         // A run going, nothing of it heard, and the socket still gone: joined again.
-        if (answer === "live" && realtime.down()) return end("silent");
+        if (answer === "live" && realtime.down()) {
+          if (options.conversationId !== undefined)
+            runUnheard(options.conversationId);
+          return end("silent");
+        }
         // The run ended while nothing of it could reach here: read back now, not a quiet period on.
         if (answer === "over") return end("over");
       });
@@ -723,6 +761,7 @@ export function watchQuietRun(options: {
       clearTimeout(troubleTimer);
       forgetWakes();
       forgetTrouble();
+      forgetNoRun();
     },
     over,
   };

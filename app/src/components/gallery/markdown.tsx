@@ -47,6 +47,8 @@ export function GalleryMarkdown({
       className={cn("break-words", className)}
       components={markdownComponents}
       mode={mode}
+      // Closing half-written markers only while the arguments still arrive (`BotMarkdown`).
+      parseIncompleteMarkdown={streaming}
       plugins={markdownPlugins}
       remarkPlugins={replyRemarkPlugins}
     >

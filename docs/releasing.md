@@ -9,7 +9,7 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
 2. Run the behaviour check, on your own machine with your own key:
    `bun scripts/behaviour-check.ts --env-file .env`, adding `--model <id>` for each model the
    release adds or makes the default. It runs a small fixed set of real tasks (reading every source,
-   keeping retries and tools out of the answer, Sam's four rules for chat or artifact, and known
+   keeping retries and tools out of the answer, the rules for chat or artifact, and known
    misses) on the real model with the working rules every Bot is sent, grades each with plain checks
    and a second model, and prints pass or fail per task. A fail is a fault to fix, or to name in the
    notes, before you cut. It refuses to run in CI and nothing schedules it:

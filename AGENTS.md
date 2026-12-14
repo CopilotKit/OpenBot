@@ -9,7 +9,8 @@ and a migration never breaks a running server.
 **Server first.** A change that needs the server lands in three steps, in this order: (a) a pull
 request with the API description only (the spec and its generated clients, no app code that calls
 it); (b) the server change that serves it; (c) the app code that calls it. Never app code before the
-server serves it: the required `server compatibility` check holds it until the server does. Steps:
+server serves it: the required `server compatibility` check holds it until the server does. (a)
+waits, pending, until (b) is ready and green, then (a) and (b) land together. Steps:
 [CONTRIBUTING.md, "Changes the server must serve"](CONTRIBUTING.md#changes-the-server-must-serve).
 
 Before you plan a screen or a feature for OpenBot Mobile, the web app or OpenBot Desktop, read

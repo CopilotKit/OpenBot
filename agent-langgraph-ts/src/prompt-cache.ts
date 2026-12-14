@@ -20,8 +20,10 @@
  *    it wrote. Three of the four marks a request may carry. The progress reminder
  *    (progress-reminder.ts) lands in the same place on every call, so it never moves the prefix.
  *
- * Five minutes, the default: the steps of a turn start well inside that, and a longer life costs
- * twice the input price to write.
+ * No life is named on the marks, so they live five minutes, Anthropic's default, unless the route
+ * gives the conversation longer: through OpenBot's model gateway on a Claude plan, a main
+ * conversation's marks that name no life are given the hour, as Claude Code asks on a subscription,
+ * and a helper's stay at five minutes (the `long_lifetime_when` of the provider table's row).
  *
  * Clearing old tool results (context-room.ts) changes the prefix, which is why it clears down to a
  * low watermark and then holds the boundary still: the cache is broken once per clearing, not once

@@ -25,12 +25,19 @@ export {
   type ComputerHolding,
   computerGuidance,
 } from "./bot-prompt/computer";
+export {
+  CONTEXT_GATHERING_GUIDANCE,
+  gathersOnce,
+} from "./bot-prompt/context-gathering";
 export { DATES_AND_STATE_GUIDANCE } from "./bot-prompt/dates-and-state";
 export { delegatingGuidance } from "./bot-prompt/delegating";
 export { DOCUMENT_GUIDANCE } from "./bot-prompt/documents";
 export { promptSection } from "./bot-prompt/format";
-export { GROUNDING_GUIDANCE } from "./bot-prompt/grounding";
-export { HOW_TO_WORK_GUIDANCE } from "./bot-prompt/how-to-work";
+export { GROUNDING_GUIDANCE, groundingGuidance } from "./bot-prompt/grounding";
+export {
+  HOW_TO_WORK_GUIDANCE,
+  howToWorkGuidance,
+} from "./bot-prompt/how-to-work";
 export {
   IMPORTED_CONVERSATION_CONTEXT,
   IMPORTED_CONVERSATION_GUIDANCE,
@@ -44,7 +51,10 @@ export {
   ROLE_SCOPE_GUIDANCE,
 } from "./bot-prompt/role";
 export { type RunMode, runModeGuidance } from "./bot-prompt/run-mode";
-export { PROVENANCE_GUIDANCE } from "./bot-prompt/sources";
+export {
+  PROVENANCE_GUIDANCE,
+  provenanceGuidance,
+} from "./bot-prompt/sources";
 export {
   ORCHESTRATION_GUIDANCE,
   subagentsGuidance,

@@ -33,13 +33,22 @@ and the new, and this repository's change follows.
 
 - **The check.** `server compatibility` is required on every pull request. Within a few minutes of
   each push, the server's own checks run against the pull request's merge with `main`, which is what
-  merges, and the answer appears as this status on the head. It holds what the apps call to what the
-  server serves, not every path the description has: a description-only change (a) passes in seconds,
-  as does one that changes nothing the server reads. A newer push is checked again.
+  merges, and the answer appears as this status on the head. It runs every server check that reads
+  what you changed, the API description included: a change that reaches nothing the server reads
+  passes in seconds. A newer push is checked again.
+- **The API description (a) lands with its server change.** Every server check that holds the server
+  to the description runs against yours, as it would when the server next takes OpenBot's `main`.
+  When the server doesn't serve your new operations yet, the check stays pending and names the check
+  that fails without the server change. Once that server change is pinned to your head, ready and
+  green, the check runs again with it and goes green: merge yours, and the server change lands right
+  after it. Merged alone, (a) would hold up every server change until its server half landed (13 Dec
+  2026). This is how Zuul gates a change that depends on one in another repository: tested together,
+  never one merged ahead of what it needs
+  ([Zuul, "Cross-project dependencies"](https://zuul-ci.org/docs/zuul/latest/gating.html)).
 - **When it fails,** it names the first failing test and says to land the server half first: the
-  server needs a change to serve yours. That change lands first. While it is open and your change
-  passes only with it, the check stays pending, and it goes green by itself once the server change
-  has landed.
+  server needs a change to serve yours. For app code, that change lands first. While it is open and
+  your change passes only with it, the check stays pending, and it goes green by itself once the
+  server change has landed.
 - **From a fork,** the check is red until a maintainer has read the change and runs it.
 - **Never get around it** with an admin merge. App code the server doesn't serve breaks every server
   change that follows until the server catches up.

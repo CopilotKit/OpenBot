@@ -20,10 +20,17 @@ import { asParagraphs } from "./format";
  * polished file with thin content", and "For long files, Claude builds in stages, outline first and
  * then the sections, rather than in one attempt". Said for any document, deck or sheet, made in an
  * app, as an artifact or on a computer.
+ *
+ * WRITTEN ONCE, THEN CHANGED IN PLACE (speed, 12 Dec 2026). "In stages" is claude.ai's rule for
+ * long files. Said for every document, a Bot wrote a short one (three customer briefs, ~1,500 words)
+ * as an outline of placeholders, then filled each section with an edit and read the whole back
+ * (PX-57, candidate 3): four writes and a read where one would do, ~20-25 s a run. ChatGPT wrote the
+ * same answer once. So stages are for a long file only, and a change after is made in place; the
+ * sentence is no longer than the one it replaced, so the fixed prompt does not grow.
  */
-const DOCUMENT_LINES = [
+export const DOCUMENT_LINES = [
   "Gather what a document, deck or sheet needs before you start building it: built first, it comes",
-  "out polished and thin. Build a long one in stages, an outline first, then each section.",
+  "out polished and thin. Write it once, whole (a long one in stages), then change it in place.",
   "",
   "When you build or change a spreadsheet, make one a person can keep using. Put each input in its",
   "own labelled cell, and work everything else out with live formulas that refer to those cells,",
@@ -36,4 +43,11 @@ const DOCUMENT_LINES = [
   "A document gets a clear title and headings, the content that was asked for, and no filler sections.",
 ];
 
-export const DOCUMENT_GUIDANCE = asParagraphs(DOCUMENT_LINES);
+/**
+ * What every call carries of it: where the rest is. The lines above are the `documents` guide
+ * (`bot-guides.ts`), read before a document, deck or sheet is built, word for word.
+ */
+export const DOCUMENT_GUIDANCE = asParagraphs([
+  "Before you build or change a document, deck or spreadsheet, anywhere, read how with",
+  "read_guide('documents'), once per conversation.",
+]);

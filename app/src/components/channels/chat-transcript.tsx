@@ -152,6 +152,7 @@ import {
 } from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { useFittedArguments } from "@/lib/copilot/fitted-arguments";
 import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
 import {
   type ModelFallback,
@@ -197,6 +198,8 @@ import {
   CUT_OFF_SENTENCE,
   cutOffStep,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -1846,6 +1849,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     live: live && !isUser,
     streaming,
   });
+  // Half-written markdown is closed only while the reply is still arriving or being revealed (`BotMarkdown`).
+  const repairing = streaming || revealed !== text;
   /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
@@ -1997,6 +2002,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                         className={REPLY_TYPESET_CLASS}
                         components={replyMarkdownComponents}
                         mode={mode}
+                        parseIncompleteMarkdown={repairing}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
                       >
@@ -2008,6 +2014,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       className={REPLY_TYPESET_CLASS}
                       components={replyMarkdownComponents}
                       mode={mode}
+                      parseIncompleteMarkdown={repairing}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
                     >
@@ -2683,13 +2690,20 @@ const ToolCallBody = memo(function ToolCallBody({
   spokeAfter: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
+  /*
+   * THE CARD IS GIVEN ITS ARGUMENTS IN THE SHAPE IT DECLARED. A model can write a list as a JSON
+   * string, or a field as the wrong kind, and a card reading it as declared threw (`parts.map` on a
+   * string, 13 December 2026). Only what the card is handed changes: the boundary, its fallback
+   * line and its retry still go by the call as it arrived.
+   */
+  const fitted = useFittedArguments(name, args);
   const toolCall = useMemo(
     () => ({
       id: toolCallId,
       type: "function" as const,
-      function: { name, arguments: args },
+      function: { name, arguments: fitted },
     }),
-    [toolCallId, name, args],
+    [toolCallId, name, fitted],
   );
 
   /*
@@ -3036,7 +3050,9 @@ export function ServerToolLine({
   const waiting = useContext(LineWaiting);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
   const interrupted = cutOffStep(result);
-  const named = readToolName(name, running || interrupted);
+  // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
+  const held = heldForCheck(result);
+  const named = readToolName(name, running || interrupted || held);
   const role = researchRoleOfCall(name);
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
@@ -3128,18 +3144,20 @@ export function ServerToolLine({
       : interrupted
         ? // What the Bot was told is for the Bot. The person is told what happened.
           CUT_OFF_SENTENCE
-        : unoffered
-          ? UNOFFERED_TOOL_SENTENCE
-          : refused && body
-            ? outcomeForPerson(body)
-            : answersTheModel(name)
-              ? // Written for the model. A tool search opens to the tools it found, in words.
-                name === SEARCH_TOOLS
-                ? foundToolsInWords(answer)
-                : undefined
-              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
-                // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
-                ownStepBody(name, folderStepBody(name, body));
+        : held
+          ? HELD_FOR_CHECK_SENTENCE
+          : unoffered
+            ? UNOFFERED_TOOL_SENTENCE
+            : refused && body
+              ? outcomeForPerson(body)
+              : answersTheModel(name)
+                ? // Written for the model. A tool search opens to the tools it found, in words.
+                  name === SEARCH_TOOLS
+                  ? foundToolsInWords(answer)
+                  : undefined
+                : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                  // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                  ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -3624,23 +3642,25 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`), and one card per
-  // artifact per turn, showing the newest version the turn reached (`oneCardPerArtifact`).
+  // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
+  // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
+  // reached (`oneCardPerArtifact`).
   const visible = latestPlanPerTurn(
     oneCardPerArtifact(
       dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
     ),
+    busy || Boolean(stopped),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
   const mended = mendedSends(visible);
   // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
   const recovered = recoveredSteps(visible, busy);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
-  // What waits on the person's approval stays out of the fold, its card with it.
-  const waiting = useWaitingToolCalls(queryClient);
+  // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
+  const waiting = useWaitingToolCalls(queryClient, threadId);
   /*
    * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
    * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,

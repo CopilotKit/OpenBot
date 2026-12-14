@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recorded } from "../../../shared/aimock-recorded";
+import { samplingToDrop } from "../../../shared/model-call-policy";
 import { buildOpenBotInstructions, openbotBaseInstructions } from "./index";
 import { normalizeChatCompletionChunk } from "./tool-call-index";
 
@@ -821,20 +822,33 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
               stop_sequence: null,
               usage: { input_tokens: 1, output_tokens: 1 },
             });
-          return Response.json({
-            id: "chat",
-            object: "chat.completion",
-            created: 0,
-            model: body.model,
-            choices: [
-              {
-                index: 0,
-                finish_reason: "stop",
-                message: { role: "assistant", content: "hello" },
+          // GPT-5.5 is served on the Responses API only, so it is asked there behind the gateway too.
+          if (new URL(request.url).pathname.endsWith("/v1/responses"))
+            return Response.json({
+              id: "resp",
+              object: "response",
+              created_at: 0,
+              model: body.model,
+              status: "completed",
+              output: [
+                {
+                  id: "msg",
+                  type: "message",
+                  role: "assistant",
+                  status: "completed",
+                  content: [
+                    { type: "output_text", text: "hello", annotations: [] },
+                  ],
+                },
+              ],
+              usage: {
+                input_tokens: 1,
+                output_tokens: 1,
+                input_tokens_details: { cached_tokens: 0 },
+                output_tokens_details: { reasoning_tokens: 0 },
               },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          });
+            });
+          return new Response("unexpected gateway route", { status: 404 });
         },
       });
       const base = `${gateway.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
@@ -901,7 +915,8 @@ describe("OpenBot Mastra on OpenBot's model gateway", () => {
 describe("OpenBot Mastra hands a tool call back to Gemini", () => {
   for (const [model, placeholder] of [
     ["gemini-3.8-flash", "skip_thought_signature_validator"],
-    ["gpt-5.5", undefined],
+    // A model the gateway asks on Chat Completions too (GPT-5.4 on go to the Responses API).
+    ["gpt-4.1", undefined],
   ] as const) {
     test(`${model}: the call goes back ${placeholder ? "with Google's placeholder" : "as it was"}`, async () => {
       const sent: unknown[] = [];
@@ -1679,12 +1694,16 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(streamed).not.toContain("hasn't heard");
   }, 60_000);
 
-  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08): reminded once, after the fifth step that leaves it as it was", async () => {
-    const PLAN_REMINDER =
-      "Your plan hasn't been updated in a while. If you've finished a step or moved on to the next, send the plan again with them marked, in the same step as your next call.";
+  /*
+   * NO PLAN REMINDER (12 Dec 2026): Claude Code, the standard for this harness, sends none on current
+   * models. Red before it was dropped: request 6 on carried it.
+   */
+  test("a plan written and never ticked (OpenBot Cloud, 2026-12-08) gets no plan reminder, as in Claude Code", async () => {
     const planRemindersIn = (request: Sent) =>
       request.messages.flatMap((message, index) =>
-        textOf(message.content).includes(PLAN_REMINDER) ? [index] : [],
+        textOf(message.content).includes("plan hasn't been updated")
+          ? [index]
+          : [],
       );
     const steps = 12;
     const { sent, streamed } = await runJob({
@@ -1701,18 +1720,14 @@ describe("OpenBot Mastra progress reminder", () => {
       },
     });
     expect(sent).toHaveLength(steps + 1);
-    // Step 1 writes the plan, steps 2 to 6 leave it: requests 0 to 5 carry nothing.
-    for (const request of sent.slice(0, 6))
+    for (const request of sent) {
       expect(planRemindersIn(request)).toEqual([]);
-    const first = sent[6]!.messages;
-    const [at] = planRemindersIn(sent[6]!);
-    expect(at).toBe(first.length - 1);
-    expect(first[at!]!.role).toBe("system");
-    expect(JSON.stringify(first[at! - 1])).toContain('"tool_use_id":"call_6"');
-    for (const request of sent.slice(7))
-      expect(planRemindersIn(request)).toEqual([at!]);
+      expect(
+        request.messages.some((message) => message.role === "system"),
+      ).toBe(false);
+    }
     for (const request of sent) expect(remindersIn(request)).toEqual([]);
-    expect(streamed).not.toContain(PLAN_REMINDER);
+    expect(streamed).not.toContain("plan hasn't been updated");
   });
 
   test("a line from the model starts the count again", async () => {
@@ -1811,6 +1826,20 @@ describe("OpenBot Mastra progress reminder", () => {
     expect(markedRequests).toEqual([true, false, false, false, false]);
     expect(said.at(-1)).toBe("All read.");
   }, 60_000);
+
+  /*
+   * Claude 4.7 and later refuse `temperature`, `top_p` and `top_k` with a 400, and a framework can
+   * send one on its own (Agno sent 0.7 on every call, 12 Dec 2026). This Bot sets none, and the AI
+   * SDK sends none it isn't given; every step of a job is judged by the shared model-call table.
+   */
+  for (const model of ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-6"])
+    test(`${model}: no step of a job sends a sampling setting the model refuses`, async () => {
+      const { sent, said } = await runJob({ model, steps: 2 });
+      expect(said.at(-1)).toBe("All read.");
+      expect(sent.length).toBeGreaterThan(0);
+      for (const request of sent)
+        expect(samplingToDrop(model, request.body)).toEqual([]);
+    }, 60_000);
 
   /*
    * Anthropic's own answers to this very job, recorded from its API once
@@ -1964,20 +1993,33 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
             stop_sequence: null,
             usage: { input_tokens: 1, output_tokens: 1 },
           });
-        return Response.json({
-          id: "chat",
-          object: "chat.completion",
-          created: 0,
-          model: body.model,
-          choices: [
-            {
-              index: 0,
-              finish_reason: "stop",
-              message: { role: "assistant", content: "hello" },
+        // GPT-5.5 is served on the Responses API only, so it is asked there behind the gateway too.
+        if (path.endsWith("/v1/responses"))
+          return Response.json({
+            id: "resp",
+            object: "response",
+            created_at: 0,
+            model: body.model,
+            status: "completed",
+            output: [
+              {
+                id: "msg",
+                type: "message",
+                role: "assistant",
+                status: "completed",
+                content: [
+                  { type: "output_text", text: "hello", annotations: [] },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 1,
+              output_tokens: 1,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens_details: { reasoning_tokens: 0 },
             },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        });
+          });
+        return new Response("unexpected gateway route", { status: 404 });
       },
     });
     const base = `${server.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
