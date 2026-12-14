@@ -129,6 +129,10 @@ function createStates(where: Where): States {
   // A relaunch whose update this computer has no room for: OpenBot's own (Windows, C: at 7.4 GB),
   // or the back end's, which the window runs first (a Mac at 8.2 GB).
   const updateShort = where.hash === "#update-short";
+  // A relaunch whose own database keeps crashing (SIGKILL, as the kernel's out-of-memory killer
+  // sends it): the update refuses to move over it and offers Repair, which then succeeds.
+  const databaseCrashing = where.hash === "#database-crashing";
+  let databaseRepaired = false;
   const backEndShort = where.hash === "#backend-short";
   // `#updating`: a relaunch that updates OpenBot on this computer, its download running until
   // `__fake.finishUpdate()`. The window shows the update's stages in the sidebar.
@@ -185,6 +189,7 @@ function createStates(where: Where): States {
     where.hash === "#start" ||
     updatingRelaunch ||
     updateShort ||
+    databaseCrashing ||
     backEndShort ||
     localTooOld ||
     runningTooOld ||
@@ -535,7 +540,17 @@ function createStates(where: Where): States {
           !googleSignInEnded
           ? { from: "1.0.0", to: "1.0.1" }
           : null;
+      case "repair_database":
+        databaseRepaired = true;
+        return "OpenBot's database is repaired. Your backup is in your OpenBot folder.";
       case "upgrade_and_start":
+        if (databaseCrashing && !databaseRepaired)
+          throw {
+            said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed. Your computer's container engine is running out of memory, and Repair alone may not stop it. Repair backs up your data first.",
+            detail:
+              "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
+            repair_database: true,
+          };
         if (updateShort)
           throw {
             said: "There isn't room on this computer for the update, so nothing changed.",
