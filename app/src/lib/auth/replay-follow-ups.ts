@@ -20,7 +20,7 @@ import type { PendingWrite } from "./renewal";
 type FollowUp = {
   method: string;
   path: string;
-  then: (answer: unknown, queryClient: QueryClient) => Promise<void>;
+  next: (answer: unknown, queryClient: QueryClient) => Promise<void>;
 };
 
 const FOLLOW_UPS: readonly FollowUp[] = [
@@ -28,7 +28,7 @@ const FOLLOW_UPS: readonly FollowUp[] = [
   {
     method: "POST",
     path: getCreateOrganizationUrl(),
-    then: async (answer, queryClient) => {
+    next: async (answer, queryClient) => {
       const id = (answer as { organization?: { id?: unknown } } | null)
         ?.organization?.id;
       if (typeof id === "string") await workInMade(queryClient, id);
@@ -54,5 +54,5 @@ export async function followUpReplayed(
   );
   if (!step) return;
   const answer: unknown = await response.json().catch(() => null);
-  await step.then(answer, queryClient);
+  await step.next(answer, queryClient);
 }

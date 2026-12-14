@@ -98,17 +98,6 @@ class Server extends FakeServer {
   override answer(request: Request) {
     const url = new URL(request.url());
     const path = url.pathname;
-    // The hosted sign-in: still signed in at OpenBot by CopilotKit, so the proof is renewed with no
-    // click and the browser goes back where it came from.
-    if (path === SIGN_IN) {
-      this.proofExpired = false;
-      const back = new URL(url.searchParams.get("returnTo") ?? "/", url.origin);
-      return {
-        status: 302,
-        json: null,
-        headers: { location: back.href },
-      };
-    }
     if (
       path === "/api/v2/people/me/organizations" &&
       request.method() === "POST"
@@ -151,6 +140,23 @@ class Server extends FakeServer {
     }
     return super.answer(request);
   }
+}
+
+/**
+ * The hosted sign-in, on the page's own origin: the person is still signed in at OpenBot by
+ * CopilotKit, so the proof is renewed with no click and the browser goes back where it came from, by
+ * a navigation of its own (Playwright can't answer a route with a redirect in WebKit).
+ */
+async function hostedSignIn(page: Page, server: Server) {
+  await page.route(`**${SIGN_IN}?*`, (route) => {
+    server.proofExpired = false;
+    const url = new URL(route.request().url());
+    const back = new URL(url.searchParams.get("returnTo") ?? "/", url.origin);
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><script>location.replace(${JSON.stringify(back.origin === url.origin ? back.href : url.origin)})</script>`,
+    });
+  });
 }
 
 beforeAll(async () => {
@@ -331,6 +337,7 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
         const server = new Server();
         const page = await open(engine, look, server, "/");
         try {
+          await hostedSignIn(page, server);
           await leaveDraft(page, NORTHWIND_WORDS, "brief.png");
           server.proofExpired = true;
 
@@ -350,5 +357,100 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
           await page.close();
         }
       }, 90_000);
+
+      test(`inside OpenBot Desktop's window, made on Try again after a renewal in the browser, the window works in it and Desktop is told, in ${name}`, async () => {
+        const server = new Server();
+        const page = await open(engine, look, server, "/");
+        try {
+          const told = await asDesktopWindow(page);
+          await style(page);
+          await markVisit(page);
+          await leaveDraft(page, NORTHWIND_WORDS, "brief.png");
+          server.proofExpired = true;
+
+          await createFromMenu(page, MADE.name, engine, look);
+          // The renewal opens in the person's browser; the window stays, offering Try again.
+          await expectSettled(
+            () => told.filter((call) => call.name === "open_in_browser").length,
+          ).toBe(1);
+          await page
+            .locator('[data-slot="toast-action"]')
+            .getByText("Try again")
+            .waitFor();
+          // Renewed in the browser. Back in the window, Try again sends the create once more.
+          server.proofExpired = false;
+          await page
+            .locator('[data-slot="toast-action"]')
+            .getByText("Try again")
+            .press("Enter");
+          await expectSettled(() => server.creates.length).toBe(2);
+          expect(server.creates[1]).toBe(server.creates[0]);
+
+          await workingInTheNewOne(page, server);
+          // Desktop names the new one on every request from now on, and keeps it for the next launch.
+          expect(
+            told
+              .filter((call) => call.name === "set_organization")
+              .map((call) => call.args),
+          ).toEqual([{ organizationId: MADE.id }]);
+          await shoot(page, "new-organization", "4-desktop", engine, look);
+          await stillTheSamePage(page);
+
+          await switchTo(page, server, NORTHWIND.id, NORTHWIND.name);
+          await draftShown(page, NORTHWIND_WORDS, "brief.png");
+          await stillTheSamePage(page);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
     }
 });
+
+/**
+ * Make `page` OpenBot Desktop's window on the OpenBot's own address (cookie mode): the desktop app is
+ * Tauri's own IPC, stood in for by the page's `__TAURI_INTERNALS__` as desktop-window-sign-in.test.tsx
+ * does, with the commands a Desktop that opens the browser and names the organization has, and Tauri's
+ * refusal of any other. The page is loaded again as the window, before anything is done in it.
+ * Answers every command the page asked, in order.
+ */
+async function asDesktopWindow(
+  page: Page,
+): Promise<{ name: string; args: unknown }[]> {
+  const told: { name: string; args: unknown }[] = [];
+  await page.exposeBinding(
+    "__openbotDesktop",
+    (_source, name: string, args: unknown) => {
+      told.push({ name, args });
+    },
+  );
+  await page.addInitScript(() => {
+    const commands = ["connection", "open_in_browser", "set_organization"];
+    const record = (
+      window as unknown as {
+        __openbotDesktop: (name: string, args: unknown) => Promise<void>;
+      }
+    ).__openbotDesktop;
+    (
+      window as unknown as { __TAURI_INTERNALS__: unknown }
+    ).__TAURI_INTERNALS__ = {
+      transformCallback: () => 0,
+      unregisterCallback: () => undefined,
+      invoke: async (command: string, args?: unknown) => {
+        const name = command.replace("plugin:openbot-desktop|", "");
+        await record(name, args ?? null);
+        // Tauri's own refusal of a command the app doesn't have (tauri/src/ipc/authority.rs).
+        if (!commands.includes(name))
+          throw `openbot-desktop.${name} not allowed. Command not found`;
+        if (name === "connection")
+          return { mode: "connected", address: "https://my.open.bot" };
+        return null;
+      },
+    };
+  });
+  await page.reload();
+  await page
+    .getByRole("button", { name: /^Dana Whitfield, |^Show sidebar$/ })
+    .first()
+    .waitFor();
+  return told;
+}
