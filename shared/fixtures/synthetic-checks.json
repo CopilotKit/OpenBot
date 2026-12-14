@@ -1,0 +1,40 @@
+{
+  "_comment": "Synthetic sample checks only — never real customer images or account numbers. Used by docs and tests for extract-check-to-sheet.",
+  "checks": [
+    {
+      "payee": { "value": "Acme Supplies LLC", "confidence": 0.95 },
+      "amountNumeric": { "value": "123.45", "confidence": 0.96 },
+      "amountWritten": {
+        "value": "One hundred twenty-three and 45/100",
+        "confidence": 0.94
+      },
+      "date": { "value": "03/15/2024", "confidence": 0.93 },
+      "memo": { "value": "Invoice 4412", "confidence": 0.9 },
+      "checkNumber": { "value": "1001", "confidence": 0.97 },
+      "payerBank": { "value": "Example National Bank", "confidence": 0.88 },
+      "routingNumber": { "value": "021000021", "confidence": 0.92 },
+      "accountNumber": { "value": "123456789012", "confidence": 0.91 },
+      "micrLine": {
+        "value": "⑆021000021⑆ 123456789012⑈ 1001",
+        "confidence": 0.85
+      },
+      "sourceImage": "synthetic-check-1001.png"
+    },
+    {
+      "payee": { "value": "City Utilities", "confidence": 0.91 },
+      "amountNumeric": { "value": "87.20", "confidence": 0.4 },
+      "amountWritten": {
+        "value": "Eighty-seven and 20/100",
+        "confidence": 0.88
+      },
+      "date": { "value": "04/02/2024", "confidence": 0.9 },
+      "memo": { "value": null, "confidence": 0.2 },
+      "checkNumber": { "value": "1002", "confidence": 0.95 },
+      "payerBank": { "value": "Example National Bank", "confidence": 0.8 },
+      "routingNumber": { "value": "021000021", "confidence": 0.9 },
+      "accountNumber": { "value": "123456789012", "confidence": 0.85 },
+      "micrLine": { "value": null, "confidence": 0.3 },
+      "sourceImage": "synthetic-check-1002-low-confidence-amount.png"
+    }
+  ]
+}
