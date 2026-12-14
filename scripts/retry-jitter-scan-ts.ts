@@ -2,8 +2,7 @@
  * EVERY RETRY IN OPENBOT'S TYPESCRIPT WAITS A RANDOM TIME: the web app, OpenBot Mobile, OpenBot
  * Desktop's window, the management agent, shared code and CI scripts.
  *
- * The backend has held its TypeScript to this since 12 Dec 2026 (its server/tests/retry-jitter-guard
- * .test.ts); OpenBot had no such guard until 14 Dec 2026, and its clients are the ones that come back
+ * OpenBot had no such guard until 14 Dec 2026, and its clients are the ones that come back
  * together: every open page and phone reconnects to the same server after the same outage. A wait
  * that doubles on a fixed beat (1, 2, 4 s), or steps through a fixed table, sends them all back in
  * the same second. The leaders draw each wait at random (scripts/retry-jitter-scan.ts names them).

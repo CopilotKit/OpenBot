@@ -15,9 +15,9 @@ setDefaultTimeout(30_000);
 
 /**
  * EVERY RETRY AND RESTART WAIT IS JITTERED, IN EVERY LANGUAGE (scripts/retry-jitter-scan.ts says
- * what it reads and why). Found 14 Dec 2026: backend #1334's s6 finish script doubled a restart wait
+ * what it reads and why). Found 14 Dec 2026: a server's s6 finish script doubled its restart wait
  * 1, 2, 4 ... 60 s on every container alike, and OpenBot's own Compose restart wrapper did the same;
- * the only guard read TypeScript.
+ * nothing read either.
  */
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -28,7 +28,7 @@ const flagged = (file: string, lines: string[]) =>
 
 describe("every retry and restart wait is jittered, in every language", () => {
   test("a fixed-backoff shell loop fails and a jittered one passes", () => {
-    // #1334's shape: an s6 finish script (s6 runs it after every exit, so the file is the loop)
+    // That shape: an s6 finish script (s6 runs it after every exit, so the file is the loop)
     // doubling the wait, then counting it down a second at a time.
     const fixed = [
       "#!/bin/sh",

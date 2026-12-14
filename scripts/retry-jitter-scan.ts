@@ -8,9 +8,9 @@
  * OpenAI SDKs (each wait scaled by a random 0.75 to 1). No open-source linter checks this (searched
  * 14 Dec 2026: ShellCheck, Semgrep's registry, Clippy and Ruff have no such rule), so this does.
  *
- * The TypeScript guard (an AST walk) was the only one until 14 Dec 2026, when backend #1334's s6
- * finish script doubled a restart wait 1, 2, 4 ... 60 s on every container alike, unscanned. This
- * reads the rest, lexically:
+ * Only TypeScript was read until 14 Dec 2026, when a server's s6 finish script that doubled its
+ * restart wait 1, 2, 4 ... 60 s on every container alike went unseen. This reads the rest,
+ * lexically:
  *
  * - shell: *.sh, extensionless scripts with a shell shebang, s6 run and finish scripts, Dockerfiles,
  *   and the shell inside YAML (workflow and action `run:` steps, Compose and Helm commands);
