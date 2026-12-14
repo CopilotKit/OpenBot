@@ -80,6 +80,7 @@
     "app/tests/composer-dictate-again.test.tsx": 16517,
     "app/tests/composer-dictation-caret.test.tsx": 7200,
     "app/tests/composer-dictation-language.test.tsx": 4853,
+    "app/tests/composer-draft-organization-switch-browser.test.tsx": 60000,
     "app/tests/composer-keeps-draft-browser.test.tsx": 4001,
     "app/tests/composer-keeps-every-key-browser.test.tsx": 42747,
     "app/tests/composer-long-paste-browser.test.tsx": 9283,
