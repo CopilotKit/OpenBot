@@ -59,6 +59,7 @@ import {
   STEP_NUMBER,
   STEP_ORDER,
   type StepId,
+  selfHosted,
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
@@ -384,7 +385,7 @@ function OnboardingSteps({
   const screen = (() => {
     switch (current) {
       case "welcome":
-        return <WelcomeStep {...props} />;
+        return <WelcomeStep {...props} company={selfHosted(facts)} />;
       case "about":
         return <AboutStep {...props} />;
       case "ai":

@@ -175,6 +175,23 @@ test("Welcome on OpenBot Desktop says the data stays on this computer", async ()
   ).toBeNull();
 });
 
+test("the team edition run by one person alone keeps its data on this computer", async () => {
+  serveOnboarding("company-admin", {
+    deployment: {
+      edition: "team",
+      localEvaluation: true,
+      botComputers: true,
+      generativeUi: true,
+    },
+  });
+  const view = open("/onboarding?step=welcome");
+  await view.findByRole("heading", { level: 1, name: "Welcome to OpenBot" });
+  await view.findByText("Your data stays on this computer.");
+  expect(
+    view.queryByText("Your data stays on your company's servers."),
+  ).toBeNull();
+});
+
 test("Welcome on a company's OpenBot says the data stays on its servers, and Continue moves on", async () => {
   serveOnboarding("company-admin");
   const view = open("/onboarding?step=welcome");
