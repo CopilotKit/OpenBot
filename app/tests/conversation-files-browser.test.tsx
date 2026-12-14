@@ -645,7 +645,10 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
                 .waitFor({ state: "detached" });
             await style(page);
             await expectSettled(() => inView(tile)).toBe(true);
-            await shoot(page, `files-shown-in-chat-${engine}-${theme}-${width}`);
+            await shoot(
+              page,
+              `files-shown-in-chat-${engine}-${theme}-${width}`,
+            );
           } finally {
             await page.close();
           }
@@ -667,8 +670,8 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
             .first();
           await row.waitFor({ timeout: 15_000 });
           await row.click();
-          await expectSettled(
-            () => new URL(page.url()).searchParams.get("artifact"),
+          await expectSettled(() =>
+            new URL(page.url()).searchParams.get("artifact"),
           ).toBe(ARTIFACT);
           expect(new URL(page.url()).searchParams.get("files")).toBe(null);
           // Over the artifact, the list is a popover from its button.
@@ -695,9 +698,13 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
           });
           await card.waitFor({ timeout: 15_000 });
           expect(
-            await card.getByRole("region", { name: /Made in this chat/ }).count(),
+            await card
+              .getByRole("region", { name: /Made in this chat/ })
+              .count(),
           ).toBe(1);
-          const link = card.getByRole("link", { name: /Q3 pricing announcement/ });
+          const link = card.getByRole("link", {
+            name: /Q3 pricing announcement/,
+          });
           expect(await link.getAttribute("href")).toBe(LINK);
           expect(await link.getAttribute("target")).toBe("_blank");
           await card.scrollIntoViewIfNeeded();

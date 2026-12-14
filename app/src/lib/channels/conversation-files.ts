@@ -1,7 +1,4 @@
-import {
-  infiniteQueryOptions,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { listConversationFiles } from "@/lib/api/generated/conversations/conversations";
 import type {

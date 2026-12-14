@@ -108,7 +108,11 @@ export function FilesAndLinksList({
     return (
       <div className="flex flex-col items-start gap-3 p-4" role="alert">
         <p className="text-destructive text-sm">{failureSaid(query.error)}</p>
-        <Button onClick={() => void query.refetch()} size="sm" variant="outline">
+        <Button
+          onClick={() => void query.refetch()}
+          size="sm"
+          variant="outline"
+        >
           Try again
         </Button>
       </div>
@@ -281,9 +285,7 @@ function Row({
         <span className="truncate font-medium text-sm" title={title}>
           {title}
         </span>
-        <span className="truncate text-muted-foreground text-xs">
-          {detail}
-        </span>
+        <span className="truncate text-muted-foreground text-xs">{detail}</span>
       </span>
     </>
   );

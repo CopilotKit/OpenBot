@@ -101,6 +101,8 @@ export function ListConversationFilesCard({
               : {}),
           }}
           className="-mx-2"
+          // No larger card inside this card: a card on a card is a level the system doesn't have.
+          compact
           sections={sections}
         />
       )}
