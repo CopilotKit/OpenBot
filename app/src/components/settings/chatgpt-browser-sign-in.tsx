@@ -1,8 +1,8 @@
-import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import {
   OUTSIDE_STEPS,
   USE_AN_API_KEY_INSTEAD,
 } from "@openbot/shared/outside-steps";
+import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import {
   IconClipboard,
   IconExternalLink,
