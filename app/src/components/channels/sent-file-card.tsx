@@ -182,10 +182,9 @@ export function SentFileCard({
       aria-label={`File from the Bot: ${file.name}`}
       /*
        * A diff takes the column's width, as a code block does: its lines are code, and at a reading
-       * width they would scroll sideways sooner than they need to. Any other file is a reading width
-       * wide enough for its name beside View and Download.
+       * width they would scroll sideways sooner than they need to.
        */
-      className={`${compact ? "" : "my-2 "}flex w-full ${shown ? "" : "max-w-md "}flex-col overflow-hidden rounded-xl border border-border bg-muted/40`}
+      className={`${compact ? "" : "my-2 "}flex w-full ${shown ? "" : "max-w-sm "}flex-col overflow-hidden rounded-xl border border-border bg-muted/40`}
     >
       {picture && !compact ? (
         <AttachmentLightbox filename={file.name} url={address}>
@@ -248,21 +247,23 @@ export function SentFileCard({
         {shown ? (
           <CopyDiffButton outlined text={shown.text} />
         ) : (
-          /* View opens the file over the conversation, with its Download (`FileViewer`). A diff
-             drawn in place is already in view. */
+          /*
+           * View opens the file over the conversation, with its Download (`FileViewer`). Its icon
+           * alone, as the eye on a person's own file tile is, so the card keeps its width (a Bot's
+           * picture card is drawn as wide as this one) and the file's name keeps its room. A diff
+           * drawn in place is already in view.
+           */
           <FileViewer
             file={file}
             trigger={
               <Button
                 aria-label={`View ${file.name}`}
-                size="sm"
+                size="icon-sm"
                 variant="outline"
               />
             }
           >
-            <IconEye data-icon="inline-start" />
-            {/* On a phone each button is its icon, so the file's name and size keep the room. */}
-            <span className="max-sm:sr-only">View</span>
+            <IconEye />
           </FileViewer>
         )}
         <Button
@@ -273,7 +274,8 @@ export function SentFileCard({
           variant="outline"
         >
           <IconDownload data-icon="inline-start" />
-          <span className={compact || !shown ? "max-sm:sr-only" : undefined}>
+          {/* In a list on a phone the button is its icon, so the file's name and size keep the room. */}
+          <span className={compact ? "max-sm:sr-only" : undefined}>
             Download
           </span>
         </Button>
