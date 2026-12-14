@@ -726,6 +726,7 @@ const releaseHistory = () =>
   ) as {
     revision: number;
     chart: string;
+    status: string;
   }[];
 /** The reason Kubernetes gives for the server Deployment's progress: ProgressDeadlineExceeded once it
  * stalled. */
@@ -1017,9 +1018,19 @@ run("management agent on a real cluster", () => {
     expect(
       JSON.parse(agentState()["state.json"] ?? "{}").accepted ?? null,
     ).toBeNull();
+    // With nothing to retry it, the failure stays for a person to see: Flux tried the failed chart
+    // once (changing the HelmRelease while it still named that chart made helm-controller try it
+    // again: CI, 2026-12-12, a second failed revision, 347 s), and that failed revision and the
+    // HelmRelease on it are still there. The agent uninstalls only right before it installs again.
+    const failedHistory = () =>
+      releaseHistory().map((entry) => [
+        entry.chart.includes("-broken"),
+        entry.status,
+      ]);
+    expect(failedHistory()).toEqual([[true, "failed"]]);
 
     // A person clears it and the desired version moves to the real first build. Outside the window
-    // the agent says it waits for it, and leaves Flux where it is.
+    // the agent says it waits for it, and leaves Flux and the failed release where they are.
     clearJournal();
     await desire(from);
     await until("waiting for the window to install the first build", () => {
@@ -1030,6 +1041,7 @@ run("management agent on a real cluster", () => {
       );
     });
     expect(pinned()).toBe(broken.digest);
+    expect(failedHistory()).toEqual([[true, "failed"]]);
 
     // Inside the window it installs that build, with no backup, and /release reports it.
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
@@ -1068,11 +1080,13 @@ run("management agent on a real cluster", () => {
       MISSING_IMAGE,
     );
     expect(service.refused).toEqual([]);
-    // Flux tried the failed chart once. Changing the HelmRelease while it still named that chart
-    // made helm-controller try it again (CI, 2026-12-12: a second failed revision, 347 s).
-    expect(
-      releaseHistory().filter((entry) => entry.chart.includes("-broken")),
-    ).toHaveLength(1);
+    // The failed first install was uninstalled right before the retry, so the build went on as an
+    // install: an upgrade of it would have run the chart's pre-upgrade hooks against objects that
+    // did not exist yet (1.2.22's database-setup hook waited for a server made only after it, and
+    // this retry never finished). No revision of the failed chart is left, and the build's is the
+    // first.
+    expect(failedHistory().filter(([broken]) => broken)).toEqual([]);
+    expect(releaseHistory()[0]?.revision).toBe(1);
 
     // A person raises the product timeout now the install is up: a plain `helm upgrade` of the
     // agent's chart. The agent's self-upgrade keeps it (the token test checks).
@@ -1689,6 +1703,12 @@ run("management agent on a real cluster", () => {
     // tried again on the way.
     expect(backups()).toHaveLength(backupsBefore + 1);
     expect(brokenAttempts()).toHaveLength(1);
+    // A failed upgrade of a working install is never uninstalled: the revisions before it are still
+    // in Helm's history (Flux.uninstallNeverDeployed touches only a release that never once
+    // deployed; Flux keeps the last few revisions, so at least one).
+    expect(
+      history().filter((entry) => entry.revision <= revisionBefore).length,
+    ).toBeGreaterThan(0);
 
     const release = json<{
       status: {
