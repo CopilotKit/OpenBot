@@ -39,7 +39,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export type Finding = { file: string; line: number; kind: string; text: string };
+export type Finding = {
+  file: string;
+  line: number;
+  kind: string;
+  text: string;
+};
 
 type Lang = "shell" | "python" | "rust";
 
@@ -58,7 +63,8 @@ export function languageOf(file: string, firstLine = ""): Lang | undefined {
   if (isS6Script(file)) return "shell";
   if (/\.py$/.test(name)) return "python";
   if (/\.rs$/.test(name)) return "rust";
-  if (!name.includes(".") && /^#!.*\b(sh|bash|dash|ash|zsh)\b/.test(firstLine)) return "shell";
+  if (!name.includes(".") && /^#!.*\b(sh|bash|dash|ash|zsh)\b/.test(firstLine))
+    return "shell";
   return undefined;
 }
 
@@ -73,11 +79,14 @@ export function isS6Script(file: string): boolean {
  * test scripts ARE read: they are the CI scripts that reach registries, clusters and clouds.
  */
 export function isSkipped(file: string, language: Lang): boolean {
-  if (/(^|\/)(fixtures|test-fixtures|vendor|node_modules)\//.test(file)) return true;
+  if (/(^|\/)(fixtures|test-fixtures|vendor|node_modules)\//.test(file))
+    return true;
   if (language === "shell") return false;
   return (
     /(^|\/)(tests?|__tests__)\//.test(file) ||
-    /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py|[^/]*_tests\.rs|tests\.rs)$/.test(file)
+    /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py|[^/]*_tests\.rs|tests\.rs)$/.test(
+      file,
+    )
   );
 }
 
@@ -86,7 +95,10 @@ function reasonOk(reason: string): boolean {
 }
 
 /** The marker on the line or the three before it: a reason, a reason too short, or none. */
-function markerFor(lines: string[], index: number): "ok" | { line: number; text: string } | undefined {
+function markerFor(
+  lines: string[],
+  index: number,
+): "ok" | { line: number; text: string } | undefined {
   for (let at = index; at >= Math.max(0, index - 3); at--) {
     const match = MARKER.exec(lines[at] ?? "");
     if (!match) continue;
@@ -106,23 +118,36 @@ function report(
   const marker = markerFor(lines, index);
   if (marker === "ok") return;
   if (marker) {
-    found.push({ file, line: marker.line, kind: "exact-wait-without-a-reason", text: marker.text });
+    found.push({
+      file,
+      line: marker.line,
+      kind: "exact-wait-without-a-reason",
+      text: marker.text,
+    });
     return;
   }
-  found.push({ file, line: index + 1, kind, text: (lines[index] ?? "").trim().slice(0, 100) });
+  found.push({
+    file,
+    line: index + 1,
+    kind,
+    text: (lines[index] ?? "").trim().slice(0, 100),
+  });
 }
 
 type Range = { from: number; to: number };
 
 function anyRandom(code: string[], ranges: Range[], random: RegExp): boolean {
-  return ranges.some(({ from, to }) => random.test(code.slice(from, to + 1).join("\n")));
+  return ranges.some(({ from, to }) =>
+    random.test(code.slice(from, to + 1).join("\n")),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
 // Shell, and the shell inside Dockerfiles and YAML.
 
 const SHELL_RANDOM = /\bRANDOM\b|\/dev\/u?random|\bshuf\b|\brand\(|jitter/i;
-const WAIT_NAME = /wait|delay|backoff|sleep|pause|interval|ceiling|retry|cap\b|nap/i;
+const WAIT_NAME =
+  /wait|delay|backoff|sleep|pause|interval|ceiling|retry|cap\b|nap/i;
 
 /** A line with its comment taken off: `#` at the start or after a space, outside `${#...}`. */
 function shellCode(line: string): string {
@@ -134,19 +159,22 @@ export function scanShell(file: string, text: string): Finding[] {
   const code = lines.map(shellCode);
   const found: Finding[] = [];
   const open: number[] = [];
-  let pending = 0;
+  // Lines a loop keyword was seen on, waiting for their `do`. A keyword in prose (a YAML description's
+  // "for") is forgotten after three lines, so a later line that starts "do not" opens nothing.
+  let pending: number[] = [];
   const loops: Range[] = [];
   const sleeps: { index: number; enclosing: number[] }[] = [];
   const doublings: { index: number; enclosing: number[] }[] = [];
   const event =
-    /(?:^|;|&&|\|\||\bthen\b|\bdo\b|\belse\b|[({])\s*(while|until|for)\s|(?:^|;|&&|\|\|)\s*(do)(?=\s|$|;)|(?:^|;|&&|\|\|)\s*(done)(?=\s|$|;|\||>|<|\)|&|`|")|(?:^|[\s;&|({`"'-])(sleep)\}?\s+(?=[0-9$"'.({])/g;
+    /(?:^|[\s;&|({`"'=:])(while|until|for)\s|(?:^|;|&&|\|\|)\s*(do)(?=\s|$|;)|(?:^|;|&&|\|\|)\s*(done)(?=\s|$|;|\||>|<|\)|&|`|")|(?:^|[\s;&|({`"'-])(sleep)\}?\s+(?=[0-9$"'.({])/g;
   for (let index = 0; index < code.length; index++) {
     const line = code[index] ?? "";
+    pending = pending.filter((at) => index - at <= 3);
     event.lastIndex = 0;
     for (let match = event.exec(line); match; match = event.exec(line)) {
-      if (match[1]) pending++;
-      else if (match[2] === "do" && pending > 0) {
-        pending--;
+      if (match[1]) pending.push(index);
+      else if (match[2] === "do" && pending.length > 0) {
+        pending.pop();
         open.push(index);
       } else if (match[3] === "done" && open.length > 0)
         loops.push({ from: open.pop() as number, to: index });
@@ -156,7 +184,8 @@ export function scanShell(file: string, text: string): Finding[] {
     if (isDoubling(line)) doublings.push({ index, enclosing: [...open] });
   }
   // Loops still open at the end of the text close there.
-  while (open.length > 0) loops.push({ from: open.pop() as number, to: code.length - 1 });
+  while (open.length > 0)
+    loops.push({ from: open.pop() as number, to: code.length - 1 });
   const rangeOf = (from: number): Range =>
     loops.find((loop) => loop.from === from) ?? { from, to: code.length - 1 };
   const wholeFile: Range = { from: 0, to: code.length - 1 };
@@ -182,16 +211,23 @@ export function scanShell(file: string, text: string): Finding[] {
 /** A wait doubled or raised to a power in shell arithmetic. */
 function isDoubling(line: string): boolean {
   // `name=$(( ... ))`, `(( name *= 2 ))`, `let name*=2`.
-  const arithmetic = /(?:(\w+)=)?\$?\(\(([^]*?)\)\)/g;
-  for (let match = arithmetic.exec(line); match; match = arithmetic.exec(line)) {
+  const arithmetic = /(?:(\w+)=)?\$?\(\(([\s\S]*?)\)\)/g;
+  for (
+    let match = arithmetic.exec(line);
+    match;
+    match = arithmetic.exec(line)
+  ) {
     const target = match[1] ?? "";
     const body = match[2] ?? "";
-    const grows =
-      /\*\s*2\b(?!\d)|\b2\s*\*\s*[$\w]|\*\*|<<|\*=\s*2\b/.test(body);
+    const grows = /\*\s*2\b(?!\d)|\b2\s*\*\s*[$\w]|\*\*|<<|\*=\s*2\b/.test(
+      body,
+    );
     if (!grows) continue;
     if (WAIT_NAME.test(target) || WAIT_NAME.test(body)) return true;
   }
-  return /\blet\s+\w*(wait|delay|backoff|sleep|pause|interval)\w*\s*\*=\s*2\b/i.test(line);
+  return /\blet\s+\w*(wait|delay|backoff|sleep|pause|interval)\w*\s*\*=\s*2\b/i.test(
+    line,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -230,8 +266,10 @@ export function scanPython(file: string, text: string): Finding[] {
       const line = code[at] ?? "";
       if (line.trim() === "" || indentOf(line) >= indent) continue;
       indent = indentOf(line);
-      if (/^\s*(async\s+)?(for|while)\b/.test(line)) loops.push({ from: at, to: blockEnd(at) });
-      if (/^\s*(async\s+)?def\b/.test(line)) return { loops, body: { from: at, to: blockEnd(at) } };
+      if (/^\s*(async\s+)?(for|while)\b/.test(line))
+        loops.push({ from: at, to: blockEnd(at) });
+      if (/^\s*(async\s+)?def\b/.test(line))
+        return { loops, body: { from: at, to: blockEnd(at) } };
     }
     return { loops, body: { from: 0, to: code.length - 1 } };
   };
@@ -239,7 +277,11 @@ export function scanPython(file: string, text: string): Finding[] {
     const line = code[index] ?? "";
     if (/\bsleep\s*\(/.test(line) && !/\bdef\s+sleep\b/.test(line)) {
       const { loops } = around(index);
-      if (loops.length > 0 && !PYTHON_RANDOM.test(line) && !anyRandom(code, loops, PYTHON_RANDOM))
+      if (
+        loops.length > 0 &&
+        !PYTHON_RANDOM.test(line) &&
+        !anyRandom(code, loops, PYTHON_RANDOM)
+      )
         report(found, file, lines, index, "sleep-in-loop");
     }
     const doubling =
@@ -258,7 +300,8 @@ export function scanPython(file: string, text: string): Finding[] {
 // ---------------------------------------------------------------------------------------------
 // Rust.
 
-const RUST_RANDOM = /\brand(om)?\b|rand::|jitter|fastrand|getrandom|\bBackoff\b|next_wait/i;
+const RUST_RANDOM =
+  /\brand(om)?\b|rand::|jitter|fastrand|getrandom|\bBackoff\b|next_wait/i;
 
 /** Comments, strings and char literals blanked to spaces, newlines kept, so braces can be matched. */
 function rustCode(text: string): string {
@@ -277,7 +320,10 @@ function rustCode(text: string): string {
       const stop = end < 0 ? text.length : end + 2;
       out += blank(text.slice(at, stop));
       at = stop;
-    } else if (/^r#*"/.test(text.slice(at, at + 10)) && !/\w/.test(text[at - 1] ?? "")) {
+    } else if (
+      /^r#*"/.test(text.slice(at, at + 10)) &&
+      !/\w/.test(text[at - 1] ?? "")
+    ) {
       const hashes = /^r(#*)"/.exec(text.slice(at, at + 10))?.[1] ?? "";
       const close = `"${hashes}`;
       const end = text.indexOf(close, at + 2 + hashes.length);
@@ -286,11 +332,17 @@ function rustCode(text: string): string {
       at = stop;
     } else if (text[at] === '"') {
       let end = at + 1;
-      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      while (end < text.length && text[end] !== '"')
+        end += text[end] === "\\" ? 2 : 1;
       out += blank(text.slice(at, end + 1));
       at = end + 1;
-    } else if (/^'(\\.|[^'\\])'/.test(text.slice(at, at + 4)) || /^'\\u\{/.test(rest)) {
-      const match = /^'(\\u\{[0-9a-fA-F]+\}|\\.|[^'\\])'/.exec(text.slice(at, at + 12));
+    } else if (
+      /^'(\\.|[^'\\])'/.test(text.slice(at, at + 4)) ||
+      /^'\\u\{/.test(rest)
+    ) {
+      const match = /^'(\\u\{[0-9a-fA-F]+\}|\\.|[^'\\])'/.exec(
+        text.slice(at, at + 12),
+      );
       const length = match ? match[0].length : 1;
       out += blank(text.slice(at, at + length));
       at += length;
@@ -307,7 +359,8 @@ export function scanRust(file: string, text: string): Finding[] {
   const lines = text.split("\n");
   const codeLines = code.split("\n");
   const lineStarts: number[] = [0];
-  for (let index = 0; index < code.length; index++) if (code[index] === "\n") lineStarts.push(index + 1);
+  for (let index = 0; index < code.length; index++)
+    if (code[index] === "\n") lineStarts.push(index + 1);
   const lineAt = (offset: number): number => {
     let low = 0;
     let high = lineStarts.length - 1;
@@ -337,10 +390,13 @@ export function scanRust(file: string, text: string): Finding[] {
     if (open < 0 || (semicolon >= 0 && semicolon < open)) continue;
     skipped.push({ from: match.index ?? 0, to: matchBrace(open) });
   }
-  const inSkipped = (offset: number) => skipped.some(({ from, to }) => offset >= from && offset <= to);
+  const inSkipped = (offset: number) =>
+    skipped.some(({ from, to }) => offset >= from && offset <= to);
   // Loops: `loop {`, `while ... {`, `for ... in ... {` in statement position (not `impl X for Y`).
   const loops: Range[] = [];
-  for (const match of code.matchAll(/(?:^|[{};]|=>|:)\s*(?:'\w+\s*:\s*)?(loop|while|for)\b/gm)) {
+  for (const match of code.matchAll(
+    /(?:^|[{};]|=>|:)\s*(?:'\w+\s*:\s*)?(loop|while|for)\b/gm,
+  )) {
     const keyword = (match.index ?? 0) + match[0].lastIndexOf(match[1] ?? "");
     let depth = 0;
     let open = -1;
@@ -355,25 +411,33 @@ export function scanRust(file: string, text: string): Finding[] {
       }
     }
     if (open < 0) continue;
-    if (match[1] === "for" && !/\bin\b/.test(code.slice(keyword, open))) continue;
+    if (match[1] === "for" && !/\bin\b/.test(code.slice(keyword, open)))
+      continue;
     loops.push({ from: keyword, to: matchBrace(open) });
   }
   const found: Finding[] = [];
   const enclosingText = (offset: number): string[] =>
-    loops.filter(({ from, to }) => offset > from && offset < to).map(({ from, to }) => code.slice(from, to + 1));
+    loops
+      .filter(({ from, to }) => offset > from && offset < to)
+      .map(({ from, to }) => code.slice(from, to + 1));
   // The function a line is in, for a doubling outside any loop.
   const functionText = (offset: number): string => {
     let best: Range | undefined;
     for (const match of code.matchAll(/\bfn\s+\w+[^{;]*\{/g)) {
       const open = (match.index ?? 0) + match[0].length - 1;
       const close = matchBrace(open);
-      if (offset > open && offset < close && (!best || open > best.from)) best = { from: open, to: close };
+      if (offset > open && offset < close && (!best || open > best.from))
+        best = { from: open, to: close };
     }
     return best ? code.slice(best.from, best.to + 1) : code;
   };
   for (const match of code.matchAll(/\bsleep\s*\(/g)) {
     const offset = match.index ?? 0;
-    if (inSkipped(offset) || /\bfn\s+$/.test(code.slice(Math.max(0, offset - 8), offset))) continue;
+    if (
+      inSkipped(offset) ||
+      /\bfn\s+$/.test(code.slice(Math.max(0, offset - 8), offset))
+    )
+      continue;
     const enclosing = enclosingText(offset);
     if (enclosing.length === 0) continue;
     const index = lineAt(offset);
@@ -410,7 +474,8 @@ export function scanFile(file: string, text: string): Finding[] {
 /** Every finding in a checkout: its tracked files, read as their language says. */
 export function scanRepository(root: string): Finding[] {
   const listed = Bun.spawnSync(["git", "-C", root, "ls-files", "-z"]);
-  if (listed.exitCode !== 0) throw new Error(`git ls-files failed in ${root}: ${listed.stderr}`);
+  if (listed.exitCode !== 0)
+    throw new Error(`git ls-files failed in ${root}: ${listed.stderr}`);
   const found: Finding[] = [];
   for (const file of listed.stdout.toString().split("\0").filter(Boolean)) {
     const full = `${root}/${file}`;
@@ -429,7 +494,8 @@ export function scanRepository(root: string): Finding[] {
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const found = scanRepository(root);
-  for (const { file, line, kind, text } of found) console.log(`${file}:${line} ${kind}: ${text}`);
+  for (const { file, line, kind, text } of found)
+    console.log(`${file}:${line} ${kind}: ${text}`);
   console.log(`${found.length} unjittered wait(s).`);
   process.exit(found.length > 0 ? 1 : 0);
 }
