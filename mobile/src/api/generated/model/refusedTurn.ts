@@ -18,6 +18,11 @@ export interface RefusedTurn {
    * @nullable
    */
   afterMessageId: string | null;
+  /**
+   * The ids of the messages the turn came after, as the app that sent it held the thread, newest first: afterMessageId, then the one before it, and so on, at most 50. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where afterMessageId is null. Absent from a server that keeps only afterMessageId.
+   * @maxItems 50
+   */
+  afterMessageIds?: string[];
   /** What the turn was for: the person's message, or what a routine or a task asked. Null when nothing was said. */
   message: RefusedTurnMessage | null;
   /** Who started the turn: the person (person), a routine, check-in or goal (routine), or a task a Bot handed the work to (task). */

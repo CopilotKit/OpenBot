@@ -1509,7 +1509,7 @@ export const SendConversationMessageResponse = zod.object({
 });
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the message named by afterMessageId, or after the thread's messages where that is null. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 
@@ -1562,6 +1562,8 @@ export const ListRefusedTurnsQueryParams = zod.object({
     ),
 });
 
+export const listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax = 50;
+
 export const listRefusedTurnsResponseNextCursorMax = 4096;
 
 export const listRefusedTurnsResponseNextCursorRegExp = new RegExp(
@@ -1583,6 +1585,13 @@ export const ListRefusedTurnsResponse = zod.object({
             .nullable()
             .describe(
               "The id of the thread's message the turn came after, as the app that sent it held the thread. Null where nothing says (a routine's or a task's turn, or the first turn of a thread): draw it after the thread's messages.",
+            ),
+          afterMessageIds: zod
+            .array(zod.string())
+            .max(listRefusedTurnsResponseRefusedTurnsItemAfterMessageIdsMax)
+            .optional()
+            .describe(
+              "The ids of the messages the turn came after, as the app that sent it held the thread, newest first: afterMessageId, then the one before it, and so on, at most 50. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where afterMessageId is null. Absent from a server that keeps only afterMessageId.",
             ),
           message: zod
             .union([
